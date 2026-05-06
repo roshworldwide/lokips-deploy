@@ -1,0 +1,299 @@
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  likePost,
+  unlikePost,
+  savePost,
+  unsavePost,
+  repostPost,
+  unrepostPost,
+} from '@/lib/api/posts';
+import { ApiError, apiErrorMessage } from '@/lib/apiClient';
+import type { Post } from '@/lib/index';
+
+/**
+ * Universal post-action state, backed by the Lokips API.
+ *
+ * The provider keeps two in-memory maps:
+ *   - `counts[postId]` — like / repost / share / reply counters
+ *   - `viewer[postId]` — { isLiked, isReposted, isSaved } for the active viewer
+ *
+ * Components prime these maps by calling `hydratePost(post)` when they render
+ * a post they fetched from the API. Toggle actions update both maps
+ * optimistically (instant UI feedback), then call the matching backend
+ * endpoint. On failure the maps are rolled back and a toast is shown.
+ */
+
+interface UniversalPostInteraction {
+  postId: string;
+  isLiked: boolean;
+  isReposted: boolean;
+  isSaved: boolean;
+  likesCount: number;
+  repostsCount: number;
+  sharesCount: number;
+  repliesCount: number;
+}
+
+interface CountState {
+  likesCount: number;
+  repostsCount: number;
+  sharesCount: number;
+  repliesCount: number;
+}
+
+interface ViewerState {
+  isLiked: boolean;
+  isReposted: boolean;
+  isSaved: boolean;
+}
+
+interface UniversalPostActionsContextType {
+  getPostInteraction: (postId: string) => UniversalPostInteraction;
+  /** Seed counts + viewer state from a Post that was just fetched. */
+  hydratePost: (post: Post) => void;
+  /** Toggle actions — optimistic; reverts on failure. */
+  toggleLike: (postId: string, currentCount: number, postData?: Post | null) => Promise<void> | void;
+  toggleRepost: (postId: string, currentCount: number, postData?: Post | null) => Promise<void> | void;
+  toggleSave: (postId: string, postData?: Post | null) => Promise<void> | void;
+  /** Bulk count updaters (used by reply/share systems). */
+  updateReplyCount: (postId: string, count: number) => void;
+  updateShareCount: (postId: string, count: number) => void;
+  /** Sugar accessors. */
+  isPostLiked: (postId: string) => boolean;
+  isPostReposted: (postId: string) => boolean;
+  isPostSaved: (postId: string) => boolean;
+}
+
+const UniversalPostActionsContext = createContext<UniversalPostActionsContextType | undefined>(undefined);
+
+const ZERO_COUNTS: CountState = {
+  likesCount: 0,
+  repostsCount: 0,
+  sharesCount: 0,
+  repliesCount: 0,
+};
+const ZERO_VIEWER: ViewerState = { isLiked: false, isReposted: false, isSaved: false };
+
+export function UniversalPostActionsProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [counts, setCounts] = useState<Record<string, CountState>>({});
+  const [viewer, setViewer] = useState<Record<string, ViewerState>>({});
+
+  // Track which postIds have ever been hydrated, so we don't keep overwriting
+  // optimistic state every time a feed re-renders.
+  const hydratedRef = useRef<Set<string>>(new Set());
+
+  // Reset viewer state on auth change (different user → different perspective).
+  useEffect(() => {
+    setViewer({});
+    hydratedRef.current = new Set();
+  }, [user?.id]);
+
+  const hydratePost = useCallback((post: Post) => {
+    if (!post?.id) return;
+    if (hydratedRef.current.has(post.id)) return;
+    hydratedRef.current.add(post.id);
+    setCounts((prev) => ({
+      ...prev,
+      [post.id]: {
+        likesCount: post.likes ?? 0,
+        repostsCount: post.reposts ?? 0,
+        sharesCount: post.shares ?? 0,
+        repliesCount: post.comments ?? 0,
+      },
+    }));
+    setViewer((prev) => ({
+      ...prev,
+      [post.id]: {
+        isLiked: !!post.isLiked,
+        isReposted: !!post.isReposted,
+        isSaved: !!post.isSaved,
+      },
+    }));
+  }, []);
+
+  const getPostInteraction = useCallback(
+    (postId: string): UniversalPostInteraction => {
+      const c = counts[postId] ?? ZERO_COUNTS;
+      const v = viewer[postId] ?? ZERO_VIEWER;
+      return {
+        postId,
+        isLiked: v.isLiked,
+        isReposted: v.isReposted,
+        isSaved: v.isSaved,
+        likesCount: c.likesCount,
+        repostsCount: c.repostsCount,
+        sharesCount: c.sharesCount,
+        repliesCount: c.repliesCount,
+      };
+    },
+    [counts, viewer],
+  );
+
+  const requireUser = useCallback((): boolean => {
+    if (!user) {
+      toast({
+        title: 'Sign in required',
+        description: 'You need to be signed in to interact with posts.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+    return true;
+  }, [user, toast]);
+
+  // Toggle helpers ────────────────────────────────────────────────────────────
+
+  const toggleLike = useCallback(
+    async (postId: string, currentCount: number, postData?: Post | null): Promise<void> => {
+      if (!requireUser()) return;
+      // Seed maps if this is the first time we've seen this post.
+      if (postData) hydratePost(postData);
+      else if (!hydratedRef.current.has(postId)) {
+        hydratedRef.current.add(postId);
+        setCounts((p) => ({ ...p, [postId]: { ...ZERO_COUNTS, ...p[postId], likesCount: currentCount } }));
+        setViewer((p) => ({ ...p, [postId]: { ...ZERO_VIEWER, ...p[postId] } }));
+      }
+
+      const before = viewer[postId] ?? ZERO_VIEWER;
+      const wasLiked = before.isLiked;
+      const optimisticDelta = wasLiked ? -1 : 1;
+
+      // Optimistic mutation
+      setViewer((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_VIEWER), isLiked: !wasLiked } }));
+      setCounts((p) => {
+        const cur = p[postId] ?? { ...ZERO_COUNTS, likesCount: currentCount };
+        return { ...p, [postId]: { ...cur, likesCount: Math.max(0, cur.likesCount + optimisticDelta) } };
+      });
+
+      try {
+        if (wasLiked) await unlikePost(postId);
+        else await likePost(postId);
+      } catch (err) {
+        // Revert
+        setViewer((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_VIEWER), isLiked: wasLiked } }));
+        setCounts((p) => {
+          const cur = p[postId] ?? ZERO_COUNTS;
+          return { ...p, [postId]: { ...cur, likesCount: Math.max(0, cur.likesCount - optimisticDelta) } };
+        });
+        toast({
+          title: wasLiked ? 'Could not unlike' : 'Could not like',
+          description: apiErrorMessage(err),
+          variant: 'destructive',
+        });
+      }
+    },
+    [hydratePost, requireUser, toast, viewer],
+  );
+
+  const toggleRepost = useCallback(
+    async (postId: string, currentCount: number, postData?: Post | null): Promise<void> => {
+      if (!requireUser()) return;
+      if (postData) hydratePost(postData);
+      else if (!hydratedRef.current.has(postId)) {
+        hydratedRef.current.add(postId);
+        setCounts((p) => ({ ...p, [postId]: { ...ZERO_COUNTS, ...p[postId], repostsCount: currentCount } }));
+        setViewer((p) => ({ ...p, [postId]: { ...ZERO_VIEWER, ...p[postId] } }));
+      }
+
+      const before = viewer[postId] ?? ZERO_VIEWER;
+      const wasReposted = before.isReposted;
+      const optimisticDelta = wasReposted ? -1 : 1;
+
+      setViewer((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_VIEWER), isReposted: !wasReposted } }));
+      setCounts((p) => {
+        const cur = p[postId] ?? { ...ZERO_COUNTS, repostsCount: currentCount };
+        return { ...p, [postId]: { ...cur, repostsCount: Math.max(0, cur.repostsCount + optimisticDelta) } };
+      });
+
+      try {
+        if (wasReposted) await unrepostPost(postId);
+        else await repostPost(postId);
+      } catch (err) {
+        setViewer((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_VIEWER), isReposted: wasReposted } }));
+        setCounts((p) => {
+          const cur = p[postId] ?? ZERO_COUNTS;
+          return { ...p, [postId]: { ...cur, repostsCount: Math.max(0, cur.repostsCount - optimisticDelta) } };
+        });
+        toast({
+          title: wasReposted ? 'Could not undo repost' : 'Could not repost',
+          description: apiErrorMessage(err),
+          variant: 'destructive',
+        });
+      }
+    },
+    [hydratePost, requireUser, toast, viewer],
+  );
+
+  const toggleSave = useCallback(
+    async (postId: string, postData?: Post | null): Promise<void> => {
+      if (!requireUser()) return;
+      if (postData) hydratePost(postData);
+      else if (!hydratedRef.current.has(postId)) {
+        hydratedRef.current.add(postId);
+        setViewer((p) => ({ ...p, [postId]: { ...ZERO_VIEWER, ...p[postId] } }));
+      }
+
+      const before = viewer[postId] ?? ZERO_VIEWER;
+      const wasSaved = before.isSaved;
+
+      setViewer((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_VIEWER), isSaved: !wasSaved } }));
+
+      try {
+        if (wasSaved) await unsavePost(postId);
+        else await savePost(postId);
+      } catch (err) {
+        setViewer((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_VIEWER), isSaved: wasSaved } }));
+        const isAuthError = err instanceof ApiError && err.status === 401;
+        toast({
+          title: isAuthError ? 'Sign in required' : wasSaved ? 'Could not unsave' : 'Could not save',
+          description: apiErrorMessage(err),
+          variant: 'destructive',
+        });
+      }
+    },
+    [hydratePost, requireUser, toast, viewer],
+  );
+
+  const updateReplyCount = useCallback((postId: string, count: number) => {
+    setCounts((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_COUNTS), repliesCount: count } }));
+  }, []);
+
+  const updateShareCount = useCallback((postId: string, count: number) => {
+    setCounts((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_COUNTS), sharesCount: count } }));
+  }, []);
+
+  const isPostLiked = useCallback((postId: string) => (viewer[postId] ?? ZERO_VIEWER).isLiked, [viewer]);
+  const isPostReposted = useCallback((postId: string) => (viewer[postId] ?? ZERO_VIEWER).isReposted, [viewer]);
+  const isPostSaved = useCallback((postId: string) => (viewer[postId] ?? ZERO_VIEWER).isSaved, [viewer]);
+
+  const value: UniversalPostActionsContextType = {
+    getPostInteraction,
+    hydratePost,
+    toggleLike,
+    toggleRepost,
+    toggleSave,
+    updateReplyCount,
+    updateShareCount,
+    isPostLiked,
+    isPostReposted,
+    isPostSaved,
+  };
+
+  return (
+    <UniversalPostActionsContext.Provider value={value}>
+      {children}
+    </UniversalPostActionsContext.Provider>
+  );
+}
+
+export function useUniversalPostActions() {
+  const context = useContext(UniversalPostActionsContext);
+  if (context === undefined) {
+    throw new Error('useUniversalPostActions must be used within a UniversalPostActionsProvider');
+  }
+  return context;
+}

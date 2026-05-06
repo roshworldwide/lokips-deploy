@@ -1,0 +1,531 @@
+/**
+ * Verified Badge System & Portfolio Components
+ * - VerifiedBadge: reusable blue checkmark SVG
+ * - VerifySuccessAnimation: in-app overlay for verification success
+ * - PortfolioPage: public portfolio display component
+ * - ShareProfileMenu: bottom sheet for sharing profile & portfolio
+ * - isUserVerified: cached verification check utility
+ */
+import React, { useState, useEffect } from 'react';
+
+// ─── Verified Users Cache ──────────────────────────────────────────────────────
+let verifiedUsersCache: Set<string> | null = null;
+
+export function loadVerifiedCache() {
+  try {
+    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
+    verifiedUsersCache = new Set(allUsers.filter((u: any) => u.isVerified).map((u: any) => u.id));
+  } catch {
+    verifiedUsersCache = new Set();
+  }
+}
+
+export function isUserVerified(userId: string): boolean {
+  if (!userId) return false;
+  if (!verifiedUsersCache) loadVerifiedCache();
+  return verifiedUsersCache!.has(userId);
+}
+
+export function invalidateVerifiedCache() {
+  verifiedUsersCache = null;
+}
+
+// ─── SubscriptionBadge (Crown Icons) ───────────────────────────────────────────
+// Portfolio tier → gold outline crown
+// Bureaucrat tier → red outline crown
+export function SubscriptionBadge({ tier, size = 14 }: { tier: 'portfolio' | 'bureaucrat'; size?: number }) {
+  if (tier === 'portfolio') {
+    // Gold outline crown for Portfolio
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 20 20"
+        fill="none"
+        style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
+      >
+        <path
+          d="M3 14h14l1.5-7L14 10l-4-5-4 5L2.5 7 3 14z"
+          stroke="#F5A623"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+          fill="none"
+        />
+        <line x1="3" y1="16" x2="17" y2="16" stroke="#F5A623" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  // Red outline crown for Bureaucrat
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
+    >
+      <path
+        d="M3 14h14l1.5-7L14 10l-4-5-4 5L2.5 7 3 14z"
+        stroke="#E53935"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <line x1="3" y1="16" x2="17" y2="16" stroke="#E53935" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// Helper to get user subscription tier from localStorage
+export function getUserSubscriptionTier(userId: string): 'portfolio' | 'bureaucrat' | null {
+  try {
+    const allUsers: any[] = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
+    const user = allUsers.find(u => u.id === userId);
+    if (!user) return null;
+    const tier = user.subscriptionTier || user.tier;
+    if (tier === 'portfolio') return 'portfolio';
+    if (tier === 'bureaucrat' || tier === 'bureaucrate') return 'bureaucrat';
+    return null;
+  } catch { return null; }
+}
+
+// ─── VerifiedBadge ─────────────────────────────────────────────────────────────
+// Blue (#1D9BF0) for individual / club users, yellow (#F5A623) for company users.
+export type VerifiedUserType = 'individual' | 'company' | 'club' | 'user';
+
+export function VerifiedBadge({
+  size = 16,
+  userType,
+}: { size?: number; userType?: VerifiedUserType }) {
+  const fill = userType === 'company' ? '#F5A623' : '#1D9BF0';
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
+    >
+      <circle cx="12" cy="12" r="10" fill={fill} />
+      <path
+        d="M9 12.5L11 14.5L15.5 10"
+        stroke="#FFFFFF"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// ─── VerifySuccessAnimation ────────────────────────────────────────────────────
+export function VerifySuccessAnimation({ onDone }: { onDone?: () => void }) {
+  const [phase, setPhase] = useState<'animating' | 'message'>('animating');
+
+  useEffect(() => {
+    const t1 = setTimeout(() => setPhase('message'), 1200);
+    const t2 = setTimeout(() => { onDone?.(); }, 3000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [onDone]);
+
+  return (
+    <div style={{
+      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+      background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      zIndex: 10000, animation: 'vbFadeIn 0.3s ease',
+    }}>
+      <div style={{
+        background: '#FFFFFF', borderRadius: 20, padding: '40px 48px',
+        textAlign: 'center', maxWidth: 320, width: '85%',
+        animation: 'vbScaleIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)',
+      }}>
+        {phase === 'animating' ? (
+          <div style={{ marginBottom: 16 }}>
+            <svg width="80" height="80" viewBox="0 0 80 80" style={{ animation: 'vbBadgePop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both' }}>
+              <circle cx="40" cy="40" r="36" fill="#1D9BF0" />
+              <path d="M28 40L36 48L54 30" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"
+                fill="none" style={{
+                  strokeDasharray: 40,
+                  strokeDashoffset: 40,
+                  animation: 'vbCheckDraw 0.5s ease 0.5s forwards',
+                }}
+              />
+            </svg>
+          </div>
+        ) : (
+          <>
+            <svg width="60" height="60" viewBox="0 0 80 80" style={{ marginBottom: 16 }}>
+              <circle cx="40" cy="40" r="36" fill="#1D9BF0" />
+              <path d="M28 40L36 48L54 30" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            </svg>
+            <p style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: '0 0 8px' }}>Profile Verified</p>
+            <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>
+              Your blue checkmark is now visible across the platform.
+            </p>
+          </>
+        )}
+      </div>
+
+      <style>{`
+        @keyframes vbFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes vbScaleIn { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        @keyframes vbBadgePop { from { transform: scale(0); } to { transform: scale(1); } }
+        @keyframes vbCheckDraw { to { stroke-dashoffset: 0; } }
+      `}</style>
+    </div>
+  );
+}
+
+// ─── PortfolioPage ─────────────────────────────────────────────────────────────
+export function PortfolioPage({ username }: { username: string }) {
+  const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
+  const user = allUsers.find((u: any) => u.username === username);
+
+  if (!user) {
+    return (
+      <div style={{ textAlign: 'center', padding: 60 }}>
+        <p style={{ fontSize: 20, fontWeight: 700, marginBottom: 8, color: '#0F1419' }}>User not found</p>
+        <p style={{ color: '#536471' }}>This portfolio doesn't exist.</p>
+      </div>
+    );
+  }
+
+  const allToolsSrc = [
+    ...JSON.parse(localStorage.getItem('lokips_user_tools') || '[]'),
+    ...JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]'),
+    ...JSON.parse(localStorage.getItem('lokips_tools') || '[]'),
+  ];
+  const userTools = allToolsSrc
+    .filter((t: any) => (t.publisherId || t.userId || t.sellerId) === user.id)
+    .sort((a: any, b: any) => (b.impressions || 0) - (a.impressions || 0))
+    .slice(0, 6);
+
+  const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
+  const userPosts = allPosts
+    .filter((p: any) => (p.userId || p.authorId) === user.id)
+    .sort((a: any, b: any) => (b.createdAt || new Date(b.timestamp || 0).getTime() || 0) - (a.createdAt || new Date(a.timestamp || 0).getTime() || 0))
+    .slice(0, 3);
+
+  const totalImpressions =
+    allPosts.filter((p: any) => (p.userId || p.authorId) === user.id)
+      .reduce((sum: number, p: any) => sum + (p.impressions || 0), 0)
+    + userTools.reduce((sum: number, t: any) => sum + (t.impressions || 0), 0);
+
+  const skillsArray = user.skills
+    ? (Array.isArray(user.skills) ? user.skills : user.skills.split(',').map((s: string) => s.trim()).filter(Boolean))
+    : [];
+
+  return (
+    <div style={{ maxWidth: 600, margin: '0 auto', background: '#FFFFFF' }}>
+      {/* Header band */}
+      <div style={{ background: '#0F1419', padding: '32px 24px 24px', color: '#FFFFFF' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>
+          <div style={{
+            width: 72, height: 72, borderRadius: '50%', background: '#1D9BF0',
+            color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontSize: 28, fontWeight: 700, flexShrink: 0, overflow: 'hidden',
+            border: '3px solid #FFFFFF',
+          }}>
+            {user.avatar
+              ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              : (user.name || '?')[0].toUpperCase()
+            }
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+              <span style={{ fontSize: 18, fontWeight: 800, color: '#FFFFFF' }}>{user.name}</span>
+              {user.isVerified && <VerifiedBadge size={18} userType={user.type} />}
+            </div>
+            <span style={{ fontSize: 14, color: '#8899A6' }}>@{user.username}</span>
+          </div>
+        </div>
+
+        {user.bio && (
+          <p style={{ fontSize: 14, color: '#D9ECF5', margin: '0 0 10px', lineHeight: 1.5 }}>{user.bio}</p>
+        )}
+
+        {(user.currentRole || user.company) && (
+          <p style={{ fontSize: 13, color: '#8899A6', margin: '0 0 10px' }}>
+            💼 {user.currentRole}{user.currentRole && user.company ? ' at ' : ''}{user.company}
+          </p>
+        )}
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' as const }}>
+          {user.openToWork && (
+            <span style={{ padding: '3px 10px', borderRadius: 9999, background: '#065F46', color: '#6EE7B7', fontSize: 11, fontWeight: 600 }}>Open to Work</span>
+          )}
+          {user.isHiring && (
+            <span style={{ padding: '3px 10px', borderRadius: 9999, background: '#4C1D95', color: '#C4B5FD', fontSize: 11, fontWeight: 600 }}>Hiring</span>
+          )}
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', borderBottom: '1px solid #EFF3F4' }}>
+        {[
+          { value: user.followers || 0, label: 'Followers' },
+          { value: userTools.length, label: 'Projects' },
+          { value: totalImpressions.toLocaleString('en-IN'), label: 'Impressions' },
+        ].map((stat, i) => (
+          <div key={i} style={{
+            padding: '16px 12px', textAlign: 'center' as const,
+            borderRight: i < 2 ? '1px solid #EFF3F4' : 'none',
+          }}>
+            <p style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: '0 0 2px' }}>{stat.value}</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{stat.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Skills tags */}
+      {skillsArray.length > 0 && (
+        <div style={{ padding: '16px 20px', borderBottom: '1px solid #EFF3F4' }}>
+          <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Skills</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap' as const, gap: 6 }}>
+            {skillsArray.map((skill: string) => (
+              <span key={skill} style={{
+                padding: '4px 12px', borderRadius: 9999, background: '#EFF3F4',
+                color: '#0F1419', fontSize: 13, fontWeight: 500,
+              }}>{skill}</span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Published Projects */}
+      {userTools.length > 0 && (
+        <div style={{ padding: '20px 20px', borderBottom: '1px solid #EFF3F4' }}>
+          <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Projects</p>
+          {userTools.map((tool: any) => (
+            <div key={tool.id} style={{
+              padding: '12px 0', borderBottom: '1px solid #F7F9FA',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            }}>
+              <div>
+                <p style={{ fontSize: 14, fontWeight: 700, color: '#0F1419', margin: '0 0 2px' }}>{tool.name}</p>
+                <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>
+                  {tool.category || ''}{tool.impressions ? ` · ${tool.impressions.toLocaleString('en-IN')} impressions` : ''}
+                </p>
+              </div>
+              <span style={{ fontSize: 12, color: '#CFD9DE' }}>›</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Recent Posts */}
+      {userPosts.length > 0 && (
+        <div style={{ padding: '20px 20px', borderBottom: '1px solid #EFF3F4' }}>
+          <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Recent Posts</p>
+          {userPosts.map((post: any) => (
+            <div key={post.id} style={{ padding: '10px 0', borderBottom: '1px solid #F7F9FA' }}>
+              <p style={{
+                fontSize: 14, color: '#0F1419', margin: '0 0 4px', lineHeight: 1.5,
+                display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden',
+              }}>
+                {post.text || post.content}
+              </p>
+              <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#536471' }}>
+                <span>♥ {post.likes?.length || post.likes || 0}</span>
+                <span>💬 {post.comments?.length || post.comments || 0}</span>
+                <span>👁️ {post.impressions || 0}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Links */}
+      {(user.linkedIn || user.github || user.portfolio || user.website) && (
+        <div style={{ padding: '20px 20px', borderBottom: '1px solid #EFF3F4' }}>
+          <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Links</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap' as const, gap: 8 }}>
+            {user.linkedIn && (
+              <a href={user.linkedIn} target="_blank" rel="noopener noreferrer" style={{
+                padding: '6px 14px', borderRadius: 9999, background: '#EFF3F4',
+                color: '#0F1419', fontSize: 13, fontWeight: 500, textDecoration: 'none',
+              }}>💼 LinkedIn</a>
+            )}
+            {user.github && (
+              <a href={user.github} target="_blank" rel="noopener noreferrer" style={{
+                padding: '6px 14px', borderRadius: 9999, background: '#EFF3F4',
+                color: '#0F1419', fontSize: 13, fontWeight: 500, textDecoration: 'none',
+              }}>💻 GitHub</a>
+            )}
+            {(user.portfolio || user.website) && (
+              <a href={user.portfolio || user.website} target="_blank" rel="noopener noreferrer" style={{
+                padding: '6px 14px', borderRadius: 9999, background: '#EFF3F4',
+                color: '#0F1419', fontSize: 13, fontWeight: 500, textDecoration: 'none',
+              }}>🌐 Website</a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* CTA */}
+      <div style={{ padding: '24px 20px', textAlign: 'center' as const }}>
+        <a href="https://lokips.com" style={{
+          display: 'inline-block', padding: '14px 32px', borderRadius: 9999,
+          background: '#0F1419', color: '#FFFFFF', fontSize: 15, fontWeight: 700,
+          textDecoration: 'none',
+        }}>View Full Profile on Lokips</a>
+        <p style={{ fontSize: 12, color: '#536471', margin: '8px 0 0' }}>lokips.com</p>
+      </div>
+    </div>
+  );
+}
+
+// ─── ShareProfileMenu ──────────────────────────────────────────────────────────
+export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => void }) {
+  const [copied, setCopied] = useState('');
+  const [showPortfolioPreview, setShowPortfolioPreview] = useState(false);
+
+  const profileUrl = `https://lokips.com/@${user.username}`;
+  const portfolioUrl = `https://lokips.com/u/${user.username}`;
+
+  function copyToClipboard(url: string, type: string) {
+    navigator.clipboard.writeText(url).then(() => {
+      setCopied(type);
+      setTimeout(() => setCopied(''), 2000);
+    }).catch(() => {
+      const textarea = document.createElement('textarea');
+      textarea.value = url;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopied(type);
+      setTimeout(() => setCopied(''), 2000);
+    });
+  }
+
+  if (showPortfolioPreview) {
+    return (
+      <div style={{
+        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+        background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        zIndex: 1001, padding: 20,
+      }} onClick={() => setShowPortfolioPreview(false)}>
+        <div style={{
+          background: '#FFFFFF', borderRadius: 16, width: '100%', maxWidth: 500,
+          maxHeight: '85vh', overflow: 'auto',
+        }} onClick={(e) => e.stopPropagation()}>
+          {/* Header */}
+          <div style={{
+            padding: '12px 16px', borderBottom: '1px solid #EFF3F4',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+            position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 10,
+          }}>
+            <span style={{ fontSize: 16, fontWeight: 700, color: '#0F1419' }}>Portfolio Preview</span>
+            <button onClick={() => setShowPortfolioPreview(false)} style={{
+              background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471',
+            }}>✕</button>
+          </div>
+
+          <PortfolioPage username={user.username} />
+
+          {/* Copy link bar */}
+          <div style={{
+            padding: '12px 16px', borderTop: '1px solid #EFF3F4',
+            display: 'flex', alignItems: 'center', gap: 8,
+            position: 'sticky', bottom: 0, background: '#FFFFFF',
+          }}>
+            <input value={portfolioUrl} readOnly style={{
+              flex: 1, padding: '10px 14px', borderRadius: 10, border: '1px solid #CFD9DE',
+              fontSize: 13, color: '#536471', background: '#F7F9FA',
+            }} />
+            <button onClick={() => copyToClipboard(portfolioUrl, 'portfolio')} style={{
+              padding: '10px 20px', borderRadius: 9999, fontSize: 13, fontWeight: 700,
+              background: '#1D9BF0', color: '#FFFFFF', border: 'none', cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}>{copied === 'portfolio' ? 'Copied!' : 'Copy Link'}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{
+      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+      background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+      zIndex: 1000,
+    }} onClick={onClose}>
+      <div style={{
+        background: '#FFFFFF', borderRadius: '16px 16px 0 0', width: '100%', maxWidth: 500,
+        padding: '8px 0 20px',
+      }} onClick={(e) => e.stopPropagation()}>
+
+        {/* Handle bar */}
+        <div style={{ width: 40, height: 4, borderRadius: 2, background: '#CFD9DE', margin: '8px auto 16px' }} />
+
+        <p style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', padding: '0 20px', margin: '0 0 4px' }}>Share Profile</p>
+
+        {/* Option 1: Copy Profile Link */}
+        <div
+          onClick={() => copyToClipboard(profileUrl, 'profile')}
+          style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
+          onMouseEnter={(e) => (e.currentTarget.style.background = '#F7F9FA')}
+          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+        >
+          <span style={{ fontSize: 20 }}>🔗</span>
+          <div style={{ flex: 1 }}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: '#0F1419', margin: '0 0 2px' }}>Copy Profile Link</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{profileUrl}</p>
+          </div>
+          {copied === 'profile' && <span style={{ fontSize: 13, color: '#2E7D32', fontWeight: 600 }}>Copied!</span>}
+        </div>
+
+        {/* Option 2: Share Portfolio Page */}
+        <div
+          onClick={() => setShowPortfolioPreview(true)}
+          style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
+          onMouseEnter={(e) => (e.currentTarget.style.background = '#F7F9FA')}
+          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+        >
+          <span style={{ fontSize: 20 }}>📋</span>
+          <div style={{ flex: 1 }}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: '#0F1419', margin: '0 0 2px' }}>Share Portfolio</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>Your projects, skills, and stats — one shareable page</p>
+          </div>
+          <span style={{ color: '#CFD9DE' }}>›</span>
+        </div>
+
+        {/* Option 3: Copy Portfolio Link directly */}
+        <div
+          onClick={() => copyToClipboard(portfolioUrl, 'portfolioLink')}
+          style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
+          onMouseEnter={(e) => (e.currentTarget.style.background = '#F7F9FA')}
+          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+        >
+          <span style={{ fontSize: 20 }}>📎</span>
+          <div style={{ flex: 1 }}>
+            <p style={{ fontSize: 14, fontWeight: 600, color: '#0F1419', margin: '0 0 2px' }}>Copy Portfolio Link</p>
+            <p style={{ fontSize: 12, color: '#536471', margin: 0 }}>{portfolioUrl}</p>
+          </div>
+          {copied === 'portfolioLink' && <span style={{ fontSize: 13, color: '#2E7D32', fontWeight: 600 }}>Copied!</span>}
+        </div>
+
+        {/* Social share platforms */}
+        <div style={{ padding: '8px 20px 0', display: 'flex', gap: 12, justifyContent: 'center', borderTop: '1px solid #EFF3F4', marginTop: 8, paddingTop: 16 }}>
+          {[
+            { name: 'WhatsApp', icon: '💬', url: `https://wa.me/?text=Check out my portfolio on Lokips: ${portfolioUrl}` },
+            { name: 'Twitter', icon: '🐦', url: `https://twitter.com/intent/tweet?text=Check out my portfolio on Lokips&url=${portfolioUrl}` },
+            { name: 'LinkedIn', icon: '💼', url: `https://www.linkedin.com/sharing/share-offsite/?url=${portfolioUrl}` },
+          ].map(platform => (
+            <a key={platform.name} href={platform.url} target="_blank" rel="noopener noreferrer" style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+              textDecoration: 'none', padding: '8px 16px', borderRadius: 12,
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = '#F7F9FA')}
+            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+            >
+              <span style={{ fontSize: 24 }}>{platform.icon}</span>
+              <span style={{ fontSize: 11, color: '#536471' }}>{platform.name}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
