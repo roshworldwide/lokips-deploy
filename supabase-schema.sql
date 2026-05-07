@@ -753,11 +753,15 @@ ALTER TABLE public.payouts                    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.banking_details            ENABLE ROW LEVEL SECURITY;
 
 -- ─── USERS ──────────────────────────────────────────────────────────────────
--- Public read; users can only update/delete their own row.
+-- Public read; users can only update/delete their own row. INSERT primarily
+-- happens via the on_auth_user_created trigger (SECURITY DEFINER), but the
+-- users_insert_own policy is a fallback: if the trigger silently fails
+-- (RAISE WARNING), the frontend's signup() handler can insert the row directly.
+-- The WITH CHECK ensures users can only ever insert with their own auth_id.
 CREATE POLICY users_select_all ON public.users FOR SELECT USING (true);
+CREATE POLICY users_insert_own ON public.users FOR INSERT WITH CHECK (auth_id = auth.uid());
 CREATE POLICY users_update_own ON public.users FOR UPDATE USING (auth_id = auth.uid()) WITH CHECK (auth_id = auth.uid());
 CREATE POLICY users_delete_own ON public.users FOR DELETE USING (auth_id = auth.uid());
--- INSERT happens via the on_auth_user_created trigger (SECURITY DEFINER); no policy needed here.
 
 -- ─── USER_INTERESTS ─────────────────────────────────────────────────────────
 CREATE POLICY user_interests_select_all ON public.user_interests FOR SELECT USING (true);
