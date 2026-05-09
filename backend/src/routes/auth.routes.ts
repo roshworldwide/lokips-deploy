@@ -112,7 +112,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const db = getDb();
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow | undefined;
-    if (!row) throw NotFound('user not found');
+    if (!row) throw Unauthorized('account no longer exists');
     return { user: publicUser(row, loadUserExtras(userId)) };
   });
 

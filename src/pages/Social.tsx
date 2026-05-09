@@ -93,53 +93,12 @@ export default function Social() {
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   
-  // Get personalized feed for current user - use useMemo to ensure updates
-  const posts = useMemo(() => {
-    // ✅ FIX: Get actual user ID from localStorage, never use 'current_user' string
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    const actualUserId = user?.id || currentUser?.id;
-    
-    // If no user ID available, return empty array (user not logged in)
-    if (!actualUserId) {
-      console.log('⚠️ No user ID available, returning empty posts');
-      return [];
-    }
-    
-    // Use advanced personalized feed if user has profile, otherwise fallback to basic feed
-    const userPosts = userProfile ? 
-      getPersonalizedFeed(actualUserId) : 
-      getPostsForUser(actualUserId);
-    
-    console.log('📱 Getting posts for user:', actualUserId, 'count:', userPosts.length, 'using:', userProfile ? 'personalized' : 'basic', 'allPosts:', allPosts.length);
-    return userPosts;
-  }, [allPosts, user?.id, getPostsForUser, getPersonalizedFeed, userProfile, forceRender]);
-  
-  // ✅ FIX: Force reload posts from localStorage if posts are empty on mount (new user issue)
-  useEffect(() => {
-    if (posts.length === 0 && allPosts.length === 0) {
-      console.log('📱 Posts still empty — forcing re-render');
-      // Trigger the lokips-posts-loaded event to reload from localStorage
-      window.dispatchEvent(new CustomEvent('lokips-posts-loaded'));
-      // Also force a re-render after a short delay
-      setTimeout(() => setForceRender(prev => prev + 1), 100);
-      // Try again after 500ms if still empty
-      setTimeout(() => {
-        if (posts.length === 0) {
-          console.log('📱 Still empty after 100ms, trying again...');
-          window.dispatchEvent(new CustomEvent('lokips-posts-loaded'));
-          setForceRender(prev => prev + 1);
-        }
-      }, 500);
-    }
-  }, [posts.length, allPosts.length]);
-  
-  // ✅ Additional check: If allPosts updates but posts is still empty, force re-render
-  useEffect(() => {
-    if (allPosts.length > 0 && posts.length === 0) {
-      console.log('📱 allPosts has data but posts is empty, forcing re-render');
-      setForceRender(prev => prev + 1);
-    }
-  }, [allPosts.length, posts.length]);
+  // Posts come straight from PostDistributionContext (which fetches from the API).
+  // Filter to thread heads outside any club; the context already handles auth/loading state.
+  const posts = useMemo(
+    () => allPosts.filter((p) => p.isThreadHead !== false && !p.clubId),
+    [allPosts],
+  );
 
   // ✅ Infinite scroll: when the sentinel enters the viewport, fetch the next page.
   useEffect(() => {
@@ -159,18 +118,6 @@ export default function Social() {
     observer.observe(node);
     return () => observer.disconnect();
   }, [feedHasMore, feedIsLoadingMore, feedIsLoading, loadMoreFeed]);
-  
-  // ✅ Listen for direct localStorage changes from PostCard
-  useEffect(() => {
-    function handleChange() {
-      console.log('📥 Posts changed - forcing re-render');
-      // Force re-render to pick up updated posts from localStorage
-      setForceRender(prev => prev + 1);
-    }
-    
-    window.addEventListener('lokips-posts-changed', handleChange);
-    return () => window.removeEventListener('lokips-posts-changed', handleChange);
-  }, []);
   
   // ✅ Handle URL query parameter for direct post view (from Videos page)
   useEffect(() => {
@@ -326,44 +273,6 @@ export default function Social() {
     return () => window.removeEventListener('lokips-user-ready', handleUserReady);
   }, []);
   
-  // Load demo posts immediately on mount if lokips_all_posts is empty
-  useEffect(() => {
-    const existingPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-    
-    if (existingPosts.length === 0) {
-      console.log('📱 No posts in localStorage — loading demo posts immediately');
-      
-      const DEMO_POSTS: any[] = [
-        { id: 'demo1', content: 'Welcome to Lokips! 🚀 The future of AI collaboration starts here. Share your projects, discover tools, and connect with innovators. #AI #tech', authorName: 'Lokips', authorHandle: 'lokips', authorId: 'system', userId: 'system', authorAvatar: null as string | null, likes: 234, reposts: 89, comments: 45, shares: 12, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 3600000).toISOString(), media: null as string | null, hashtags: ['#AI', '#tech'], isLiked: false, isReposted: false },
-        { id: 'demo2', content: 'Just deployed a new computer vision model that can detect objects in real-time! Accuracy jumped from 85% to 97%. Open-sourcing it next week. #AI #ComputerVision #OpenSource', authorName: 'Sarah Chen', authorHandle: 'sarah_ai', authorId: 'mock-sarah', userId: 'mock-sarah', authorAvatar: null as string | null, likes: 567, reposts: 134, comments: 89, shares: 45, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 7200000).toISOString(), media: null as string | null, hashtags: ['#AI', '#ComputerVision', '#OpenSource'], isLiked: false, isReposted: false },
-        { id: 'demo3', content: 'Hot take: The best AI tools are the ones that make themselves invisible. Users shouldn\'t need to know there\'s AI behind the scenes. #UX #AI #ProductDesign', authorName: 'Alex Rivera', authorHandle: 'alex_dev', authorId: 'mock-alex', userId: 'mock-alex', authorAvatar: null as string | null, likes: 892, reposts: 201, comments: 156, shares: 78, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 14400000).toISOString(), media: null as string | null, hashtags: ['#UX', '#AI', '#ProductDesign'], isLiked: false, isReposted: false },
-        { id: 'demo4', content: 'Built a text-to-speech engine that sounds more natural than any commercial solution. The secret? Training on audiobooks instead of news clips. 🎙️ #TTS #NLP', authorName: 'Mike Johnson', authorHandle: 'mike_j', authorId: 'mock-mike', userId: 'mock-mike', authorAvatar: null as string | null, likes: 445, reposts: 98, comments: 67, shares: 34, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 28800000).toISOString(), media: null as string | null, hashtags: ['#TTS', '#NLP'], isLiked: false, isReposted: false },
-        { id: 'demo5', content: 'Blockchain + AI = The most overhyped combo of 2026? Or genuinely transformative? I\'ve been building at this intersection for 2 years. Here\'s what I\'ve learned 🧵', authorName: 'Emma Wilson', authorHandle: 'emma_w', authorId: 'mock-emma', userId: 'mock-emma', authorAvatar: null as string | null, likes: 1203, reposts: 345, comments: 234, shares: 123, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 43200000).toISOString(), media: null as string | null, hashtags: ['#Blockchain', '#AI'], isLiked: false, isReposted: false },
-        { id: 'demo6', content: 'Launched our startup\'s MVP today! 6 months of building, 3 pivots, and 847 cups of coffee later. If you\'re working on developer tools, let\'s connect! 💪 #Startup #DevTools', authorName: 'David Park', authorHandle: 'david_p', authorId: 'mock-david', userId: 'mock-david', authorAvatar: null as string | null, likes: 678, reposts: 156, comments: 112, shares: 56, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 57600000).toISOString(), media: null as string | null, hashtags: ['#Startup', '#DevTools'], isLiked: false, isReposted: false },
-        { id: 'demo7', content: 'Reminder: Your side project doesn\'t need to be a billion-dollar idea. Build things that solve YOUR problems first. The market will find you. #Indie #BuildInPublic', authorName: 'Lisa Wang', authorHandle: 'lisa_wang', authorId: 'mock-lisa', userId: 'mock-lisa', authorAvatar: null as string | null, likes: 1567, reposts: 432, comments: 198, shares: 89, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 72000000).toISOString(), media: null as string | null, hashtags: ['#Indie', '#BuildInPublic'], isLiked: false, isReposted: false },
-        { id: 'demo8', content: 'The gap between "I have an idea" and "I shipped it" is smaller than ever. No-code tools, AI assistants, and open-source libraries make it possible to build anything in weeks. 🔥', authorName: 'Tom Baker', authorHandle: 'tom_b', authorId: 'mock-tom', userId: 'mock-tom', authorAvatar: null as string | null, likes: 934, reposts: 267, comments: 145, shares: 67, likedBy: [] as string[], repostedBy: [] as string[], timestamp: new Date(Date.now() - 86400000).toISOString(), media: null as string | null, hashtags: ['#NoCode', '#AI'], isLiked: false, isReposted: false },
-      ];
-      
-      localStorage.setItem('lokips_all_posts', JSON.stringify(DEMO_POSTS));
-      console.log('✅ Loaded', DEMO_POSTS.length, 'demo posts to localStorage');
-      
-      // Dispatch custom event to notify PostDistributionContext (storage event doesn't work in same tab)
-      window.dispatchEvent(new CustomEvent('lokips-posts-loaded', { detail: { posts: DEMO_POSTS } }));
-      setForceRender(prev => prev + 1);
-    }
-  }, []); // Run once on mount
-  
-  // Safety net: If posts are still empty after mount, force reload
-  useEffect(() => {
-    if (posts.length === 0) {
-      const timer = setTimeout(() => {
-        console.log('📱 Posts still empty — forcing re-render');
-        setForceRender(prev => prev + 1);
-        window.dispatchEvent(new CustomEvent('lokips-posts-loaded'));
-      }, 100);
-      return () => clearTimeout(timer);
-    }
-  }, [posts.length]);
   
   
   
@@ -398,9 +307,7 @@ export default function Social() {
     console.log('✅ Deduplicated:', posts.length, '→', uniquePosts.length, 'posts');
     
     const sorted = [...uniquePosts].sort((a, b) => {
-      // ✅ FIX: Get actual user ID from localStorage
-      const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-      const currentUserId = user?.id || currentUser?.id || '';
+      const currentUserId = user?.id || '';
       
       // Prioritize user's own new posts at the very top
       const aIsUserNew = a.userId === currentUserId && (a as any).isNew;
@@ -443,19 +350,19 @@ export default function Social() {
     await refreshSocialFeed();
   };
 
-  const triggerFeedRefresh = useCallback((scrollToTop = false) => {
+  const triggerFeedRefresh = useCallback(async (scrollToTop = false) => {
     setIsFeedRefreshing(true);
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('lokips-posts-loaded'));
-      setForceRender(prev => prev + 1);
+    try {
+      await refreshFeedFromApi();
+    } finally {
       setIsFeedRefreshing(false);
       if (scrollToTop) {
         const container = document.getElementById('main-scroll-container');
         if (container) container.scrollTop = 0;
         else window.scrollTo({ top: 0, behavior: 'smooth' });
       }
-    }, 800);
-  }, []);
+    }
+  }, [refreshFeedFromApi]);
 
   // Auto-refresh on mount (app open)
   useEffect(() => {

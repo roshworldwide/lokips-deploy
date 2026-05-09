@@ -51,6 +51,14 @@ import { useAuth } from '@/hooks/useAuth';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
 import { useReplies } from '@/contexts/ReplyContext';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
+import {
+  likePost as apiLikePost,
+  unlikePost as apiUnlikePost,
+  savePost as apiSavePost,
+  unsavePost as apiUnsavePost,
+  repostPost as apiRepostPost,
+  unrepostPost as apiUnrepostPost,
+} from '@/lib/api/posts';
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -875,11 +883,10 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   };
 
   const initialEngagement = readEngagementFromStorage();
-  const currentUserData = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const isLiked = initialEngagement.isLiked;
   const isReposted = initialEngagement.isReposted;
-  const savedPosts = JSON.parse(localStorage.getItem('lokips_saved_posts') || '[]');
-  const isSaved = savedPosts.some((s: any) => s.id === post.id);
+  const [savedState, setSavedState] = useState<boolean>(!!post.isSaved);
+  const isSaved = savedState;
 
   // Keep local state for counts (these would come from backend in real app)
   const [likesCount, setLikesCount] = useState(initialEngagement.likesCount);
@@ -910,92 +917,50 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   }, [post.id, post.likes, post.reposts]);
 
 
-  // ✅ DIRECT localStorage logic - BYPASS context completely
-  const handleLike = (e?: React.MouseEvent) => {
+  // Optimistic API-backed engagement handlers. Each toggles local state immediately
+  // and rolls back on failure.
+  const handleLike = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    if (!currentUser) return;
-    
-    const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-    const idx = allPosts.findIndex((p: any) => p.id === post.id);
-    if (idx === -1) {
-      console.error('Post not found in localStorage:', post.id);
-      return;
+    const next = !likedState;
+    setLikedState(next);
+    setLikesCount((c) => Math.max(0, next ? c + 1 : c - 1));
+    try {
+      if (next) await apiLikePost(post.id);
+      else await apiUnlikePost(post.id);
+    } catch (err) {
+      setLikedState(!next);
+      setLikesCount((c) => Math.max(0, next ? c - 1 : c + 1));
+      console.error('like failed:', err);
     }
-    
-    const likedBy = Array.isArray(allPosts[idx].likedBy) ? [...allPosts[idx].likedBy] : [];
-    const wasLiked = likedBy.includes(currentUser.id);
-    
-    if (wasLiked) {
-      allPosts[idx].likes = Math.max(0, (allPosts[idx].likes || 0) - 1);
-      allPosts[idx].likedBy = likedBy.filter((id: string) => id !== currentUser.id);
-      setLikesCount(allPosts[idx].likes);
-      setLikedState(false);
-    } else {
-      allPosts[idx].likes = (allPosts[idx].likes || 0) + 1;
-      allPosts[idx].likedBy = [...likedBy, currentUser.id];
-      setLikesCount(allPosts[idx].likes);
-      setLikedState(true);
-    }
-
-    localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
-    window.dispatchEvent(new CustomEvent('lokips-posts-changed'));
-
   };
 
-  const handleRepost = (e?: React.MouseEvent) => {
+  const handleRepost = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    if (!currentUser) return;
-    
-    const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-    const idx = allPosts.findIndex((p: any) => p.id === post.id);
-    if (idx === -1) {
-      console.error('Post not found in localStorage:', post.id);
-      return;
+    const next = !repostedState;
+    setRepostedState(next);
+    setRepostsCount((c) => Math.max(0, next ? c + 1 : c - 1));
+    try {
+      if (next) await apiRepostPost(post.id);
+      else await apiUnrepostPost(post.id);
+    } catch (err) {
+      setRepostedState(!next);
+      setRepostsCount((c) => Math.max(0, next ? c - 1 : c + 1));
+      console.error('repost failed:', err);
     }
-    
-    const repostedBy = Array.isArray(allPosts[idx].repostedBy) ? [...allPosts[idx].repostedBy] : [];
-    const wasReposted = repostedBy.includes(currentUser.id);
-    
-    if (wasReposted) {
-      allPosts[idx].reposts = Math.max(0, (allPosts[idx].reposts || 0) - 1);
-      allPosts[idx].repostedBy = repostedBy.filter((id: string) => id !== currentUser.id);
-      setRepostsCount(allPosts[idx].reposts);
-      setRepostedState(false);
-    } else {
-      allPosts[idx].reposts = (allPosts[idx].reposts || 0) + 1;
-      allPosts[idx].repostedBy = [...repostedBy, currentUser.id];
-      setRepostsCount(allPosts[idx].reposts);
-      setRepostedState(true);
-    }
-
-    localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
-    window.dispatchEvent(new CustomEvent('lokips-posts-changed'));
   };
 
-  const handleSave = (e?: React.MouseEvent) => {
+  const handleSave = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-    if (!currentUser) return;
-    
-    const savedPosts = JSON.parse(localStorage.getItem('lokips_saved_posts') || '[]');
-    const isSaved = savedPosts.some((s: any) => s.id === post.id);
-    
-    if (isSaved) {
-      const updated = savedPosts.filter((s: any) => s.id !== post.id);
-      localStorage.setItem('lokips_saved_posts', JSON.stringify(updated));
-      console.log('🔖 Unsaved:', post.id);
-    } else {
-      savedPosts.unshift({ ...post, savedAt: Date.now() });
-      localStorage.setItem('lokips_saved_posts', JSON.stringify(savedPosts));
-      console.log('💾 Saved:', post.id);
+    const next = !savedState;
+    setSavedState(next);
+    try {
+      if (next) await apiSavePost(post.id);
+      else await apiUnsavePost(post.id);
+      window.dispatchEvent(new CustomEvent('lokips-post-saved-changed', { detail: { postId: post.id, saved: next } }));
+    } catch (err) {
+      setSavedState(!next);
+      console.error('save failed:', err);
     }
-    
-    window.dispatchEvent(new CustomEvent('lokips-posts-changed'));
   };
   
   

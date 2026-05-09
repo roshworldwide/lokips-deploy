@@ -387,9 +387,16 @@ export function InlinePostDetail({
         {/* Thread Posts (if this is a thread) or Original Post */}
         <div className="border-b">
           {threadPosts.map((threadPost, index) => {
-            const threadAuthor = demoUsers.find(u => u.id === threadPost.userId) ||
-                                 allUsers.find((u: any) => u.id === threadPost.userId) ||
-                                 (user?.id === threadPost.userId ? user : null);
+            const threadAuthor =
+              demoUsers.find(u => u.id === threadPost.userId) ||
+              allUsers.find((u: any) => u.id === threadPost.userId) ||
+              (user?.id === threadPost.userId ? user : null) ||
+              (threadPost.authorName ? {
+                id: threadPost.userId,
+                name: threadPost.authorName,
+                username: threadPost.authorHandle || 'user',
+                avatar: threadPost.authorAvatar || null,
+              } : null);
             const isLastInThread = index === threadPosts.length - 1;
             
             return (
