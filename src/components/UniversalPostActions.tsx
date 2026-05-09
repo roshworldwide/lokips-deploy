@@ -34,6 +34,7 @@ export function UniversalPostActions({
   const { user } = useAuth();
   const {
     getPostInteraction,
+    hydratePost,
     toggleLike,
     toggleRepost,
     toggleSave,
@@ -41,6 +42,12 @@ export function UniversalPostActions({
     isPostReposted,
     isPostSaved
   } = useUniversalPostActions();
+
+  // Prime the counts map with the post's API-supplied counts on mount so the
+  // first paint shows real numbers instead of zeros. The context dedupes by id.
+  useEffect(() => {
+    hydratePost(post);
+  }, [post, hydratePost]);
   const { getReplyCount, addReply } = useReplies();
 
   // Get current interaction state - use state to force re-renders

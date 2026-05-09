@@ -7,6 +7,9 @@ import { demoPosts, demoAITools, demoUsers } from '@/data/index';
 import { useAuth } from '@/hooks/useAuth';
 import { PostCard, AIToolCard } from '@/components/Cards';
 import { Button } from '@/components/ui/button';
+import { searchAll } from '@/lib/api/search';
+import { adaptApiPost } from '@/lib/api/posts';
+import type { Post } from '@/lib/index';
 
 interface SearchResult {
   id: string;
@@ -55,6 +58,28 @@ const SearchResultsPage: React.FC = () => {
     if (query.startsWith('#') || query.startsWith('%23')) {
       setActiveTab('posts');
     }
+  }, [query]);
+
+  // Fetch posts + hashtag matches from the backend whenever query changes.
+  const [apiPosts, setApiPosts] = useState<Post[]>([]);
+  const [apiPostsLoading, setApiPostsLoading] = useState(false);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setApiPosts([]); return; }
+    let cancelled = false;
+    setApiPostsLoading(true);
+    searchAll(q, 'all', 20)
+      .then((r) => {
+        if (cancelled) return;
+        const seen = new Set<string>();
+        const combined = [...(r.posts ?? []), ...(r.hashtagPosts ?? [])]
+          .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return true; })
+          .map(adaptApiPost);
+        setApiPosts(combined);
+      })
+      .catch(() => { if (!cancelled) setApiPosts([]); })
+      .finally(() => { if (!cancelled) setApiPostsLoading(false); });
+    return () => { cancelled = true; };
   }, [query]);
 
   // Mock data
@@ -268,41 +293,19 @@ const SearchResultsPage: React.FC = () => {
   );
 
   const renderPosts = () => {
-    // Load REAL posts from localStorage only — no mock/demo posts
-    const keyword = query.toLowerCase().replace('#', '');
-    const allRealPosts: any[] = (() => {
-      try {
-        return JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-      } catch {
-        return [];
-      }
-    })();
-
-    const filteredPosts = allRealPosts.filter((post: any) => {
-      const content = (post.text || post.content || '').toLowerCase();
-      const hashtags = (post.hashtags || []).map((h: string) => h.toLowerCase());
-      return content.includes(keyword) ||
-             content.includes(`#${keyword}`) ||
-             hashtags.some((tag: string) => tag.includes(keyword));
-    });
-
-    // Sort newest first
-    filteredPosts.sort((a: any, b: any) =>
-      (new Date(b.createdAt || b.timestamp || 0).getTime()) -
-      (new Date(a.createdAt || a.timestamp || 0).getTime())
-    );
-
+    if (apiPostsLoading) {
+      return <div className="text-center py-12 text-muted-foreground">Searching…</div>;
+    }
+    if (apiPosts.length === 0) {
+      return (
+        <div className="text-center py-12">
+          <p className="text-muted-foreground">No posts found for '{query}'</p>
+        </div>
+      );
+    }
     return (
       <div className="space-y-0">
-        {filteredPosts.length > 0 ? (
-          filteredPosts.map((post: any) => (
-            <PostCard key={post.id} post={post} />
-          ))
-        ) : (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">No posts found for '{query}'</p>
-          </div>
-        )}
+        {apiPosts.map((post) => <PostCard key={post.id} post={post} />)}
       </div>
     );
   };

@@ -407,7 +407,7 @@ export default function Profile() {
         <div className="mt-4 space-y-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2 flex-wrap">
-              {profileUser.name}
+              <span style={{ whiteSpace: 'pre' }}>{profileUser.name}</span>
               {profileUser.type === 'company' && <Badge variant="secondary" className="text-[10px] uppercase tracking-wider">Organization</Badge>}
               {(() => { const t = getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={20} /> : null; })()}
               {(profileUser.isVerified || verifiedState) && <VerifiedBadge size={22} userType={profileUser.type} />}

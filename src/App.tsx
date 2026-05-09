@@ -6,7 +6,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router-dom";
 import { ROUTE_PATHS } from "@/lib/index";
 import { XLayout } from "@/components/XLayout";
 import { ScrollToTop } from "@/components/ScrollToTop";
@@ -25,6 +25,20 @@ import Clubs from "@/pages/Clubs";
 import CreateClub from "@/pages/CreateClub";
 import ClubDetail from "@/pages/ClubDetail";
 import Profile from "@/pages/Profile";
+import { useAuth } from "@/hooks/useAuth";
+
+function ProfileRedirect() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return null;
+  if (!user?.username) return <Navigate to="/auth" replace />;
+  return <Navigate to={`/profile/${user.username}`} replace />;
+}
+
+function FollowersAlias() {
+  const { username } = useParams<{ username: string }>();
+  return <Navigate to={`/profile/${username}/followers-following?tab=followers`} replace />;
+}
+
 import FollowersFollowing from "@/pages/FollowersFollowing";
 import Messages from "@/pages/Messages";
 import Publish from "@/pages/Publish";
@@ -208,8 +222,10 @@ const App = () => {
                   <Route path={ROUTE_PATHS.CLUB_DETAIL} element={<ProtectedRoute><ClubDetail /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.AI_NETWORK} element={<ProtectedRoute><Marketplace /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.MARKETPLACE} element={<Navigate to={ROUTE_PATHS.AI_NETWORK} replace />} />
+                  <Route path="/profile" element={<ProtectedRoute><ProfileRedirect /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.PROFILE} element={<ProtectedRoute><Profile /></ProtectedRoute>} />
                   <Route path="/profile/:username/followers-following" element={<ProtectedRoute><FollowersFollowing /></ProtectedRoute>} />
+                  <Route path="/followers/:username" element={<FollowersAlias />} />
                   <Route path={ROUTE_PATHS.MESSAGES} element={<ProtectedRoute><Messages /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.PUBLISH} element={<ProtectedRoute><Publish /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.MANAGE_PROJECTS} element={<ProtectedRoute><ManageProjects /></ProtectedRoute>} />
