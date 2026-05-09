@@ -4,25 +4,27 @@ import {
   fetchNotifications,
   fetchUnreadCount,
 } from '@/lib/api/notifications';
-import { supabase } from '@/lib/supabaseClient';
+import { getAuthToken } from '@/lib/apiClient';
+
+const POLL_MS = 30_000;
 
 /**
- * Notification badge state, backed by Supabase Realtime.
+ * Tab-aware bell-badge state. One module-level controller drives polling
+ * regardless of how many components subscribe via {@link useNotificationBell}.
  *
- * One module-level controller (singleton) is shared across all subscribers via
- * a Set of listener callbacks. On the first mount we resolve the current
- * user, fetch the unread count, and subscribe to INSERTs on `notifications`
- * filtered by `user_id`. The legacy `lokips-new-notification` event is still
- * dispatched so any toast/alert listeners keep working.
+ * When polling discovers fresh unread notifications, the controller bridges
+ * them to the legacy `lokips-new-notification` CustomEvent so existing toast
+ * UIs keep working unchanged.
  */
-
 type Listener = (count: number) => void;
 
 const listeners = new Set<Listener>();
 let currentCount = 0;
+let timer: ReturnType<typeof setInterval> | null = null;
+let inFlight: Promise<void> | null = null;
+let highWaterCreatedAt = 0;
+let highWaterId: string | null = null;
 let started = false;
-let userId: string | null = null;
-let channel: ReturnType<typeof supabase.channel> | null = null;
 
 function broadcast() {
   for (const l of listeners) l(currentCount);
@@ -40,76 +42,79 @@ function setCount(next: number) {
   broadcast();
 }
 
-function dispatchLegacy(n: ApiNotification) {
-  try {
-    window.dispatchEvent(new CustomEvent('lokips-new-notification', { detail: n }));
-  } catch {
-    /* ignore */
+function dispatchLegacyEvents(fresh: ApiNotification[]) {
+  for (const n of fresh) {
+    try {
+      window.dispatchEvent(new CustomEvent('lokips-new-notification', { detail: n }));
+    } catch {
+      /* ignore */
+    }
   }
 }
 
 async function refresh(): Promise<void> {
-  try {
-    const next = await fetchUnreadCount();
-    setCount(next);
-  } catch {
-    /* non-fatal */
+  if (!getAuthToken()) return;
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    try {
+      const next = await fetchUnreadCount();
+      const wentUp = next > currentCount;
+      setCount(next);
+      if (wentUp) {
+        const page = await fetchNotifications({ limit: 20 });
+        const fresh = page.notifications.filter(
+          (n) =>
+            n.createdAt > highWaterCreatedAt ||
+            (n.createdAt === highWaterCreatedAt && n.id !== highWaterId),
+        );
+        if (fresh.length > 0) {
+          fresh.sort((a, b) => a.createdAt - b.createdAt);
+          dispatchLegacyEvents(fresh);
+          const newest = fresh[fresh.length - 1];
+          highWaterCreatedAt = newest.createdAt;
+          highWaterId = newest.id;
+        } else if (page.notifications.length > 0) {
+          const newest = page.notifications[0];
+          highWaterCreatedAt = newest.createdAt;
+          highWaterId = newest.id;
+        }
+      }
+    } catch {
+      /* polling failures are non-fatal */
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}
+
+function startPolling() {
+  if (timer || typeof document === 'undefined' || document.hidden) return;
+  timer = setInterval(refresh, POLL_MS);
+}
+
+function stopPolling() {
+  if (!timer) return;
+  clearInterval(timer);
+  timer = null;
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    stopPolling();
+  } else {
+    void refresh();
+    startPolling();
   }
 }
 
-async function ensureStarted(): Promise<void> {
-  if (started) return;
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return;
-  const { data: row } = await supabase.from('users').select('id').eq('auth_id', auth.user.id).maybeSingle();
-  userId = (row as { id: string } | null)?.id ?? null;
-  if (!userId) return;
+function ensureStarted() {
+  if (started || typeof window === 'undefined') return;
   started = true;
-
-  await refresh();
-
-  channel = supabase
-    .channel(`notifications-${userId}`)
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
-      (payload) => {
-        // Bump the badge and surface the new notification to legacy listeners.
-        const n = payload.new as {
-          id: string; type: string; actor_id: string | null; post_id: string | null;
-          tool_id: string | null; club_id: string | null; conversation_id: string | null;
-          payload_json: Record<string, unknown> | null; is_read: boolean; created_at: number;
-        };
-        if (!n.is_read) setCount(currentCount + 1);
-        dispatchLegacy({
-          id: n.id, type: n.type, actorId: n.actor_id, postId: n.post_id,
-          toolId: n.tool_id, clubId: n.club_id, conversationId: n.conversation_id,
-          payload: n.payload_json ?? {}, isRead: n.is_read, createdAt: n.created_at,
-        });
-      },
-    )
-    .on(
-      'postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
-      () => {
-        // Updates (mark-as-read) — refetch the count.
-        void refresh();
-      },
-    )
-    .subscribe();
-
-  // Subscribe to auth state changes so we tear down on sign-out.
-  supabase.auth.onAuthStateChange(async (event) => {
-    if (event === 'SIGNED_OUT') {
-      if (channel) {
-        await supabase.removeChannel(channel);
-        channel = null;
-      }
-      started = false;
-      userId = null;
-      setCount(0);
-    }
-  });
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('focus', onVisibilityChange);
+  void refresh();
+  if (!document.hidden) startPolling();
 }
 
 /** Imperatively reduce the badge count (e.g. after an optimistic mark-as-read). */
@@ -131,7 +136,7 @@ export function useNotificationBell(): number {
   const [count, setLocal] = useState(currentCount);
 
   useEffect(() => {
-    void ensureStarted();
+    ensureStarted();
     listeners.add(setLocal);
     setLocal(currentCount);
     return () => {
@@ -142,6 +147,5 @@ export function useNotificationBell(): number {
   return count;
 }
 
-// Defensive imports for type compatibility — fetchNotifications stays available
-// for components that explicitly want the latest page (e.g. toast surfaces).
+// For components that explicitly want the latest page (e.g. toast surfaces).
 export { fetchNotifications };

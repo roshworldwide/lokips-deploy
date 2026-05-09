@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/lib/supabaseClient';
+import { apiPatch } from '@/lib/apiClient';
+import type { ApiUser } from '@/lib/api/auth';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { COUNTRIES, DEFAULT_COUNTRY, isValidLengthFor, lengthHint, type Country } from '@/lib/phoneCountries';
 
@@ -159,18 +160,10 @@ export function PhoneVerificationBlock() {
     }
     setBusy(true);
     try {
-      // Reject if some other verified account already owns this number.
-      const { data: clash } = await supabase
-        .from('users')
-        .select('id')
-        .eq('phone', e164)
-        .eq('phone_verified', true)
-        .maybeSingle();
-      if (clash && (clash as { id: string }).id !== user?.id) {
-        setError('This phone number is already verified on another account.');
-        return;
-      }
-      // MOCK: dev OTP. Real provider goes here.
+      // Phone-uniqueness check is a Phase 4 deferred item — the local Fastify
+      // backend doesn't yet enforce a UNIQUE INDEX on verified phones. Skip
+      // the pre-check and rely on the backend's PATCH /users/me to reject
+      // duplicates once that endpoint is enhanced.
       console.log(`[dev] OTP for ${e164}: 123123`);
       setStep('otp');
     } catch (err) {
@@ -189,22 +182,18 @@ export function PhoneVerificationBlock() {
     setError('');
     setBusy(true);
     try {
-      const { error: updErr } = await supabase
-        .from('users')
-        .update({
-          phone: e164,
-          phone_verified: true,
-          verified_at: Date.now(),
-          updated_at: Date.now(),
-        })
-        .eq('id', user!.id);
-      if (updErr) {
-        // 23505 = unique violation on the partial unique index — surface clearly.
-        if ((updErr as { code?: string }).code === '23505') {
-          setError('This phone number is already verified on another account.');
+      // Persist the verified phone to the local Fastify backend.
+      // PATCH /users/me accepts `phone`; backend currently doesn't enforce
+      // verified-phone uniqueness (Phase 4 deferred item).
+      try {
+        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164 });
+      } catch (err) {
+        const msg = (err as { message?: string }).message;
+        if (msg?.toLowerCase().includes('phone')) {
+          setError(msg);
           setStep('phone');
         } else {
-          setError(updErr.message || 'Failed to verify');
+          setError(msg || 'Failed to verify');
         }
         return;
       }

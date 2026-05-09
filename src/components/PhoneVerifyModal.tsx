@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/lib/supabaseClient';
+import { apiPatch } from '@/lib/apiClient';
+import type { ApiUser } from '@/lib/api/auth';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { COUNTRIES, DEFAULT_COUNTRY, isValidLengthFor, lengthHint, type Country } from '@/lib/phoneCountries';
 
@@ -50,16 +51,7 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
     }
     setBusy(true);
     try {
-      const { data: clash } = await supabase
-        .from('users')
-        .select('id')
-        .eq('phone', e164)
-        .eq('phone_verified', true)
-        .maybeSingle();
-      if (clash && (clash as { id: string }).id !== user?.id) {
-        setError('This phone number is already verified on another account.');
-        return;
-      }
+      // Phone-uniqueness check is a Phase 4 deferred item.
       console.log(`[dev] OTP for ${e164}: 123123`);
       setStep('otp');
     } catch (err) {
@@ -78,21 +70,15 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
     setError('');
     setBusy(true);
     try {
-      const { error: updErr } = await supabase
-        .from('users')
-        .update({
-          phone: e164,
-          phone_verified: true,
-          verified_at: Date.now(),
-          updated_at: Date.now(),
-        })
-        .eq('id', user!.id);
-      if (updErr) {
-        if ((updErr as { code?: string }).code === '23505') {
-          setError('This phone number is already verified on another account.');
+      try {
+        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164 });
+      } catch (err) {
+        const msg = (err as { message?: string }).message;
+        if (msg?.toLowerCase().includes('phone')) {
+          setError(msg);
           setStep('phone');
         } else {
-          setError(updErr.message || 'Failed to verify');
+          setError(msg || 'Failed to verify');
         }
         return;
       }

@@ -1,0 +1,156 @@
+/**
+ * Convert SQLite rows to the JSON shapes the frontend already expects.
+ * The frontend types live in src/lib/index.ts and src/hooks/useAuth.ts;
+ * keep these in sync if you rename anything there.
+ */
+
+export type UserRow = {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  bio: string;
+  avatar_url: string | null;
+  banner_url: string | null;
+  type: 'individual' | 'company' | 'club';
+  is_verified: number;
+  verified_at: number | null;
+  is_onboarded: number;
+  allow_messages: number;
+  email_verified: number;
+  email_verified_at: number | null;
+  phone: string | null;
+  phone_verified: number;
+  joined_date: string;
+  created_at: number;
+  tagline: string | null;
+  industry: string | null;
+  company_size: string | null;
+  country: string | null;
+  city: string | null;
+  description: string | null;
+  current_role: string | null;
+  professional_company: string | null;
+  company_link: string | null;
+  website: string | null;
+  location: string | null;
+  open_to_work: number;
+  is_hiring: number;
+  subscription_tier: 'free' | 'portfolio' | 'bureaucrat';
+  subscription_started_at: number | null;
+};
+
+export function publicUser(
+  row: UserRow,
+  extra: { followers?: number; following?: number; interests?: string[]; followingList?: string[] } = {},
+): Record<string, unknown> {
+  return {
+    id: row.id,
+    name: row.name,
+    username: row.username,
+    email: row.email,
+    bio: row.bio,
+    avatar: row.avatar_url,
+    banner: row.banner_url,
+    type: row.type,
+    isVerified: !!row.is_verified,
+    verifiedAt: row.verified_at,
+    isOnboarded: !!row.is_onboarded,
+    allowMessages: !!row.allow_messages,
+    emailVerified: !!row.email_verified,
+    emailVerifiedAt: row.email_verified_at,
+    phone: row.phone,
+    phoneVerified: !!row.phone_verified,
+    joinedDate: row.joined_date,
+    createdAt: row.created_at,
+    tagline: row.tagline,
+    industry: row.industry,
+    companySize: row.company_size,
+    country: row.country,
+    city: row.city,
+    description: row.description,
+    currentRole: row.current_role,
+    professionalCompany: row.professional_company,
+    companyLink: row.company_link,
+    website: row.website,
+    location: row.location,
+    openToWork: !!row.open_to_work,
+    isHiring: !!row.is_hiring,
+    subscriptionTier: row.subscription_tier,
+    subscriptionStartedAt: row.subscription_started_at,
+    followers: extra.followers ?? 0,
+    following: extra.following ?? 0,
+    interests: extra.interests ?? [],
+    followingList: extra.followingList ?? [],
+  };
+}
+
+export type PostRow = {
+  id: string;
+  user_id: string;
+  content: string;
+  media_json: string;
+  media_type: string | null;
+  hashtags_json: string;
+  club_id: string | null;
+  thread_id: string | null;
+  parent_id: string | null;
+  is_thread_head: number;
+  reply_permission: 'everyone' | 'following' | 'mentioned' | 'verified';
+  created_at: number;
+};
+
+export function publicPost(
+  row: PostRow,
+  author: { name: string; username: string; avatar: string | null } | null,
+  counts: { likes: number; reposts: number; comments: number; shares: number; impressions: number },
+  state: { isLiked: boolean; isReposted: boolean; isSaved: boolean } = {
+    isLiked: false,
+    isReposted: false,
+    isSaved: false,
+  },
+): Record<string, unknown> {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    authorName: author?.name ?? 'Unknown',
+    authorHandle: author?.username ?? 'unknown',
+    authorAvatar: author?.avatar ?? null,
+    content: row.content,
+    media: safeParse<unknown[]>(row.media_json) ?? [],
+    mediaType: row.media_type,
+    hashtags: safeParse<string[]>(row.hashtags_json) ?? [],
+    clubId: row.club_id,
+    threadId: row.thread_id,
+    parentId: row.parent_id,
+    isThreadHead: !!row.is_thread_head,
+    replySettings: { permission: row.reply_permission, canChange: true },
+    timestamp: new Date(row.created_at).toISOString(),
+    createdAt: row.created_at,
+    likes: counts.likes,
+    reposts: counts.reposts,
+    comments: counts.comments,
+    shares: counts.shares,
+    impressions: counts.impressions,
+    isLiked: state.isLiked,
+    isReposted: state.isReposted,
+    isSaved: state.isSaved,
+  };
+}
+
+export function safeParse<T>(json: string | null): T | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function extractHashtags(content: string): string[] {
+  const out = new Set<string>();
+  const re = /#([a-zA-Z0-9_]{1,40})/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(content))) out.add(m[1].toLowerCase());
+  return [...out];
+}

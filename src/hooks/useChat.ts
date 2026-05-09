@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiMessage, fetchMessages, sendMessageApi } from '@/lib/api/messages';
-import { supabase } from '@/lib/supabaseClient';
+import { getAuthToken } from '@/lib/apiClient';
 
 const POLL_MS = 5_000;
 const PAGE_LIMIT = 30;
@@ -57,9 +57,7 @@ export function useChat(conversationId: string | null) {
 
   // ── Polling ─────────────────────────────────────────────────────────────────
   const pollNew = useCallback(async () => {
-    if (!conversationId || polling.current) return;
-    const { data: sess } = await supabase.auth.getSession();
-    if (!sess.session) return;
+    if (!conversationId || polling.current || !getAuthToken()) return;
     polling.current = true;
     try {
       // Fetch the latest page (no cursor = newest messages).

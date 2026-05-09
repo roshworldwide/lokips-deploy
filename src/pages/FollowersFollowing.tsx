@@ -14,7 +14,7 @@ import {
   isFollowerOf,
   type FollowRequester,
 } from '@/lib/api/follows';
-import { supabase } from '@/lib/supabaseClient';
+import { apiGet } from '@/lib/apiClient';
 
 interface UserListItem {
   id: string;
@@ -25,44 +25,26 @@ interface UserListItem {
   isVerified: boolean;
 }
 
+interface FollowsListResponse {
+  users: Array<{ id: string; name: string; username: string; avatar: string | null; bio: string; isVerified: boolean }>;
+}
+
 async function fetchFollowers(userId: string): Promise<UserListItem[]> {
-  const { data, error } = await supabase
-    .from('follows')
-    .select('follower:users!follows_follower_id_fkey(id, name, username, avatar_url, bio, is_verified)')
-    .eq('followed_id', userId)
-    .eq('status', 'accepted')
-    .order('created_at', { ascending: false });
-  if (error) return [];
-  return ((data ?? []) as unknown as Array<{
-    follower: { id: string; name: string; username: string; avatar_url: string | null; bio: string; is_verified: boolean };
-  }>).map((r) => ({
-    id: r.follower.id,
-    name: r.follower.name,
-    username: r.follower.username,
-    avatar: r.follower.avatar_url,
-    bio: r.follower.bio,
-    isVerified: r.follower.is_verified,
-  }));
+  try {
+    const r = await apiGet<FollowsListResponse>(`/users/${encodeURIComponent(userId)}/followers`);
+    return r.users;
+  } catch {
+    return [];
+  }
 }
 
 async function fetchFollowing(userId: string): Promise<UserListItem[]> {
-  const { data, error } = await supabase
-    .from('follows')
-    .select('followed:users!follows_followed_id_fkey(id, name, username, avatar_url, bio, is_verified)')
-    .eq('follower_id', userId)
-    .eq('status', 'accepted')
-    .order('created_at', { ascending: false });
-  if (error) return [];
-  return ((data ?? []) as unknown as Array<{
-    followed: { id: string; name: string; username: string; avatar_url: string | null; bio: string; is_verified: boolean };
-  }>).map((r) => ({
-    id: r.followed.id,
-    name: r.followed.name,
-    username: r.followed.username,
-    avatar: r.followed.avatar_url,
-    bio: r.followed.bio,
-    isVerified: r.followed.is_verified,
-  }));
+  try {
+    const r = await apiGet<FollowsListResponse>(`/users/${encodeURIComponent(userId)}/following`);
+    return r.users;
+  } catch {
+    return [];
+  }
 }
 
 export default function FollowersFollowing() {
@@ -128,21 +110,6 @@ export default function FollowersFollowing() {
     void loadAll();
   }, [loadAll]);
 
-  async function markFollowRequestNotifRead(actorId: string) {
-    if (!currentUser?.id) return;
-    try {
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', currentUser.id)
-        .eq('actor_id', actorId)
-        .eq('type', 'follow_request')
-        .eq('is_read', false);
-    } catch {
-      /* non-critical */
-    }
-  }
-
   async function handleAccept(req: FollowRequester) {
     setPendingBusy((b) => ({ ...b, [req.id]: true }));
     try {
@@ -150,7 +117,6 @@ export default function FollowersFollowing() {
       setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
       // The newly accepted user is now a follower — refresh that list.
       if (profileUser) setFollowers(await fetchFollowers(profileUser.id));
-      void markFollowRequestNotifRead(req.id);
     } finally {
       setPendingBusy((b) => ({ ...b, [req.id]: false }));
     }
@@ -161,7 +127,6 @@ export default function FollowersFollowing() {
     try {
       await declineFollowRequest(req.id);
       setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
-      void markFollowRequestNotifRead(req.id);
     } finally {
       setPendingBusy((b) => ({ ...b, [req.id]: false }));
     }

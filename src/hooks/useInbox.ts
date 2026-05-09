@@ -1,69 +1,75 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiConversation,
   fetchConversations,
   findOrCreateConversation,
   markConversationReadApi,
 } from '@/lib/api/messages';
-import { supabase } from '@/lib/supabaseClient';
+import { getAuthToken } from '@/lib/apiClient';
+
+const POLL_MS = 10_000;
 
 /**
- * Inbox conversation list backed by Supabase Realtime.
- *
- * The previous version polled GET /conversations every 10s. Now we fetch once
- * on mount, then subscribe to INSERTs on `messages` and refetch the list when
- * a new message arrives. The realtime channel auto-disconnects on unmount.
+ * Manages the inbox conversation list with visibility-aware polling.
+ * Polls GET /conversations every 10s only while the tab is visible.
  */
 export function useInbox() {
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const inFlight = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (!getAuthToken() || inFlight.current) return;
+    inFlight.current = true;
     try {
       const convos = await fetchConversations();
       setConversations(convos);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      inFlight.current = false;
     }
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    setLoading(true);
-    void refresh().finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-
-    // Subscribe to all message inserts; the participant filter happens in the refetch.
-    // RLS already restricts what a non-participant can see, so this is safe.
-    const channel = supabase
-      .channel('inbox-messages')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages' },
-        () => {
-          void refresh();
-        },
-      )
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'conversation_participants' },
-        () => {
-          void refresh();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      cancelled = true;
-      void supabase.removeChannel(channel);
-    };
+  const startPolling = useCallback(() => {
+    if (timerRef.current || (typeof document !== 'undefined' && document.hidden)) return;
+    timerRef.current = setInterval(refresh, POLL_MS);
   }, [refresh]);
 
-  /** Optimistically mark a conversation's unread counter to 0, then call API. */
+  const stopPolling = useCallback(() => {
+    if (!timerRef.current) return;
+    clearInterval(timerRef.current);
+    timerRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    refresh().finally(() => setLoading(false));
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void refresh();
+        startPolling();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onVisibility);
+    if (!document.hidden) startPolling();
+
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibility);
+    };
+  }, [refresh, startPolling, stopPolling]);
+
+  /** Optimistically zero a conversation's unread counter, then call the API. */
   const markRead = useCallback(async (conversationId: string) => {
     setConversations((prev) =>
       prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c)),
@@ -71,10 +77,11 @@ export function useInbox() {
     try {
       await markConversationReadApi(conversationId);
     } catch {
-      /* non-critical — realtime UPDATE event will eventually correct the badge */
+      /* non-critical — next poll will correct the badge */
     }
   }, []);
 
+  /** Find or create a 1-on-1 conversation, then refresh the inbox. */
   const openWith = useCallback(
     async (targetUserId: string): Promise<string> => {
       const { conversationId } = await findOrCreateConversation(targetUserId);
