@@ -557,6 +557,77 @@ async function seed() {
     }
   })();
 
+  // ─── Jobs ────────────────────────────────────────────────────────────────
+  console.log('💼  Seeding jobs…');
+
+  const JOB_TITLES = [
+    'Senior Software Engineer', 'Full-Stack Engineer', 'Backend Engineer (Node.js)',
+    'Frontend Engineer (React)', 'Platform Engineer', 'DevOps Engineer',
+    'ML Research Engineer', 'Applied ML Engineer', 'Data Scientist',
+    'Product Manager', 'Senior Product Designer', 'Engineering Manager',
+    'Technical Lead', 'Staff Engineer', 'Solutions Architect',
+    'Cloud Engineer (AWS)', 'Site Reliability Engineer', 'Mobile Engineer (iOS)',
+    'Mobile Engineer (Android)', 'Security Engineer',
+  ];
+  const COMPANIES = [
+    'Stripe India', 'Razorpay', 'Zomato', 'Swiggy', 'Flipkart', 'Cred',
+    'Postman', 'Freshworks', 'Zerodha', 'Atlan', 'Hasura', 'BrowserStack',
+    'Glean', 'Rippling', 'Ramp', 'Linear', 'Vercel', 'Anthropic',
+    'Lokips', 'Loom',
+  ];
+  const LOCATIONS = [
+    'Bengaluru, India', 'Hyderabad, India', 'Mumbai, India', 'Delhi NCR, India',
+    'Pune, India', 'Chennai, India', 'Remote (India)', 'Remote (Global)',
+    'San Francisco, CA', 'New York, NY', 'London, UK', 'Singapore',
+  ];
+  const SALARIES = [
+    '₹18-28L/yr', '₹25-40L/yr', '₹35-55L/yr', '₹50-80L/yr', '₹70L-1.2Cr/yr',
+    '$120k-180k/yr', '$150k-220k/yr', '$180k-260k/yr',
+  ];
+  const EXPERIENCE = ['1-3 years', '3-5 years', '5-8 years', '8+ years', 'Senior (8+)'];
+  const MODES = ['remote', 'hybrid', 'onsite'];
+  const TYPES = ['full_time', 'part_time', 'contract', 'internship'];
+
+  const insertJob = db.prepare(`
+    INSERT INTO jobs (
+      id, publisher_id, title, company, location, mode, type, salary, experience,
+      skills_json, tags_json, description, is_hot, hot_until, created_at
+    ) VALUES (
+      @id, @publisher_id, @title, @company, @location, @mode, @type, @salary, @experience,
+      @skills, @tags, @description, @is_hot, @hot_until, @created_at
+    )
+  `);
+
+  const NUM_JOBS = 30;
+  db.transaction(() => {
+    for (let i = 0; i < NUM_JOBS; i++) {
+      const publisher = pickOne(userIds);
+      const isHot = faker.datatype.boolean({ probability: 0.25 });
+      const createdAt = ts(30 * 24 * 60 * 60 * 1000);
+      const skills = pickRandom(
+        ['TypeScript', 'React', 'Node.js', 'PostgreSQL', 'Python', 'Go', 'AWS', 'Docker', 'Kubernetes', 'Rust', 'GraphQL', 'Redis'],
+        faker.number.int({ min: 3, max: 6 }),
+      );
+      insertJob.run({
+        id: makeId('job'),
+        publisher_id: publisher,
+        title: pickOne(JOB_TITLES),
+        company: pickOne(COMPANIES),
+        location: pickOne(LOCATIONS),
+        mode: pickOne(MODES),
+        type: pickOne(TYPES),
+        salary: pickOne(SALARIES),
+        experience: pickOne(EXPERIENCE),
+        skills: JSON.stringify(skills),
+        tags: JSON.stringify(pickRandom(['Engineering', 'Product', 'Design', 'Data', 'AI', 'Infrastructure'], 2)),
+        description: `We're hiring an experienced engineer to ship reliable, well-tested code. You'll work cross-functionally with product, design, and ops to ship features that real users depend on. Strong background in modern web stacks expected. Hybrid-friendly, async-first culture.`,
+        is_hot: isHot ? 1 : 0,
+        hot_until: isHot ? createdAt + 7 * 24 * 60 * 60 * 1000 : null,
+        created_at: createdAt,
+      });
+    }
+  })();
+
   // ─── Final summary ─────────────────────────────────────────────────────────
 
   const counts = {

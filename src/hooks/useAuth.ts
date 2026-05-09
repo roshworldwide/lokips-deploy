@@ -78,11 +78,72 @@ function writeCachedUser(u: User | null): void {
   }
 }
 
-export const useAuth = () => {
-  const [user, setUser] = useState<User | null>(() => readCachedUser());
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getAuthToken()));
+// ─── Module-level hydrate dedupe ─────────────────────────────────────────────
+// useAuth is called from 100+ components. Without coordination, each one fires
+// its own /auth/me on mount, flooding the backend on every page load. The
+// helpers below ensure exactly ONE in-flight /auth/me at a time, with a 30 s
+// time-window between successful refreshes — and a single subscriber pool so
+// every hook instance updates from the same source of truth.
 
-  // Hydrate from /auth/me whenever a token exists.
+let hydrateInflight: Promise<User | null> | null = null;
+let hydrateLastSuccessAt = 0;
+const HYDRATE_DEBOUNCE_MS = 30_000;
+const subscribers = new Set<(u: User | null) => void>();
+let sharedUser: User | null = readCachedUser();
+
+function broadcast(u: User | null) {
+  sharedUser = u;
+  for (const fn of subscribers) fn(u);
+}
+
+async function hydrateOnce(): Promise<User | null> {
+  if (hydrateInflight) return hydrateInflight;
+  if (Date.now() - hydrateLastSuccessAt < HYDRATE_DEBOUNCE_MS) {
+    return sharedUser;
+  }
+  hydrateInflight = (async () => {
+    try {
+      const apiUser = await fetchMe();
+      const adapted = adaptApiUser(apiUser);
+      writeCachedUser(adapted);
+      hydrateLastSuccessAt = Date.now();
+      broadcast(adapted);
+      return adapted;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        writeCachedUser(null);
+        broadcast(null);
+        return null;
+      }
+      console.warn('[useAuth] failed to refresh /auth/me:', err);
+      return sharedUser;
+    } finally {
+      hydrateInflight = null;
+    }
+  })();
+  return hydrateInflight;
+}
+
+/** Imperatively force a re-hydrate from /auth/me, bypassing the debounce. */
+export function refreshAuthUser(): Promise<User | null> {
+  hydrateLastSuccessAt = 0;
+  return hydrateOnce();
+}
+
+export const useAuth = () => {
+  const [user, setUser] = useState<User | null>(() => sharedUser);
+  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(getAuthToken()) && !sharedUser);
+
+  // Subscribe to shared user state. Every hook instance gets the same value.
+  useEffect(() => {
+    subscribers.add(setUser);
+    setUser(sharedUser);
+    return () => {
+      subscribers.delete(setUser);
+    };
+  }, []);
+
+  // First mount across the app triggers a single shared hydrate.
   useEffect(() => {
     let cancelled = false;
     const token = getAuthToken();
@@ -92,26 +153,9 @@ export const useAuth = () => {
         cancelled = true;
       };
     }
-    (async () => {
-      try {
-        const apiUser = await fetchMe();
-        if (cancelled) return;
-        const adapted = adaptApiUser(apiUser);
-        setUser(adapted);
-        writeCachedUser(adapted);
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          // apiClient already cleared the token; just drop the cached user.
-          setUser(null);
-          writeCachedUser(null);
-        } else {
-          console.warn('[useAuth] failed to refresh /auth/me:', err);
-        }
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
+    void hydrateOnce().finally(() => {
+      if (!cancelled) setIsLoading(false);
+    });
     return () => {
       cancelled = true;
     };
@@ -121,16 +165,16 @@ export const useAuth = () => {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'lokips_token' && !e.newValue) {
-        setUser(null);
         writeCachedUser(null);
+        broadcast(null);
       }
       if (e.key === USER_CACHE_KEY) {
-        setUser(e.newValue ? (JSON.parse(e.newValue) as User) : null);
+        broadcast(e.newValue ? (JSON.parse(e.newValue) as User) : null);
       }
     };
     const onUnauth = () => {
-      setUser(null);
       writeCachedUser(null);
+      broadcast(null);
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('lokips-unauthorized', onUnauth);
@@ -145,8 +189,9 @@ export const useAuth = () => {
     try {
       const { user: apiUser } = await apiLogin(payload);
       const adapted = adaptApiUser(apiUser);
-      setUser(adapted);
       writeCachedUser(adapted);
+      hydrateLastSuccessAt = Date.now(); // we just got fresh data, debounce future hydrates
+      broadcast(adapted);
       return adapted;
     } finally {
       setIsLoading(false);
@@ -158,21 +203,20 @@ export const useAuth = () => {
     try {
       const { user: apiUser } = await apiSignup(payload);
       const adapted = adaptApiUser(apiUser);
-      setUser(adapted);
       writeCachedUser(adapted);
+      hydrateLastSuccessAt = Date.now();
+      broadcast(adapted);
       return adapted;
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  /**
-   * Compatibility shim — older code paths set the user directly (e.g. after running
-   * their own signup). The JWT must already be set by the caller via the API helpers.
-   */
+  /** Compatibility shim — caller must already have set the JWT via API helpers. */
   const login = useCallback(async (userData: User) => {
-    setUser(userData);
     writeCachedUser(userData);
+    hydrateLastSuccessAt = Date.now();
+    broadcast(userData);
   }, []);
 
   const logout = useCallback(async () => {
@@ -180,7 +224,8 @@ export const useAuth = () => {
       await apiLogout();
     } finally {
       clearAuthState();
-      setUser(null);
+      hydrateLastSuccessAt = 0;
+      broadcast(null);
     }
   }, []);
 
@@ -199,8 +244,9 @@ export const useAuth = () => {
     // isPrivate isn't supported by the Fastify backend yet — Phase 4 deferred item.
     const { user: apiUser } = await apiPatch<{ user: ApiUser }>('/users/me', body);
     const adapted = adaptApiUser(apiUser);
-    setUser(adapted);
     writeCachedUser(adapted);
+    hydrateLastSuccessAt = Date.now();
+    broadcast(adapted);
   }, []);
 
   const isOwner = useCallback(

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Trash2, BarChart3, Pin, MessageSquare, EyeOff, Flag, CheckCircle, Ban, VolumeX, UserPlus, UserMinus } from 'lucide-react';
+import { usePostDistribution } from '@/contexts/PostDistributionContext';
 
 interface MeatballMenuProps {
   post: any;
@@ -22,6 +23,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const isSelfPost = post.authorId === currentUser.id || post.userId === currentUser.id;
+  const { deletePost: deletePostFromContext } = usePostDistribution();
 
   // Smooth close function
   function handleClose() {
@@ -85,26 +87,22 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     return following.includes(userId);
   }
 
-  // DELETE POST
-  function handleDeletePost() {
+  // DELETE POST — calls backend via PostDistributionContext.deletePost which
+  // handles optimistic UI removal + API call + rollback on error.
+  async function handleDeletePost() {
     handleClose();
-    
     if (!confirm('Delete this post? This cannot be undone.')) return;
-    
-    // Remove from localStorage
-    const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-    const filtered = allPosts.filter((p: any) => p.id !== post.id);
-    localStorage.setItem('lokips_all_posts', JSON.stringify(filtered));
-    
-    // Remove from user posts
-    const userPosts = JSON.parse(localStorage.getItem('lokips_user_posts') || '[]');
-    const filteredUser = userPosts.filter((p: any) => p.id !== post.id);
-    localStorage.setItem('lokips_user_posts', JSON.stringify(filteredUser));
-    
-    // Dispatch event to remove from feed
-    window.dispatchEvent(new CustomEvent('lokips-post-deleted', { detail: { postId: post.id } }));
-    
-    showToast('Post deleted');
+
+    try {
+      await deletePostFromContext(post.id);
+      // Notify other surfaces (Profile page, hashtag pages, etc.) that may
+      // hold their own local lists.
+      window.dispatchEvent(new CustomEvent('lokips-post-deleted', { detail: { postId: post.id } }));
+      showToast('Post deleted');
+    } catch (err) {
+      console.error('[MeatballMenu] delete post failed:', err);
+      showToast('Failed to delete post');
+    }
   }
 
   // VIEW IMPRESSIONS

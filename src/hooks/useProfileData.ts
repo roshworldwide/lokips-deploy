@@ -134,6 +134,19 @@ export function useProfileData(username: string | undefined, currentUser: User |
       });
   }, [profileUser?.id, cursor]);
 
+  // Listen for post deletions from anywhere in the app (MeatballMenu fires
+  // `lokips-post-deleted` after a successful API delete) and drop the row
+  // locally so the profile feed doesn't show stale rows.
+  useEffect(() => {
+    const onDeleted = (e: Event) => {
+      const detail = (e as CustomEvent<{ postId: string }>).detail;
+      if (!detail?.postId) return;
+      setPosts((prev) => prev.filter((p) => p.id !== detail.postId));
+    };
+    window.addEventListener('lokips-post-deleted', onDeleted);
+    return () => window.removeEventListener('lokips-post-deleted', onDeleted);
+  }, []);
+
   // ── Follow / Unfollow ──────────────────────────────────────────────────────
   const handleFollow = useCallback(() => {
     if (!currentUser || !profileUser || followPending) return;

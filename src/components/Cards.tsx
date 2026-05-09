@@ -859,17 +859,18 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   const isClubPost = post.isClubPost === true && post.clubName && post.clubId;
   const isOnProfilePage = location.pathname.includes('/profile');
   
-  // ✅ Read engagement state live from localStorage (reactive to Videos section changes)
+  // The API-supplied `post` props are the source of truth for counts and
+  // viewer-specific isLiked/isReposted flags. (The legacy localStorage
+  // lookup that used to live here returned stale `likes: 0` entries and
+  // caused the first-paint counter bug; counts now come straight from
+  // the backend's nested SELECT and the per-viewer flags are populated by
+  // `decorate()` on the server.)
   const readEngagementFromStorage = () => {
-    const currentUserData = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-    const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-    const stored = allPosts.find((p: any) => p.id === post.id);
-    const src = stored || post;
     return {
-      isLiked: Array.isArray(src.likedBy) && src.likedBy.includes(currentUserData.id),
-      isReposted: Array.isArray(src.repostedBy) && src.repostedBy.includes(currentUserData.id),
-      likesCount: src.likes || 0,
-      repostsCount: src.reposts || 0,
+      isLiked: !!post.isLiked,
+      isReposted: !!post.isReposted,
+      likesCount: post.likes ?? 0,
+      repostsCount: post.reposts ?? 0,
     };
   };
 
