@@ -204,6 +204,8 @@ const App = () => {
                     <Routes>
             {/* Public Routes - No Layout */}
             <Route path="/auth" element={<Auth />} />
+            <Route path="/auth/signup" element={<Navigate to="/signup" replace />} />
+            <Route path="/auth/login" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/onboarding" element={<Onboarding />} />

@@ -202,7 +202,7 @@ export function UniversalPostActions({
           <MessageSquare className={cn(iconSizes[size], 'stroke-2 flex-shrink-0')} />
           {showCounts && (
             <span className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}>
-              {formatCompactNumber(getReplyCount(post.id))}
+              {formatCompactNumber(Math.max(getReplyCount(post.id), interaction.repliesCount))}
             </span>
           )}
         </Button>
