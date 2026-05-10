@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import { apiPatch } from '@/lib/apiClient';
-import type { ApiUser } from '@/lib/api/auth';
+import type { User } from '@/lib/index';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { COUNTRIES, DEFAULT_COUNTRY, isValidLengthFor, lengthHint, type Country } from '@/lib/phoneCountries';
 
@@ -124,7 +123,7 @@ export function PhoneVerifyBanner() {
 }
 
 export function PhoneVerificationBlock() {
-  const { user } = useAuth();
+  const { user, updateProfile } = useAuth();
 
   // Hooks first — never conditional. Render-gating happens at the bottom.
   const [step, setStep] = useState<'phone' | 'otp' | 'done'>('phone');
@@ -193,7 +192,7 @@ export function PhoneVerificationBlock() {
       // PATCH /users/me accepts `phone`; backend currently doesn't enforce
       // verified-phone uniqueness (Phase 4 deferred item).
       try {
-        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164, phoneVerified: true });
+        await updateProfile({ phone: e164, phoneVerified: true } as Partial<User>);
       } catch (err) {
         const msg = (err as { message?: string }).message;
         if (msg?.toLowerCase().includes('phone')) {

@@ -246,6 +246,9 @@ export const useAuth = () => {
     if (updates.location !== undefined) body.location = updates.location || null;
     if (updates.website !== undefined) body.website = updates.website || null;
     if (updates.phone !== undefined) body.phone = updates.phone || null;
+    if ((updates as { phoneVerified?: boolean }).phoneVerified !== undefined) {
+      body.phoneVerified = (updates as { phoneVerified?: boolean }).phoneVerified;
+    }
     if (updates.allowMessages !== undefined) body.allowMessages = updates.allowMessages;
     if (updates.company !== undefined) body.professionalCompany = updates.company || null;
     if (updates.companyLink !== undefined) body.companyLink = updates.companyLink || null;

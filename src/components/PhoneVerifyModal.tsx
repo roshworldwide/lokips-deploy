@@ -1,7 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import { apiPatch } from '@/lib/apiClient';
-import type { ApiUser } from '@/lib/api/auth';
+import type { User } from '@/lib/index';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { COUNTRIES, DEFAULT_COUNTRY, isValidLengthFor, lengthHint, type Country } from '@/lib/phoneCountries';
 
@@ -22,7 +21,7 @@ function inferLocal(phone: string | null | undefined, c: Country): string {
 }
 
 export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
-  const { user } = useAuth();
+  const { user, updateProfile } = useAuth();
   const existingPhone = (user as { phone?: string | null } | null)?.phone ?? '';
   const initialCountry = inferCountry(existingPhone);
 
@@ -71,7 +70,7 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
     setBusy(true);
     try {
       try {
-        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164, phoneVerified: true });
+        await updateProfile({ phone: e164, phoneVerified: true } as Partial<User>);
       } catch (err) {
         const msg = (err as { message?: string }).message;
         if (msg?.toLowerCase().includes('phone')) {
