@@ -2040,7 +2040,7 @@ export default function Work() {
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [fromProfileHandle, setFromProfileHandle] = useState<string | null>(null);
 
-  const FILTERS = ['All', 'Remote', 'Hybrid', 'On-site', 'Full-time', 'Part-time', 'Internship', 'Contract', 'Freelance'];
+  const FILTERS = ['All', 'Hot', 'Remote', 'Hybrid', 'On-site', 'Full-time', 'Part-time', 'Internship', 'Contract', 'Freelance'];
 
   const isCompany = (user as any)?.accountType === 'company' || (user as any)?.isCompany === true;
 
@@ -2113,8 +2113,10 @@ export default function Work() {
 
     // Category filters
     if (!selectedFilters.includes('All')) {
-      const matchesFilter = selectedFilters.some(filter => 
-        job.mode === filter || job.type === filter
+      const matchesFilter = selectedFilters.some(filter =>
+        (filter === 'Hot' && job.isHotJob) ||
+        job.mode === filter ||
+        job.type === filter
       );
       if (!matchesFilter) return false;
     }
