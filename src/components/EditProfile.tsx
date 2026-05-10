@@ -190,12 +190,12 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
       if (isCompany) {
         await updateProfile({
-          name: formData.companyName,
+          name: formData.companyName.replace(VERIFY_CHARS, ''),
           website: formData.website,
           avatar: avatarUrl,
           banner: bannerUrl,
           ...({
-            companyName: formData.companyName,
+            companyName: formData.companyName.replace(VERIFY_CHARS, ''),
             tagline: formData.tagline,
             description: formData.description,
             industry: formData.industry,
@@ -210,7 +210,10 @@ export function EditProfile({ onBack }: EditProfileProps) {
         });
       } else {
         await updateProfile({
-          name: formData.name,
+          // Strip badge/crown chars at submit time too — handleInputChange
+          // covers the typed path but DOM-level value setters (test harnesses,
+          // some paste events) can bypass React's onChange entirely.
+          name: formData.name.replace(VERIFY_CHARS, ''),
           bio: formData.bio,
           location: formData.location,
           website: formData.website,
