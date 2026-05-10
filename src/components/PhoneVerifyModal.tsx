@@ -71,7 +71,7 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
     setBusy(true);
     try {
       try {
-        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164 });
+        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164, phoneVerified: true });
       } catch (err) {
         const msg = (err as { message?: string }).message;
         if (msg?.toLowerCase().includes('phone')) {

@@ -226,6 +226,14 @@ export const useAuth = () => {
       clearAuthState();
       hydrateLastSuccessAt = 0;
       broadcast(null);
+      // A full reload to /#/auth resets every context, modal, and portal in
+      // one shot. Without this, lingering state (open dropdowns, mid-flight
+      // useEffect chains, route guards racing the broadcast) sometimes leaves
+      // /#/auth rendering blank until the next manual reload.
+      if (typeof window !== 'undefined') {
+        window.location.assign(window.location.origin + window.location.pathname + '#/auth');
+        window.location.reload();
+      }
     }
   }, []);
 

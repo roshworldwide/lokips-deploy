@@ -193,7 +193,7 @@ export function PhoneVerificationBlock() {
       // PATCH /users/me accepts `phone`; backend currently doesn't enforce
       // verified-phone uniqueness (Phase 4 deferred item).
       try {
-        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164 });
+        await apiPatch<{ user: ApiUser }>('/users/me', { phone: e164, phoneVerified: true });
       } catch (err) {
         const msg = (err as { message?: string }).message;
         if (msg?.toLowerCase().includes('phone')) {
@@ -207,7 +207,7 @@ export function PhoneVerificationBlock() {
       setStep('done');
       window.dispatchEvent(new Event('lokips-user-updated'));
       setTimeout(() => {
-        window.location.href = window.location.href.split('#')[0] + '#/social';
+        navigate('/social', { replace: true });
       }, 1500);
     } finally {
       setBusy(false);
