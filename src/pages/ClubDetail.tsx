@@ -57,7 +57,6 @@ import {
   type ApiClub,
   type ApiClubMember,
 } from '@/lib/api/clubs';
-import type { Post } from '@/lib/index';
 
 /** Bridge the backend ApiClub + members to the legacy ClubDetails shape used by the UI. */
 function adaptClub(api: ApiClub, members: ApiClubMember[]): ClubDetails {

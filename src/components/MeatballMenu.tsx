@@ -103,8 +103,11 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   // confirmDeletePost via PostDistributionContext.deletePost, which handles
   // optimistic UI removal + API call + rollback on error.
   function handleDeletePost() {
-    handleClose();
+    // Open the dialog first; close the menu synchronously so we don't race the
+    // 150ms close animation against the portal mount.
     setShowDeleteConfirm(true);
+    setIsOpen(false);
+    setIsClosing(false);
   }
 
   async function confirmDeletePost() {
