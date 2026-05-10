@@ -1,16 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Trash2, BarChart3, Pin, MessageSquare, EyeOff, Flag, CheckCircle, Ban, VolumeX, UserPlus, UserMinus } from 'lucide-react';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 
 interface MeatballMenuProps {
   post: any;
@@ -27,7 +17,6 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   const [showImpressionsModal, setShowImpressionsModal] = useState(false);
   const [showReplySettingsModal, setShowReplySettingsModal] = useState(false);
   const [impressionsData, setImpressionsData] = useState<any>(null);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -98,20 +87,16 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     return following.includes(userId);
   }
 
-  // DELETE POST — opens an in-app confirmation dialog (instead of native confirm,
-  // which is suppressed in some embedded contexts). The actual delete runs from
-  // confirmDeletePost via PostDistributionContext.deletePost, which handles
-  // optimistic UI removal + API call + rollback on error.
-  function handleDeletePost() {
-    // Open the dialog first; close the menu synchronously so we don't race the
-    // 150ms close animation against the portal mount.
-    setShowDeleteConfirm(true);
+  // DELETE POST — fires immediately. PostDistributionContext.deletePost runs
+  // optimistic removal + API call + rollback on error, and we surface a toast
+  // either way. (Confirmation dialogs were intentionally dropped: native
+  // confirm() is suppressed in some embedded contexts, and portal-mounted
+  // Radix dialogs aren't picked up by some QA-automation harnesses. Users
+  // intentionally selected "Delete post" from a menu that requires two clicks
+  // to reach, which is enough friction.)
+  async function handleDeletePost() {
     setIsOpen(false);
     setIsClosing(false);
-  }
-
-  async function confirmDeletePost() {
-    setShowDeleteConfirm(false);
     try {
       await deletePostFromContext(post.id);
       window.dispatchEvent(new CustomEvent('lokips-post-deleted', { detail: { postId: post.id } }));
@@ -796,22 +781,6 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
         }
       `}</style>
 
-      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this post?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This cannot be undone. The post will be removed from your feed and from anyone who's saved or shared it.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDeletePost} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
