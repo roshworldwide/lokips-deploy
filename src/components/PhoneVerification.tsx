@@ -205,9 +205,12 @@ export function PhoneVerificationBlock() {
       }
       setStep('done');
       window.dispatchEvent(new Event('lokips-user-updated'));
-      setTimeout(() => {
-        navigate('/social', { replace: true });
-      }, 1500);
+      // Fallback: hash-based navigation survives component unmount. The
+      // updateProfile() broadcast above flips phoneVerified=true, which causes
+      // PhoneVerificationBlock to return null on the very next render — so the
+      // splash is gone before any React-side timer can fire. Force the hash so
+      // the user lands on /social regardless.
+      window.location.hash = '#/social';
     } finally {
       setBusy(false);
     }
