@@ -205,12 +205,16 @@ export function PhoneVerificationBlock() {
       }
       setStep('done');
       window.dispatchEvent(new Event('lokips-user-updated'));
-      // Fallback: hash-based navigation survives component unmount. The
-      // updateProfile() broadcast above flips phoneVerified=true, which causes
-      // PhoneVerificationBlock to return null on the very next render — so the
-      // splash is gone before any React-side timer can fire. Force the hash so
-      // the user lands on /social regardless.
-      window.location.hash = '#/social';
+      // Full reload to /#/social guarantees:
+      //   - the latest bundle is loaded (no stale HMR / cached JS)
+      //   - the user state resyncs from /auth/me with phoneVerified=true,
+      //     so the gate doesn't re-engage
+      //   - any leftover splash / portal nodes are torn down cleanly
+      // We use replace so the back button doesn't return to the gate.
+      if (typeof window !== 'undefined') {
+        window.location.replace(window.location.origin + window.location.pathname + '#/social');
+        window.location.reload();
+      }
     } finally {
       setBusy(false);
     }
