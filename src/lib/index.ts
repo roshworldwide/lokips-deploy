@@ -61,6 +61,7 @@ export interface User {
   // Contact information
   email?: string;
   phone?: string;
+  phoneVerified?: boolean;
   allowMessages: boolean;
   // Social features
   isFollowing?: boolean;

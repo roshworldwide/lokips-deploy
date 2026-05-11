@@ -48,6 +48,7 @@ export function adaptApiUser(u: ApiUser): User {
     website: u.website ?? undefined,
     email: u.email,
     phone: u.phone ?? undefined,
+    phoneVerified: u.phoneVerified,
     allowMessages: u.allowMessages,
     company: u.professionalCompany ?? undefined,
     companyLink: u.companyLink ?? undefined,
