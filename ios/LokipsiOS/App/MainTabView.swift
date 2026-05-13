@@ -1,23 +1,23 @@
 import SwiftUI
 
 /// Five-tab root for signed-in users.
-/// P1 placeholder — most tabs render `ComingSoonView` until each module lands.
-/// The signed-in plumbing (auth store, sign-out) is wired here so the
-/// Foundation phase compiles and runs end-to-end.
+/// P2: Social and Profile tabs are real; Search/Notifications stay on
+/// `ComingSoonView` until P3. Compose is a sheet, not a tab destination.
 struct MainTabView: View {
     @Environment(\.authStore) private var authStore
+
+    @State private var feedStore = FeedStore()
     @State private var selection: Tab = .social
+    @State private var showCompose = false
+    @State private var profilePath = NavigationPath()
 
     enum Tab: Hashable { case social, search, compose, notifications, profile }
 
     var body: some View {
         TabView(selection: $selection) {
-            NavigationStack {
-                ComingSoonView(title: "Feed", phase: "P2")
-                    .toolbar { signOutButton }
-            }
-            .tabItem { Label("Social", systemImage: "house.fill") }
-            .tag(Tab.social)
+            FeedTabView()
+                .tabItem { Label("Social", systemImage: "house.fill") }
+                .tag(Tab.social)
 
             NavigationStack {
                 ComingSoonView(title: "Search", phase: "P3")
@@ -25,10 +25,9 @@ struct MainTabView: View {
             .tabItem { Label("Search", systemImage: "magnifyingglass") }
             .tag(Tab.search)
 
-            // Compose is a sheet, not a tab destination. We intercept the
-            // tap in `onChange(of:)` and present the sheet.
+            // Compose tab is intercepted to present a sheet.
             Color.clear
-                .tabItem { Label("Compose", systemImage: "plus.app.fill") }
+                .tabItem { Label("Post", systemImage: "plus.app.fill") }
                 .tag(Tab.compose)
 
             NavigationStack {
@@ -37,33 +36,76 @@ struct MainTabView: View {
             .tabItem { Label("Activity", systemImage: "bell.fill") }
             .tag(Tab.notifications)
 
-            NavigationStack {
-                ComingSoonView(title: "Profile", phase: "P2")
-                    .toolbar { signOutButton }
+            NavigationStack(path: $profilePath) {
+                Group {
+                    if let user = authStore.user {
+                        ProfileView(username: user.username, path: $profilePath)
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .navigationDestination(for: FeedTabView.Route.self) { route in
+                    switch route {
+                    case .post(let id): PostDetailView(postId: id, path: $profilePath)
+                    case .profile(let handle):
+                        // Special-case suffixes used by ProfileView for follower list:
+                        if handle.hasSuffix("__followers") {
+                            FollowersFollowingView(
+                                userId: authStore.user?.id ?? "",
+                                initialTab: .followers,
+                                path: $profilePath
+                            )
+                        } else if handle.hasSuffix("__following") {
+                            FollowersFollowingView(
+                                userId: authStore.user?.id ?? "",
+                                initialTab: .following,
+                                path: $profilePath
+                            )
+                        } else {
+                            ProfileView(username: handle, path: $profilePath)
+                        }
+                    case .hashtag(let tag): HashtagFeedView(tag: tag, path: $profilePath)
+                    }
+                }
+                .toolbar { signOutButton }
             }
             .tabItem { Label("Profile", systemImage: "person.fill") }
             .tag(Tab.profile)
         }
+        .environment(\.feedStore, feedStore)
         .onChange(of: selection) { _, newValue in
             if newValue == .compose {
-                // Reset to Social and present compose (wired in P2).
+                showCompose = true
+                // Restore previous tab.
                 selection = .social
             }
+        }
+        .sheet(isPresented: $showCompose) {
+            NavigationStack { ComposePostView() }
+                .environment(\.feedStore, feedStore)
+                .environment(\.authStore, authStore)
+        }
+        .overlay(alignment: .top) {
+            ToastHost()
         }
     }
 
     @ToolbarContentBuilder
     private var signOutButton: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Sign Out") {
-                Task { await authStore.signOut() }
+            Menu {
+                Button("Sign out", role: .destructive) {
+                    Task { await authStore.signOut() }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
         }
     }
 }
 
 /// Placeholder used by tabs that don't have a real screen yet.
-/// Will be deleted once every tab has its own implementation.
+/// Removed once every tab has its own implementation.
 struct ComingSoonView: View {
     let title: String
     let phase: String

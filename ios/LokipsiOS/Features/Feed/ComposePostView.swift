@@ -1,0 +1,218 @@
+import SwiftUI
+#if canImport(UIKit)
+import PhotosUI
+#endif
+
+struct ComposePostView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.feedStore) private var feedStore
+    @Environment(\.authStore) private var authStore
+
+    @State private var text: String = ""
+    @State private var isSubmitting: Bool = false
+    @State private var attachedImage: UIImage?
+    @State private var uploadingImage: Bool = false
+    @State private var uploadedImageURL: String?
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var error: String?
+    @State private var replyPermission: ReplyPermission = .everyone
+
+    private let postService = PostService()
+    private let uploadService = UploadService()
+
+    private let charLimit: Int = 5000
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
+                    UserAvatar(
+                        name: authStore.user?.name ?? "?",
+                        imageURL: authStore.user?.avatar
+                    )
+
+                    TextField("What's happening?", text: $text, axis: .vertical)
+                        .font(.system(size: 17))
+                        .lineLimit(6, reservesSpace: true)
+                }
+
+                if let image = attachedImage {
+                    ZStack(alignment: .topTrailing) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(maxWidth: .infinity, maxHeight: 240)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                Group {
+                                    if uploadingImage {
+                                        Color.black.opacity(0.4)
+                                        ProgressView().tint(.white)
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            )
+                        Button {
+                            attachedImage = nil
+                            uploadedImageURL = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(6)
+                                .background(.black.opacity(0.6))
+                                .clipShape(Circle())
+                        }
+                        .padding(8)
+                    }
+                }
+
+                if let error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+
+                Divider().padding(.vertical, 4)
+
+                HStack(spacing: 18) {
+                    PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
+                        Image(systemName: "photo")
+                            .foregroundStyle(.blue)
+                    }
+
+                    Menu {
+                        Picker("Who can reply?", selection: $replyPermission) {
+                            Label("Everyone", systemImage: "globe").tag(ReplyPermission.everyone)
+                            Label("People you follow", systemImage: "person.2").tag(ReplyPermission.following)
+                            Label("Mentioned only", systemImage: "at").tag(ReplyPermission.mentioned)
+                            Label("Verified only", systemImage: "checkmark.seal").tag(ReplyPermission.verified)
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: replyPermissionIcon)
+                            Text(replyPermissionLabel)
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(.blue)
+                    }
+
+                    Spacer()
+
+                    Text("\(text.count)/\(charLimit)")
+                        .font(.footnote)
+                        .foregroundStyle(text.count > charLimit ? .red : .secondary)
+                }
+                .font(.system(size: 18))
+            }
+            .padding(16)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await submit() }
+                } label: {
+                    if isSubmitting {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Post")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                }
+                .disabled(!canSubmit || isSubmitting)
+                .buttonStyle(.borderedProminent)
+                .clipShape(Capsule())
+            }
+        }
+        .onChange(of: pickerItem) { _, newValue in
+            Task { await loadPickedImage(newValue) }
+        }
+    }
+
+    // MARK: - Computed
+
+    private var canSubmit: Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count <= charLimit else { return false }
+        return !trimmed.isEmpty || attachedImage != nil
+    }
+
+    private var replyPermissionIcon: String {
+        switch replyPermission {
+        case .everyone:   return "globe"
+        case .following:  return "person.2"
+        case .mentioned:  return "at"
+        case .verified:   return "checkmark.seal"
+        }
+    }
+
+    private var replyPermissionLabel: String {
+        switch replyPermission {
+        case .everyone:   return "Everyone"
+        case .following:  return "Following"
+        case .mentioned:  return "Mentioned"
+        case .verified:   return "Verified"
+        }
+    }
+
+    // MARK: - Actions
+
+    private func loadPickedImage(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        if let data = try? await item.loadTransferable(type: Data.self),
+           let img = UIImage(data: data) {
+            attachedImage = img
+            await uploadImage(img)
+        }
+    }
+
+    private func uploadImage(_ image: UIImage) async {
+        uploadingImage = true
+        defer { uploadingImage = false }
+        do {
+            let response = try await uploadService.uploadImage(image)
+            uploadedImageURL = response.url
+        } catch let err as APIError {
+            error = err.errorDescription
+            attachedImage = nil
+        } catch {
+            self.error = error.localizedDescription
+            attachedImage = nil
+        }
+    }
+
+    private func submit() async {
+        error = nil
+        isSubmitting = true
+        defer { isSubmitting = false }
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload = CreatePostPayload(
+            content: trimmed,
+            media: uploadedImageURL.map { [$0] },
+            mediaType: attachedImage != nil ? .image : nil,
+            replyPermission: replyPermission
+        )
+
+        do {
+            let post = try await postService.create(payload)
+            feedStore.prepend(post)
+            ToastCenter.shared.show("Posted", systemImage: "checkmark.circle.fill", tint: .green)
+            dismiss()
+        } catch let err as APIError {
+            error = err.errorDescription
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+#Preview {
+    NavigationStack { ComposePostView() }
+        .environment(\.authStore, AuthStore())
+        .environment(\.feedStore, FeedStore())
+}
