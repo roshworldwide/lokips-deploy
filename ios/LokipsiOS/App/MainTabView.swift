@@ -1,18 +1,19 @@
 import SwiftUI
 
 /// Five-tab root for signed-in users.
-/// P3: Social / Search / Notifications / Profile are real screens.
-/// Compose stays as a sheet presented from the centre tab.
+/// P4: replaced the awkward centered Compose-tab with a Messages tab.
+/// Compose now lives in FeedTabView's toolbar (where it always was) and is
+/// also reachable from the iPad sidebar in future iPadOS layouts.
 struct MainTabView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.feedStore) private var feedStore
     @Environment(\.notificationStore) private var notificationStore
+    @Environment(\.inboxStore) private var inboxStore
 
     @State private var selection: Tab = .social
-    @State private var showCompose = false
     @State private var profilePath = NavigationPath()
 
-    enum Tab: Hashable { case social, search, compose, notifications, profile }
+    enum Tab: Hashable { case social, search, messages, activity, profile }
 
     var body: some View {
         TabView(selection: $selection) {
@@ -24,15 +25,15 @@ struct MainTabView: View {
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
 
-            // Compose tab is intercepted to present a sheet.
-            Color.clear
-                .tabItem { Label("Post", systemImage: "plus.app.fill") }
-                .tag(Tab.compose)
+            InboxView()
+                .tabItem { Label("Messages", systemImage: "envelope.fill") }
+                .badge(inboxStore.totalUnread > 0 ? inboxStore.totalUnread : 0)
+                .tag(Tab.messages)
 
             NotificationsView()
                 .tabItem { Label("Activity", systemImage: "bell.fill") }
                 .badge(notificationStore.unreadCount > 0 ? notificationStore.unreadCount : 0)
-                .tag(Tab.notifications)
+                .tag(Tab.activity)
 
             NavigationStack(path: $profilePath) {
                 Group {
@@ -47,8 +48,6 @@ struct MainTabView: View {
                     case .post(let id):
                         PostDetailView(postId: id, path: $profilePath)
                     case .profile(let handle):
-                        // Suffix hack from ProfileView's stats buttons. P4+
-                        // will switch to a dedicated route case.
                         if handle.hasSuffix("__followers") {
                             FollowersFollowingView(
                                 userId: authStore.user?.id ?? "",
@@ -73,21 +72,15 @@ struct MainTabView: View {
             .tabItem { Label("Profile", systemImage: "person.fill") }
             .tag(Tab.profile)
         }
-        .onChange(of: selection) { _, newValue in
-            if newValue == .compose {
-                showCompose = true
-                selection = .social
-            }
-        }
         // Push-tap routing: switch tab + push the right destination.
         .onReceive(NotificationCenter.default.publisher(for: .lokipsPushTapped)) { note in
             guard let payload = note.userInfo?["payload"] as? LokipsPushPayload else { return }
             routeFromPush(payload)
         }
-        .sheet(isPresented: $showCompose) {
-            NavigationStack { ComposePostView() }
-                .environment(\.feedStore, feedStore)
-                .environment(\.authStore, authStore)
+        // Profile-screen "Message" button posts this; we hop to Messages tab
+        // and let InboxView push the conversation.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { _ in
+            selection = .messages
         }
         .overlay(alignment: .top) {
             ToastHost()
@@ -98,19 +91,20 @@ struct MainTabView: View {
 
     private func routeFromPush(_ payload: LokipsPushPayload) {
         switch payload.type {
-        case .like, .repost, .reply, .toolLike:
-            if payload.postId != nil {
-                // Send the user to the Notifications tab where they can tap
-                // the matching entry — also a simple route for an MVP push.
-                // Direct deep-link to the post is a P4 improvement.
-                selection = .notifications
-            }
         case .message:
-            selection = .notifications  // P4 will route to inbox
-        case .follow, .followRequest, .followAccepted:
-            selection = .notifications
-        case .collaborationRequest:
-            selection = .notifications
+            selection = .messages
+            if let convoId = payload.conversationId {
+                // InboxView listens for this and pushes its NavigationStack.
+                NotificationCenter.default.post(
+                    name: .lokipsOpenConversation,
+                    object: nil,
+                    userInfo: ["conversationId": convoId]
+                )
+            }
+        case .like, .repost, .reply, .toolLike:
+            selection = .activity  // Activity → the user can tap the matching row
+        case .follow, .followRequest, .followAccepted, .collaborationRequest:
+            selection = .activity
         }
     }
 
@@ -133,4 +127,5 @@ struct MainTabView: View {
         .environment(\.authStore, AuthStore())
         .environment(\.feedStore, FeedStore())
         .environment(\.notificationStore, NotificationStore())
+        .environment(\.inboxStore, InboxStore())
 }

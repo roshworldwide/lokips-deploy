@@ -10,6 +10,7 @@ struct LokipsApp: App {
     @State private var authStore = AuthStore()
     @State private var feedStore = FeedStore()
     @State private var notificationStore = NotificationStore()
+    @State private var inboxStore = InboxStore()
     @State private var pushTokenStore = PushTokenStore()
 
     @Environment(\.scenePhase) private var scenePhase
@@ -20,6 +21,7 @@ struct LokipsApp: App {
                 .environment(\.authStore, authStore)
                 .environment(\.feedStore, feedStore)
                 .environment(\.notificationStore, notificationStore)
+                .environment(\.inboxStore, inboxStore)
                 .environment(\.pushTokenStore, pushTokenStore)
                 .task {
                     // Single bootstrap on cold launch.
@@ -45,12 +47,15 @@ struct LokipsApp: App {
         switch phase {
         case .signedIn:
             notificationStore.start()
+            inboxStore.start()
             await notificationStore.refresh()
+            await inboxStore.refresh()
             await pushTokenStore.requestAuthorizationIfNeeded()
             await pushTokenStore.resyncIfPossible()
         case .signedOut:
             await pushTokenStore.handleSignOut()
             notificationStore.reset()
+            inboxStore.reset()
         case .bootstrapping:
             break
         }
@@ -63,10 +68,13 @@ struct LokipsApp: App {
         case .active:
             if case .signedIn = authStore.phase {
                 notificationStore.start()
+                inboxStore.start()
                 await notificationStore.refresh()
+                await inboxStore.refresh()
             }
         case .background, .inactive:
             notificationStore.stop()
+            inboxStore.stop()
         @unknown default:
             break
         }

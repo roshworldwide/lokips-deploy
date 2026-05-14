@@ -28,10 +28,12 @@ struct ProfileView: View {
     @State private var isFollowPending: Bool = false
 
     @State private var showEdit = false
+    @State private var isOpeningConversation = false
 
     private let userService = UserService()
     private let followService = FollowService()
     private let postService = PostService()
+    private let messageService = MessageService()
 
     var body: some View {
         ScrollView {
@@ -166,11 +168,14 @@ struct ProfileView: View {
                 .controlSize(.regular)
                 .disabled(isFollowPending)
 
-                Button("Message") {
-                    // P4 wires this into ConversationView via NewMessage flow.
+                Button {
+                    Task { await openConversation(with: user) }
+                } label: {
+                    Text("Message").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
+                .disabled(isOpeningConversation)
             }
         }
     }
@@ -269,6 +274,37 @@ struct ProfileView: View {
             postsHasMore = next != nil
         } catch {
             // best-effort
+        }
+    }
+
+    private func openConversation(with user: User) async {
+        guard !isOpeningConversation else { return }
+        isOpeningConversation = true
+        defer { isOpeningConversation = false }
+        do {
+            let conversationId = try await messageService.findOrCreate(targetUserId: user.id)
+            // Broadcast — MainTabView listens, switches to the Messages tab,
+            // and InboxView pushes the ConversationView onto its stack.
+            NotificationCenter.default.post(
+                name: .lokipsOpenConversation,
+                object: nil,
+                userInfo: [
+                    "conversationId": conversationId,
+                    "otherUserName": user.name,
+                ]
+            )
+        } catch let err as APIError {
+            ToastCenter.shared.show(
+                err.errorDescription ?? "Couldn't open conversation",
+                systemImage: "exclamationmark.triangle.fill",
+                tint: .red
+            )
+        } catch {
+            ToastCenter.shared.show(
+                "Couldn't open conversation",
+                systemImage: "exclamationmark.triangle.fill",
+                tint: .red
+            )
         }
     }
 
