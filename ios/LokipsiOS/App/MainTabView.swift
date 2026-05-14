@@ -129,9 +129,9 @@ struct MainTabView: View {
         case .payouts:          PayoutsView(path: $profilePath)
         case .banking:          BankingDetailsView()
 
-        // P8 — placeholders until each module lands.
-        case .saved, .settings, .support:
-            comingSoonView(for: route)
+        case .saved:    SavedView(path: $profilePath)
+        case .settings: SettingsView()
+        case .support:  SupportView()
         }
     }
 
@@ -170,10 +170,18 @@ struct MainTabView: View {
                         profilePath.append(MoreRoute.premium)
                     } label: { Label("Premium", systemImage: "crown.fill") }
                 }
-                Section("Coming soon") {
+                Section("Library") {
+                    Button {
+                        profilePath.append(MoreRoute.saved)
+                    } label: { Label("Saved", systemImage: "bookmark.fill") }
+                }
+                Section("App") {
                     Button {
                         profilePath.append(MoreRoute.settings)
                     } label: { Label("Settings", systemImage: "gearshape.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.support)
+                    } label: { Label("Help & Support", systemImage: "questionmark.circle.fill") }
                 }
                 Divider()
                 Button(role: .destructive) {

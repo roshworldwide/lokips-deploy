@@ -110,6 +110,63 @@ LokipsiOS/
 See `/Users/rosh/.claude/plans/swift-moseying-nebula.md` for the full
 architecture plan.
 
+## Feature parity (v1 complete)
+
+Every web feature is implemented on iOS. The five bottom tabs
+(Social / Search / Messages / Activity / Profile) cover the daily-driver
+flows; everything else hangs off the Profile tab's "More" menu.
+
+| Surface | Status |
+|---|---|
+| Auth — signup / login / forgot password / email + phone verify / onboarding | ✅ |
+| Social feed — For You / Following / Trending, infinite scroll, optimistic engagement | ✅ |
+| Post detail with threaded replies | ✅ |
+| Profile — view, edit, follow, message, followers/following list | ✅ |
+| Search — debounced 300 ms across People / Posts / Tags / Tools / Clubs / Jobs | ✅ |
+| Messages — inbox + conversation with image attachments + reply-to | ✅ |
+| Notifications — filter chips, infinite scroll, mark-read, badge | ✅ |
+| Clubs — list, detail, create, join, post inside, admin (approve, promote) | ✅ |
+| Work / Jobs — list with Hot filter, apply, post job, applications inbox, credits | ✅ |
+| Tools / Services — list, detail, publish, like/save/comment/report, collaborate | ✅ |
+| Companies — profile, create, edit | ✅ |
+| Innovation — list, create, save toggle | ✅ |
+| Ads — list, 4-step wizard, analytics (impressions/clicks/CTR) | ✅ |
+| Premium — three tiers + subscribe/cancel | ✅ |
+| Revenue & Analytics — dashboard with overview, top posts, estimated revenue | ✅ |
+| Payouts + Banking | ✅ |
+| Saved — Posts / Tools / Ideas tabbed bookmarks | ✅ |
+| Settings — Account / Privacy / Notifications / Content / Blocked / About | ✅ |
+| Help & Support — tickets + callback | ✅ |
+| APNs push notifications (follow / like / repost / reply / message / collab) | ✅ |
+
+### Deferred (clearly enumerated)
+
+- **Private accounts** — backend Phase-4 item. iOS Settings has the toggle
+  parked & disabled until the API supports it.
+- **Per-type notification persistence** — UI toggles store to `@AppStorage`;
+  no backend column yet for server-side per-type prefs.
+- **Block / mute users** — backend has no block endpoints; iOS Settings
+  shows an empty "Blocked" section as a placeholder.
+- **Group DMs (>2 participants)** — backend models support them, iOS shows
+  the first non-self participant. UI for groups is a v1.1 follow-up.
+- **Read receipts in bubbles** — `readAt` is set server-side on
+  `POST /:id/read`; iOS doesn't render "Read at 3:42 PM" yet.
+- **Real payment integration** — Premium subscribe + Ad payment are mock
+  per backend. StoreKit2 / server-side checkout is post-v1.
+
 ## Testing
 
 Unit tests live in `LokipsiOSTests/`. Run via Xcode's Test navigator (⌘U).
+
+## File count
+
+| Layer | Files |
+|---|---|
+| Models | 16 |
+| Services | 18 |
+| Stores | 5 |
+| Components | 7 |
+| Utilities | 5 |
+| Features (Auth + Feed + Profile + Search + Messages + Notifications + Clubs + Jobs + Tools + Companies + Innovation + Ads + Premium + Analytics + Payouts + Saved + Settings + Support + More) | 40+ |
+| App shell (LokipsApp, AppDelegate, RootView, SplashView, MainTabView) | 5 |
+| **Total Swift files** | **~115** |

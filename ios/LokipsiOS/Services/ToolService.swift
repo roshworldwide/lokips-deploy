@@ -25,6 +25,16 @@ struct ToolService {
         return env.tools
     }
 
+    /// GET /tools/saved — viewer's saved tools, ordered by saved_at DESC.
+    /// Returns up to 200 server-side; no cursor pagination in v1.
+    func savedByMe() async throws -> [Tool] {
+        let env = try await client.request(
+            Endpoint(path: "/tools/saved", method: .GET),
+            as: ToolListEnvelope.self
+        )
+        return env.tools
+    }
+
     func fetch(_ idOrSlug: String) async throws -> Tool {
         let env = try await client.request(
             Endpoint(path: "/tools/\(idOrSlug)", method: .GET, requiresAuth: false),

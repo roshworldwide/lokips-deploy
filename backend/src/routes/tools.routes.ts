@@ -156,6 +156,22 @@ const routes: FastifyPluginAsync = async (app) => {
     return { tools: rows.map((r) => decorateTool(r, tryCurrentUserId(req))) };
   });
 
+  // GET /saved — viewer's saved tools. MUST be declared before /:id below,
+  // otherwise Fastify routes /saved → handler with id="saved".
+  app.get('/saved', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const rows = getDb()
+      .prepare(
+        `SELECT t.* FROM tools t
+         JOIN tool_saves ts ON ts.tool_id = t.id
+         WHERE ts.user_id = ?
+         ORDER BY ts.saved_at DESC
+         LIMIT 200`,
+      )
+      .all(userId) as ToolRow[];
+    return { tools: rows.map((r) => decorateTool(r, userId)) };
+  });
+
   app.get('/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const row = getDb().prepare('SELECT * FROM tools WHERE id = ? OR slug = ?').get(id, id) as ToolRow | undefined;
