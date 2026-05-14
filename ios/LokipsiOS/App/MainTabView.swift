@@ -122,9 +122,15 @@ struct MainTabView: View {
                 profilePath.append(MoreRoute.company(created.id))
             }
 
-        // P7+ — placeholders until each module lands.
-        case .ads, .createAd, .premium, .revenueAnalytics,
-             .payouts, .banking, .saved, .settings, .support:
+        case .ads:              AdsOfficeView(path: $profilePath)
+        case .createAd:         comingSoonView(for: route)  // Reach via AdsOfficeView's + button
+        case .premium:          PremiumView()
+        case .revenueAnalytics: RevenueAnalyticsView(path: $profilePath)
+        case .payouts:          PayoutsView(path: $profilePath)
+        case .banking:          BankingDetailsView()
+
+        // P8 — placeholders until each module lands.
+        case .saved, .settings, .support:
             comingSoonView(for: route)
         }
     }
@@ -151,14 +157,20 @@ struct MainTabView: View {
                     Button {
                         profilePath.append(MoreRoute.createCompany)
                     } label: { Label("Create company", systemImage: "building.2.fill") }
-                }
-                Section("Coming soon") {
+                    Button {
+                        profilePath.append(MoreRoute.ads)
+                    } label: { Label("Ads Office", systemImage: "megaphone.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.revenueAnalytics)
+                    } label: { Label("Revenue & Analytics", systemImage: "chart.bar.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.payouts)
+                    } label: { Label("Payouts", systemImage: "indianrupeesign.circle.fill") }
                     Button {
                         profilePath.append(MoreRoute.premium)
                     } label: { Label("Premium", systemImage: "crown.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.revenueAnalytics)
-                    } label: { Label("Revenue", systemImage: "chart.bar.fill") }
+                }
+                Section("Coming soon") {
                     Button {
                         profilePath.append(MoreRoute.settings)
                     } label: { Label("Settings", systemImage: "gearshape.fill") }
