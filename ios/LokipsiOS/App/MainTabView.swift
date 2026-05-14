@@ -114,7 +114,7 @@ struct MainTabView: View {
         case .tool(let id):    ToolDetailView(toolId: id, path: $profilePath)
         case .publishTool:     PublishToolView()
         case .innovation:      InnovationView(path: $profilePath)
-        case .companies:       comingSoonView(for: route)  // No list endpoint server-side
+        case .companies:       CompaniesListView(path: $profilePath)
         case .company(let id): CompanyProfileView(companyId: id, path: $profilePath)
         case .createCompany:
             CreateCompanyView { created in
@@ -123,7 +123,14 @@ struct MainTabView: View {
             }
 
         case .ads:              AdsOfficeView(path: $profilePath)
-        case .createAd:         comingSoonView(for: route)  // Reach via AdsOfficeView's + button
+        case .createAd:
+            CampaignWizardView { campaign in
+                // Pop the wizard, then push analytics for the freshly-launched
+                // campaign so the user can monitor it immediately.
+                profilePath.removeLast()
+                _ = campaign
+                profilePath.append(MoreRoute.ads)
+            }
         case .premium:          PremiumView()
         case .revenueAnalytics: RevenueAnalyticsView(path: $profilePath)
         case .payouts:          PayoutsView(path: $profilePath)
@@ -155,8 +162,8 @@ struct MainTabView: View {
                 }
                 Section("You") {
                     Button {
-                        profilePath.append(MoreRoute.createCompany)
-                    } label: { Label("Create company", systemImage: "building.2.fill") }
+                        profilePath.append(MoreRoute.companies)
+                    } label: { Label("My companies", systemImage: "building.2.fill") }
                     Button {
                         profilePath.append(MoreRoute.ads)
                     } label: { Label("Ads Office", systemImage: "megaphone.fill") }
@@ -190,33 +197,6 @@ struct MainTabView: View {
             } label: {
                 Image(systemName: "line.3.horizontal")
             }
-        }
-    }
-
-    private func comingSoonView(for route: MoreRoute) -> some View {
-        let (title, phase) = labelForComingSoon(route)
-        return EmptyStateView(
-            systemImage: "hammer.fill",
-            title: title,
-            message: "Lands in \(phase). The route is wired so it can drop in without restructuring."
-        )
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func labelForComingSoon(_ route: MoreRoute) -> (String, String) {
-        switch route {
-        case .tools, .tool, .publishTool:          return ("Tools", "P6")
-        case .innovation:                           return ("Innovation", "P6")
-        case .companies, .createCompany:            return ("Companies", "P6")
-        case .ads, .createAd:                       return ("Ads", "P7")
-        case .premium:                              return ("Premium", "P7")
-        case .revenueAnalytics:                     return ("Revenue", "P7")
-        case .payouts, .banking:                    return ("Payouts", "P7")
-        case .saved:                                return ("Saved", "P8")
-        case .settings:                             return ("Settings", "P8")
-        case .support:                              return ("Support", "P8")
-        default:                                    return ("Coming soon", "P6+")
         }
     }
 

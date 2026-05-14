@@ -94,6 +94,18 @@ const routes: FastifyPluginAsync = async (app) => {
     return { company: decorate(row) };
   });
 
+  // GET /mine — viewer's owned companies. MUST be declared before /:id
+  // below, otherwise Fastify routes /mine → /:id with id="mine".
+  app.get('/mine', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const rows = getDb()
+      .prepare(
+        `SELECT * FROM companies WHERE owner_id = ? ORDER BY created_at DESC LIMIT 200`,
+      )
+      .all(userId) as CompanyRow[];
+    return { companies: rows.map((r) => decorate(r)) };
+  });
+
   app.get('/:id', async (req) => {
     const { id } = parseParams(req, IdParam);
     const row = getDb().prepare('SELECT * FROM companies WHERE id = ?').get(id) as CompanyRow | undefined;

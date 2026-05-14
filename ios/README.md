@@ -128,7 +128,7 @@ flows; everything else hangs off the Profile tab's "More" menu.
 | Clubs — list, detail, create, join, post inside, admin (approve, promote) | ✅ |
 | Work / Jobs — list with Hot filter, apply, post job, applications inbox, credits | ✅ |
 | Tools / Services — list, detail, publish, like/save/comment/report, collaborate | ✅ |
-| Companies — profile, create, edit | ✅ |
+| Companies — list (mine), profile, create, edit | ✅ |
 | Innovation — list, create, save toggle | ✅ |
 | Ads — list, 4-step wizard, analytics (impressions/clicks/CTR) | ✅ |
 | Premium — three tiers + subscribe/cancel | ✅ |

@@ -16,6 +16,17 @@ struct CompanyService {
         return env.company
     }
 
+    /// GET /companies/mine — companies owned by the signed-in user.
+    /// Returns up to 200 server-side; no pagination cursor in v1.
+    func mine() async throws -> [Company] {
+        struct R: Decodable { let companies: [Company] }
+        let r = try await client.request(
+            Endpoint(path: "/companies/mine", method: .GET),
+            as: R.self
+        )
+        return r.companies
+    }
+
     /// GET /companies/:id — public.
     func fetch(_ id: String) async throws -> Company {
         let env = try await client.request(
