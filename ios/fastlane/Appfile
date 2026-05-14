@@ -1,0 +1,8 @@
+app_identifier "com.lokips.ios"
+
+# Set APPLE_ID in your shell env (or 1Password) — never commit it.
+# apple_id ENV["APPLE_ID"]
+
+# Optional once team-membership-fastlane match is set up:
+# itc_team_id ENV["ITC_TEAM_ID"]
+# team_id ENV["TEAM_ID"]

@@ -82,10 +82,12 @@ actor HTTPClient {
     // MARK: - Internals
 
     private func perform(_ endpoint: Endpoint) async throws -> (Data, URLResponse) {
-        var components = URLComponents(
+        guard var components = URLComponents(
             url: baseURL.appendingPathComponent(endpoint.path),
             resolvingAgainstBaseURL: false
-        )!
+        ) else {
+            throw APIError.invalidResponse
+        }
         if !endpoint.query.isEmpty {
             components.queryItems = endpoint.query
         }

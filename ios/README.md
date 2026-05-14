@@ -2,113 +2,106 @@
 
 Native iOS client for Lokips, built on **SwiftUI + Swift 5.10 + iOS 17**.
 
-This directory contains the **source files** for the app. The Xcode project
-itself (`.xcodeproj`) is not committed — you create it once locally and add
-these source files to the target. Reasons:
+The source tree, project spec, build automation, and tests are all
+committed. The `.xcodeproj` itself is **generated** from `project.yml`
+via [XcodeGen](https://github.com/yonaskolb/XcodeGen) — no pbxproj merge
+conflicts, no per-dev manual setup.
 
-1. `.pbxproj` files are merge-conflict magnets when committed.
-2. The source tree is the source of truth; an Xcode project is a thin shell
-   around it.
-3. Provisioning profiles + signing certs are per-developer and shouldn't
-   live in git.
+## First-time bootstrap
 
-## First-time setup
+```bash
+# Prerequisites (one-time, per machine)
+xcode-select --install              # Xcode CLI tools
+brew install xcodegen fastlane      # or `cd ios && brew bundle`
 
-Prerequisites:
-- macOS 14+ (Sonoma) with **Xcode 15.4** or later
-- Apple Developer Program account (free is fine for development; paid required for TestFlight + APNs)
-- Backend running locally on `:4000` (see [../backend/README.md](../backend/README.md))
+# Generate the project + open in Xcode
+cd ios
+xcodegen
+open LokipsiOS.xcodeproj
+```
 
-### Create the Xcode project
+That's it. SPM packages (Nuke, KeychainAccess, swift-collections)
+resolve on first open. ⌘R runs against the iPhone 15 simulator.
 
-1. Open Xcode → **File → New → Project → iOS App**.
-2. Fill in:
-   - **Product Name**: `LokipsiOS`
-   - **Team**: your Apple Developer team
-   - **Organization Identifier**: `com.lokips`
-   - **Bundle Identifier**: `com.lokips.ios`
-   - **Interface**: SwiftUI
-   - **Language**: Swift
-   - **Storage**: None
-3. Choose **save location**: `ios/` (this folder). When prompted, **don't**
-   let Xcode create a fresh directory — point it at the existing
-   `LokipsiOS/` folder so it adopts the source tree.
-4. After the project opens, in the Finder navigator delete the auto-generated
-   `LokipsiOSApp.swift` and `ContentView.swift` (these conflict with our
-   `App/LokipsApp.swift` and `App/RootView.swift`).
-5. Right-click the project root → **Add Files to "LokipsiOS"...** → select
-   every subfolder under `LokipsiOS/` (App, Networking, Models, Services,
-   Stores, Features, Components, Utilities, Resources, Config). Check
-   **Create groups** (not folder references). Check **Add to target:
-   LokipsiOS**.
-6. In project settings → **Build Settings** → search for "Info.plist file"
-   and point it at `LokipsiOS/Resources/Info.plist`.
-7. In project settings → **Signing & Capabilities** → enable:
-   - **Push Notifications** capability
-   - **Background Modes** → check "Remote notifications"
+The Debug scheme targets `http://localhost:4000/api/v1`. Make sure the
+backend is running locally (`cd backend && npm run dev`) before signing
+in.
 
-### Add Swift Package dependencies
+## Build & test from the command line
 
-In Xcode → **File → Add Package Dependencies**:
+```bash
+cd ios
 
-| Package | URL | Version |
-|---|---|---|
-| Nuke | `https://github.com/kean/Nuke` | from 12.0.0 |
-| KeychainAccess | `https://github.com/kishikawakatsumi/KeychainAccess` | from 4.2.0 |
-| swift-collections | `https://github.com/apple/swift-collections` | from 1.0.0 |
+# Build (no signing required — for CI)
+xcodebuild -project LokipsiOS.xcodeproj -scheme LokipsiOS \
+  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  CODE_SIGNING_ALLOWED=NO build
 
-### Set the API base URL
+# Run unit tests
+xcodebuild -project LokipsiOS.xcodeproj -scheme LokipsiOS \
+  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  CODE_SIGNING_ALLOWED=NO test
 
-`LokipsiOS/Config/BuildConfig.swift` reads the API base URL from the
-`API_BASE_URL` build setting. By default:
-- **Debug** build → `http://localhost:4000/api/v1`
-- **Release** build → `https://api.lokips.com/api/v1` (placeholder; update before App Store submit)
+# Or via fastlane
+bundle exec fastlane test
+```
 
-To override per-developer, edit `Config/Lokips.xcconfig`.
+## Ship to TestFlight
 
-### Run
+```bash
+# One-time
+gem install fastlane                # or bundle install
 
-- Select a simulator (iPhone 15+, iOS 17.4+) or a physical device.
-- ⌘R to build and run.
-- Sign in with any seeded user from the backend (`alex_johnson` / `Lokips@2026`).
+# Set in your shell (or 1Password CLI):
+#   APP_STORE_CONNECT_API_KEY_PATH=/path/to/AuthKey_XXXXXXXXXX.p8
+#   APP_STORE_CONNECT_API_KEY_ID=XXXXXXXXXX
+#   APP_STORE_CONNECT_API_ISSUER_ID=YYYYY-YYYY-...
+
+# Build + upload
+bundle exec fastlane beta
+```
 
 ## Push notifications (APNs)
 
-Push works only on a **physical device**, not in the simulator. To exercise the
-APNs flow:
+Push works only on a **physical device** — APNs is unreachable in the
+simulator. To exercise the live flow:
 
-1. In Apple Developer portal:
-   - Create an **APNs Auth Key** (`.p8` file). Save it to `backend/secrets/`
-     (gitignored).
-   - Note the Key ID, Team ID.
-2. Add to `backend/.env`:
+1. Apple Developer Portal → Keys → APNs Auth Key (`.p8`). Save into
+   `backend/secrets/` (gitignored).
+2. Set in `backend/.env`:
    ```
    APNS_KEY_PATH=./secrets/AuthKey_XXXXXXXXXX.p8
    APNS_KEY_ID=XXXXXXXXXX
    APNS_TEAM_ID=YYYYYYYYYY
    APNS_BUNDLE_ID=com.lokips.ios
    ```
-3. Restart the backend; the iOS app will register its device token on first
+3. Restart the backend; the iOS app registers its device token on first
    launch after sign-in.
+
+Without those env vars, the backend's `pushNotify` no-ops cleanly and
+in-app polling keeps badges fresh.
 
 ## Project structure
 
 ```
-LokipsiOS/
-├── App/             ← @main, RootView, SplashView, AppDelegate
-├── Networking/      ← HTTPClient, APIError, Endpoint, Pagination
-├── Models/          ← Codable structs (User, Post, Reply, ...)
-├── Services/        ← One per resource (AuthService, PostService, ...)
-├── Stores/          ← @Observable global state (AuthStore, FeedStore, ...)
-├── Features/        ← One folder per screen group (Auth, Feed, Profile, ...)
-├── Components/      ← Reusable views (UserAvatar, VerifiedBadge, ...)
-├── Utilities/       ← Helpers (DateFormatting, Hashtag, ImagePicker, ...)
-├── Resources/       ← Info.plist, Assets.xcassets, Localizable.strings
-└── Config/          ← BuildConfig.swift, Lokips.xcconfig
+ios/
+├── project.yml                ← XcodeGen spec (single source of truth)
+├── Brewfile / Gemfile          ← Toolchain pinning
+├── fastlane/Fastfile + Appfile ← Build + TestFlight pipeline
+├── tools/make-icons.swift       ← Regenerate placeholder app icons
+├── LokipsiOS/
+│   ├── App/             ← @main, RootView, SplashView, AppDelegate, MainTabView
+│   ├── Networking/      ← HTTPClient, APIError, Endpoint, Pagination, TokenStore
+│   ├── Models/          ← Codable structs (18 files)
+│   ├── Services/        ← One per resource (20 files, ~116 methods)
+│   ├── Stores/          ← @Observable global state (5 files)
+│   ├── Features/        ← One folder per screen group (52 files, 19 features)
+│   ├── Components/      ← Reusable views (7 files)
+│   ├── Utilities/       ← Helpers (4 files)
+│   ├── Resources/       ← Info.plist, entitlements, Assets, PrivacyInfo
+│   └── Config/          ← BuildConfig.swift, Lokips.xcconfig
+└── LokipsiOSTests/      ← XCTest smoke tests (decoding, error envelope, store)
 ```
-
-See `/Users/rosh/.claude/plans/swift-moseying-nebula.md` for the full
-architecture plan.
 
 ## Feature parity (v1 complete)
 
@@ -141,32 +134,74 @@ flows; everything else hangs off the Profile tab's "More" menu.
 
 ### Deferred (clearly enumerated)
 
-- **Private accounts** — backend Phase-4 item. iOS Settings has the toggle
-  parked & disabled until the API supports it.
-- **Per-type notification persistence** — UI toggles store to `@AppStorage`;
-  no backend column yet for server-side per-type prefs.
-- **Block / mute users** — backend has no block endpoints; iOS Settings
-  shows an empty "Blocked" section as a placeholder.
-- **Group DMs (>2 participants)** — backend models support them, iOS shows
-  the first non-self participant. UI for groups is a v1.1 follow-up.
-- **Read receipts in bubbles** — `readAt` is set server-side on
-  `POST /:id/read`; iOS doesn't render "Read at 3:42 PM" yet.
-- **Real payment integration** — Premium subscribe + Ad payment are mock
-  per backend. StoreKit2 / server-side checkout is post-v1.
+- **Private accounts** — backend Phase-4 item. iOS Settings has the toggle parked & disabled.
+- **Per-type notification persistence** — UI toggles store to `@AppStorage`; no backend column yet.
+- **Block / mute users** — backend has no endpoints; "Blocked" section in Settings is a placeholder.
+- **Group DMs (>2 participants)** — backend models support them; iOS shows the first non-self participant.
+- **Read receipts in bubbles** — `readAt` is set server-side; UI doesn't render the timestamp yet.
+- **Real payment integration** — Premium subscribe + Ad payment are mock per backend.
+
+## App Store submission checklist
+
+Use this as a pre-submission gate. Each item is reachable from this repo.
+
+### Code & assets (done)
+- [x] All MoreRoute cases route to real views (no ComingSoonView paths)
+- [x] PrivacyInfo.xcprivacy declared (data types + required-reason APIs)
+- [x] 1024×1024 AppIcon committed (placeholder — replace before submission)
+- [x] Bundle ID set to `com.lokips.ios` in `project.yml`
+- [x] Marketing version + build number in `project.yml`
+- [x] All NSUsageDescription strings in `project.yml` (camera, photo lib, mic, contacts)
+- [x] ATS exception scoped to `localhost` (Debug); Release is HTTPS-only
+- [x] Push entitlement `aps-environment=development` (Xcode auto-flips to `production` on distribution)
+
+### Backend (done where applicable)
+- [x] Production API hostname set in `project.yml` (currently `https://api.lokips.com/api/v1` — change to actual prod host)
+- [x] APNs `.p8` key, KEY_ID, TEAM_ID, BUNDLE_ID slot in backend `.env.example`
+- [x] `pushNotify` no-ops cleanly if env vars missing (verified)
+
+### Quality gates (done)
+- [x] `xcodebuild test` passes (`bundle exec fastlane test`)
+- [x] `npx tsc --noEmit` clean on backend
+- [x] `bash stress-test.sh` reports 59/59 passed
+- [x] No force-unwraps on dynamic input (audited; only hardcoded URLs + a static array lookup)
+- [x] GitHub Actions iOS + backend stress runs green
+
+### Before pressing "Submit for Review" in App Store Connect (manual)
+- [ ] **Replace placeholder app icon** with final branding (`AppIcon.appiconset/`)
+- [ ] **Replace placeholder logo** (`Assets.xcassets/Lokips-Logo.imageset/`)
+- [ ] **Production API URL** — update `project.yml` → `API_BASE_URL.Release` to real prod host
+- [ ] **Privacy nutrition labels** in App Store Connect — must match `PrivacyInfo.xcprivacy`
+- [ ] **Screenshots** — 6.7", 6.5", 5.5" iPhone + iPad sizes (use `fastlane screenshots`)
+- [ ] **Description, keywords, category** in App Store Connect
+- [ ] **TestFlight smoke run** — sign up fresh user, complete onboarding, post, like, send DM
+- [ ] **Real device push verification** — actual `.p8` key in backend; verify on lock screen
+- [ ] **Apple Developer Program enrollment** — needed for code signing + TestFlight
 
 ## Testing
 
-Unit tests live in `LokipsiOSTests/`. Run via Xcode's Test navigator (⌘U).
+```bash
+cd ios
+bundle exec fastlane test
+```
+
+Tests live in `LokipsiOSTests/`:
+- `ModelDecodingTests` — round-trips every Codable model through JSONDecoder fixtures. Catches backend payload-shape regressions.
+- `APIErrorTests` — validates the Fastify error envelope and `APIError` user-facing messages.
+- `FeedStoreTests` — exercises optimistic engagement helpers and the store's prepend/remove/cache semantics.
 
 ## File count
 
 | Layer | Files |
 |---|---|
-| Models | 16 |
-| Services | 18 |
+| Models | 18 |
+| Services | 20 |
 | Stores | 5 |
 | Components | 7 |
-| Utilities | 5 |
-| Features (Auth + Feed + Profile + Search + Messages + Notifications + Clubs + Jobs + Tools + Companies + Innovation + Ads + Premium + Analytics + Payouts + Saved + Settings + Support + More) | 40+ |
-| App shell (LokipsApp, AppDelegate, RootView, SplashView, MainTabView) | 5 |
-| **Total Swift files** | **~115** |
+| Utilities | 4 |
+| Features | 52 |
+| App shell | 5 |
+| Networking | 5 |
+| Tests | 3 |
+| Config | 1 |
+| **Total Swift** | **120** |

@@ -1,0 +1,11 @@
+# Dev-machine prerequisites for working on the Lokips iOS app.
+# Install everything with: cd ios && brew bundle
+
+# Xcode project generation from project.yml (source of truth).
+brew "xcodegen"
+
+# TestFlight + App Store upload pipeline.
+brew "fastlane"
+
+# Image utility for placeholder app-icon generation (used by tools/make-icons.swift).
+brew "imagemagick"

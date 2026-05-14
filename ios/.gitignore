@@ -1,9 +1,11 @@
-# Xcode
+# Generated Xcode project — produced by `xcodegen` from project.yml
+*.xcodeproj
+*.xcworkspace
 
 # Build artifacts
 build/
 DerivedData/
-*.xcodeproj/xcuserdata/
+*.xcuserdata/
 *.xcworkspace/xcuserdata/
 *.xcuserstate
 *.pbxuser
@@ -30,6 +32,10 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Bundler
+.bundle/
+vendor/
 
 # Misc
 .DS_Store
