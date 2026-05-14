@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Five-tab root for signed-in users.
-/// P4: replaced the awkward centered Compose-tab with a Messages tab.
-/// Compose now lives in FeedTabView's toolbar (where it always was) and is
-/// also reachable from the iPad sidebar in future iPadOS layouts.
+/// P5: Profile tab's overflow menu is now a real "More" sheet with entries
+/// for Clubs, Work (jobs), Tools (P6), Premium (P7), etc. Each entry pushes
+/// a `MoreRoute` value onto the Profile NavigationStack.
 struct MainTabView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.feedStore) private var feedStore
@@ -35,55 +35,150 @@ struct MainTabView: View {
                 .badge(notificationStore.unreadCount > 0 ? notificationStore.unreadCount : 0)
                 .tag(Tab.activity)
 
-            NavigationStack(path: $profilePath) {
-                Group {
-                    if let user = authStore.user {
-                        ProfileView(username: user.username, path: $profilePath)
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .navigationDestination(for: FeedTabView.Route.self) { route in
-                    switch route {
-                    case .post(let id):
-                        PostDetailView(postId: id, path: $profilePath)
-                    case .profile(let handle):
-                        if handle.hasSuffix("__followers") {
-                            FollowersFollowingView(
-                                userId: authStore.user?.id ?? "",
-                                initialTab: .followers,
-                                path: $profilePath
-                            )
-                        } else if handle.hasSuffix("__following") {
-                            FollowersFollowingView(
-                                userId: authStore.user?.id ?? "",
-                                initialTab: .following,
-                                path: $profilePath
-                            )
-                        } else {
-                            ProfileView(username: handle, path: $profilePath)
-                        }
-                    case .hashtag(let tag):
-                        HashtagFeedView(tag: tag, path: $profilePath)
-                    }
-                }
-                .toolbar { signOutButton }
-            }
-            .tabItem { Label("Profile", systemImage: "person.fill") }
-            .tag(Tab.profile)
+            profileTab
+                .tabItem { Label("Profile", systemImage: "person.fill") }
+                .tag(Tab.profile)
         }
-        // Push-tap routing: switch tab + push the right destination.
         .onReceive(NotificationCenter.default.publisher(for: .lokipsPushTapped)) { note in
             guard let payload = note.userInfo?["payload"] as? LokipsPushPayload else { return }
             routeFromPush(payload)
         }
-        // Profile-screen "Message" button posts this; we hop to Messages tab
-        // and let InboxView push the conversation.
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { _ in
             selection = .messages
         }
-        .overlay(alignment: .top) {
-            ToastHost()
+        .overlay(alignment: .top) { ToastHost() }
+    }
+
+    // MARK: - Profile tab
+
+    @ViewBuilder
+    private var profileTab: some View {
+        NavigationStack(path: $profilePath) {
+            Group {
+                if let user = authStore.user {
+                    ProfileView(username: user.username, path: $profilePath)
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationDestination(for: FeedTabView.Route.self) { route in
+                feedRoute(route)
+            }
+            .navigationDestination(for: MoreRoute.self) { route in
+                moreRoute(route)
+            }
+            .toolbar { profileToolbar }
+        }
+    }
+
+    @ViewBuilder
+    private func feedRoute(_ route: FeedTabView.Route) -> some View {
+        switch route {
+        case .post(let id):
+            PostDetailView(postId: id, path: $profilePath)
+        case .profile(let handle):
+            if handle.hasSuffix("__followers") {
+                FollowersFollowingView(
+                    userId: authStore.user?.id ?? "",
+                    initialTab: .followers,
+                    path: $profilePath
+                )
+            } else if handle.hasSuffix("__following") {
+                FollowersFollowingView(
+                    userId: authStore.user?.id ?? "",
+                    initialTab: .following,
+                    path: $profilePath
+                )
+            } else {
+                ProfileView(username: handle, path: $profilePath)
+            }
+        case .hashtag(let tag):
+            HashtagFeedView(tag: tag, path: $profilePath)
+        }
+    }
+
+    @ViewBuilder
+    private func moreRoute(_ route: MoreRoute) -> some View {
+        switch route {
+        case .clubs:           ClubsListView(path: $profilePath)
+        case .club(let id):    ClubDetailView(clubId: id, path: $profilePath)
+        case .clubAdmin(let id): ClubAdminView(clubId: id)
+
+        case .jobs:            JobsListView(path: $profilePath)
+        case .job(let id):     JobDetailView(jobId: id, path: $profilePath)
+        case .postJob:         PostJobView()
+        case .jobApplications(let id): JobApplicationsView(jobId: id, path: $profilePath)
+        case .jobCredits:      JobCreditsView()
+
+        // P6+ — placeholders until each module lands.
+        case .tools, .tool, .publishTool,
+             .innovation, .companies, .createCompany,
+             .ads, .createAd, .premium, .revenueAnalytics,
+             .payouts, .banking, .saved, .settings, .support:
+            comingSoonView(for: route)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var profileToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Section("Explore") {
+                    Button {
+                        profilePath.append(MoreRoute.clubs)
+                    } label: { Label("Clubs", systemImage: "person.3.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.jobs)
+                    } label: { Label("Work", systemImage: "briefcase.fill") }
+                }
+                Section("Coming soon") {
+                    Button {
+                        profilePath.append(MoreRoute.tools)
+                    } label: { Label("Tools", systemImage: "wrench.and.screwdriver.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.premium)
+                    } label: { Label("Premium", systemImage: "crown.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.revenueAnalytics)
+                    } label: { Label("Revenue", systemImage: "chart.bar.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.settings)
+                    } label: { Label("Settings", systemImage: "gearshape.fill") }
+                }
+                Divider()
+                Button(role: .destructive) {
+                    Task { await authStore.signOut() }
+                } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
+            } label: {
+                Image(systemName: "line.3.horizontal")
+            }
+        }
+    }
+
+    private func comingSoonView(for route: MoreRoute) -> some View {
+        let (title, phase) = labelForComingSoon(route)
+        return EmptyStateView(
+            systemImage: "hammer.fill",
+            title: title,
+            message: "Lands in \(phase). The route is wired so it can drop in without restructuring."
+        )
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func labelForComingSoon(_ route: MoreRoute) -> (String, String) {
+        switch route {
+        case .tools, .tool, .publishTool:          return ("Tools", "P6")
+        case .innovation:                           return ("Innovation", "P6")
+        case .companies, .createCompany:            return ("Companies", "P6")
+        case .ads, .createAd:                       return ("Ads", "P7")
+        case .premium:                              return ("Premium", "P7")
+        case .revenueAnalytics:                     return ("Revenue", "P7")
+        case .payouts, .banking:                    return ("Payouts", "P7")
+        case .saved:                                return ("Saved", "P8")
+        case .settings:                             return ("Settings", "P8")
+        case .support:                              return ("Support", "P8")
+        default:                                    return ("Coming soon", "P6+")
         }
     }
 
@@ -94,30 +189,15 @@ struct MainTabView: View {
         case .message:
             selection = .messages
             if let convoId = payload.conversationId {
-                // InboxView listens for this and pushes its NavigationStack.
                 NotificationCenter.default.post(
                     name: .lokipsOpenConversation,
                     object: nil,
                     userInfo: ["conversationId": convoId]
                 )
             }
-        case .like, .repost, .reply, .toolLike:
-            selection = .activity  // Activity → the user can tap the matching row
-        case .follow, .followRequest, .followAccepted, .collaborationRequest:
+        case .like, .repost, .reply, .toolLike,
+             .follow, .followRequest, .followAccepted, .collaborationRequest:
             selection = .activity
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var signOutButton: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button("Sign out", role: .destructive) {
-                    Task { await authStore.signOut() }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
         }
     }
 }

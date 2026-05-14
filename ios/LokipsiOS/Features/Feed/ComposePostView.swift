@@ -8,6 +8,15 @@ struct ComposePostView: View {
     @Environment(\.feedStore) private var feedStore
     @Environment(\.authStore) private var authStore
 
+    /// If set, the post is scoped to this club. Backend filters club posts
+    /// out of the main feeds, so we skip the feedStore.prepend in this case.
+    var clubId: String?
+
+    /// Optional callback fired after a successful post. Used by ClubDetailView
+    /// to insert the new post into its local list without round-tripping
+    /// through the global FeedStore.
+    var onPosted: ((Post) -> Void)?
+
     @State private var text: String = ""
     @State private var isSubmitting: Bool = false
     @State private var attachedImage: UIImage?
@@ -195,12 +204,16 @@ struct ComposePostView: View {
             content: trimmed,
             media: uploadedImageURL.map { [$0] },
             mediaType: attachedImage != nil ? .image : nil,
+            clubId: clubId,
             replyPermission: replyPermission
         )
 
         do {
             let post = try await postService.create(payload)
-            feedStore.prepend(post)
+            if clubId == nil {
+                feedStore.prepend(post)
+            }
+            onPosted?(post)
             ToastCenter.shared.show("Posted", systemImage: "checkmark.circle.fill", tint: .green)
             dismiss()
         } catch let err as APIError {
