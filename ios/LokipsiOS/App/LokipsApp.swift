@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// App entry point. Owns the global `AuthStore` and threads it through the
+/// App entry point. Owns the global stores and threads them through the
 /// environment. Push notifications + URL scheme handling live in
 /// `AppDelegate.swift` (registered via `@UIApplicationDelegateAdaptor`).
 @main
@@ -8,16 +8,67 @@ struct LokipsApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     @State private var authStore = AuthStore()
+    @State private var feedStore = FeedStore()
+    @State private var notificationStore = NotificationStore()
+    @State private var pushTokenStore = PushTokenStore()
+
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(\.authStore, authStore)
+                .environment(\.feedStore, feedStore)
+                .environment(\.notificationStore, notificationStore)
+                .environment(\.pushTokenStore, pushTokenStore)
                 .task {
                     // Single bootstrap on cold launch.
                     await authStore.bootstrap()
                 }
-                .preferredColorScheme(.light)  // v1 ships light only; dark mode in v1.1
+                .onChange(of: authStore.phase) { _, newPhase in
+                    Task { await handleAuthChange(newPhase) }
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    Task { await handleScenePhase(newPhase) }
+                }
+                .preferredColorScheme(.light)
+        }
+    }
+
+    // MARK: - Lifecycle wiring
+
+    /// Drives the side-effects keyed off auth state:
+    ///   - Signed in: start notification polling, request APNs permission.
+    ///   - Signed out: stop polling, unregister APNs token from backend.
+    @MainActor
+    private func handleAuthChange(_ phase: AuthStore.Phase) async {
+        switch phase {
+        case .signedIn:
+            notificationStore.start()
+            await notificationStore.refresh()
+            await pushTokenStore.requestAuthorizationIfNeeded()
+            await pushTokenStore.resyncIfPossible()
+        case .signedOut:
+            await pushTokenStore.handleSignOut()
+            notificationStore.reset()
+        case .bootstrapping:
+            break
+        }
+    }
+
+    /// Pause polling when the app backgrounds; resume on foreground.
+    @MainActor
+    private func handleScenePhase(_ phase: ScenePhase) async {
+        switch phase {
+        case .active:
+            if case .signedIn = authStore.phase {
+                notificationStore.start()
+                await notificationStore.refresh()
+            }
+        case .background, .inactive:
+            notificationStore.stop()
+        @unknown default:
+            break
         }
     }
 }

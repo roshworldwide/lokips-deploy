@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const ShareBody = z.object({ channel: z.string().max(40).optional() }).strict();
 
@@ -38,6 +39,14 @@ function notifyAuthor(
     }),
     Date.now(),
   );
+  // APNs push (no-op if APNS_* env not set).
+  void pushTo(post.user_id, {
+    title: me?.name ?? 'Someone',
+    body: type === 'like' ? 'liked your post' : 'reposted your post',
+    type,
+    postId,
+    actorId,
+  });
 }
 
 function ensurePost(id: string) {

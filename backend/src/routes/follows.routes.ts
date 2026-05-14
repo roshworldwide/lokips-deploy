@@ -6,6 +6,7 @@ import { BadRequest, NotFound } from '../lib/errors.js';
 import { parseParams } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { publicUser, type UserRow } from '../lib/serializers.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
@@ -48,6 +49,13 @@ const routes: FastifyPluginAsync = async (app) => {
         JSON.stringify({ userName: meRow?.name, userHandle: meRow?.username, userAvatar: meRow?.avatar_url }),
         Date.now(),
       );
+      // Fire-and-forget APNs push to the followed user.
+      void pushTo(userId, {
+        title: meRow?.name ?? 'Someone',
+        body: 'started following you',
+        type: 'follow',
+        actorId: me,
+      });
     }
     reply.code(existed ? 200 : 201);
     return { ok: true, isFollowing: true };

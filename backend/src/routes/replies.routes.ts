@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const CreateReplyBody = z
   .object({
@@ -139,6 +140,13 @@ const routes: FastifyPluginAsync = async (app) => {
         JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, commentText: body.content.slice(0, 240) }),
         now,
       );
+      void pushTo(post.user_id, {
+        title: me?.name ?? 'Someone',
+        body: `replied: ${body.content.slice(0, 140)}`,
+        type: 'reply',
+        postId,
+        actorId: userId,
+      });
     }
 
     const row = db.prepare('SELECT * FROM replies WHERE id = ?').get(id) as ReplyRow;

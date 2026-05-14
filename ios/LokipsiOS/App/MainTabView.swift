@@ -1,12 +1,13 @@
 import SwiftUI
 
 /// Five-tab root for signed-in users.
-/// P2: Social and Profile tabs are real; Search/Notifications stay on
-/// `ComingSoonView` until P3. Compose is a sheet, not a tab destination.
+/// P3: Social / Search / Notifications / Profile are real screens.
+/// Compose stays as a sheet presented from the centre tab.
 struct MainTabView: View {
     @Environment(\.authStore) private var authStore
+    @Environment(\.feedStore) private var feedStore
+    @Environment(\.notificationStore) private var notificationStore
 
-    @State private var feedStore = FeedStore()
     @State private var selection: Tab = .social
     @State private var showCompose = false
     @State private var profilePath = NavigationPath()
@@ -19,22 +20,19 @@ struct MainTabView: View {
                 .tabItem { Label("Social", systemImage: "house.fill") }
                 .tag(Tab.social)
 
-            NavigationStack {
-                ComingSoonView(title: "Search", phase: "P3")
-            }
-            .tabItem { Label("Search", systemImage: "magnifyingglass") }
-            .tag(Tab.search)
+            SearchView()
+                .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .tag(Tab.search)
 
             // Compose tab is intercepted to present a sheet.
             Color.clear
                 .tabItem { Label("Post", systemImage: "plus.app.fill") }
                 .tag(Tab.compose)
 
-            NavigationStack {
-                ComingSoonView(title: "Notifications", phase: "P3")
-            }
-            .tabItem { Label("Activity", systemImage: "bell.fill") }
-            .tag(Tab.notifications)
+            NotificationsView()
+                .tabItem { Label("Activity", systemImage: "bell.fill") }
+                .badge(notificationStore.unreadCount > 0 ? notificationStore.unreadCount : 0)
+                .tag(Tab.notifications)
 
             NavigationStack(path: $profilePath) {
                 Group {
@@ -46,9 +44,11 @@ struct MainTabView: View {
                 }
                 .navigationDestination(for: FeedTabView.Route.self) { route in
                     switch route {
-                    case .post(let id): PostDetailView(postId: id, path: $profilePath)
+                    case .post(let id):
+                        PostDetailView(postId: id, path: $profilePath)
                     case .profile(let handle):
-                        // Special-case suffixes used by ProfileView for follower list:
+                        // Suffix hack from ProfileView's stats buttons. P4+
+                        // will switch to a dedicated route case.
                         if handle.hasSuffix("__followers") {
                             FollowersFollowingView(
                                 userId: authStore.user?.id ?? "",
@@ -64,7 +64,8 @@ struct MainTabView: View {
                         } else {
                             ProfileView(username: handle, path: $profilePath)
                         }
-                    case .hashtag(let tag): HashtagFeedView(tag: tag, path: $profilePath)
+                    case .hashtag(let tag):
+                        HashtagFeedView(tag: tag, path: $profilePath)
                     }
                 }
                 .toolbar { signOutButton }
@@ -72,13 +73,16 @@ struct MainTabView: View {
             .tabItem { Label("Profile", systemImage: "person.fill") }
             .tag(Tab.profile)
         }
-        .environment(\.feedStore, feedStore)
         .onChange(of: selection) { _, newValue in
             if newValue == .compose {
                 showCompose = true
-                // Restore previous tab.
                 selection = .social
             }
+        }
+        // Push-tap routing: switch tab + push the right destination.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsPushTapped)) { note in
+            guard let payload = note.userInfo?["payload"] as? LokipsPushPayload else { return }
+            routeFromPush(payload)
         }
         .sheet(isPresented: $showCompose) {
             NavigationStack { ComposePostView() }
@@ -87,6 +91,26 @@ struct MainTabView: View {
         }
         .overlay(alignment: .top) {
             ToastHost()
+        }
+    }
+
+    // MARK: - Push routing
+
+    private func routeFromPush(_ payload: LokipsPushPayload) {
+        switch payload.type {
+        case .like, .repost, .reply, .toolLike:
+            if payload.postId != nil {
+                // Send the user to the Notifications tab where they can tap
+                // the matching entry — also a simple route for an MVP push.
+                // Direct deep-link to the post is a P4 improvement.
+                selection = .notifications
+            }
+        case .message:
+            selection = .notifications  // P4 will route to inbox
+        case .follow, .followRequest, .followAccepted:
+            selection = .notifications
+        case .collaborationRequest:
+            selection = .notifications
         }
     }
 
@@ -104,28 +128,9 @@ struct MainTabView: View {
     }
 }
 
-/// Placeholder used by tabs that don't have a real screen yet.
-/// Removed once every tab has its own implementation.
-struct ComingSoonView: View {
-    let title: String
-    let phase: String
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "hammer.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-            Text(title)
-                .font(.title2.bold())
-            Text("Coming in \(phase)")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(title)
-    }
-}
-
 #Preview {
     MainTabView()
         .environment(\.authStore, AuthStore())
+        .environment(\.feedStore, FeedStore())
+        .environment(\.notificationStore, NotificationStore())
 }

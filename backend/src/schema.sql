@@ -215,6 +215,17 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, created_at DESC);
 
+-- ─── DEVICES (APNs / FCM tokens for push notifications) ─────────────────────
+CREATE TABLE IF NOT EXISTS devices (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  apns_token    TEXT NOT NULL UNIQUE,
+  platform      TEXT NOT NULL CHECK (platform IN ('ios','android')),
+  created_at    INTEGER NOT NULL,
+  last_seen_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
+
 -- ─── CLUBS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS clubs (
   id                TEXT PRIMARY KEY,

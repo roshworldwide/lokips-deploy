@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const slugify = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || `t-${Date.now().toString(36)}`;
@@ -326,6 +327,12 @@ const routes: FastifyPluginAsync = async (app) => {
       }),
       Date.now(),
     );
+    void pushTo(tool.owner_id, {
+      title: me?.name ?? 'Someone',
+      body: `wants to collaborate on ${tool.name}`,
+      type: 'collaboration_request',
+      actorId: userId,
+    });
     reply.code(201);
     return { requestId: reqId };
   });

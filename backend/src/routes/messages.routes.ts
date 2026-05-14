@@ -5,6 +5,7 @@ import { currentUserId, requireUser } from '../auth/middleware.js';
 import { BadRequest, Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const FindOrCreateBody = z.object({ targetUserId: z.string().min(1).max(128) }).strict();
 const SendMessageBody = z
@@ -202,6 +203,13 @@ const routes: FastifyPluginAsync = async (app) => {
           }),
           now,
         );
+        void pushTo(o.user_id, {
+          title: meRow?.name ?? 'Someone',
+          body: body.body.length > 0 ? body.body.slice(0, 140) : 'sent you a message',
+          type: 'message',
+          conversationId,
+          actorId: me,
+        });
       }
     })();
 
