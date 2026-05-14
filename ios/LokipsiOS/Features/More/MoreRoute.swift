@@ -27,6 +27,7 @@ enum MoreRoute: Hashable {
     case publishTool
     case innovation
     case companies
+    case company(String)
     case createCompany
 
     // P7

@@ -110,10 +110,20 @@ struct MainTabView: View {
         case .jobApplications(let id): JobApplicationsView(jobId: id, path: $profilePath)
         case .jobCredits:      JobCreditsView()
 
-        // P6+ — placeholders until each module lands.
-        case .tools, .tool, .publishTool,
-             .innovation, .companies, .createCompany,
-             .ads, .createAd, .premium, .revenueAnalytics,
+        case .tools:           ToolsListView(path: $profilePath)
+        case .tool(let id):    ToolDetailView(toolId: id, path: $profilePath)
+        case .publishTool:     PublishToolView()
+        case .innovation:      InnovationView(path: $profilePath)
+        case .companies:       comingSoonView(for: route)  // No list endpoint server-side
+        case .company(let id): CompanyProfileView(companyId: id, path: $profilePath)
+        case .createCompany:
+            CreateCompanyView { created in
+                profilePath.removeLast()
+                profilePath.append(MoreRoute.company(created.id))
+            }
+
+        // P7+ — placeholders until each module lands.
+        case .ads, .createAd, .premium, .revenueAnalytics,
              .payouts, .banking, .saved, .settings, .support:
             comingSoonView(for: route)
         }
@@ -130,11 +140,19 @@ struct MainTabView: View {
                     Button {
                         profilePath.append(MoreRoute.jobs)
                     } label: { Label("Work", systemImage: "briefcase.fill") }
-                }
-                Section("Coming soon") {
                     Button {
                         profilePath.append(MoreRoute.tools)
-                    } label: { Label("Tools", systemImage: "wrench.and.screwdriver.fill") }
+                    } label: { Label("Services", systemImage: "wrench.and.screwdriver.fill") }
+                    Button {
+                        profilePath.append(MoreRoute.innovation)
+                    } label: { Label("Innovation", systemImage: "lightbulb.fill") }
+                }
+                Section("You") {
+                    Button {
+                        profilePath.append(MoreRoute.createCompany)
+                    } label: { Label("Create company", systemImage: "building.2.fill") }
+                }
+                Section("Coming soon") {
                     Button {
                         profilePath.append(MoreRoute.premium)
                     } label: { Label("Premium", systemImage: "crown.fill") }
