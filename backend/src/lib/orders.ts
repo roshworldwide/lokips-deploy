@@ -9,7 +9,7 @@ import { makeId } from './paginate.js';
 import { BadRequest } from './errors.js';
 import { paymentProvider } from '../providers/payments.js';
 
-export type OrderKind = 'premium' | 'job_credits' | 'ads';
+export type OrderKind = 'premium' | 'job_credits' | 'ads' | 'service_booking';
 
 // Mirrors the pricing shown in src/pages/Premium.tsx and jobs.routes.ts.
 const PREMIUM_PRICES = {
@@ -17,6 +17,20 @@ const PREMIUM_PRICES = {
   bureaucrat: { individual: { monthly: 999, yearly: 10999 }, group: { monthly: 12000, yearly: 144000 } },
 } as const;
 const JOB_CREDIT_PRICES = { hot_job: 499, hot_app: 199 } as const;
+
+// Server-side service price table (mirrors src/pages/Services.tsx). ₹0 = free.
+export const SERVICE_PRICES: Record<string, number> = {
+  'srv-1': 199, // Developer Consultation
+  'srv-2': 0, // Incorporation Certificate (free)
+  'srv-3': 1999, // Startup Consultation
+  'srv-4': 4999, // AI for Everyone
+  'srv-5': 1499, // Mock Startup Pitch
+  'srv-6': 999, // A Day Before Interview
+  'srv-7': 4999, // Pitch Your Project
+  'srv-8': 4999, // Full Stack Web Development
+  'srv-9': 7999, // Android/iOS Development
+  'srv-10': 10, // Mental Health Consultation
+};
 
 export interface OrderRow {
   id: string;
@@ -59,6 +73,12 @@ function computeAmount(
     if (!c) throw BadRequest('campaign not found');
     if (c.owner_id !== userId) throw BadRequest('not your campaign');
     return { amount: c.amount, normalizedRef: { campaignId } };
+  }
+  if (kind === 'service_booking') {
+    const serviceId = String(ref.serviceId ?? '');
+    const bookingId = String(ref.bookingId ?? '');
+    if (!(serviceId in SERVICE_PRICES)) throw BadRequest('unknown service');
+    return { amount: SERVICE_PRICES[serviceId], normalizedRef: { serviceId, bookingId } };
   }
   throw BadRequest('unknown order kind');
 }
@@ -130,6 +150,10 @@ function fulfill(db: DB, order: OrderRow): void {
     );
   } else if (order.kind === 'ads') {
     db.prepare("UPDATE ad_campaigns SET status = 'active' WHERE id = ? AND owner_id = ?").run(ref.campaignId, order.user_id);
+  } else if (order.kind === 'service_booking') {
+    if (ref.bookingId) {
+      db.prepare("UPDATE service_bookings SET status = 'paid' WHERE id = ? AND user_id = ?").run(ref.bookingId, order.user_id);
+    }
   }
 }
 

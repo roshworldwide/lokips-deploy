@@ -146,3 +146,53 @@ export async function postToolComment(id: string, content: string): Promise<{ id
 export async function requestCollaboration(id: string, message?: string): Promise<{ requestId: string }> {
   return apiPost<{ requestId: string }>(`/tools/${encodeURIComponent(id)}/collaborate`, { message });
 }
+
+export async function acceptCollaboration(id: string, requestId: string): Promise<{ ok: true }> {
+  return apiPost(`/tools/${encodeURIComponent(id)}/collaborate/${encodeURIComponent(requestId)}/accept`);
+}
+
+export async function rejectCollaboration(id: string, requestId: string): Promise<{ ok: true }> {
+  return apiPost(`/tools/${encodeURIComponent(id)}/collaborate/${encodeURIComponent(requestId)}/reject`);
+}
+
+export interface ApiToolVersion {
+  id: string;
+  toolId: string;
+  uploaderId: string;
+  version: string;
+  notes: string | null;
+  fileUrl: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: number;
+  respondedAt: number | null;
+  uploaderName: string | null;
+  uploaderHandle: string | null;
+  uploaderAvatar: string | null;
+}
+
+export async function fetchToolVersions(id: string): Promise<ApiToolVersion[]> {
+  const r = await apiGet<{ versions: ApiToolVersion[] }>(`/tools/${encodeURIComponent(id)}/versions`);
+  return r.versions;
+}
+
+export async function createToolVersion(
+  id: string,
+  payload: { version: string; notes?: string; fileUrl?: string },
+): Promise<ApiToolVersion> {
+  const r = await apiPost<{ version: ApiToolVersion }>(`/tools/${encodeURIComponent(id)}/versions`, payload);
+  return r.version;
+}
+
+export async function approveToolVersion(id: string, versionId: string): Promise<ApiToolVersion> {
+  const r = await apiPost<{ version: ApiToolVersion }>(
+    `/tools/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/approve`,
+  );
+  return r.version;
+}
+
+export async function rejectToolVersion(id: string, versionId: string): Promise<ApiToolVersion> {
+  const r = await apiPost<{ version: ApiToolVersion }>(
+    `/tools/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/reject`,
+  );
+  return r.version;
+}

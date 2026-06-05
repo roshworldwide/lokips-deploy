@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { useAuth } from '@/hooks/useAuth';
+import { fetchTool, updateTool } from '@/lib/api/tools';
 
 export default function EditTool() {
   const { id } = useParams();
@@ -13,55 +14,52 @@ export default function EditTool() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Read current user directly from localStorage (always available, avoids async null)
-    let currentUserId: string | undefined;
-    try {
-      const stored = localStorage.getItem('lokips_current_user');
-      if (stored) currentUserId = JSON.parse(stored)?.id;
-    } catch { /* ignore */ }
-    // Fallback to useAuth user if localStorage not yet set
-    if (!currentUserId) currentUserId = user?.id;
-
-    // Load tool from localStorage
-    const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-    const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-
-    const foundTool = [...liveTools, ...offlineTools].find((t: any) => t.id === id);
-
-    if (foundTool) {
-      // Check if current user is the owner (check all possible owner fields)
-      const isOwner =
-        currentUserId &&
-        (
-          foundTool.userId === currentUserId ||
-          foundTool.sellerId === currentUserId ||
-          foundTool.publisherId === currentUserId
-        );
-      if (!isOwner) {
-        navigate('/manage-projects');
-        return;
-      }
-      setTool(foundTool);
-    } else {
+    if (!id) {
       navigate('/manage-projects');
+      return;
     }
-
-    setLoading(false);
+    let cancelled = false;
+    fetchTool(id)
+      .then((t) => {
+        if (cancelled) return;
+        // Owner-only edit (the backend also enforces this on save).
+        if (user?.id && t.sellerId && t.sellerId !== user.id) {
+          navigate('/manage-projects');
+          return;
+        }
+        setTool({
+          ...t,
+          price: t.priceInr === 0 ? 'Free' : `₹${t.priceInr}`,
+          websiteUrl: t.websiteUrl ?? '',
+          tags: t.tags ?? [],
+        });
+        setLoading(false);
+      })
+      .catch(() => navigate('/manage-projects'));
+    return () => {
+      cancelled = true;
+    };
   }, [id, user, navigate]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!tool) return;
-    
-    // Update tool in localStorage
-    const storageKey = tool.listingType === 'live' ? 'lokips_user_tools' : 'lokips_offline_tools';
-    const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    const toolIndex = tools.findIndex((t: any) => t.id === tool.id);
-    
-    if (toolIndex !== -1) {
-      tools[toolIndex] = tool;
-      localStorage.setItem(storageKey, JSON.stringify(tools));
+
+    try {
+      const asUrl = (s: unknown): string | null =>
+        typeof s === 'string' && /^(https?:\/\/|data:)/.test(s) ? s : null;
+      await updateTool(tool.id, {
+        name: tool.name,
+        description: tool.description,
+        category: tool.category || undefined,
+        websiteUrl: asUrl(tool.websiteUrl),
+        priceInr: /free/i.test(String(tool.price)) ? 0 : parseInt(String(tool.price).replace(/[^0-9]/g, ''), 10) || 0,
+        tags: tool.tags || [],
+      });
+    } catch (e) {
+      alert('Could not save: ' + (e as Error).message);
+      return;
     }
-    
+
     // Show success message
     const successDiv = document.createElement('div');
     successDiv.className = 'fixed top-4 right-4 z-50 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg flex items-center gap-2';

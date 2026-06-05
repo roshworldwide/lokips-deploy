@@ -39,6 +39,14 @@ const CommentBody = z.object({ content: z.string().trim().min(1).max(2000) }).st
 const ReportBody = z.object({ reason: z.string().min(1).max(500) }).strict();
 const CollabBody = z.object({ message: z.string().max(2000).optional() }).strict();
 const CollabActionParam = z.object({ id: z.string().min(1).max(128), requestId: z.string().min(1).max(128) }).strict();
+const VersionBody = z
+  .object({
+    version: z.string().trim().min(1).max(40),
+    notes: z.string().max(2000).optional(),
+    fileUrl: z.string().url().max(2048).optional(),
+  })
+  .strict();
+const VersionActionParam = z.object({ id: z.string().min(1).max(128), versionId: z.string().min(1).max(128) }).strict();
 
 type ToolRow = {
   id: string;
@@ -138,7 +146,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const params: unknown[] = [];
     let where = 'is_published = 1';
     if (q.ownerId) {
-      where = 'owner_id = ?';
+      // The owner sees all their tools (live + offline); others see only published.
+      where = q.ownerId === tryCurrentUserId(req) ? 'owner_id = ?' : 'owner_id = ? AND is_published = 1';
       params.push(q.ownerId);
     }
     if (q.category) {
@@ -366,6 +375,100 @@ const routes: FastifyPluginAsync = async (app) => {
     if (r.changes === 0) throw NotFound('request not found');
     return { ok: true };
   });
+
+  app.post('/:id/collaborate/:requestId/reject', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const { id, requestId } = parseParams(req, CollabActionParam);
+    const db = getDb();
+    const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    if (!tool) throw NotFound('tool not found');
+    if (tool.owner_id !== userId) throw Forbidden('only the tool owner can reject');
+    const r = db
+      .prepare("UPDATE tool_collaboration_requests SET status = 'rejected', responded_at = ? WHERE id = ? AND tool_id = ?")
+      .run(Date.now(), requestId, id);
+    if (r.changes === 0) throw NotFound('request not found');
+    return { ok: true };
+  });
+
+  // ── Tool version submissions ─────────────────────────────────────────────────
+  function decorateVersion(v: {
+    id: string; tool_id: string; uploader_id: string; version: string; notes: string | null;
+    file_url: string | null; status: string; created_at: number; responded_at: number | null;
+  }) {
+    const u = getDb().prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(v.uploader_id) as
+      | { name: string; username: string; avatar_url: string | null } | undefined;
+    return {
+      id: v.id, toolId: v.tool_id, uploaderId: v.uploader_id, version: v.version, notes: v.notes,
+      fileUrl: v.file_url, status: v.status, createdAt: v.created_at, respondedAt: v.responded_at,
+      uploaderName: u?.name ?? null, uploaderHandle: u?.username ?? null, uploaderAvatar: u?.avatar_url ?? null,
+    };
+  }
+
+  app.get('/:id/versions', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const db = getDb();
+    const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    if (!tool) throw NotFound('tool not found');
+    // Owner sees every submission; others see only their own.
+    const rows =
+      tool.owner_id === userId
+        ? db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? ORDER BY created_at DESC').all(id)
+        : db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? AND uploader_id = ? ORDER BY created_at DESC').all(id, userId);
+    return { versions: (rows as Parameters<typeof decorateVersion>[0][]).map(decorateVersion) };
+  });
+
+  app.post('/:id/versions', { preHandler: requireUser }, async (req, reply) => {
+    const userId = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const body = parseBody(req, VersionBody);
+    const db = getDb();
+    if (!db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id)) throw NotFound('tool not found');
+    const vid = makeId('tv');
+    db.prepare(
+      `INSERT INTO tool_versions (id, tool_id, uploader_id, version, notes, file_url, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    ).run(vid, id, userId, body.version, body.notes ?? null, body.fileUrl ?? null, Date.now());
+    const tool = db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id) as { owner_id: string; name: string };
+    if (tool.owner_id !== userId) {
+      const me = db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId) as
+        | { name: string; username: string; avatar_url: string | null } | undefined;
+      db.prepare(
+        `INSERT INTO notifications (id, user_id, actor_id, type, tool_id, payload_json, created_at)
+         VALUES (?, ?, ?, 'tool_version', ?, ?, ?)`,
+      ).run(makeId('ntf'), tool.owner_id, userId, id, JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, toolName: tool.name, version: body.version, versionId: vid }), Date.now());
+      void pushTo(tool.owner_id, { title: me?.name ?? 'A collaborator', body: `submitted v${body.version} for ${tool.name}`, type: 'tool_version', actorId: userId });
+    }
+    const row = db.prepare('SELECT * FROM tool_versions WHERE id = ?').get(vid) as Parameters<typeof decorateVersion>[0];
+    reply.code(201);
+    return { version: decorateVersion(row) };
+  });
+
+  const respondToVersion = (status: 'approved' | 'rejected') =>
+    async (req: import('fastify').FastifyRequest) => {
+      const userId = currentUserId(req);
+      const { id, versionId } = parseParams(req, VersionActionParam);
+      const db = getDb();
+      const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+      if (!tool) throw NotFound('tool not found');
+      if (tool.owner_id !== userId) throw Forbidden('only the tool owner can respond');
+      const v = db.prepare('SELECT * FROM tool_versions WHERE id = ? AND tool_id = ?').get(versionId, id) as
+        | Parameters<typeof decorateVersion>[0] | undefined;
+      if (!v) throw NotFound('version not found');
+      db.transaction(() => {
+        db.prepare('UPDATE tool_versions SET status = ?, responded_at = ? WHERE id = ?').run(status, Date.now(), versionId);
+        if (status === 'approved') db.prepare('UPDATE tools SET updated_at = ? WHERE id = ?').run(Date.now(), id);
+        db.prepare(
+          `INSERT INTO notifications (id, user_id, actor_id, type, tool_id, payload_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(makeId('ntf'), v.uploader_id, userId, status === 'approved' ? 'tool_version_approved' : 'tool_version_rejected', id, JSON.stringify({ version: v.version, versionId }), Date.now());
+      })();
+      const updated = db.prepare('SELECT * FROM tool_versions WHERE id = ?').get(versionId) as Parameters<typeof decorateVersion>[0];
+      return { version: decorateVersion(updated) };
+    };
+
+  app.post('/:id/versions/:versionId/approve', { preHandler: requireUser }, respondToVersion('approved'));
+  app.post('/:id/versions/:versionId/reject', { preHandler: requireUser }, respondToVersion('rejected'));
 };
 
 export default routes;

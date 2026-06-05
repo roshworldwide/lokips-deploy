@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
+import {
+  fetchFundingListings,
+  createFundingListing,
+  deleteFundingListing,
+  markInterestInFunding,
+  type ApiFundingListing,
+} from '@/lib/api/funding';
+
+// Adapt a backend listing to the shape the page renders (adds interestedUsers
+// so `l.interestedUsers?.length` keeps working).
+function adaptListing(l: ApiFundingListing) {
+  return { ...l, interestedUsers: Array(l.interestedCount ?? 0).fill('') as string[] };
+}
 
 // Utility function for time ago
 function getTimeAgo(timestamp: number): string {
@@ -187,32 +200,39 @@ function RaiseFundsPage({ onBack }: any) {
     tags: '',
   });
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!form.companyName.trim() || !form.description.trim() || !form.fundingAmount.trim()) {
       alert('Please fill in Company Name, Description, and Funding Amount.');
       return;
     }
-
-    const listing = {
-      id: 'fund-' + Date.now(),
-      ...form,
-      tags: form.tags.split(',').map(t => t.trim()).filter(Boolean),
-      publisherId: currentUser.id,
-      publisherName: currentUser.name,
-      publisherHandle: currentUser.username,
-      publisherAvatar: currentUser.avatar,
-      interestedUsers: [] as string[],
-      views: 0,
-      status: 'active',
-      createdAt: Date.now(),
-    };
-
-    const all = JSON.parse(localStorage.getItem('lokips_fund_listings') || '[]');
-    all.unshift(listing);
-    localStorage.setItem('lokips_fund_listings', JSON.stringify(all));
-
-    alert('Funding request published!');
-    onBack();
+    try {
+      await createFundingListing({
+        companyName: form.companyName,
+        tagline: form.tagline || undefined,
+        description: form.description,
+        fundingType: form.fundingType || 'Equity',
+        fundingStage: form.fundingStage || undefined,
+        fundingAmount: form.fundingAmount,
+        businessStage: form.businessStage || 'MVP',
+        industry: form.industry || undefined,
+        revenue: form.revenue || undefined,
+        ebitda: form.ebitda || undefined,
+        valuation: form.valuation || undefined,
+        numberOfDirectors: form.numberOfDirectors || undefined,
+        teamSize: form.teamSize || undefined,
+        foundedYear: form.foundedYear || undefined,
+        website: form.website || undefined,
+        pitchDeck: form.pitchDeck || undefined,
+        address: form.address || undefined,
+        contactEmail: form.contactEmail || undefined,
+        contactPhone: form.contactPhone || undefined,
+        tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
+      });
+      alert('Funding request published!');
+      onBack();
+    } catch (e) {
+      alert('Could not publish: ' + (e as Error).message);
+    }
   }
 
   return (
@@ -408,20 +428,13 @@ function ListingDetailPage({ listing, onBack }: any) {
     navigate(`/messages?to=${listing.publisherHandle}&user=${encodeURIComponent(listing.publisherId || '')}&name=${encodeURIComponent(listing.publisherName || '')}&username=${encodeURIComponent(listing.publisherHandle)}&avatar=${encodeURIComponent(listing.publisherAvatar || '')}`);
   }
 
-  function handleContact() {
-    // Track interest
-    const all = JSON.parse(localStorage.getItem('lokips_fund_listings') || '[]');
-    const idx = all.findIndex((l: any) => l.id === listing.id);
-    if (idx >= 0) {
-      if (!all[idx].interestedUsers) all[idx].interestedUsers = [];
-      if (!all[idx].interestedUsers.includes(currentUser.id)) {
-        all[idx].interestedUsers.push(currentUser.id);
-        all[idx].views = (all[idx].views || 0) + 1;
-        localStorage.setItem('lokips_fund_listings', JSON.stringify(all));
-      }
+  async function handleContact() {
+    // Records interest server-side and opens a DM with the publisher.
+    try {
+      await markInterestInFunding(listing.id);
+    } catch {
+      /* still show contact info below */
     }
-
-    // Show contact info
     alert(`Contact Information:\n\nEmail: ${listing.contactEmail || 'Not provided'}\nPhone: ${listing.contactPhone || 'Not provided'}\n\nYou can also send them a direct message from their profile.`);
   }
 
@@ -533,14 +546,24 @@ function ListingDetailPage({ listing, onBack }: any) {
 // My Listings Page
 function MyListingsPage({ onBack }: any) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-  const all = JSON.parse(localStorage.getItem('lokips_fund_listings') || '[]');
-  const myListings = all.filter((l: any) => l.publisherId === currentUser.id);
+  const [myListings, setMyListings] = useState<any[]>([]);
 
-  function deleteListing(id: string) {
+  useEffect(() => {
+    if (!currentUser.id) return;
+    fetchFundingListings({ publisherId: currentUser.id })
+      .then((list) => setMyListings(list.map(adaptListing)))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function deleteListing(id: string) {
     if (!confirm('Remove this listing?')) return;
-    const updated = all.filter((l: any) => l.id !== id);
-    localStorage.setItem('lokips_fund_listings', JSON.stringify(updated));
-    window.location.reload();
+    try {
+      await deleteFundingListing(id);
+      setMyListings((prev) => prev.filter((l) => l.id !== id));
+    } catch (e) {
+      alert('Could not remove: ' + (e as Error).message);
+    }
   }
 
   return (
@@ -611,19 +634,15 @@ export default function FinanceOffice() {
   }
 
   useEffect(() => {
-    const all = JSON.parse(localStorage.getItem('lokips_fund_listings') || '[]');
-    if (all.length === 0) {
-      const demos = getDemoListings();
-      localStorage.setItem('lokips_fund_listings', JSON.stringify(demos));
-      setListings(demos);
-    } else {
-      setListings(all.sort((a: any, b: any) => b.createdAt - a.createdAt));
-    }
+    fetchFundingListings()
+      .then((list) => setListings(list.map(adaptListing)))
+      .catch(() => {});
   }, []);
 
   function reload() {
-    const all = JSON.parse(localStorage.getItem('lokips_fund_listings') || '[]');
-    setListings(all.sort((a: any, b: any) => b.createdAt - a.createdAt));
+    fetchFundingListings()
+      .then((list) => setListings(list.map(adaptListing)))
+      .catch(() => {});
   }
 
   // Filter

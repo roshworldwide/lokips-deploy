@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ROUTE_PATHS, FileFingerprint } from '@/lib/index';
 import { safeSetItem, runStorageCleanup } from '@/lib/storageUtils';
+import { createTool } from '@/lib/api/tools';
 import { PublishToolForm } from '@/components/Forms';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -159,20 +160,25 @@ export default function Publish() {
       // Validate tool object can be stringified (no circular references)
       JSON.stringify(newTool);
 
-      // Save to appropriate localStorage key based on listing type
-      const storageKey = data.listingType === 'offline' ? 'lokips_offline_tools' : 'lokips_user_tools';
+      // Persist to the backend. listingType 'live' → published (visible to
+      // everyone in the Marketplace); 'offline' → unpublished draft.
+      const asUrl = (s: unknown): string | null =>
+        typeof s === 'string' && /^(https?:\/\/|data:)/.test(s) ? s : null;
+      const created = await createTool({
+        name: newTool.name,
+        tagline: newTool.tagline,
+        description: newTool.description,
+        category: newTool.category || undefined,
+        image: asUrl(data.banner || data.bannerUrl),
+        websiteUrl: asUrl(data.websiteUrl),
+        priceInr: data.isFree ? 0 : parseInt(String(data.price ?? '').replace(/[^0-9]/g, ''), 10) || 0,
+        isPublished: data.listingType !== 'offline',
+        tags: Array.isArray(data.tags) ? data.tags : [],
+      });
+      // Use the server-assigned id for everything downstream.
+      newTool.id = created.id;
+      console.log('✅ Tool created on backend:', created.id);
 
-      // Use safeSetItem: handles quota exceeded with auto-cleanup and retry
-      const existingTools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      existingTools.push(newTool);
-      const saved = safeSetItem(storageKey, JSON.stringify(existingTools));
-      if (!saved) {
-        // Last resort: save only this tool
-        runStorageCleanup();
-        safeSetItem(storageKey, JSON.stringify([newTool]));
-      }
-      console.log(`✅ Tool saved to ${storageKey}:`, newTool.id);
-      
       // ===== REGISTER FINGERPRINTS — must be awaited so next publish sees them =====
       if (rawFiles.length > 0) {
         await FileFingerprint.registerProject(newTool.id, newTool.publisherId, newTool.name, rawFiles);
