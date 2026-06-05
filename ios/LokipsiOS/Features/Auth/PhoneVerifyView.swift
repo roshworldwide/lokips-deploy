@@ -4,9 +4,9 @@ import SwiftUI
 /// `phoneVerified == false` and `hoursSinceSignup >= 24`. Mirrors the web
 /// `PhoneVerificationBlock`. Two steps: collect phone → enter OTP.
 ///
-/// Dev mode quirk: the backend doesn't actually send SMS. The frontend
-/// accepts the hardcoded OTP `123123` and flips phoneVerified via
-/// PATCH /users/me. Real Twilio/MSG91 wiring is a backend deferred item.
+/// Wired to the real OTP endpoints: POST /auth/phone-verify/{request,confirm}
+/// (MSG91 in production; non-production logs the code / accepts the dev fixed
+/// code). The server sets phone + phoneVerified — it is no longer self-set.
 struct PhoneVerifyView: View {
     @Environment(\.authStore) private var authStore
 
@@ -111,7 +111,7 @@ struct PhoneVerifyView: View {
                 }
 
             HStack(spacing: 4) {
-                Text("(Dev mode: use **123123**)")
+                Text("We sent a code to your phone.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -137,24 +137,25 @@ struct PhoneVerifyView: View {
         isSubmitting = true
         defer { isSubmitting = false }
 
+        let e164 = "\(country.dialCode)\(local)"
         switch step {
         case .phone:
-            // Validate length client-side and move to OTP. The backend
-            // doesn't actually send an SMS in dev; we just accept 123123.
             guard country.isValidLength(local.count) else {
                 error = country.lengthHint
                 return
             }
-            step = .otp
+            do {
+                try await authStore.requestPhoneOTP(e164)
+                step = .otp
+            } catch let apiErr as APIError {
+                error = apiErr.errorDescription
+            } catch {
+                self.error = error.localizedDescription
+            }
 
         case .otp:
-            guard otp == "123123" else {
-                error = "Invalid OTP. (Hint: use 123123)"
-                return
-            }
-            let e164 = "\(country.dialCode)\(local)"
             do {
-                try await authStore.markPhoneVerified(e164)
+                try await authStore.confirmPhoneOTP(e164, code: otp)
                 // RootView re-evaluates `mustVerifyPhone` automatically and
                 // routes to MainTabView. No manual navigation needed.
             } catch let apiErr as APIError {

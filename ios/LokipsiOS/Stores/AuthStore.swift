@@ -170,10 +170,15 @@ final class AuthStore {
 
     /// Convenience for the phone-verify flow.
     /// PATCHes `{ phone, phoneVerified: true }`, then broadcast.
-    func markPhoneVerified(_ e164: String) async throws {
-        let user = try await service.updateProfile(
-            UpdateProfilePayload(phone: e164, phoneVerified: true)
-        )
+    /// Request an SMS OTP for the given E.164 number (rate-limited server-side).
+    func requestPhoneOTP(_ e164: String) async throws {
+        try await service.requestPhoneVerification(phone: e164)
+    }
+
+    /// Confirm the OTP. The server sets `phone` + `phoneVerified` and returns the
+    /// refreshed user (phoneVerified can no longer be self-set via PATCH).
+    func confirmPhoneOTP(_ e164: String, code: String) async throws {
+        let user = try await service.confirmPhoneVerification(phone: e164, code: code)
         phase = .signedIn(user)
         saveCachedUser(user)
     }

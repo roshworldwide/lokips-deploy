@@ -105,6 +105,34 @@ struct AuthService {
         )
     }
 
+    // MARK: - Phone verify (OTP)
+
+    /// POST /auth/phone-verify/request (authed, rate-limited). Sends an SMS OTP.
+    func requestPhoneVerification(phone: String) async throws {
+        try await client.request(
+            Endpoint(
+                path: "/auth/phone-verify/request",
+                method: .POST,
+                body: ["phone": phone]
+            )
+        )
+    }
+
+    /// POST /auth/phone-verify/confirm. On success the server sets `phone` +
+    /// `phoneVerified` and returns the updated user.
+    @discardableResult
+    func confirmPhoneVerification(phone: String, code: String) async throws -> User {
+        let envelope = try await client.request(
+            Endpoint(
+                path: "/auth/phone-verify/confirm",
+                method: .POST,
+                body: ["phone": phone, "code": code]
+            ),
+            as: UserEnvelope.self
+        )
+        return envelope.user
+    }
+
     // MARK: - Onboarding
 
     func completeOnboarding(interests: [String], follow: [String]) async throws -> User {
