@@ -144,7 +144,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { campaign: decorate(updated) };
   });
 
-  app.post('/events', async (req) => {
+  app.post('/events', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const body = parseBody(req, EventBatchBody);
     const db = getDb();
     const ins = db.prepare(

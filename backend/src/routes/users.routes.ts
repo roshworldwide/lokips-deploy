@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
-import { NotFound, Forbidden } from '../lib/errors.js';
+import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, type UserRow } from '../lib/serializers.js';
 
@@ -53,7 +53,9 @@ const COL_MAP: Record<string, string> = {
   website: 'website',
   location: 'location',
   phone: 'phone',
-  phoneVerified: 'phone_verified',
+  // phoneVerified intentionally NOT mapped: phone_verified can only be set via
+  // the OTP flow (POST /auth/phone-verify/confirm). Clients may still send the
+  // field (older iOS builds) — it is accepted by the schema but ignored here.
   openToWork: 'open_to_work',
   isHiring: 'is_hiring',
   allowMessages: 'allow_messages',
@@ -119,11 +121,20 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/me/verify', { preHandler: requireUser }, async (req) => {
-    // Mock self-verification (frontend already treats this as a button click).
+    // Verified badge is a PAID perk — only non-free subscription tiers may
+    // self-grant it (premium subscriptions become paid-gated in Phase 3).
     const userId = currentUserId(req);
+    const db = getDb();
+    const u = db.prepare('SELECT subscription_tier FROM users WHERE id = ?').get(userId) as
+      | { subscription_tier: string }
+      | undefined;
+    if (!u) throw Unauthorized('account no longer exists');
+    if (u.subscription_tier === 'free') {
+      throw Forbidden('the verified badge requires a paid plan — upgrade in Premium first');
+    }
     const now = Date.now();
-    getDb().prepare('UPDATE users SET is_verified = 1, verified_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
-    const row = getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow;
+    db.prepare('UPDATE users SET is_verified = 1, verified_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
+    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow;
     return { user: publicUser(row, loadExtras(userId)) };
   });
 
@@ -155,7 +166,16 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const viewer = tryCurrentUserId(req);
     if (viewer && viewer !== row.id) {
-      db.prepare('INSERT INTO profile_views (viewer_id, viewed_id, ts) VALUES (?, ?, ?)').run(viewer, row.id, Date.now());
+      // Cap to at most one recorded view per viewer/viewed per hour.
+      const now = Date.now();
+      const oneHourAgo = now - 1000 * 60 * 60;
+      db.prepare(
+        `INSERT INTO profile_views (viewer_id, viewed_id, ts)
+           SELECT ?, ?, ?
+           WHERE NOT EXISTS (
+             SELECT 1 FROM profile_views WHERE viewer_id = ? AND viewed_id = ? AND ts > ?
+           )`,
+      ).run(viewer, row.id, now, viewer, row.id, oneHourAgo);
     }
     return { user: publicUser(row, loadExtras(row.id)) };
   });

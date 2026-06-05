@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
+import { apiErrorMessage } from '@/lib/apiClient';
 
 interface EmailVerificationProps {
   email: string;
@@ -44,6 +46,17 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     return () => clearTimeout(t);
   }, []);
 
+  // Send the verification code once when the step opens (guarded against
+  // React 18 StrictMode double-invoke).
+  const requestedRef = useRef(false);
+  useEffect(() => {
+    if (requestedRef.current || !email) return;
+    requestedRef.current = true;
+    requestEmailVerification(email).catch(() => {
+      setError('Could not send a code. Tap “Resend code” to try again.');
+    });
+  }, [email]);
+
   // Handle input change — auto-advance to next box
   function handleChange(index: number, value: string) {
     if (value.length > 1) value = value[value.length - 1]; // Take last char if pasted
@@ -86,46 +99,31 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }
 
-  // Verify code
-  function verifyCode(fullCode: string) {
+  // Verify code against the backend.
+  async function verifyCode(fullCode: string) {
     setIsVerifying(true);
     setError('');
-    
-    // MOCK: Accept "123123" as valid code until backend is connected
-    setTimeout(() => {
-      if (fullCode === '123123') {
-        // Success
-        const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-        currentUser.emailVerified = true;
-        currentUser.emailVerifiedAt = Date.now();
-        localStorage.setItem('lokips_current_user', JSON.stringify(currentUser));
-        
-        // Update in all users
-        const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-        const idx = allUsers.findIndex((u: any) => u.id === currentUser.id);
-        if (idx >= 0) {
-          allUsers[idx].emailVerified = true;
-          allUsers[idx].emailVerifiedAt = Date.now();
-          localStorage.setItem('lokips_all_users', JSON.stringify(allUsers));
-        }
-        
-        setIsVerifying(false);
-        onVerified();
-      } else {
-        setIsVerifying(false);
-        setError('Invalid code. Please try again. (Hint: use 123123)');
-        setCode(['', '', '', '', '', '']);
-        inputRefs[0].current?.focus();
-      }
-    }, 1000);
+    try {
+      await confirmEmailVerification(email, fullCode);
+      setIsVerifying(false);
+      onVerified();
+    } catch (err) {
+      setIsVerifying(false);
+      setError(apiErrorMessage(err) || 'Invalid code. Please try again.');
+      setCode(['', '', '', '', '', '']);
+      inputRefs[0].current?.focus();
+    }
   }
 
-  function resendCode() {
+  async function resendCode() {
     if (!canResend) return;
     setCanResend(false);
     setResendTimer(30);
-    // MOCK: Just reset timer. Backend would send actual email.
-    console.log('Resending verification code to:', email);
+    try {
+      await requestEmailVerification(email);
+    } catch (err) {
+      setError(apiErrorMessage(err) || 'Could not resend the code.');
+    }
   }
 
   // Mask email: ba***@gmail.com

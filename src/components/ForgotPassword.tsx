@@ -1,4 +1,6 @@
 import React, { useState, useRef } from 'react';
+import { requestPasswordReset, confirmPasswordResetCode } from '@/lib/api/auth';
+import { apiErrorMessage } from '@/lib/apiClient';
 
 interface ForgotPasswordProps {
   onBack: () => void;
@@ -12,7 +14,7 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
-  const [foundUser, setFoundUser] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
   const inputRefs = [
     useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null),
@@ -22,54 +24,53 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
     useRef<HTMLInputElement>(null)
   ];
 
-  // Step 1: Find account
-  function findAccount() {
-    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    const user = allUsers.find((u: any) => u.email === identifier || u.phone === identifier);
-    
-    if (!user) {
-      setError('No account found with this email or phone number');
+  // Step 1: Request a reset code (backend never reveals whether the account
+  // exists, so we always advance to the code step).
+  async function findAccount() {
+    setError('');
+    setBusy(true);
+    try {
+      await requestPasswordReset(identifier.trim());
+      setStep('code');
+    } catch (err) {
+      setError(apiErrorMessage(err) || 'Something went wrong. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Step 2: collect the 6-digit code (validated together with the new password
+  // at the final step, since the reset is a single backend call).
+  function verifyResetCode() {
+    if (code.join('').length !== 6) {
+      setError('Enter the 6-digit code.');
       return;
     }
-    
-    setFoundUser(user);
-    setStep('code');
-    // MOCK: Code "sent" to both email and phone
-    console.log('Password reset code sent to:', user.email, user.phone);
+    setError('');
+    setStep('newpass');
   }
 
-  // Step 2: Verify code
-  function verifyResetCode() {
-    const fullCode = code.join('');
-    if (fullCode === '123123') { // MOCK
-      setStep('newpass');
-      setError('');
-    } else {
-      setError('Invalid code. (Hint: use 123123)');
-    }
-  }
-
-  // Step 3: Set new password
-  function resetPassword() {
-    if (newPassword.length < 6) {
-      setError('Password must be at least 6 characters');
+  // Step 3: Set the new password using identifier + code.
+  async function resetPassword() {
+    if (newPassword.length < 8) {
+      setError('Password must be at least 8 characters');
       return;
     }
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match');
       return;
     }
-    
-    // Update password
-    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    const idx = allUsers.findIndex((u: any) => u.id === foundUser.id);
-    if (idx >= 0) {
-      allUsers[idx].password = newPassword;
-      localStorage.setItem('lokips_all_users', JSON.stringify(allUsers));
+    setError('');
+    setBusy(true);
+    try {
+      await confirmPasswordResetCode(identifier.trim(), code.join(''), newPassword);
+      setStep('done');
+      setTimeout(() => onSuccess(), 2000);
+    } catch (err) {
+      setError(apiErrorMessage(err) || 'Invalid or expired code.');
+    } finally {
+      setBusy(false);
     }
-    
-    setStep('done');
-    setTimeout(() => onSuccess(), 2000);
   }
 
   function handleCodeChange(index: number, value: string) {
@@ -115,7 +116,7 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
           
           <button
             onClick={findAccount}
-            disabled={!identifier.trim()}
+            disabled={!identifier.trim() || busy}
             style={{
               width: '100%', padding: '12px', borderRadius: 9999,
               background: identifier.trim() ? '#0F1419' : '#CFD9DE',
@@ -201,9 +202,10 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
           
           {error && <p style={{ fontSize: 13, color: '#F4212E', marginBottom: 8 }}>{error}</p>}
           
-          <button onClick={resetPassword} style={{
+          <button onClick={resetPassword} disabled={busy} style={{
             width: '100%', padding: '12px', borderRadius: 9999, background: '#1D9BF0',
             color: '#FFFFFF', fontSize: 15, fontWeight: 700, border: 'none', cursor: 'pointer', marginTop: 8,
+            opacity: busy ? 0.7 : 1,
           }}>
             Reset Password
           </button>

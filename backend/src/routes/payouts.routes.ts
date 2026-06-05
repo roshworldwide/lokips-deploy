@@ -5,6 +5,7 @@ import { currentUserId, requireUser } from '../auth/middleware.js';
 import { BadRequest } from '../lib/errors.js';
 import { parseBody } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
+import { encryptField, maskAccount, maskPan } from '../lib/crypto.js';
 
 const RequestPayoutBody = z
   .object({ amount: z.number().int().min(100).max(10_000_000) })
@@ -73,14 +74,16 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare('SELECT * FROM banking_details WHERE user_id = ?')
       .get(userId) as any | undefined;
     if (!row) return { banking: null };
+    // SECURITY: never return the full account number. `accountNumber` carries a
+    // masked value only; the full number is write-only (stored AES-256-GCM).
     return {
       banking: {
         holderName: row.holder_name,
-        accountNumber: row.account_number,
+        accountNumber: maskAccount(row.account_last4),
         accountLast4: row.account_last4,
         ifsc: row.ifsc,
         bankName: row.bank_name,
-        pan: row.pan ?? null,
+        pan: maskPan(row.pan),
         upiId: row.upi_id ?? null,
         verified: !!row.verified,
       },
@@ -91,6 +94,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const body = parseBody(req, SaveBankingBody);
     const last4 = body.accountNumber.slice(-4);
+    // Encrypt PII at rest (AES-256-GCM). last4 stays plaintext for display/masking.
+    const encAccount = encryptField(body.accountNumber);
+    const encPan = body.pan ? encryptField(body.pan) : null;
     getDb()
       .prepare(
         `INSERT INTO banking_details (user_id, holder_name, account_number, account_last4, ifsc, bank_name, pan, upi_id, updated_at)
@@ -105,7 +111,7 @@ const routes: FastifyPluginAsync = async (app) => {
            upi_id         = excluded.upi_id,
            updated_at     = excluded.updated_at`,
       )
-      .run(userId, body.holderName, body.accountNumber, last4, body.ifsc, body.bankName, body.pan ?? null, body.upiId ?? null, Date.now());
+      .run(userId, body.holderName, encAccount, last4, body.ifsc, body.bankName, encPan, body.upiId ?? null, Date.now());
     return { ok: true };
   });
 };

@@ -112,7 +112,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { isReposted: false };
   });
 
-  app.post('/posts/:id/share', { preHandler: optionalUser }, async (req) => {
+  app.post('/posts/:id/share', { preHandler: optionalUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const userId = tryCurrentUserId(req);
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, ShareBody);
@@ -123,7 +123,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.post('/posts/:id/impression', { preHandler: optionalUser }, async (req) => {
+  app.post('/posts/:id/impression', { preHandler: optionalUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const userId = tryCurrentUserId(req);
     const { id } = parseParams(req, IdParam);
     ensurePost(id);

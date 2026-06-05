@@ -41,9 +41,12 @@ const routes: FastifyPluginAsync = async (app) => {
     if (q.type === 'all' || q.type === 'hashtags') {
       const rows = db
         .prepare(
-          `SELECT * FROM posts WHERE deleted_at IS NULL AND hashtags_json LIKE ? ORDER BY created_at DESC LIMIT ?`,
+          `SELECT p.* FROM posts p
+             JOIN post_hashtags h ON h.post_id = p.id
+            WHERE h.tag = ? AND p.deleted_at IS NULL
+            ORDER BY p.created_at DESC LIMIT ?`,
         )
-        .all(`%"${tag}"%`, q.limit) as PostRow[];
+        .all(tag, q.limit) as PostRow[];
       out.hashtagPosts = decoratePosts(rows, viewer);
       out.hashtag = tag;
     }

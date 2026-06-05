@@ -48,10 +48,17 @@ export async function buildServer(): Promise<FastifyInstance> {
   getDb();
   mkdirSync(resolve(process.cwd(), env.UPLOAD_DIR), { recursive: true });
 
+  // CSP is intentionally OFF here: this process is a JSON API, not an HTML
+  // origin, so a Content-Security-Policy on its responses protects nothing. The
+  // web app's CSP is delivered by the static host (see Phase 5 / vercel.json).
+  // Helmet's other headers (HSTS, nosniff, frameguard, etc.) still apply.
   await app.register(helmet, { contentSecurityPolicy: false });
+  // Production CORS allowlist comes from CORS_ORIGIN and MUST include the web
+  // origins, e.g. https://lokips.com,https://www.lokips.com. Native iOS uses
+  // URLSession (no Origin header → allowed by the `!origin` branch below).
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true); // server-to-server / curl
+      if (!origin) return cb(null, true); // server-to-server / curl / native apps
       cb(null, corsOrigins.includes(origin));
     },
     credentials: true,

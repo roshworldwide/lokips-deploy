@@ -42,21 +42,31 @@ function loadCounts(postIds: string[]): Map<string, Counts> {
   if (postIds.length === 0) return out;
   const db = getDb();
   for (const id of postIds) out.set(id, { likes: 0, reposts: 0, comments: 0, shares: 0, impressions: 0 });
+  // Read the denormalized counters maintained by triggers (one query instead of
+  // five GROUP BY scans per page). Signature unchanged for callers.
   const ph = postIds.map(() => '?').join(',');
-  const fill = (rows: { post_id: string; c: number }[], key: keyof Counts) => {
-    for (const r of rows) {
-      const v = out.get(r.post_id);
-      if (v) v[key] = r.c;
-    }
-  };
-  fill(db.prepare(`SELECT post_id, COUNT(*) AS c FROM post_likes WHERE post_id IN (${ph}) GROUP BY post_id`).all(...postIds) as never, 'likes');
-  fill(db.prepare(`SELECT post_id, COUNT(*) AS c FROM post_reposts WHERE post_id IN (${ph}) GROUP BY post_id`).all(...postIds) as never, 'reposts');
-  fill(db.prepare(`SELECT post_id, COUNT(*) AS c FROM replies WHERE post_id IN (${ph}) GROUP BY post_id`).all(...postIds) as never, 'comments');
-  fill(db.prepare(`SELECT post_id, COUNT(*) AS c FROM post_shares WHERE post_id IN (${ph}) GROUP BY post_id`).all(...postIds) as never, 'shares');
-  fill(
-    db.prepare(`SELECT post_id, COUNT(*) AS c FROM post_impressions WHERE post_id IN (${ph}) GROUP BY post_id`).all(...postIds) as never,
-    'impressions',
-  );
+  const rows = db
+    .prepare(
+      `SELECT id, likes_count, reposts_count, replies_count, shares_count, impressions_count
+         FROM posts WHERE id IN (${ph})`,
+    )
+    .all(...postIds) as {
+    id: string;
+    likes_count: number;
+    reposts_count: number;
+    replies_count: number;
+    shares_count: number;
+    impressions_count: number;
+  }[];
+  for (const r of rows) {
+    out.set(r.id, {
+      likes: r.likes_count,
+      reposts: r.reposts_count,
+      comments: r.replies_count,
+      shares: r.shares_count,
+      impressions: r.impressions_count,
+    });
+  }
   return out;
 }
 
@@ -121,23 +131,27 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!member) throw Forbidden('not a club member');
     }
 
-    db.prepare(
-      `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      userId,
-      body.content,
-      JSON.stringify(body.media),
-      body.mediaType ?? null,
-      JSON.stringify(hashtags),
-      body.clubId ?? null,
-      body.threadId ?? null,
-      body.parentId ?? null,
-      body.isThreadHead ? 1 : 0,
-      body.replyPermission,
-      now,
-    );
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        userId,
+        body.content,
+        JSON.stringify(body.media),
+        body.mediaType ?? null,
+        JSON.stringify(hashtags),
+        body.clubId ?? null,
+        body.threadId ?? null,
+        body.parentId ?? null,
+        body.isThreadHead ? 1 : 0,
+        body.replyPermission,
+        now,
+      );
+      const insTag = db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag) VALUES (?, ?)');
+      for (const t of hashtags) insTag.run(id, t);
+    })();
 
     const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as PostRow;
     reply.code(201);
@@ -161,9 +175,11 @@ const routes: FastifyPluginAsync = async (app) => {
     if (row.user_id !== userId) throw Forbidden('not your post');
     const sets: string[] = [];
     const vals: unknown[] = [];
+    let newHashtags: string[] | null = null;
     if (body.content !== undefined) {
+      newHashtags = extractHashtags(body.content);
       sets.push('content = ?', 'hashtags_json = ?');
-      vals.push(body.content, JSON.stringify(extractHashtags(body.content)));
+      vals.push(body.content, JSON.stringify(newHashtags));
     }
     if (body.media) {
       sets.push('media_json = ?');
@@ -173,7 +189,14 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push('reply_permission = ?');
       vals.push(body.replyPermission);
     }
-    if (sets.length > 0) db.prepare(`UPDATE posts SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    db.transaction(() => {
+      if (sets.length > 0) db.prepare(`UPDATE posts SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+      if (newHashtags) {
+        db.prepare('DELETE FROM post_hashtags WHERE post_id = ?').run(id);
+        const insTag = db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag) VALUES (?, ?)');
+        for (const t of newHashtags) insTag.run(id, t);
+      }
+    })();
     const updated = db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as PostRow;
     return { post: decoratePosts([updated], userId)[0] };
   });
@@ -263,13 +286,14 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/posts/by-hashtag/:tag', { preHandler: optionalUser }, async (req) => {
     const { tag } = parseParams(req, HashtagParam);
     const q = parseQuery(req, Cursor);
-    const like = `%"${tag.toLowerCase()}"%`;
     const rows = getDb()
       .prepare(
-        `SELECT * FROM posts WHERE deleted_at IS NULL AND club_id IS NULL AND hashtags_json LIKE ?
-         ORDER BY created_at DESC LIMIT ?`,
+        `SELECT p.* FROM posts p
+           JOIN post_hashtags h ON h.post_id = p.id
+          WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+          ORDER BY p.created_at DESC LIMIT ?`,
       )
-      .all(like, q.limit) as PostRow[];
+      .all(tag.toLowerCase(), q.limit) as PostRow[];
     return { posts: decoratePosts(rows, tryCurrentUserId(req)) };
   });
 

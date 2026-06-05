@@ -10,10 +10,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { CustomToast } from '@/components/CustomToast';
 import { useAuth } from '@/hooks/useAuth';
 import { createCompany } from '@/lib/api/companies';
+import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
 export default function CreateCompany() {
   const navigate = useNavigate();
-  const { signUp } = useAuth();
+  const { signUp, isAuthenticated } = useAuth();
   const [step, setStep] = useState(1);
   const [showSuccess, setShowSuccess] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
@@ -196,35 +197,50 @@ export default function CreateCompany() {
       showToast('Password must be at least 8 characters long', 'error');
       return;
     }
-    // Send mock verification and advance to step 5
+    // Send a real verification code and advance to step 5
     setVerificationError('');
     setVerificationCode('');
     setStep(5);
-    showToast(`✉️ Verification code sent to ${formData.adminEmail}`, 'success');
+    requestEmailVerification(formData.adminEmail || formData.email)
+      .then(() => showToast(`✉️ Verification code sent to ${formData.adminEmail}`, 'success'))
+      .catch((err) => showToast(apiErrorMessage(err) || 'Could not send verification code', 'error'));
   };
 
   const handleSubmit = async () => {
-    // Verify mock code
     if (!verificationCode.trim()) {
       setVerificationError('Please enter the verification code.');
       return;
     }
-    if (verificationCode.trim() !== '123123') {
-      setVerificationError('Incorrect verification code. Please try again.');
-      return;
-    }
     setIsVerifying(true);
     setSubmitError(null);
+    setVerificationError('');
+    const adminEmail = formData.adminEmail || formData.email;
 
     try {
-      // Register the company user account
-      await signUp({
-        name: formData.companyName,
-        username: formData.username.toLowerCase(),
-        email: formData.adminEmail || formData.email,
-        password: formData.password,
-        type: 'company',
-      });
+      // Create the company account (unverified). If a prior attempt already
+      // created + authed it (e.g. a wrong code on the first try), reuse that
+      // session instead of failing.
+      try {
+        await signUp({
+          name: formData.companyName,
+          username: formData.username.toLowerCase(),
+          email: adminEmail,
+          password: formData.password,
+          type: 'company',
+        });
+      } catch (err) {
+        const msg = apiErrorMessage(err);
+        if (!(/already (registered|taken|in use)/i.test(msg) && isAuthenticated)) throw err;
+      }
+
+      // Verify the emailed code — gates creation; throws on a wrong/expired code.
+      try {
+        await confirmEmailVerification(adminEmail, verificationCode.trim());
+      } catch (err) {
+        setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
+        setIsVerifying(false);
+        return;
+      }
 
       // Create the company profile
       await createCompany({
