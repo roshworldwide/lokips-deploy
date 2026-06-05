@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, lazy, Suspense } from "react";
 import { PushNotifications } from "@/lib/pushNotifications";
 import { FileFingerprint } from "@/lib/index";
 import { SplashScreen } from "@/components/SplashScreen";
@@ -18,13 +18,14 @@ import { UserInteractionsProvider } from "@/contexts/UserInteractionsContext";
 import { PostDistributionProvider } from "@/contexts/PostDistributionContext";
 import { ReplyProvider } from "@/contexts/ReplyContext";
 import { UniversalPostActionsProvider } from "@/contexts/UniversalPostActionsContext";
-import Home from "@/pages/Home";
-import Marketplace from "@/pages/Marketplace";
+// Core/first-paint pages stay eager; everything else is code-split via React.lazy.
 import Social from "@/pages/Social";
-import Clubs from "@/pages/Clubs";
-import CreateClub from "@/pages/CreateClub";
-import ClubDetail from "@/pages/ClubDetail";
-import Profile from "@/pages/Profile";
+const Home = lazy(() => import("@/pages/Home"));
+const Marketplace = lazy(() => import("@/pages/Marketplace"));
+const Clubs = lazy(() => import("@/pages/Clubs"));
+const CreateClub = lazy(() => import("@/pages/CreateClub"));
+const ClubDetail = lazy(() => import("@/pages/ClubDetail"));
+const Profile = lazy(() => import("@/pages/Profile"));
 import { useAuth } from "@/hooks/useAuth";
 
 function ProfileRedirect() {
@@ -39,54 +40,60 @@ function FollowersAlias() {
   return <Navigate to={`/profile/${username}/followers-following?tab=followers`} replace />;
 }
 
-import FollowersFollowing from "@/pages/FollowersFollowing";
-import Messages from "@/pages/Messages";
-import Publish from "@/pages/Publish";
-import ManageProjects from "@/pages/ManageProjects";
-import EditTool from "@/pages/EditTool";
-import ToolDetail from "@/pages/ToolDetail";
-import CollaborationSection from "@/pages/CollaborationSection";
-import SinglePostPage from "@/pages/SinglePostPage";
-import Analytics from "@/pages/Analytics";
-import EnhancedDashboard from "@/pages/EnhancedDashboard";
-import Notifications from "@/pages/Notifications";
+import Auth from "@/pages/Auth";
 import Login from "@/pages/Login";
 import Signup from "@/pages/Signup";
-import Saved from "@/pages/Saved";
-import Settings from "@/pages/Settings";
-import Premium from "@/pages/Premium";
-import SearchPage from "@/pages/SearchPage";
-import SearchResultsPage from "@/pages/SearchResultsPage";
-import HelpCentre from "@/pages/HelpCentre";
-import ContactSupport from "@/pages/ContactSupport";
-import FinanceOffice from "@/pages/FinanceOffice";
-import Auth from "@/pages/Auth";
-import Onboarding from "@/pages/Onboarding";
-import HashtagSearch from "@/pages/HashtagSearch";
-import MobileCreatePost from "@/pages/MobileCreatePost";
-import Innovation from "@/pages/Innovation";
-import CreateCompany from "@/pages/CreateCompany";
-import Videos from "@/pages/Videos";
-import Work from "@/pages/Work";
-import Services from "@/pages/Services";
-import AdsOffice from "@/pages/AdsOffice";
-import EditProfilePage from "@/pages/EditProfilePage";
-import RevenueAnalytics from "@/pages/RevenueAnalytics";
+const FollowersFollowing = lazy(() => import("@/pages/FollowersFollowing"));
+const Messages = lazy(() => import("@/pages/Messages"));
+const Publish = lazy(() => import("@/pages/Publish"));
+const ManageProjects = lazy(() => import("@/pages/ManageProjects"));
+const EditTool = lazy(() => import("@/pages/EditTool"));
+const ToolDetail = lazy(() => import("@/pages/ToolDetail"));
+const CollaborationSection = lazy(() => import("@/pages/CollaborationSection"));
+const SinglePostPage = lazy(() => import("@/pages/SinglePostPage"));
+const Analytics = lazy(() => import("@/pages/Analytics"));
+const EnhancedDashboard = lazy(() => import("@/pages/EnhancedDashboard"));
+const Notifications = lazy(() => import("@/pages/Notifications"));
+const Saved = lazy(() => import("@/pages/Saved"));
+const Settings = lazy(() => import("@/pages/Settings"));
+const Premium = lazy(() => import("@/pages/Premium"));
+const SearchPage = lazy(() => import("@/pages/SearchPage"));
+const SearchResultsPage = lazy(() => import("@/pages/SearchResultsPage"));
+const HelpCentre = lazy(() => import("@/pages/HelpCentre"));
+const ContactSupport = lazy(() => import("@/pages/ContactSupport"));
+const FinanceOffice = lazy(() => import("@/pages/FinanceOffice"));
+const Onboarding = lazy(() => import("@/pages/Onboarding"));
+const HashtagSearch = lazy(() => import("@/pages/HashtagSearch"));
+const MobileCreatePost = lazy(() => import("@/pages/MobileCreatePost"));
+const Innovation = lazy(() => import("@/pages/Innovation"));
+const CreateCompany = lazy(() => import("@/pages/CreateCompany"));
+const Videos = lazy(() => import("@/pages/Videos"));
+const Work = lazy(() => import("@/pages/Work"));
+const Services = lazy(() => import("@/pages/Services"));
+const AdsOffice = lazy(() => import("@/pages/AdsOffice"));
+const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
+const RevenueAnalytics = lazy(() => import("@/pages/RevenueAnalytics"));
+
+const PageFallback = () => (
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "50vh" }}>
+    <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 // Auth Guard - Checks for valid session on app load
 const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, isLoading } = useAuth();
 
   useEffect(() => {
-    const currentUser = localStorage.getItem('lokips_current_user');
-    const isAuthPage = location.pathname.includes('/auth') || 
+    if (isLoading) return; // wait for auth to hydrate before deciding
+    const isAuthPage = location.pathname.includes('/auth') ||
                        location.pathname.includes('/onboarding') ||
                        location.pathname.includes('/create-company') ||
                        location.pathname.includes('/login') ||
                        location.pathname.includes('/signup');
-    
-    if (!currentUser && !isAuthPage) {
-      console.log('No valid session found, redirecting to auth...');
+
+    if (!user && !isAuthPage) {
       // Save the intended destination so we can redirect back after login
       const destination = location.pathname + location.search;
       if (destination && destination !== '/' && destination !== '/auth') {
@@ -94,14 +101,15 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
       }
       navigate('/auth', { replace: true });
     }
-  }, [navigate, location.pathname]);
+  }, [navigate, location.pathname, user, isLoading]);
 
   return <>{children}</>;
 };
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const currentUser = localStorage.getItem('lokips_current_user');
-  if (!currentUser) {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <PageFallback />; // avoid a flash-redirect during hydration
+  if (!user) {
     return <Navigate to="/auth" replace />;
   }
   return <>{children}</>;
@@ -201,6 +209,7 @@ const App = () => {
                   <AuthGuard>
                     <PhoneVerifyBanner />
                     <ScrollToTop />
+                    <Suspense fallback={<PageFallback />}>
                     <Routes>
             {/* Public Routes - No Layout */}
             <Route path="/auth" element={<Auth />} />
@@ -275,6 +284,7 @@ const App = () => {
               </XLayout>
             } />
           </Routes>
+                    </Suspense>
                   </AuthGuard>
                 </HashRouter>
                     </UniversalPostActionsProvider>
