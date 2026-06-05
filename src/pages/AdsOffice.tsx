@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { createCampaign, fetchCampaigns, fetchCampaignSummary, updateCampaign, type ApiCampaign, type CreateCampaignPayload } from '@/lib/api/ads';
+import { useAuth } from '@/hooks/useAuth';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Campaign {
@@ -1077,10 +1078,8 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
             {campaign.subType ? ` — ${campaign.subType.replace(/_/g, ' ')}` : ''}
           </p>
           <p style={{ fontSize: 13, color: '#536471', margin: '0 0 10px' }}>
-            ₹{(total || campaign.totalCost || campaign.amount || 0).toLocaleString('en-IN')} •{' '}
-            {isBoost
-              ? `${campaign.duration} ${campaign.durationUnit || 'hours'}`
-              : `${campaign.duration} ${campaign.duration === 1 ? 'day' : 'days'}`}
+            ₹{(total || 0).toLocaleString('en-IN')} •{' '}
+            {`${campaign.durationDays} ${campaign.durationDays === 1 ? 'day' : 'days'}`}
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center' }}>
             <span style={{
@@ -1118,28 +1117,10 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
           )}
         </div>
 
-        {/* Content preview */}
-        {campaign.selectedContent && (() => {
-          const c = campaign.selectedContent;
-          const name = c.name || c.authorName || c.companyName || 'Promoted Content';
-          const thumb = c.displayThumb || c.imageUrl || c.image || c.mediaUrl ||
-            (Array.isArray(c.images) && c.images[0]) || null;
-          const body = c.content || c.description || c.tagline || '';
-          return (
-            <div style={{ padding: 14, borderRadius: 12, border: '1px solid #EFF3F4' }}>
-              <p style={{ fontSize: 12, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Promoted Content</p>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                {thumb && (
-                  <img src={thumb} alt="" style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ fontSize: 14, fontWeight: 700, color: '#0F1419', margin: '0 0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }}>{name}</p>
-                  {body && <p style={{ fontSize: 13, color: '#536471', margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden' }}>{body}</p>}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {/* NOTE: the rich "Promoted Content" preview block was removed here — it
+            read `campaign.selectedContent`, a field the API's ApiCampaign never
+            returns (only `contentId` is available), so the block was dead and
+            never rendered. Re-add behind a real content lookup if needed. */}
       </div>
     </div>
   );
@@ -1258,6 +1239,7 @@ function MyCampaignsPage({ onBack }: { onBack: () => void }) {
 // ─── Main: Ads Office ─────────────────────────────────────────────────────────
 export default function AdsOffice() {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [step, setStep] = useState(0);
   const [showMyCampaigns, setShowMyCampaigns] = useState(false);
@@ -1285,8 +1267,8 @@ export default function AdsOffice() {
       durationUnit: 'days',
       goal: '',
       websiteUrl: '',
-      billingName: currentUser.name || '',
-      billingEmail: currentUser.email || '',
+      billingName: user?.name || '',
+      billingEmail: user?.email || '',
       billingGst: '',
     });
     setStep(0);

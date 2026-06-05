@@ -40,13 +40,15 @@ export interface CreateJobPayload {
 
 export type UpdateJobPayload = Partial<CreateJobPayload>;
 
-export interface JobListQuery {
+// Object-literal type (not interface) so it carries an implicit string index
+// signature and is assignable to the `qs()` Record<string, …> param below.
+export type JobListQuery = {
   q?: string;
   mode?: 'remote' | 'hybrid' | 'onsite';
   type?: 'full_time' | 'part_time' | 'contract' | 'internship';
   publisherId?: string;
   limit?: number;
-}
+};
 
 export interface JobCredits {
   hotJobs: number;

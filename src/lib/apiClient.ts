@@ -16,8 +16,39 @@ import axios, { type AxiosError, type AxiosInstance, type AxiosRequestConfig } f
 const TOKEN_KEY = 'lokips_token';
 const USER_KEY = 'lokips_current_user';
 
-export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000/api/v1';
+const RAW_API_URL = import.meta.env.VITE_API_URL as string | undefined;
+
+// In a production build, a missing VITE_API_URL means every request silently
+// falls back to localhost and fails. Fail loudly instead: log + a visible
+// red banner so the misconfiguration is obvious rather than a blank screen.
+if (import.meta.env.PROD && !RAW_API_URL) {
+  console.error(
+    '[Lokips] VITE_API_URL is not set in this production build. API calls will ' +
+      'fall back to http://localhost:4000/api/v1 and fail. Set VITE_API_URL (e.g. ' +
+      'https://api.lokips.com/api/v1) and redeploy.',
+  );
+  try {
+    if (typeof document !== 'undefined') {
+      const showBanner = () => {
+        if (document.getElementById('lokips-api-url-banner')) return;
+        const bar = document.createElement('div');
+        bar.id = 'lokips-api-url-banner';
+        bar.textContent =
+          'Configuration error: the API endpoint (VITE_API_URL) is not set for this build — the app cannot reach the server.';
+        bar.style.cssText =
+          'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#B91C1C;color:#fff;' +
+          'font:600 13px/1.45 system-ui,-apple-system,sans-serif;padding:10px 14px;text-align:center;';
+        document.body.appendChild(bar);
+      };
+      if (document.body) showBanner();
+      else document.addEventListener('DOMContentLoaded', showBanner, { once: true });
+    }
+  } catch {
+    /* non-browser / SSR — the console.error above still fires */
+  }
+}
+
+export const API_BASE_URL: string = RAW_API_URL ?? 'http://localhost:4000/api/v1';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -82,8 +113,9 @@ const client: AxiosInstance = axios.create({
 client.interceptors.request.use((config) => {
   const token = getAuthToken();
   if (token) {
-    config.headers = config.headers ?? {};
-    (config.headers as Record<string, string>).Authorization = `Bearer ${token}`;
+    // In axios 1.x the interceptor's `config.headers` is always an
+    // AxiosHeaders instance, so `.set()` is safe (no `?? {}` reassignment).
+    config.headers.set('Authorization', `Bearer ${token}`);
   }
   return config;
 });

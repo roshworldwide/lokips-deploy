@@ -47,12 +47,14 @@ export interface CreateToolPayload {
 
 export type UpdateToolPayload = Partial<CreateToolPayload>;
 
-export interface ToolListQuery {
+// Object-literal type (not interface) so it carries an implicit string index
+// signature and is assignable to the `qs()` Record<string, …> param below.
+export type ToolListQuery = {
   q?: string;
   category?: string;
   ownerId?: string;
   limit?: number;
-}
+};
 
 export function adaptApiTool(t: ApiTool): AITool {
   return {
