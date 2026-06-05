@@ -269,12 +269,26 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
   const tool = useMemo(() => {
     // Search in allTools from RefreshContext (includes demo, user-published, and refresh tools)
     const foundTool = allTools.find(t => t.id === id);
-    
+
     if (foundTool) {
       console.log('✅ Found tool:', id, 'from allTools');
       return foundTool;
     }
-    
+
+    // Fall back to localStorage: user-published "live" tools, "offline" (Private)
+    // tools, and legacy `lokips_tools`. RefreshContext only loads API tools, so
+    // freshly-published items live here until the page reloads.
+    for (const storageKey of ['lokips_user_tools', 'lokips_offline_tools', 'lokips_tools']) {
+      try {
+        const arr = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        const t = Array.isArray(arr) ? arr.find((x: any) => x?.id === id) : null;
+        if (t) {
+          console.log('✅ Found tool:', id, 'from', storageKey);
+          return t as typeof foundTool;
+        }
+      } catch { /* ignore parse errors */ }
+    }
+
     console.warn('⚠️ Tool not found:', id);
     return null;
   }, [id, allTools]);

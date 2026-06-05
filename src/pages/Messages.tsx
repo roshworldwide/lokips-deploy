@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { SEO } from '@/components/SEO';
@@ -164,7 +164,7 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', borderRight: '1px solid #EFF3F4' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <div style={{ padding: '16px 20px', borderBottom: '1px solid #EFF3F4' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <span style={{ fontSize: 20, fontWeight: 700, color: '#0F1419' }}>Messages</span>
@@ -275,6 +275,7 @@ function ChatView({ conv, myId, markRead, onBack }: {
   onBack: () => void;
 }) {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const { messages, loading, loadingOlder, hasOlder, loadOlderMessages, sendMessage } = useChat(conv.id);
   const [inputText, setInputText] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
@@ -286,6 +287,17 @@ function ChatView({ conv, myId, markRead, onBack }: {
   useEffect(() => {
     markRead(conv.id);
   }, [conv.id, markRead]);
+
+  // Also mark read whenever a new message lands while the chat is open — otherwise
+  // the inbox keeps a stale unread badge on a conversation the user is actively
+  // viewing.
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const last = messages[messages.length - 1];
+    if (last.senderId !== myId && last.readAt == null) {
+      markRead(conv.id);
+    }
+  }, [messages, conv.id, markRead, myId]);
 
   // Auto-scroll: on first load and whenever the message list grows.
   useEffect(() => {
@@ -317,20 +329,30 @@ function ChatView({ conv, myId, markRead, onBack }: {
       {/* Header */}
       <div style={{ padding: '12px 16px', borderBottom: '1px solid #EFF3F4', display: 'flex', alignItems: 'center', gap: 12 }}>
         <button onClick={onBack} className="lg:hidden" style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#0F1419', padding: 4 }}>←</button>
-        <div style={{
-          width: 40, height: 40, borderRadius: '50%', background: '#1D9BF0',
-          color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontWeight: 600, fontSize: 16, overflow: 'hidden', flexShrink: 0,
-        }}>
-          {other.avatar
-            ? <img src={other.avatar} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
-            : (other.name || '?')[0].toUpperCase()
-          }
-        </div>
-        <div>
-          <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>{other.name}</div>
-          <div style={{ fontSize: 13, color: '#536471' }}>@{other.username}</div>
-        </div>
+        <button
+          type="button"
+          onClick={() => other.username && navigate(`/profile/${other.username}`)}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 12,
+            background: 'none', border: 'none', padding: 0, cursor: other.username ? 'pointer' : 'default',
+            textAlign: 'left',
+          }}
+        >
+          <div style={{
+            width: 40, height: 40, borderRadius: '50%', background: '#1D9BF0',
+            color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            fontWeight: 600, fontSize: 16, overflow: 'hidden', flexShrink: 0,
+          }}>
+            {other.avatar
+              ? <img src={other.avatar} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+              : (other.name || '?')[0].toUpperCase()
+            }
+          </div>
+          <div>
+            <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>{other.name}</div>
+            <div style={{ fontSize: 13, color: '#536471' }}>@{other.username}</div>
+          </div>
+        </button>
       </div>
 
       {/* Messages area */}
@@ -560,10 +582,12 @@ export default function MessagesPage() {
       />
 
       {isMobile ? (
-        activeConv ? chatPanel : listPanel
+        <div style={{ flex: 1, minWidth: 0, width: '100%', height: '100%' }}>
+          {activeConv ? chatPanel : listPanel}
+        </div>
       ) : (
         <>
-          <div className="w-full lg:w-[400px] flex-shrink-0">{listPanel}</div>
+          <div className="w-full lg:w-[400px] flex-shrink-0 lg:border-r lg:border-border">{listPanel}</div>
           <div className="flex-1">{chatPanel}</div>
         </>
       )}

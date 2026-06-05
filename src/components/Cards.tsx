@@ -725,13 +725,23 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   const location = useLocation();
   // Use author fields from post if available, otherwise lookup
   const postAny = post as any;
-  const authorName = post.authorName || postAny.author?.name || postAny.displayName || 
-                     postAny.userName || postAny.user?.name || postAny.name || 'Unknown';
-  const authorHandle = post.authorHandle || postAny.author?.handle || postAny.author?.username || 
-                       postAny.username || postAny.handle || postAny.user?.username || 
-                       postAny.user?.handle || 'unknown';
-  const authorAvatar = post.authorAvatar || postAny.author?.avatar || postAny.author?.profileImage || 
-                       postAny.avatar || postAny.user?.avatar || null;
+  // If this post belongs to the signed-in user, prefer their live profile data
+  // so a freshly-uploaded avatar / new display name shows on older posts too,
+  // instead of the stale snapshot that was baked into the post on creation.
+  const isOwnPost = !!currentUser?.id && (post.userId === currentUser.id || postAny.user?.id === currentUser.id);
+  const authorName = isOwnPost
+    ? (currentUser?.name || post.authorName || 'You')
+    : (post.authorName || postAny.author?.name || postAny.displayName ||
+       postAny.userName || postAny.user?.name || postAny.name || 'Unknown');
+  const authorHandle = isOwnPost
+    ? (currentUser?.username || post.authorHandle || 'you')
+    : (post.authorHandle || postAny.author?.handle || postAny.author?.username ||
+       postAny.username || postAny.handle || postAny.user?.username ||
+       postAny.user?.handle || 'unknown');
+  const authorAvatar = isOwnPost
+    ? (currentUser?.avatar || post.authorAvatar || null)
+    : (post.authorAvatar || postAny.author?.avatar || postAny.author?.profileImage ||
+       postAny.avatar || postAny.user?.avatar || null);
   
   // Calculate impressions once and memoize - STATIC, doesn't change with likes
   // Only depends on post ID to ensure consistency

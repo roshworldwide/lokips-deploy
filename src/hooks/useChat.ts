@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiMessage, fetchMessages, sendMessageApi } from '@/lib/api/messages';
 import { getAuthToken } from '@/lib/apiClient';
+import { useAuth } from '@/hooks/useAuth';
 
 const POLL_MS = 5_000;
 const PAGE_LIMIT = 30;
@@ -20,6 +21,8 @@ export interface ChatMessage extends ApiMessage {
  *  - auto-scroll sentinel ref
  */
 export function useChat(conversationId: string | null) {
+  const { user } = useAuth();
+  const myId = user?.id ?? null;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -31,6 +34,14 @@ export function useChat(conversationId: string | null) {
   const polling = useRef(false);
   // Track the latest createdAt we've displayed to avoid re-processing old messages.
   const latestCreatedAt = useRef(0);
+
+  // Drop chat state when the active account changes — Issue 11 defence.
+  useEffect(() => {
+    setMessages([]);
+    setHasOlder(false);
+    setOlderCursor(null);
+    latestCreatedAt.current = 0;
+  }, [myId]);
 
   // ── Initial load ────────────────────────────────────────────────────────────
   useEffect(() => {

@@ -45,91 +45,12 @@ import { buildSuggestionsList, getAutocompleteSuggestions } from '@/lib/autocomp
 import { SearchLoadingAnimation } from '@/components/SearchLoadingAnimation';
 import { AIInsightCard, AIInsight } from '@/components/AIInsightCard';
 import { generateMockInsight } from '@/lib/aiInsights';
+import { TOOL_CATEGORIES_FLAT } from '@/lib/toolCategories';
 
-const AI_CATEGORIES = [
-  'All',
-  // Content Creation
-  'Text to Speech',
-  'Speech to Text',
-  'Image Generator',
-  'Image Editor',
-  'Video Generator',
-  'Video Editor',
-  'Music Generator',
-  'Audio Editor',
-  'Voice Cloning',
-  'Content Writing',
-  'Copywriting',
-  // Development
-  'Web Development',
-  'App Development',
-  'Code Generator',
-  'Code Assistant',
-  'API',
-  'DevOps & Automation',
-  'Testing & QA',
-  'Database',
-  // AI & ML
-  'Large Language Models',
-  'Computer Vision',
-  'Natural Language Processing',
-  'Machine Learning',
-  'Deep Learning',
-  'Reinforcement Learning',
-  'Data Science',
-  'Data Analytics',
-  // Business & Productivity
-  'Chatbot',
-  'Virtual Assistant',
-  'Customer Support',
-  'Marketing',
-  'SEO',
-  'Email Automation',
-  'Sales',
-  'CRM',
-  'Project Management',
-  'Presentation',
-  'Document Processing',
-  'Translation',
-  'Summarization',
-  // Creative & Design
-  'Graphic Design',
-  'UI/UX Design',
-  'Logo Generator',
-  'Avatar Generator',
-  '3D Modeling',
-  'Animation',
-  'Photo Enhancement',
-  'Background Remover',
-  // Research & Education
-  'Research Assistant',
-  'Education',
-  'Tutoring',
-  'Study Tools',
-  'Citation Generator',
-  // Finance & Legal
-  'Finance',
-  'Trading Bot',
-  'Accounting',
-  'Legal Assistant',
-  'Contract Analysis',
-  // Healthcare & Science
-  'Healthcare',
-  'Drug Discovery',
-  'Medical Imaging',
-  'Bioinformatics',
-  // Other
-  'Robotics',
-  'IoT',
-  'Cybersecurity',
-  'Blockchain',
-  'Gaming',
-  'Social Media',
-  'Productivity',
-  'Search Engine',
-  'Recommendation System',
-  'Other',
-];
+// Filter chips for the marketplace use the shared TAAFT taxonomy so uploaders
+// and searchers see the exact same vocabulary. 'All' resets the filter,
+// 'Other' catches custom uploader-supplied categories.
+const AI_CATEGORIES: string[] = ['All', ...TOOL_CATEGORIES_FLAT, 'Other'];
 
 export default function Marketplace() {
   const navigate = useNavigate();
@@ -444,28 +365,34 @@ export default function Marketplace() {
          On desktop (lg): sticky top-0. */}
       <div className="lg:sticky lg:top-0 z-40 bg-background border-b border-border">
         <div className="relative flex items-center p-3">
-          {/* Centred pill tabs */}
+          {/* Centred pill tabs. Active pill uses an explicit sRGB background
+              (the resolved --primary) instead of the bg-primary oklch utility +
+              a CSS transition — iOS WKWebView wouldn't repaint the transitioned
+              oklch background on tab switch, making the active tab invisible
+              (white text on a white pill). */}
           <div className="flex items-center justify-center gap-2 flex-1">
             <button
               onClick={() => {
                 setActiveTab('social');
                 navigate(ROUTE_PATHS.HOME);
               }}
-              className={`px-6 py-2 rounded-full font-medium transition-all ${
+              className={`px-6 py-2 rounded-full font-medium ${
                 activeTab === 'social'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  ? 'shadow-sm'
                   : 'text-muted-foreground hover:bg-muted/50'
               }`}
+              style={activeTab === 'social' ? { backgroundColor: '#296cd8', color: '#FFFFFF', transform: 'translateZ(0)', WebkitTransform: 'translateZ(0)' } : {}}
             >
               Social
             </button>
             <button
               onClick={() => setActiveTab('marketplace')}
-              className={`px-6 py-2 rounded-full font-medium transition-all ${
+              className={`px-6 py-2 rounded-full font-medium ${
                 activeTab === 'marketplace'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  ? 'shadow-sm'
                   : 'text-muted-foreground hover:bg-muted/50'
               }`}
+              style={activeTab === 'marketplace' ? { backgroundColor: '#296cd8', color: '#FFFFFF', transform: 'translateZ(0)', WebkitTransform: 'translateZ(0)' } : {}}
             >
               Web Network
             </button>
@@ -805,15 +732,19 @@ export default function Marketplace() {
                 )}
               </div>
               
-              {/* Manage Button - Desktop */}
+              {/* Manage Button — icon-only on phones so the search bar keeps
+                  enough width for the typing-animation placeholder; full label
+                  on sm+ . Explicit sRGB background (resolved --primary) so the
+                  iOS WKWebView paints it reliably. */}
               <button
                 onClick={() => navigate(ROUTE_PATHS.MANAGE_PROJECTS)}
-                className="bg-primary hover:bg-primary/90 text-white rounded-full px-3 py-2 sm:px-5 sm:py-3 flex items-center gap-1 sm:gap-2 transition-all shadow-sm hover:shadow-md"
+                style={{ backgroundColor: '#296cd8' }}
+                className="text-white rounded-full p-2.5 sm:px-5 sm:py-3 flex items-center gap-2 transition-all shadow-sm hover:shadow-md flex-shrink-0"
                 title="Manage your projects"
+                aria-label="Manage your projects"
               >
-                <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                <span className="text-xs sm:text-sm font-medium hidden sm:inline">Manage</span>
-                <span className="text-xs font-medium sm:hidden">Manage</span>
+                <Settings className="w-4 h-4" />
+                <span className="text-sm font-medium hidden sm:inline">Manage</span>
               </button>
               {/* Mobile Manage Icon - Icon only */}
 

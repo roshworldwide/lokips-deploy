@@ -74,10 +74,14 @@ export interface User {
   followingList?: string[];
 }
 
-export type AIToolCategory = 
-  | 'LLM' | 'Computer Vision' | 'Audio' | 'NLP' | 'Code' | 'Automation' 
-  | 'Data Analytics' | 'Chatbots' | 'Speech Recognition' | 'Sentiment Analysis'
-  | 'Predictive Analytics' | 'RPA' | 'API' | 'Research' | 'Other';
+/**
+ * Tool category string. Historically a small enum (LLM, Computer Vision, …);
+ * now any string from the TAAFT taxonomy in `lib/toolCategories.ts`, plus a
+ * free-text 'Other' value. Kept as `string` so the taxonomy can grow without
+ * having to mass-update demo data — see `isKnownToolCategory()` for runtime
+ * validation.
+ */
+export type AIToolCategory = string;
 
 export interface AITool {
   id: string;

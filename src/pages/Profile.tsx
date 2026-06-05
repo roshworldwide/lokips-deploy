@@ -245,8 +245,10 @@ export default function Profile() {
   // Combined for backward compatibility
   const userTools = useMemo(() => [...userLiveTools, ...userOfflineTools], [userLiveTools, userOfflineTools]);
 
-  // Posts come from the API hook (cursor-paginated).
-  const userPosts = apiPosts;
+  // Posts come from the API hook (cursor-paginated). Hide thread continuation
+  // posts so a thread shows up as a single entry (its head) on the profile,
+  // matching how the social feed renders threads.
+  const userPosts = apiPosts.filter((p: any) => !p.threadId || p.isThreadHead);
 
   // Load jobs posted by this user/company from localStorage
   const userJobs = useMemo(() => {

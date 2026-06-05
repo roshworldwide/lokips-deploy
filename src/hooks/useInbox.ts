@@ -6,33 +6,52 @@ import {
   markConversationReadApi,
 } from '@/lib/api/messages';
 import { getAuthToken } from '@/lib/apiClient';
+import { useAuth } from '@/hooks/useAuth';
 
 const POLL_MS = 10_000;
 
 /**
  * Manages the inbox conversation list with visibility-aware polling.
  * Polls GET /conversations every 10s only while the tab is visible.
+ *
+ * Conversations are also filtered client-side to ones the active user
+ * actually participates in. The backend already scopes by JWT, so this
+ * is a belt-and-suspenders guard against stale state if the active
+ * user changes mid-session (Issue 11).
  */
 export function useInbox() {
+  const { user } = useAuth();
+  const myId = user?.id ?? null;
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const inFlight = useRef(false);
 
+  // Drop any cached conversations whenever the active account changes —
+  // we never want to render user A's inbox to user B, even for one frame.
+  useEffect(() => {
+    setConversations([]);
+    setError(null);
+  }, [myId]);
+
   const refresh = useCallback(async () => {
     if (!getAuthToken() || inFlight.current) return;
     inFlight.current = true;
     try {
       const convos = await fetchConversations();
-      setConversations(convos);
+      // Defensive filter: only keep conversations the active user is in.
+      const scoped = myId
+        ? convos.filter((c) => c.participants.some((p) => p.id === myId))
+        : convos;
+      setConversations(scoped);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       inFlight.current = false;
     }
-  }, []);
+  }, [myId]);
 
   const startPolling = useCallback(() => {
     if (timerRef.current || (typeof document !== 'undefined' && document.hidden)) return;

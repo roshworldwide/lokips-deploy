@@ -309,6 +309,27 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
+  const ApplicationStatusBody = z
+    .object({ status: z.enum(['pending', 'shortlisted', 'accepted', 'rejected']) })
+    .strict();
+  const ApplicantParam = z.object({ id: z.string().min(1), applicantId: z.string().min(1) }).strict();
+
+  app.patch('/jobs/:id/applications/:applicantId', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const { id, applicantId } = parseParams(req, ApplicantParam);
+    const { status } = parseBody(req, ApplicationStatusBody);
+    const db = getDb();
+    const job = db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    if (!job) throw NotFound('job not found');
+    if (job.publisher_id !== userId) throw Forbidden('not your job');
+    const existing = db
+      .prepare('SELECT 1 FROM job_applications WHERE job_id = ? AND applicant_id = ?')
+      .get(id, applicantId);
+    if (!existing) throw NotFound('application not found');
+    db.prepare('UPDATE job_applications SET status = ? WHERE job_id = ? AND applicant_id = ?').run(status, id, applicantId);
+    return { ok: true, status };
+  });
+
   app.get('/me/applications', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const rows = getDb().prepare(`

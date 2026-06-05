@@ -1,4 +1,5 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap");
+/* Inter + JetBrains Mono are self-hosted via @fontsource (imported in
+   main.tsx), so the app makes no external font request. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./mobile-responsive-fix.css";
@@ -3746,8 +3747,10 @@ html, body, *, *::before, *::after {
     padding: 8px 12px !important;
   }
   
-  /* Nested reply indent */
-  [class*="sub-reply"], [class*="nested-reply"], [class*="ml-6"] {
+  /* Nested reply indent. NOTE: use the exact `.ml-6` class, not
+     [class*="ml-6"] — the substring match also caught `lg:ml-64` on the main
+     content wrapper, shoving the whole app ~26px to the right on phones. */
+  [class*="sub-reply"], [class*="nested-reply"], .ml-6 {
     margin-left: 16px !important;
     padding-left: 10px !important;
   }

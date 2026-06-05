@@ -182,14 +182,7 @@ export default function Publish() {
       window.dispatchEvent(new CustomEvent('tool-published', { detail: newTool }));
       setSubmittedData(newTool);
       setIsSuccess(true);
-      // Auto-redirect based on listing type
-      setTimeout(() => {
-        if (data.listingType === 'offline') {
-          navigate(ROUTE_PATHS.PROFILE); // Redirect to profile for offline tools
-        } else {
-          navigate(ROUTE_PATHS.AI_NETWORK); // Redirect to Web Network for live tools
-        }
-      }, 2000);
+      // ToolPublishSuccessModal handles the auto-redirect based on listingType.
       
       
     } catch (error) {
@@ -230,9 +223,10 @@ export default function Publish() {
   return (
     <>
       {/* Success Modal */}
-      <ToolPublishSuccessModal 
+      <ToolPublishSuccessModal
         show={isSuccess}
         toolName={submittedData?.name}
+        listingType={submittedData?.listingType === 'offline' ? 'offline' : 'live'}
         onClose={() => setIsSuccess(false)}
       />
 

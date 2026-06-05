@@ -7,26 +7,30 @@ import { ROUTE_PATHS } from '@/lib/index';
 interface ToolPublishSuccessModalProps {
   show: boolean;
   toolName?: string;
+  /** 'live' = Web Network, 'offline' = Private (Profile only). */
+  listingType?: 'live' | 'offline';
   onClose: () => void;
 }
 
-export function ToolPublishSuccessModal({ 
-  show, 
+export function ToolPublishSuccessModal({
+  show,
   toolName = "your tool",
-  onClose 
+  listingType = 'live',
+  onClose,
 }: ToolPublishSuccessModalProps) {
   const navigate = useNavigate();
+  const isPrivate = listingType === 'offline';
 
   useEffect(() => {
     if (show) {
-      // Auto-redirect after 2 seconds
+      // Auto-redirect after 2 seconds — Private projects go to the user's profile.
       const timer = setTimeout(() => {
-        navigate(ROUTE_PATHS.AI_NETWORK);
+        navigate(isPrivate ? ROUTE_PATHS.PROFILE : ROUTE_PATHS.AI_NETWORK);
       }, 2000);
 
       return () => clearTimeout(timer);
     }
-  }, [show, navigate]);
+  }, [show, navigate, isPrivate]);
 
   if (!show) return null;
 
@@ -39,7 +43,7 @@ export function ToolPublishSuccessModal({
     >
       {/* Close Button */}
       <button
-        onClick={() => navigate(ROUTE_PATHS.AI_NETWORK)}
+        onClick={() => navigate(isPrivate ? ROUTE_PATHS.PROFILE : ROUTE_PATHS.AI_NETWORK)}
         className="absolute top-6 right-6 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
       >
         <X className="w-6 h-6 text-white" />
@@ -118,7 +122,9 @@ export function ToolPublishSuccessModal({
             Published Successfully!
           </h2>
           <p className="text-xl md:text-2xl text-white/90 max-w-md">
-            "{toolName}" is now live on Web Network
+            {isPrivate
+              ? <>"{toolName}" published as Private</>
+              : <>"{toolName}" is now live on Web Network</>}
           </p>
         </motion.div>
 
@@ -129,7 +135,7 @@ export function ToolPublishSuccessModal({
           transition={{ delay: 0.8 }}
           className="text-white/70 mt-8 text-sm"
         >
-          Redirecting to Web Network...
+          {isPrivate ? 'Redirecting to your profile…' : 'Redirecting to Web Network...'}
         </motion.p>
       </div>
     </motion.div>

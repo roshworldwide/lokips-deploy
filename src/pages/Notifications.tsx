@@ -367,7 +367,7 @@ export default function Notifications() {
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
         ) : showEmpty ? (
-          <div className="py-16 text-center">
+          <div className="py-16 px-6 text-center">
             <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
               <Bell className="w-8 h-8 text-muted-foreground" />
             </div>

@@ -144,3 +144,32 @@ export async function fetchMyApplications(): Promise<JobApplication[]> {
   const r = await apiGet<{ applications: JobApplication[] }>('/me/applications');
   return r.applications;
 }
+
+export interface PublisherJobApplication {
+  applicantId: string;
+  name: string;
+  username: string;
+  avatar: string | null;
+  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected';
+  isHot: boolean;
+  coverNote: string | null;
+  appliedAt: number;
+}
+
+export async function fetchJobApplications(jobId: string): Promise<PublisherJobApplication[]> {
+  const r = await apiGet<{ applications: PublisherJobApplication[] }>(
+    `/jobs/${encodeURIComponent(jobId)}/applications`,
+  );
+  return r.applications;
+}
+
+export async function updateApplicationStatus(
+  jobId: string,
+  applicantId: string,
+  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected',
+): Promise<void> {
+  await apiPatch<{ ok: true; status: string }>(
+    `/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicantId)}`,
+    { status },
+  );
+}

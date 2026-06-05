@@ -52,11 +52,22 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
-/** Clears the JWT and the cached user profile. Used on logout / 401. */
+/** Clears the JWT and the cached user profile. Used on logout / 401.
+ *
+ * Also wipes legacy per-user localStorage caches (conversations stub, open
+ * conversation pointer, notifications) so that switching to another account on
+ * the same device cannot show data from the previous session. The API itself
+ * is scoped by JWT, but these caches were created by older flows that wrote
+ * to global keys instead of user-scoped ones.
+ */
 export function clearAuthState(): void {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    // Legacy per-user caches that should not survive a logout.
+    localStorage.removeItem('lokips_conversations');
+    localStorage.removeItem('lokips_open_conversation');
+    localStorage.removeItem('lokips_notifications');
   } catch {
     /* ignore */
   }

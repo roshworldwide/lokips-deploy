@@ -30,11 +30,13 @@ import {
   RefreshCw,
   HelpCircle,
   Globe,
-  Wallet
+  Wallet,
+  Menu
 } from 'lucide-react';
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
 import { useAuth } from '@/hooks/useAuth';
+import { listAccounts, type StoredAccount } from '@/lib/multiAccountStore';
 import { useDoubleClickRefresh } from '@/hooks/useDoubleClickRefresh';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { Button } from '@/components/ui/button';
@@ -52,7 +54,9 @@ interface XLayoutProps {
 }
 
 export function XLayout({ children }: XLayoutProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, switchAccount } = useAuth();
+  const [storedAccounts, setStoredAccounts] = useState<StoredAccount[]>([]);
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
   const [showPublishOptions, setShowPublishOptions] = useState(false);
@@ -89,14 +93,26 @@ export function XLayout({ children }: XLayoutProps) {
         console.log('🔄 XLayout: User profile updated, forcing re-render');
         setForceUpdate(prev => prev + 1);
       }
+      // Refresh the Switch Account list when another tab logs in/out.
+      if (e.key === 'lokips_accounts') {
+        setStoredAccounts(listAccounts());
+      }
     };
-    
+
     window.addEventListener('storage', handleStorageChange);
-    
+
     return () => {
       window.removeEventListener('storage', handleStorageChange);
     };
   }, []);
+
+  // Load the stored-accounts list whenever the Switch Account modal opens, so
+  // a fresh avatar / new login from elsewhere in the app is reflected.
+  useEffect(() => {
+    if (showSwitchAccount) {
+      setStoredAccounts(listAccounts());
+    }
+  }, [showSwitchAccount]);
   
   // Suggested users loaded from API (placeholder — empty until /users/suggested endpoint exists)
   useEffect(() => {
@@ -270,16 +286,13 @@ export function XLayout({ children }: XLayoutProps) {
       {/* ROW 1: Top Bar - Always visible */}
       <div className="lg:hidden mobile-header-row1 sticky top-0 z-50 bg-background border-b border-border h-[52px]">
         <div className="flex items-center justify-between px-4 h-full">
-          {/* Left: Profile pic (tap opens sidebar drawer) */}
-          <button 
+          {/* Left: Hamburger — opens the full navigation drawer */}
+          <button
             onClick={() => setShowLogoMenu(!showLogoMenu)}
-            className="hover:bg-accent/50 rounded-full p-1 transition-colors"
+            aria-label="Open menu"
+            className="h-10 w-10 -ml-1 flex items-center justify-center hover:bg-accent/50 rounded-full transition-colors"
           >
-            <UserAvatar 
-              name={user?.name || 'User'}
-              imageUrl={user?.avatar}
-              size="xs"
-            />
+            <Menu className="h-6 w-6" />
           </button>
           
           {/* Center: Lokips logo */}
@@ -649,7 +662,7 @@ export function XLayout({ children }: XLayoutProps) {
         <div className="flex-1 lg:ml-64 xl:ml-80">
           <div className="flex h-screen overflow-hidden">
             {/* Center Content */}
-            <div id="main-scroll-container" className={`flex-1 w-full ${(isHomePage || isSocialPage || isVideosPage) ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pb-20 lg:pb-0`}>
+            <div id="main-scroll-container" className={`flex-1 w-full ${(isHomePage || isSocialPage || isVideosPage) ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[52px] lg:pt-0 pb-8 lg:pb-0`}>
               {children}
             </div>
 
@@ -721,50 +734,19 @@ export function XLayout({ children }: XLayoutProps) {
         </div>
       </div>
 
-      {/* Mobile Bottom Navigation - Only visible on mobile */}
-      <div className="lg:hidden mobile-bottom-nav">
-        <div className="mobile-bottom-nav-container">
-          {/* Navigation Items - Clubs removed for mobile, only 4 items */}
-          <NavLink
-            to={ROUTE_PATHS.HOME}
-            className={({ isActive }) =>
-              `mobile-nav-item ${isActive ? 'active' : ''}`
-            }
-          >
-            <Users className="mobile-nav-icon" />
-          </NavLink>
+      {/* Mobile navigation lives entirely in the slide-in drawer (hamburger in
+          the top bar). The old bottom tab bar was removed for a cleaner,
+          full-height content area on phones. A floating compose button keeps
+          posting one tap away. */}
+      <button
+        onClick={() => setShowPublishOptions(true)}
+        aria-label="Create"
+        className="lg:hidden fixed z-[55] right-4 bottom-5 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
+        style={{ bottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
+      >
+        <Plus className="h-7 w-7" />
+      </button>
 
-          <NavLink
-            to={ROUTE_PATHS.AI_NETWORK}
-            className={({ isActive }) =>
-              `mobile-nav-item ${isActive ? 'active' : ''}`
-            }
-          >
-            <Globe className="mobile-nav-icon" />
-          </NavLink>
-
-          <NavLink
-            to={ROUTE_PATHS.MESSAGES}
-            className={({ isActive }) =>
-              `mobile-nav-item ${isActive ? 'active' : ''}`
-            }
-          >
-            <MessageSquare className="mobile-nav-icon" />
-          </NavLink>
-          
-          {/* Publish Button - Opens Modal */}
-          <button
-            onClick={() => setShowPublishOptions(true)}
-            className="mobile-nav-item"
-          >
-            <Plus className="mobile-nav-icon" />
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Safe Area Bottom Padding */}
-      <div className="lg:hidden h-20" />
-      
       {/* Logo Dropdown Menu - Rendered at root level for proper z-index */}
       <LogoDropdownMenu 
         isOpen={showLogoMenu}
@@ -841,11 +823,11 @@ export function XLayout({ children }: XLayoutProps) {
       
       {/* Switch Account Modal */}
       {showSwitchAccount && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-4"
           onClick={() => setShowSwitchAccount(false)}
         >
-          <div 
+          <div
             className="bg-card rounded-2xl max-w-md w-full max-h-[80vh] overflow-y-auto shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -853,37 +835,48 @@ export function XLayout({ children }: XLayoutProps) {
               <h2 className="text-2xl font-bold">Switch Account</h2>
               <p className="text-sm text-muted-foreground mt-1">Select an account to switch to</p>
             </div>
-            
+
             <div className="p-4 space-y-2">
               {(() => {
-                return (
+                const others = storedAccounts.filter((a) => a.id !== user?.id);
+                if (others.length === 0) {
+                  return (
                     <div className="text-center py-8 text-muted-foreground">
                       <p>No other accounts found.</p>
                       <p className="text-sm mt-2">Log into another account to see it here.</p>
                     </div>
                   );
-              })()
-              }
-              {false && (() => { // retained for future multi-account support
-                const loggedInUsers: any[] = [];
-                return loggedInUsers.map((account: any) => (
-                  <button
-                    key={account.id}
-                    onClick={() => { setShowSwitchAccount(false); }}
-                    className="w-full flex items-center gap-3 p-4 rounded-xl hover:bg-accent/50 transition-colors text-left"
-                  >
-                    <div className="w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-lg">
-                      {account.name?.charAt(0) || account.username?.charAt(0) || 'U'}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold truncate">{account.name || account.username}</div>
-                      <div className="text-sm text-muted-foreground truncate">@{account.username}</div>
-                    </div>
-                  </button>
-                ));
+                }
+                return others.map((account) => {
+                  const busy = switchingTo === account.id;
+                  const initial = (account.name || account.username || 'U').charAt(0).toUpperCase();
+                  return (
+                    <button
+                      key={account.id}
+                      disabled={busy}
+                      onClick={async () => {
+                        setSwitchingTo(account.id);
+                        const ok = await switchAccount(account.id);
+                        if (!ok) setSwitchingTo(null);
+                      }}
+                      className="w-full flex items-center gap-3 p-4 rounded-xl hover:bg-accent/50 transition-colors text-left disabled:opacity-60"
+                    >
+                      <div className="w-12 h-12 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-lg overflow-hidden flex-shrink-0">
+                        {account.avatar
+                          ? <img src={account.avatar} alt="" className="w-full h-full object-cover" />
+                          : initial}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold truncate">{account.name || account.username}</div>
+                        <div className="text-sm text-muted-foreground truncate">@{account.username}</div>
+                      </div>
+                      {busy && <span className="text-xs text-muted-foreground">Switching…</span>}
+                    </button>
+                  );
+                });
               })()}
             </div>
-            
+
             <div className="p-4 border-t border-border">
               <button
                 onClick={() => {

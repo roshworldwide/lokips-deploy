@@ -43,10 +43,18 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  DEFAULT_TOOL_CATEGORY,
+  TOOL_CATEGORIES_FLAT,
+  TOOL_CATEGORY_GROUPS,
+  isKnownToolCategory,
+} from '@/lib/toolCategories';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -63,7 +71,16 @@ const publishSchema = z.object({
   websiteUrl: z.string().optional(),
   repositoryUrl: z.string().optional(),
   hasCodeLibrary: z.boolean().default(false),
-  category: z.enum(['LLM', 'Computer Vision', 'Audio', 'NLP', 'Code', 'Automation', 'Data Analytics', 'Chatbots', 'Speech Recognition', 'Sentiment Analysis', 'Predictive Analytics', 'API', 'Research', 'Other']),
+  // Category is one of the TAAFT leaf tasks, plus 'Other' to allow a free-text
+  // entry below. Kept as `z.string()` (not enum) so the taxonomy can grow
+  // without breaking validation.
+  category: z
+    .string()
+    .min(1, 'Pick a category')
+    .max(60)
+    .refine((v) => v === 'Other' || isKnownToolCategory(v), {
+      message: 'Pick a valid category',
+    }),
   customCategory: z.string().optional(),
   type: z.enum(['tool', 'model', 'api']),
   listingType: z.enum(['live', 'offline']).default('live'),
@@ -92,7 +109,7 @@ const publishSchema = z.object({
 
 export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void }) {
   const { user } = useAuth();
-  const [selectedCategory, setSelectedCategory] = useState('LLM');
+  const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_TOOL_CATEGORY);
   const [codeLibraryFiles, setCodeLibraryFiles] = useState<FileList | null>(null);
   const [libraries, setLibraries] = useState<any[]>([]);
   const [toolBanner, setToolBanner] = useState<string>('');
@@ -109,7 +126,7 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
       websiteUrl: '',
       repositoryUrl: '',
       hasCodeLibrary: false,
-      category: 'LLM',
+      category: DEFAULT_TOOL_CATEGORY,
       customCategory: '',
       type: 'tool',
       listingType: 'live', // ✅ Default to Web Network (Live)
@@ -299,21 +316,21 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
                       <SelectValue placeholder="Select a category" />
                     </SelectTrigger>
                   </FormControl>
-                  <SelectContent>
-                    <SelectItem value="LLM">Large Language Models</SelectItem>
-                    <SelectItem value="Computer Vision">Computer Vision</SelectItem>
-                    <SelectItem value="Audio">Audio & Speech</SelectItem>
-                    <SelectItem value="NLP">Natural Language Processing</SelectItem>
-                    <SelectItem value="Code">Code Generation</SelectItem>
-                    <SelectItem value="Automation">Automation & RPA</SelectItem>
-                    <SelectItem value="Data Analytics">Data Analytics</SelectItem>
-                    <SelectItem value="Chatbots">Chatbots & Virtual Assistants</SelectItem>
-                    <SelectItem value="Speech Recognition">Speech Recognition</SelectItem>
-                    <SelectItem value="Sentiment Analysis">Sentiment Analysis</SelectItem>
-                    <SelectItem value="Predictive Analytics">Predictive Analytics</SelectItem>
-                    <SelectItem value="API">APIs & Services</SelectItem>
-                    <SelectItem value="Research">Research Tools</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
+                  <SelectContent className="max-h-[60vh]">
+                    {TOOL_CATEGORY_GROUPS.map((g) => (
+                      <SelectGroup key={g.group}>
+                        <SelectLabel>{g.group}</SelectLabel>
+                        {g.tasks.map((task) => (
+                          <SelectItem key={task} value={task}>
+                            {task}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ))}
+                    <SelectGroup>
+                      <SelectLabel>Other</SelectLabel>
+                      <SelectItem value="Other">Other (specify below)</SelectItem>
+                    </SelectGroup>
                   </SelectContent>
                 </Select>
                 <FormMessage />
