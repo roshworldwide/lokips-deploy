@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { SubscriptionBadge } from '@/components/VerifiedBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchPremiumStatus, subscribeTier, cancelSubscription } from '@/lib/api/premium';
+import { completePayment } from '@/lib/payments';
 import {
   TIER_BENEFITS,
   COMPARE_ROWS,
@@ -101,11 +102,19 @@ export default function Premium() {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await subscribeTier(tier);
-      const now = Date.now();
-      setCurrentTier(tier);
-      setSubStartDate(now);
-      setSuccessTier(tier);
+      // Creates a (server-priced) order; dev auto-settles, prod opens Razorpay.
+      const order = await subscribeTier(tier, subscriptionType, billingCycle);
+      const result = await completePayment(order, {
+        name: user?.name,
+        email: user?.email,
+        description: `Lokips ${tier} (${billingCycle})`,
+      });
+      if (result.paid) {
+        const now = Date.now();
+        setCurrentTier(tier);
+        setSubStartDate(now);
+        setSuccessTier(tier);
+      }
     } catch (e) {
       console.error('Failed to apply subscription:', e);
     } finally {

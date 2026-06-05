@@ -8,6 +8,7 @@ import { m006EmailVerifiedBackfill } from './006_email_verified_backfill.js';
 import { m007UniqueVerifiedPhone } from './007_unique_verified_phone.js';
 import { m008PhoneOtps } from './008_phone_otps.js';
 import { m009PasswordResetCode } from './009_password_reset_code.js';
+import { m010Orders } from './010_orders.js';
 
 /**
  * Ordered migrations applied on top of the schema.sql baseline (version 1).
@@ -24,6 +25,7 @@ const ALL: Migration[] = [
   m007UniqueVerifiedPhone,
   m008PhoneOtps,
   m009PasswordResetCode,
+  m010Orders,
 ].sort((a, b) => a.version - b.version);
 
 export function runMigrations(db: DB): void {

@@ -15,9 +15,11 @@ import {
   fetchMyApplications,
   fetchJobApplications,
   updateApplicationStatus,
+  fetchJobCredits,
   type ApiJob,
   type PublisherJobApplication,
 } from '@/lib/api/jobs';
+import { purchase } from '@/lib/payments';
 import { apiErrorMessage } from '@/lib/apiClient';
 
 // Animated Search Bar Component
@@ -132,25 +134,42 @@ function LuxuryPage({ onBack, currentUser }: { onBack: () => void; currentUser: 
   const [hotAppQty, setHotAppQty] = useState(1);
   const [successMsg, setSuccessMsg] = useState('');
 
-  const saveCredits = (newCredits: { hotJobs: number; hotApps: number }) => {
-    localStorage.setItem('lokips_luxury_' + currentUser?.id, JSON.stringify(newCredits));
-    setCredits(newCredits);
+  // Source of truth is the backend (order-gated credits), not localStorage.
+  useEffect(() => {
+    fetchJobCredits()
+      .then((c) => setCredits({ hotJobs: c.hotJobs, hotApps: c.hotApps }))
+      .catch(() => {});
+  }, []);
+
+  const flash = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(''), 3000);
   };
 
-  const handleBuyHotJobs = () => {
-    const newCredits = { ...credits, hotJobs: credits.hotJobs + hotJobQty };
-    saveCredits(newCredits);
+  const handleBuyHotJobs = async () => {
     setBuyingHotJob(false);
-    setSuccessMsg(`✅ ${hotJobQty} Hot Job credit${hotJobQty > 1 ? 's' : ''} added!`);
-    setTimeout(() => setSuccessMsg(''), 3000);
+    try {
+      const r = await purchase('job_credits', { creditKind: 'hot_job', quantity: hotJobQty }, { name: currentUser?.name, email: currentUser?.email });
+      if (!r.paid) return;
+      const c = await fetchJobCredits();
+      setCredits({ hotJobs: c.hotJobs, hotApps: c.hotApps });
+      flash(`✅ ${hotJobQty} Hot Job credit${hotJobQty > 1 ? 's' : ''} added!`);
+    } catch (e) {
+      flash((e as Error).message || 'Purchase failed');
+    }
   };
 
-  const handleBuyHotApps = () => {
-    const newCredits = { ...credits, hotApps: credits.hotApps + hotAppQty };
-    saveCredits(newCredits);
+  const handleBuyHotApps = async () => {
     setBuyingHotApp(false);
-    setSuccessMsg(`✅ ${hotAppQty} Hot Application credit${hotAppQty > 1 ? 's' : ''} added!`);
-    setTimeout(() => setSuccessMsg(''), 3000);
+    try {
+      const r = await purchase('job_credits', { creditKind: 'hot_app', quantity: hotAppQty }, { name: currentUser?.name, email: currentUser?.email });
+      if (!r.paid) return;
+      const c = await fetchJobCredits();
+      setCredits({ hotJobs: c.hotJobs, hotApps: c.hotApps });
+      flash(`✅ ${hotAppQty} Hot Application credit${hotAppQty > 1 ? 's' : ''} added!`);
+    } catch (e) {
+      flash((e as Error).message || 'Purchase failed');
+    }
   };
 
   return (

@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser } from '../auth/middleware.js'
 import { BadRequest, Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
+import { createOrder, publicOrder } from '../lib/orders.js';
 
 const HOT_JOB_PRICE = 499; // matches Work.tsx
 const HOT_APP_PRICE = 199;
@@ -234,15 +235,24 @@ const routes: FastifyPluginAsync = async (app) => {
     return { hotJobs: c.hot_jobs_remaining, hotApps: c.hot_apps_remaining, prices: { hotJob: HOT_JOB_PRICE, hotApp: HOT_APP_PRICE } };
   });
 
-  app.post('/me/job-credits/buy', { preHandler: requireUser }, async (req) => {
+  app.post('/me/job-credits/buy', { preHandler: requireUser }, async (req, reply) => {
+    // Credits are now PAID: create an order. Credits are added only when the
+    // order is paid (auto in dev / via verified webhook in production).
     const userId = currentUserId(req);
     const body = parseBody(req, BuyCreditsBody);
-    getCredits(userId);
-    const col = body.kind === 'hot_job' ? 'hot_jobs_remaining' : 'hot_apps_remaining';
-    getDb()
-      .prepare(`UPDATE job_credits SET ${col} = ${col} + ?, updated_at = ? WHERE user_id = ?`)
-      .run(body.quantity, Date.now(), userId);
-    return { ok: true };
+    const { order, keyId } = await createOrder(userId, 'job_credits', {
+      creditKind: body.kind,
+      quantity: body.quantity,
+    });
+    reply.code(201);
+    return {
+      order: publicOrder(order),
+      razorpay:
+        order.status === 'paid'
+          ? null
+          : { keyId, orderId: order.provider_order_id, amount: order.amount_inr * 100, currency: order.currency },
+      ok: order.status === 'paid',
+    };
   });
 
   // ── Job Applications ────────────────────────────────────────────────────────

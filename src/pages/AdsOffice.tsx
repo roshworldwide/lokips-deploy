@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { createCampaign, fetchCampaigns, fetchCampaignSummary, updateCampaign, type ApiCampaign, type CreateCampaignPayload } from '@/lib/api/ads';
 import { useAuth } from '@/hooks/useAuth';
+import { purchase } from '@/lib/payments';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Campaign {
@@ -927,7 +928,8 @@ function StepBilling({
       const goal = campaign.goal && validGoals.includes(campaign.goal as typeof validGoals[number])
         ? (campaign.goal as CreateCampaignPayload['goal'])
         : undefined;
-      await createCampaign({
+      // Campaign is created as a draft; paying for the ads order activates it.
+      const created = await createCampaign({
         type: campaignType,
         subType,
         contentId: campaign.selectedContent?.id ?? undefined,
@@ -940,14 +942,18 @@ function StepBilling({
           email: campaign.billingEmail,
           gst: campaign.billingGst || undefined,
         },
-        status: 'active',
       });
+      const result = await purchase(
+        'ads',
+        { campaignId: created.id },
+        { name: campaign.billingName, email: campaign.billingEmail, description: `Lokips Ads — ${typeName}` },
+      );
+      if (result.paid) setShowSuccess(true);
     } catch (err) {
-      console.error('Failed to create campaign:', err);
+      console.error('Failed to create/pay for campaign:', err);
     } finally {
       setIsSubmitting(false);
     }
-    setShowSuccess(true);
   }
 
   return (

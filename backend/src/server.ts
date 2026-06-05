@@ -33,6 +33,7 @@ import uploadsRoutes from './routes/uploads.routes.js';
 import searchRoutes from './routes/search.routes.js';
 import payoutsRoutes from './routes/payouts.routes.js';
 import devicesRoutes from './routes/devices.routes.js';
+import paymentsRoutes from './routes/payments.routes.js';
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -107,6 +108,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(searchRoutes, { prefix: '/search' });
       await api.register(payoutsRoutes, { prefix: '/payouts' });
       await api.register(devicesRoutes, { prefix: '/devices' });
+      await api.register(paymentsRoutes, { prefix: '/payments' });
     },
     { prefix: '/api/v1' },
   );

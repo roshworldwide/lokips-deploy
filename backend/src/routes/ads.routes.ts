@@ -106,7 +106,9 @@ const routes: FastifyPluginAsync = async (app) => {
         body.goal ?? null,
         body.websiteUrl ?? null,
         JSON.stringify(body.billing),
-        body.status,
+        // Campaigns are always created as DRAFT; they go 'active' only when the
+        // ads order is paid (POST /payments/orders { kind: 'ads' }).
+        'draft',
         Date.now(),
       );
     const row = getDb().prepare('SELECT * FROM ad_campaigns WHERE id = ?').get(id) as CampaignRow;
@@ -130,6 +132,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const row = db.prepare('SELECT owner_id FROM ad_campaigns WHERE id = ?').get(id) as { owner_id: string } | undefined;
     if (!row) throw NotFound('campaign not found');
     if (row.owner_id !== userId) throw Forbidden('not your campaign');
+    // A campaign can only be activated by paying for it (order fulfillment).
+    if (body.status === 'active') throw Forbidden('activate a campaign by paying for it (POST /payments/orders)');
     const M: Record<string, string> = { status: 'status', amount: 'amount', durationDays: 'duration_days', websiteUrl: 'website_url' };
     const sets: string[] = [];
     const vals: unknown[] = [];
