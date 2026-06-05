@@ -1,42 +1,82 @@
 import SwiftUI
 
-/// Lokips iOS — a standalone native shell around the mobile-optimized Lokips
-/// web app. The entire web build is bundled inside the app (`Lokips.app/Web`)
-/// and served on-device via a custom URL scheme (see `BundledWebSchemeHandler`).
-/// There is no dev server and no external URL for the app itself.
-///
-/// The only network the app makes is to the backend API. That endpoint is baked
-/// into the bundled web build at build time via the `VITE_API_URL` env var:
-///
-///   VITE_API_URL=https://api.lokips.com/api/v1 npm run build
-///   cp -R dist/. ios/LokipsiOS/Web/   (then `cd ios && xcodegen`)
-///
-/// Replace that URL with your real production backend before shipping, and make
-/// sure its CORS policy allows the app's `lokips-app://` origin.
+/// App entry point. Owns the global stores and threads them through the
+/// environment. Push notifications + URL scheme handling live in
+/// `AppDelegate.swift` (registered via `@UIApplicationDelegateAdaptor`).
 @main
 struct LokipsApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    @State private var authStore = AuthStore()
+    @State private var feedStore = FeedStore()
+    @State private var notificationStore = NotificationStore()
+    @State private var inboxStore = InboxStore()
+    @State private var pushTokenStore = PushTokenStore()
+
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environment(\.authStore, authStore)
+                .environment(\.feedStore, feedStore)
+                .environment(\.notificationStore, notificationStore)
+                .environment(\.inboxStore, inboxStore)
+                .environment(\.pushTokenStore, pushTokenStore)
+                .task {
+                    // Single bootstrap on cold launch.
+                    await authStore.bootstrap()
+                }
+                .onChange(of: authStore.phase) { _, newPhase in
+                    Task { await handleAuthChange(newPhase) }
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    Task { await handleScenePhase(newPhase) }
+                }
+                .preferredColorScheme(.light)
         }
     }
-}
 
-enum AppConfig {
-    /// Where the embedded WebView loads from.
-    ///
-    /// - **Debug** (TEMP, for internal-UI analysis): the live local dev server
-    ///   at `http://localhost:8080`, which talks to the local backend on
-    ///   `localhost:4000`. This makes the app fully backend-connected — you can
-    ///   sign in and walk the whole authenticated UI — and gives live reload.
-    ///   Requires `npm run dev` (and the backend) running on the host.
-    /// - **Release**: the standalone web build bundled inside the app, served
-    ///   on-device via the custom scheme. No dev server, no external app URL.
-    static var startURL: URL {
-        #if DEBUG
-        return URL(string: "http://localhost:8080/")!
-        #else
-        return BundledWebSchemeHandler.startURL
-        #endif
+    // MARK: - Lifecycle wiring
+
+    /// Drives the side-effects keyed off auth state:
+    ///   - Signed in: start notification polling, request APNs permission.
+    ///   - Signed out: stop polling, unregister APNs token from backend.
+    @MainActor
+    private func handleAuthChange(_ phase: AuthStore.Phase) async {
+        switch phase {
+        case .signedIn:
+            notificationStore.start()
+            inboxStore.start()
+            await notificationStore.refresh()
+            await inboxStore.refresh()
+            await pushTokenStore.requestAuthorizationIfNeeded()
+            await pushTokenStore.resyncIfPossible()
+        case .signedOut:
+            await pushTokenStore.handleSignOut()
+            notificationStore.reset()
+            inboxStore.reset()
+        case .bootstrapping:
+            break
+        }
+    }
+
+    /// Pause polling when the app backgrounds; resume on foreground.
+    @MainActor
+    private func handleScenePhase(_ phase: ScenePhase) async {
+        switch phase {
+        case .active:
+            if case .signedIn = authStore.phase {
+                notificationStore.start()
+                inboxStore.start()
+                await notificationStore.refresh()
+                await inboxStore.refresh()
+            }
+        case .background, .inactive:
+            notificationStore.stop()
+            inboxStore.stop()
+        @unknown default:
+            break
+        }
     }
 }

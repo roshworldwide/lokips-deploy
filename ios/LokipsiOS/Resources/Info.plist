@@ -18,14 +18,27 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.lokips.ios.deeplinks</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lokips</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>LokipsAPIBaseURL</key>
+	<string>$(API_BASE_URL)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
 		<key>NSExceptionDomains</key>
 		<dict>
 			<key>127.0.0.1</key>
@@ -44,20 +57,22 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Take photos to attach to posts and update your avatar.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Find friends from your contacts who are already on Lokips. (Optional — never uploaded without your permission.)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record voice messages and voice search queries.</string>
+	<string>Record voice messages and video clips for posts and direct messages.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save images you've shared on Lokips back to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos to attach to posts and update your avatar.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Transcribe what you say into search queries so you can search hands-free.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
-	<key>UISupportedInterfaceOrientations</key>
-	<array>
-		<string>UIInterfaceOrientationPortrait</string>
-	</array>
 </dict>
 </plist>

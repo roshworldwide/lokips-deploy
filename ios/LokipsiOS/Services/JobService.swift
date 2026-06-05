@@ -1,0 +1,114 @@
+import Foundation
+
+struct JobService {
+    let client: HTTPClient
+
+    init(client: HTTPClient = .shared) {
+        self.client = client
+    }
+
+    // MARK: - Listings
+
+    /// GET /jobs?q=&mode=&type=&publisherId=&limit=
+    func list(
+        query: String? = nil,
+        mode: JobMode? = nil,
+        type: JobType? = nil,
+        publisherId: String? = nil,
+        limit: Int = 50
+    ) async throws -> [Job] {
+        var items: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if let query, !query.isEmpty { items.append(.init(name: "q", value: query)) }
+        if let mode { items.append(.init(name: "mode", value: mode.rawValue)) }
+        if let type { items.append(.init(name: "type", value: type.rawValue)) }
+        if let publisherId { items.append(.init(name: "publisherId", value: publisherId)) }
+        let env = try await client.request(
+            Endpoint(path: "/jobs", method: .GET, query: items, requiresAuth: false),
+            as: JobListEnvelope.self
+        )
+        return env.jobs
+    }
+
+    func fetch(_ id: String) async throws -> Job {
+        let env = try await client.request(
+            Endpoint(path: "/jobs/\(id)", method: .GET, requiresAuth: false),
+            as: JobEnvelope.self
+        )
+        return env.job
+    }
+
+    func create(_ payload: CreateJobPayload) async throws -> Job {
+        let env = try await client.request(
+            Endpoint(path: "/jobs", method: .POST, body: payload),
+            as: JobEnvelope.self
+        )
+        return env.job
+    }
+
+    func update(_ id: String, _ payload: UpdateJobPayload) async throws -> Job {
+        let env = try await client.request(
+            Endpoint(path: "/jobs/\(id)", method: .PATCH, body: payload),
+            as: JobEnvelope.self
+        )
+        return env.job
+    }
+
+    func delete(_ id: String) async throws {
+        try await client.request(Endpoint(path: "/jobs/\(id)", method: .DELETE))
+    }
+
+    /// Spend one `hot_jobs_remaining` credit to mark a job hot for 7 days.
+    func promote(_ id: String) async throws {
+        try await client.request(Endpoint(path: "/jobs/\(id)/promote", method: .POST))
+    }
+
+    // MARK: - Applications
+
+    /// Apply to a job. `isHot: true` uses one `hot_apps_remaining` credit.
+    func apply(_ id: String, _ payload: ApplyJobPayload) async throws {
+        try await client.request(
+            Endpoint(path: "/jobs/\(id)/apply", method: .POST, body: payload)
+        )
+    }
+
+    func withdraw(_ id: String) async throws {
+        try await client.request(Endpoint(path: "/jobs/\(id)/apply", method: .DELETE))
+    }
+
+    /// Applications received on a job. Publisher only.
+    func applications(forJob id: String) async throws -> [JobApplicationRow] {
+        let env = try await client.request(
+            Endpoint(path: "/jobs/\(id)/applications", method: .GET),
+            as: JobApplicationRowListEnvelope.self
+        )
+        return env.applications
+    }
+
+    /// "My applications" — what the signed-in user has applied to.
+    func myApplications() async throws -> [JobApplication] {
+        let env = try await client.request(
+            Endpoint(path: "/me/applications", method: .GET),
+            as: JobApplicationListEnvelope.self
+        )
+        return env.applications
+    }
+
+    // MARK: - Credits
+
+    func credits() async throws -> JobCredits {
+        try await client.request(
+            Endpoint(path: "/me/job-credits", method: .GET),
+            as: JobCredits.self
+        )
+    }
+
+    func buyCredits(kind: JobCreditKind, quantity: Int) async throws {
+        try await client.request(
+            Endpoint(
+                path: "/me/job-credits/buy",
+                method: .POST,
+                body: BuyJobCreditsPayload(kind: kind, quantity: quantity)
+            )
+        )
+    }
+}
