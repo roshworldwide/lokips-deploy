@@ -31,7 +31,9 @@ struct SavedView: View {
             .padding(.top, 8)
             Divider().overlay(Color.lokipsBorder)
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.lokipsBackground)
         .navigationTitle("Saved")
         .navigationBarTitleDisplayMode(.inline)

@@ -40,7 +40,9 @@ struct NewMessageView: View {
             Divider()
 
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .navigationTitle("New message")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

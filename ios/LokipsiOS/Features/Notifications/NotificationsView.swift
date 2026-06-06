@@ -26,7 +26,9 @@ struct NotificationsView: View {
                 filterTabs
                 Divider().overlay(Color.lokipsBorder)
                 content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(Color.lokipsBackground)
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)

@@ -11,6 +11,7 @@ struct MainTabView: View {
     @Environment(\.inboxStore) private var inboxStore
 
     @State private var selection: Tab = .social
+    @State private var homePath = NavigationPath()
     @State private var profilePath = NavigationPath()
     @State private var drawerOpen = false
 
@@ -56,7 +57,8 @@ struct MainTabView: View {
             FeedTabView(
                 openDrawer: { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } },
                 unreadNotifications: notificationStore.unreadCount,
-                openNotifications: { selection = .activity }
+                openNotifications: { selection = .activity },
+                path: $homePath
             )
             .toolbar(tabBarVisibility, for: .tabBar)
             .tabItem { Label("Social", systemImage: "house.fill") }
@@ -109,8 +111,10 @@ struct MainTabView: View {
         case .section(let tab):
             selection = tab
         case .more(let route):
-            selection = .profile
-            profilePath.append(route)
+            // Open drawer destinations on the home stack → "back" returns to the
+            // feed (the web's home), not Profile.
+            selection = .social
+            homePath.append(route)
         case .comingSoon(let name):
             ToastCenter.shared.show("\(name) is coming soon", systemImage: "clock")
         }
@@ -132,7 +136,7 @@ struct MainTabView: View {
                 feedRoute(route)
             }
             .navigationDestination(for: MoreRoute.self) { route in
-                moreRoute(route)
+                MoreRouteView(route: route, path: $profilePath)
             }
             .toolbar { profileToolbar }
         }
@@ -164,59 +168,6 @@ struct MainTabView: View {
         }
     }
 
-    @ViewBuilder
-    private func moreRoute(_ route: MoreRoute) -> some View {
-        switch route {
-        case .clubs:           ClubsListView(path: $profilePath)
-        case .club(let id):    ClubDetailView(clubId: id, path: $profilePath)
-        case .clubAdmin(let id): ClubAdminView(clubId: id)
-
-        case .jobs:            JobsListView(path: $profilePath)
-        case .job(let id):     JobDetailView(jobId: id, path: $profilePath)
-        case .postJob:         PostJobView()
-        case .jobApplications(let id): JobApplicationsView(jobId: id, path: $profilePath)
-        case .jobCredits:      JobCreditsView()
-
-        case .tools:           ToolsListView(path: $profilePath)
-        case .tool(let id):    ToolDetailView(toolId: id, path: $profilePath)
-        case .publishTool:     PublishToolView()
-        case .innovation:      InnovationView(path: $profilePath)
-        case .companies:       CompaniesListView(path: $profilePath)
-        case .company(let id): CompanyProfileView(companyId: id, path: $profilePath)
-        case .createCompany:
-            CreateCompanyView { created in
-                profilePath.removeLast()
-                profilePath.append(MoreRoute.company(created.id))
-            }
-
-        case .ads:              AdsOfficeView(path: $profilePath)
-        case .createAd:
-            CampaignWizardView { campaign in
-                // Pop the wizard, then push analytics for the freshly-launched
-                // campaign so the user can monitor it immediately.
-                profilePath.removeLast()
-                _ = campaign
-                profilePath.append(MoreRoute.ads)
-            }
-        case .premium:          PremiumView()
-        case .revenueAnalytics: RevenueAnalyticsView(path: $profilePath)
-        case .payouts:          PayoutsView(path: $profilePath)
-        case .banking:          BankingDetailsView()
-
-        case .saved:    SavedView(path: $profilePath)
-        case .settings: SettingsView()
-        case .support:  SupportView()
-
-        case .financeOffice:       FinanceOfficeView(path: $profilePath)
-        case .fundListing(let id): FundListingDetailView(id: id, path: $profilePath)
-        case .createFunding:       CreateFundingView()
-        case .myFundListings:      FinanceOfficeView(path: $profilePath, mineOnly: true)
-
-        case .services:            ServicesView()
-        case .videos:              VideosView()
-        case .manageProjects:      ManageProjectsView(path: $profilePath)
-        }
-    }
 
     @ToolbarContentBuilder
     private var profileToolbar: some ToolbarContent {

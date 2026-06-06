@@ -26,7 +26,9 @@ struct FinanceOfficeView: View {
                 Divider().overlay(Color.lokipsBorder)
             }
             content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.lokipsBackground)
         .overlay(alignment: .bottomTrailing) { if !mineOnly { createFAB } }
         .navigationTitle(mineOnly ? "My Listings" : "Finance Office")

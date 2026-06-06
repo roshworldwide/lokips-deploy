@@ -17,7 +17,9 @@ struct FeedTabView: View {
     /// Trending sub-tabs), so the home shows the main feed.
     private let feedKind: PostService.FeedKind = .forYou
 
-    @State private var path = NavigationPath()
+    /// Owned by the shell (MainTabView) so drawer destinations can be pushed
+    /// onto the home stack — "back" then returns to the feed, not Profile.
+    @Binding var path: NavigationPath
     @State private var showCompose: Bool = false
     /// "Social | Web Network" toggles content INLINE (web SPA behavior — same
     /// shell, no push/new page).
@@ -36,10 +38,14 @@ struct FeedTabView: View {
             VStack(spacing: 0) {
                 homeTabBar
                 Divider().overlay(Color.lokipsBorder)
-                switch homeTab {
-                case .social:     feedList
-                case .webNetwork: ToolsListView(path: $path, embedded: true)
+                Group {
+                    switch homeTab {
+                    case .social:     feedList
+                    case .webNetwork: ToolsListView(path: $path, embedded: true)
+                    }
                 }
+                // Web swaps the inline content instantly — no slide/fade transition.
+                .transaction { $0.animation = nil }
             }
             .overlay(alignment: .bottomTrailing) { composeFAB }
             .navigationBarTitleDisplayMode(.inline)
@@ -85,12 +91,7 @@ struct FeedTabView: View {
                 }
             }
             .navigationDestination(for: MoreRoute.self) { route in
-                switch route {
-                case .tools:           ToolsListView(path: $path)
-                case .tool(let id):    ToolDetailView(toolId: id, path: $path)
-                case .publishTool:     PublishToolView()
-                default:               EmptyView()
-                }
+                MoreRouteView(route: route, path: $path)
             }
             .sheet(isPresented: $showCompose) {
                 NavigationStack { ComposePostView() }
@@ -216,7 +217,7 @@ struct FeedTabView: View {
 }
 
 #Preview {
-    FeedTabView()
+    FeedTabView(path: .constant(NavigationPath()))
         .environment(\.authStore, AuthStore())
         .environment(\.feedStore, FeedStore())
 }
