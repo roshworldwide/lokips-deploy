@@ -22,6 +22,9 @@ struct ProfileView: View {
     @State private var isLoadingPosts = false
     @State private var postsNextCursor: String?
     @State private var postsHasMore = true
+    @State private var projects: [Tool] = []
+    @State private var isLoadingProjects = false
+    @State private var loadedProjects = false
 
     @State private var isFollowing: Bool = false
     @State private var followersCount: Int = 0
@@ -37,6 +40,7 @@ struct ProfileView: View {
     private let followService = FollowService()
     private let postService = PostService()
     private let messageService = MessageService()
+    private let toolService = ToolService()
 
     var body: some View {
         ScrollView {
@@ -48,6 +52,8 @@ struct ProfileView: View {
                     Divider().overlay(Color.lokipsBorder)
                     if profileTab == "Posts" {
                         postsSection
+                    } else if profileTab == "Projects" {
+                        projectsSection(for: user)
                     } else {
                         EmptyStateView(
                             systemImage: "tray",
@@ -228,6 +234,49 @@ struct ProfileView: View {
         }
     }
 
+    // MARK: - Projects (the user's published tools)
+
+    @ViewBuilder
+    private func projectsSection(for user: User) -> some View {
+        if isLoadingProjects && projects.isEmpty {
+            ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if projects.isEmpty {
+            EmptyStateView(systemImage: "shippingbox", title: "No projects yet",
+                           message: "Published tools will show up here.")
+                .padding(.top, 32)
+                .task { await loadProjects(for: user.id) }
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(projects) { tool in
+                    Button { path.append(MoreRoute.tool(tool.id)) } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tool.name).font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                                if let cat = tool.category, !cat.isEmpty {
+                                    Text(cat).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+                        }
+                        .padding(16).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Color.lokipsBorder)
+                }
+            }
+            .task { await loadProjects(for: user.id) }
+        }
+    }
+
+    private func loadProjects(for userId: String) async {
+        guard !loadedProjects else { return }
+        loadedProjects = true
+        isLoadingProjects = true
+        defer { isLoadingProjects = false }
+        projects = (try? await toolService.list(ownerId: userId)) ?? []
+    }
+
     // MARK: - Posts
 
     @ViewBuilder
@@ -262,6 +311,7 @@ struct ProfileView: View {
     // MARK: - Loading
 
     private func loadAll() async {
+        loadedProjects = false
         await loadProfile()
         if let user = profileUser {
             await loadInitialPosts(for: user.id)
