@@ -54,4 +54,7 @@ enum MoreRoute: Hashable {
 
     // Videos / Reels
     case videos
+
+    // Manage Projects (tool/collaboration/version management)
+    case manageProjects
 }

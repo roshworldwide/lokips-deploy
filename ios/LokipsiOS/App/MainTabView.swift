@@ -214,6 +214,7 @@ struct MainTabView: View {
 
         case .services:            ServicesView()
         case .videos:              VideosView()
+        case .manageProjects:      ManageProjectsView(path: $profilePath)
         }
     }
 
@@ -241,6 +242,9 @@ struct MainTabView: View {
                     } label: { Label("Innovation", systemImage: "lightbulb.fill") }
                 }
                 Section("You") {
+                    Button {
+                        profilePath.append(MoreRoute.manageProjects)
+                    } label: { Label("Manage projects", systemImage: "square.grid.2x2.fill") }
                     Button {
                         profilePath.append(MoreRoute.companies)
                     } label: { Label("My companies", systemImage: "building.2.fill") }

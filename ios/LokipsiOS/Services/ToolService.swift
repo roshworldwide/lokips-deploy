@@ -132,4 +132,40 @@ struct ToolService {
             )
         )
     }
+
+    func rejectCollaboration(toolId: String, requestId: String) async throws {
+        try await client.request(
+            Endpoint(path: "/tools/\(toolId)/collaborate/\(requestId)/reject", method: .POST)
+        )
+    }
+
+    // MARK: - Collaboration management + versions (web ManageProjects)
+
+    /// GET /tools/collaborations/me — incoming requests, tools I collaborate on,
+    /// and accepted collaborators per owned tool.
+    func myCollaborations() async throws -> MyCollaborations {
+        try await client.request(Endpoint(path: "/tools/collaborations/me", method: .GET), as: MyCollaborations.self)
+    }
+
+    /// GET /tools/:id/versions — owner sees all; a collaborator sees only theirs.
+    func versions(toolId: String) async throws -> [ToolVersion] {
+        try await client.request(Endpoint(path: "/tools/\(toolId)/versions", method: .GET), as: ToolVersionsEnvelope.self).versions
+    }
+
+    /// POST /tools/:id/versions — a collaborator submits a new version.
+    func uploadVersion(toolId: String, version: String, notes: String?, fileUrl: String?) async throws -> ToolVersion {
+        struct Body: Encodable { let version: String; let notes: String?; let fileUrl: String? }
+        return try await client.request(
+            Endpoint(path: "/tools/\(toolId)/versions", method: .POST, body: Body(version: version, notes: notes, fileUrl: fileUrl)),
+            as: ToolVersionEnvelope.self
+        ).version
+    }
+
+    func approveVersion(toolId: String, versionId: String) async throws {
+        try await client.request(Endpoint(path: "/tools/\(toolId)/versions/\(versionId)/approve", method: .POST))
+    }
+
+    func rejectVersion(toolId: String, versionId: String) async throws {
+        try await client.request(Endpoint(path: "/tools/\(toolId)/versions/\(versionId)/reject", method: .POST))
+    }
 }
