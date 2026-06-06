@@ -1087,12 +1087,18 @@ function MockPitchModal({ service, onClose }: { service: Service; onClose: () =>
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your booking for ${service.name}. An evaluator will reach out within 48 hours to schedule your mock session.`} />;
   if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
     if (!industry) { alert('Please select an industry.'); return; }
     if (!directors.trim() || isNaN(Number(directors)) || Number(directors) < 1) { alert('Please enter a valid number of directors.'); return; }
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
+    try {
+      await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setStep('payment');
   };
 
@@ -1211,12 +1217,18 @@ function PitchYourProjectModal({ service, onClose }: { service: Service; onClose
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your project pitch submission for ${service.name}. Our team will review your deck and reach out within 7 days with investor matches.`} />;
   if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
     if (!industry) { alert('Please select an industry.'); return; }
     if (!directors.trim() || isNaN(Number(directors)) || Number(directors) < 1) { alert('Please enter a valid number of directors.'); return; }
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
+    try {
+      await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setStep('payment');
   };
 
@@ -1350,7 +1362,7 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your booking for ${service.name}. A senior developer who knows your target company will reach out to confirm your session time.`} />;
   if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!currentCompany.trim()) { alert('Please enter your current company.'); return; }
@@ -1360,6 +1372,12 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
     if (!jobType) { alert('Please select a job type.'); return; }
     if (!currentCtc.trim()) { alert('Please enter your current CTC.'); return; }
     if (!expectedCtc.trim()) { alert('Please enter your expected CTC.'); return; }
+    try {
+      await createServiceBooking(service.id, { name, phone, currentCompany, currentIndustry, appliedCompany, appliedIndustry, jobType, currentCtc, expectedCtc });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setStep('payment');
   };
 
@@ -1598,7 +1616,7 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
   const isHighSchool = academicLevel === 'High School Student (Class 9–12)';
   const isCollegeOrAbove = ['Undergraduate (UG)', 'Postgraduate (PG)', 'Diploma / Polytechnic'].includes(academicLevel);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!academicLevel) { alert('Please select your academic level.'); return; }
@@ -1607,6 +1625,12 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
     if (!pincode.trim()) { alert('Please enter your pincode.'); return; }
     if (isHighSchool && !careerPath) { alert('Please select your career path.'); return; }
     if (isCollegeOrAbove && !stream) { alert('Please select your stream.'); return; }
+    try {
+      await createServiceBooking('srv-4', { plan: 'student', name, phone, academicLevel, schoolCollegeName, city, pincode, careerPath, stream });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowSuccess(true);
   };
 
@@ -1759,13 +1783,19 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
     backgroundRepeat: 'no-repeat', backgroundPosition: 'right 14px center', paddingRight: 36,
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!industry) { alert('Please select your industry.'); return; }
     if (!city.trim()) { alert('Please enter your city.'); return; }
     if (!pincode.trim()) { alert('Please enter your pincode.'); return; }
     if (!workingAs.trim()) { alert('Please enter your current role.'); return; }
+    try {
+      await createServiceBooking('srv-4', { plan: 'professional', name, phone, industry, city, pincode, workingAs });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowSuccess(true);
   };
 
@@ -1880,13 +1910,19 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
     backgroundRepeat: 'no-repeat', backgroundPosition: 'right 14px center', paddingRight: 36,
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!businessName.trim()) { alert('Please enter your business name.'); return; }
     if (!industry) { alert('Please select your industry.'); return; }
     if (!city.trim()) { alert('Please enter your city.'); return; }
     if (!pincode.trim()) { alert('Please enter your pincode.'); return; }
+    try {
+      await createServiceBooking('srv-4', { plan: 'business', name, phone, businessName, industry, city, pincode, teamSize });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowSuccess(true);
   };
 
