@@ -42,4 +42,10 @@ enum MoreRoute: Hashable {
     case saved
     case settings
     case support
+
+    // Finance Office (funding listings)
+    case financeOffice
+    case fundListing(String)
+    case createFunding
+    case myFundListings
 }
