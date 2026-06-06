@@ -28,10 +28,22 @@ struct SettingsView: View {
     @State private var showSignOutConfirm = false
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
+    @AppStorage("lokips_theme") private var theme = "light"
+
+    private var appearanceSection: some View {
+        Section("Appearance") {
+            Picker("Theme", selection: $theme) {
+                Text("Light").tag("light")
+                Text("Dark").tag("dark")
+                Text("System").tag("system")
+            }
+        }
+    }
 
     var body: some View {
         Form {
             accountSection
+            appearanceSection
             privacySection
             notificationsSection
             contentSection

@@ -33,8 +33,16 @@ struct LokipsApp: App {
                 .onChange(of: scenePhase) { _, newPhase in
                     Task { await handleScenePhase(newPhase) }
                 }
-                .preferredColorScheme(.light)
+                // Theme parity with web (Settings → Appearance: Light/Dark/System,
+                // default Light). System → follow the device (nil scheme).
+                .preferredColorScheme(themeScheme)
         }
+    }
+
+    /// Reads the same `lokips_theme` preference the Settings picker writes.
+    @AppStorage("lokips_theme") private var theme = "light"
+    private var themeScheme: ColorScheme? {
+        switch theme { case "dark": return .dark; case "system": return nil; default: return .light }
     }
 
     // MARK: - Lifecycle wiring
