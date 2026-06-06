@@ -122,6 +122,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare('SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1')
       .get(ident, ident) as (UserRow & { password_hash: string }) | undefined;
     if (!row) throw Unauthorized('invalid credentials');
+    if ((row as UserRow & { deleted_at?: number }).deleted_at) throw Unauthorized('invalid credentials');
     const ok = await verifyPassword(body.password, row.password_hash);
     if (!ok) throw Unauthorized('invalid credentials');
     const token = issueToken(app, req, row);

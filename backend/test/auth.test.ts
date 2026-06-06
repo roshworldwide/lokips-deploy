@@ -83,4 +83,25 @@ describe('auth + sessions', () => {
     const r = await app.inject({ method: 'POST', url: `${BASE}/users/me/verify`, headers: u.auth });
     expect(r.statusCode).toBe(403);
   });
+
+  it('DELETE /users/me soft-deletes: sessions revoked + cannot log back in', async () => {
+    const email = `del_${Date.now()}@x.com`;
+    const username = `del${Date.now() % 100000}`;
+    const u = await signup(app, { email, username });
+    expect((await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: u.auth })).statusCode).toBe(200);
+
+    const del = await app.inject({ method: 'DELETE', url: `${BASE}/users/me`, headers: u.auth });
+    expect(del.statusCode).toBe(204);
+
+    // The captured token is dead (all sessions revoked).
+    expect((await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: u.auth })).statusCode).toBe(401);
+
+    // Original credentials can no longer log in.
+    const login = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/login`,
+      payload: { identifier: email, password: 'password123' },
+    });
+    expect(login.statusCode).toBe(401);
+  });
 });

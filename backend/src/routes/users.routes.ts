@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, type UserRow } from '../lib/serializers.js';
+import { revokeAllSessions } from '../lib/sessions.js';
 
 const UpdateMeBody = z
   .object({
@@ -118,6 +119,25 @@ const routes: FastifyPluginAsync = async (app) => {
     })();
     const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow;
     return { user: publicUser(row, loadExtras(userId)) };
+  });
+
+  // DELETE /users/me — account deletion (Apple Guideline 5.1.1(v)).
+  // Soft-delete: keep the row (posts/replies reference user_id) but stamp
+  // deleted_at, anonymize PII, free the email/username, and revoke all sessions
+  // so every device is signed out and the credentials can't log back in.
+  app.delete('/me', { preHandler: requireUser }, async (req, reply) => {
+    const userId = currentUserId(req);
+    const db = getDb();
+    const now = Date.now();
+    db.prepare(
+      `UPDATE users
+         SET deleted_at = ?, name = 'Deleted account', bio = '',
+             email = ?, username = ?, avatar_url = NULL, banner_url = NULL,
+             phone = NULL, phone_verified = 0, is_verified = 0, updated_at = ?
+       WHERE id = ?`,
+    ).run(now, `deleted+${userId}@deleted.lokips`, `deleted_${userId}`, now, userId);
+    revokeAllSessions(userId);
+    reply.code(204);
   });
 
   app.post('/me/verify', { preHandler: requireUser }, async (req) => {

@@ -26,6 +26,8 @@ struct SettingsView: View {
     @State private var isPrivate: Bool = false  // UI-only until backend support lands
     @State private var showPhoneVerify = false
     @State private var showSignOutConfirm = false
+    @State private var showDeleteConfirm = false
+    @State private var isDeleting = false
 
     var body: some View {
         Form {
@@ -36,6 +38,7 @@ struct SettingsView: View {
             blockedSection
             aboutSection
             signOutSection
+            deleteAccountSection
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -50,6 +53,41 @@ struct SettingsView: View {
                 Task { await authStore.signOut() }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Delete your account?", isPresented: $showDeleteConfirm) {
+            Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes your Lokips account and signs you out everywhere. This can't be undone.")
+        }
+    }
+
+    private var deleteAccountSection: some View {
+        Section {
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                HStack {
+                    if isDeleting { ProgressView() }
+                    Image(systemName: "trash")
+                    Text("Delete account")
+                }
+            }
+            .disabled(isDeleting)
+        } footer: {
+            Text("Permanently deletes your account and data.")
+        }
+    }
+
+    private func deleteAccount() async {
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await UserService().deleteAccount()
+            await authStore.signOut()
+        } catch {
+            ToastCenter.shared.show("Couldn't delete account. Try again.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 

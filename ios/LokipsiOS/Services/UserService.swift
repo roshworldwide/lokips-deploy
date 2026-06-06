@@ -46,6 +46,12 @@ struct UserService {
         return env.user
     }
 
+    /// Permanently delete the signed-in account (Apple Guideline 5.1.1(v)).
+    /// Backend soft-deletes + revokes all sessions; the caller must then sign out.
+    func deleteAccount() async throws {
+        try await client.request(Endpoint(path: "/users/me", method: .DELETE))
+    }
+
     /// Recent profile visitors. Only the profile owner can see this.
     func profileViews(forUserId userId: String) async throws -> [ProfileVisit] {
         struct R: Decodable { let views: [ProfileVisit] }
