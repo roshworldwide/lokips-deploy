@@ -104,8 +104,8 @@ struct FeedTabView: View {
     private var homeTabBar: some View {
         ZStack {
             HStack(spacing: 8) {
-                pill("Social", active: homeTab == .social) { homeTab = .social }
-                pill("Web Network", active: homeTab == .webNetwork) { homeTab = .webNetwork }
+                pill("Social", active: homeTab == .social) { selectHome(.social) }
+                pill("Web Network", active: homeTab == .webNetwork) { selectHome(.webNetwork) }
             }
             HStack {
                 Spacer()
@@ -120,6 +120,15 @@ struct FeedTabView: View {
             }
         }
         .padding(.vertical, 8)
+    }
+
+    /// Switch the inline home tab with NO animation — the web swaps Social /
+    /// Web Network instantly (no slide/fade of the pill or the content).
+    private func selectHome(_ tab: HomeTab) {
+        guard homeTab != tab else { return }
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { homeTab = tab }
     }
 
     /// Active pill uses the web home's literal #296CD8 (Social.tsx inline style).
