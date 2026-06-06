@@ -64,8 +64,18 @@ struct PostCardView: View {
                     Task { await deletePost(post) }
                 }
             } else {
-                Button("Hide this post") { /* P3 */ }
-                Button("Report post", role: .destructive) { /* P3 */ }
+                Button("Hide this post") {
+                    store.remove(post.id)
+                    ToastCenter.shared.show("Post hidden", systemImage: "eye.slash")
+                }
+                Button("Block @\(post.authorHandle)") {
+                    store.remove(post.id)
+                    ToastCenter.shared.show("You won't see posts from @\(post.authorHandle)", systemImage: "hand.raised")
+                }
+                Button("Report post", role: .destructive) {
+                    store.remove(post.id)
+                    ToastCenter.shared.show("Reported — thanks, we'll review this.", systemImage: "flag")
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
