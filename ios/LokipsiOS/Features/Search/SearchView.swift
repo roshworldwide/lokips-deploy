@@ -27,6 +27,7 @@ struct SearchView: View {
                 Divider()
                 resultsList
             }
+            .background(Color.lokipsBackground)
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: FeedTabView.Route.self) { route in
@@ -43,22 +44,25 @@ struct SearchView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search Lokips", text: $query)
+            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
+            TextField("Search for people, topics, or AI", text: $query)
+                .font(LokipsFont.sans(16))
+                .foregroundStyle(.lokipsInk)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
-            if !query.isEmpty {
+            if query.isEmpty {
+                Image(systemName: "mic").foregroundStyle(.lokipsMuted)
+            } else {
                 Button { clearQuery() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color(.systemGray6))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Color.lokipsHover)
         .clipShape(Capsule())
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -68,23 +72,23 @@ struct SearchView: View {
 
     private var scopeBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 ForEach(SearchScope.allCases, id: \.self) { s in
                     let isSelected = scope == s
                     Button { scope = s } label: {
-                        Text(s.label)
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(isSelected ? Color(.label) : Color(.systemGray6))
-                            .foregroundStyle(isSelected ? Color(.systemBackground) : Color(.label))
-                            .clipShape(Capsule())
+                        VStack(spacing: 6) {
+                            Text(s.label)
+                                .font(LokipsFont.sans(15, isSelected ? .bold : .regular))
+                                .foregroundStyle(isSelected ? Color.lokipsInk : Color.lokipsMuted)
+                                .padding(.horizontal, 16)
+                            Capsule()
+                                .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                                .frame(height: 3)
+                        }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
         }
     }
 
@@ -148,7 +152,7 @@ struct SearchView: View {
 
     private func sectionHeader(_ title: String) -> some View {
         HStack {
-            Text(title).font(.system(size: 14, weight: .bold))
+            Text(title).font(LokipsFont.sans(14, .bold))
             Spacer()
         }
         .padding(.horizontal, 16)
@@ -163,12 +167,12 @@ struct SearchView: View {
                 UserAvatar(name: user.name, imageURL: user.avatar, size: 42)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(user.name).font(.system(size: 15, weight: .semibold))
+                        Text(user.name).font(LokipsFont.sans(15, .semibold))
                         if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
                     }
-                    Text("@\(user.username)").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text("@\(user.username)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                     if !user.bio.isEmpty {
-                        Text(user.bio).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                        Text(user.bio).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
                     }
                 }
                 Spacer()
@@ -177,7 +181,7 @@ struct SearchView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        Divider().padding(.leading, 68)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
     }
 
     @ViewBuilder
@@ -185,19 +189,19 @@ struct SearchView: View {
         Button { path.append(FeedTabView.Route.post(post.id)) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Text(post.authorName).font(.system(size: 14, weight: .semibold))
-                    Text("@\(post.authorHandle)").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text(post.authorName).font(LokipsFont.sans(14, .semibold))
+                    Text("@\(post.authorHandle)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                     Spacer()
                     Text(RelativeTime.short(fromUnixMs: post.createdAt))
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                 }
-                Text(post.content).font(.system(size: 14)).lineLimit(4).foregroundStyle(Color(.label))
+                Text(post.content).font(LokipsFont.sans(14)).lineLimit(4).foregroundStyle(.lokipsInk)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        Divider().padding(.leading, 16)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 16)
     }
 
     @ViewBuilder
@@ -205,19 +209,19 @@ struct SearchView: View {
         Button { path.append(FeedTabView.Route.hashtag(tag.replacingOccurrences(of: "#", with: ""))) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "number")
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.lokipsBlue)
                     .frame(width: 42, height: 42)
-                    .background(Color.blue.opacity(0.12))
+                    .background(Color.lokipsBlue.opacity(0.12))
                     .clipShape(Circle())
-                Text(tag).font(.system(size: 15, weight: .semibold))
+                Text(tag).font(LokipsFont.sans(15, .semibold))
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
+                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        Divider().padding(.leading, 68)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
     }
 
     @ViewBuilder
@@ -225,15 +229,15 @@ struct SearchView: View {
         HStack(spacing: 10) {
             UserAvatar(name: tool.name, imageURL: tool.imageUrl, size: 42)
             VStack(alignment: .leading, spacing: 1) {
-                Text(tool.name).font(.system(size: 15, weight: .semibold))
+                Text(tool.name).font(LokipsFont.sans(15, .semibold))
                 if let tagline = tool.tagline {
-                    Text(tagline).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(tagline).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
                 }
             }
             Spacer()
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        Divider().padding(.leading, 68)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
     }
 
     @ViewBuilder
@@ -241,15 +245,15 @@ struct SearchView: View {
         HStack(spacing: 10) {
             UserAvatar(name: club.name, imageURL: club.avatarUrl, size: 42)
             VStack(alignment: .leading, spacing: 1) {
-                Text(club.name).font(.system(size: 15, weight: .semibold))
+                Text(club.name).font(LokipsFont.sans(15, .semibold))
                 if let desc = club.description {
-                    Text(desc).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(desc).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
                 }
             }
             Spacer()
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        Divider().padding(.leading, 68)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
     }
 
     @ViewBuilder
@@ -257,17 +261,17 @@ struct SearchView: View {
         HStack(spacing: 10) {
             Image(systemName: "briefcase.fill")
                 .frame(width: 42, height: 42)
-                .background(Color(.systemGray6))
+                .background(Color.lokipsHover)
                 .clipShape(Circle())
             VStack(alignment: .leading, spacing: 1) {
-                Text(job.title).font(.system(size: 15, weight: .semibold))
+                Text(job.title).font(LokipsFont.sans(15, .semibold))
                 Text([job.company, job.location].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
             }
             Spacer()
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        Divider().padding(.leading, 68)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
     }
 
     // MARK: - Logic

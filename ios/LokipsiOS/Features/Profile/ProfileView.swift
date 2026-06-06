@@ -29,6 +29,9 @@ struct ProfileView: View {
 
     @State private var showEdit = false
     @State private var isOpeningConversation = false
+    @State private var profileTab = "Posts"
+
+    private let profileTabs = ["Posts", "Projects", "Reposts", "Clubs"]
 
     private let userService = UserService()
     private let followService = FollowService()
@@ -42,8 +45,17 @@ struct ProfileView: View {
                     headerSkeleton
                 } else if let user = profileUser {
                     header(for: user)
-                    Divider()
-                    postsSection
+                    Divider().overlay(Color.lokipsBorder)
+                    if profileTab == "Posts" {
+                        postsSection
+                    } else {
+                        EmptyStateView(
+                            systemImage: "tray",
+                            title: "Nothing here yet",
+                            message: "\(profileTab) will show up here."
+                        )
+                        .padding(.top, 32)
+                    }
                 } else if profileError != nil {
                     EmptyStateView(
                         systemImage: "person.crop.circle.badge.questionmark",
@@ -53,6 +65,7 @@ struct ProfileView: View {
                 }
             }
         }
+        .background(Color.lokipsBackground)
         .navigationTitle(profileUser?.name ?? "Profile")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await loadAll() }
@@ -69,124 +82,148 @@ struct ProfileView: View {
     @ViewBuilder
     private func header(for user: User) -> some View {
         ZStack(alignment: .bottomLeading) {
-            // Banner
-            Group {
-                if let banner = user.banner, let url = URL(string: banner) {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let img): img.resizable().scaledToFill()
-                        default: Color(.systemGray5)
-                        }
-                    }
-                } else {
-                    LinearGradient(colors: [.blue.opacity(0.25), .purple.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
-            }
-            .frame(height: 140)
-            .clipped()
-
-            // Avatar (overlapping banner)
+            bannerView(user).frame(height: 140).clipped()
             UserAvatar(name: user.name, imageURL: user.avatar, size: 80)
-                .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 4))
+                .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
                 .offset(x: 16, y: 40)
         }
 
-        Spacer().frame(height: 48)
+        // Action buttons — right-aligned just below the banner (web layout).
+        HStack {
+            Spacer()
+            actionRow(for: user)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(user.name)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(LokipsFont.sans(22, .bold))
+                    .foregroundStyle(.lokipsInk)
                 if user.isVerified {
                     VerifiedBadge(userType: user.type, size: 18)
                 }
             }
             Text("@\(user.username)")
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
+                .font(LokipsFont.sans(15))
+                .foregroundStyle(.lokipsMuted)
             if !user.bio.isEmpty {
-                Text(user.bio).font(.system(size: 15)).padding(.top, 6)
+                Text(user.bio).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk).padding(.top, 8)
             }
             HStack(spacing: 16) {
                 if let location = user.location, !location.isEmpty {
                     Label(location, systemImage: "mappin.and.ellipse")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
                 }
-                if let website = user.website, !website.isEmpty {
-                    Label(website, systemImage: "link")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.blue)
-                }
+                Label("Joined \(RelativeTime.short(fromUnixMs: user.createdAt))", systemImage: "calendar")
+                    .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
             }
-            .padding(.top, 4)
+            .padding(.top, 8)
 
             HStack(spacing: 16) {
-                Button {
-                    path.append(FeedTabView.Route.profile("\(user.username)__following"))
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("\(user.following)").font(.system(size: 14, weight: .bold))
-                        Text("Following").font(.system(size: 14)).foregroundStyle(.secondary)
-                    }
-                }
                 Button {
                     path.append(FeedTabView.Route.profile("\(user.username)__followers"))
                 } label: {
                     HStack(spacing: 4) {
-                        Text("\(followersCount)").font(.system(size: 14, weight: .bold))
-                        Text("Followers").font(.system(size: 14)).foregroundStyle(.secondary)
+                        Text("\(followersCount)").font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
+                        Text("Followers").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                    }
+                }
+                Button {
+                    path.append(FeedTabView.Route.profile("\(user.username)__following"))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(user.following)").font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
+                        Text("Following").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
                     }
                 }
             }
             .buttonStyle(.plain)
-            .padding(.top, 8)
-
-            actionRow(for: user).padding(.top, 12)
+            .padding(.top, 12)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+
+        profileTabBar.padding(.top, 12)
+    }
+
+    @ViewBuilder
+    private func bannerView(_ user: User) -> some View {
+        if let banner = user.banner, let url = URL(string: banner) {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let img): img.resizable().scaledToFill()
+                default: Color.lokipsHover
+                }
+            }
+        } else {
+            LinearGradient(
+                colors: [Color.lokipsBlue.opacity(0.18), Color.lokipsBlue.opacity(0.05)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        }
     }
 
     @ViewBuilder
     private func actionRow(for user: User) -> some View {
         if authStore.user?.id == user.id {
-            Button("Edit profile") {
-                showEdit = true
+            Button { showEdit = true } label: {
+                Text("Edit Profile")
+                    .font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
+            .buttonStyle(.plain)
         } else {
             HStack(spacing: 8) {
-                Button {
-                    Task { await toggleFollow(user) }
-                } label: {
-                    Text(isFollowing ? "Following" : "Follow")
-                        .frame(maxWidth: .infinity)
+                Button { Task { await openConversation(with: user) } } label: {
+                    Image(systemName: "envelope")
+                        .font(.system(size: 15)).foregroundStyle(.lokipsInk)
+                        .frame(width: 36, height: 36)
+                        .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 1))
                 }
-                .buttonStyle(isFollowing ? AnyButtonStyle(.bordered) : AnyButtonStyle(.borderedProminent))
-                .controlSize(.regular)
-                .disabled(isFollowPending)
+                .buttonStyle(.plain).disabled(isOpeningConversation)
 
-                Button {
-                    Task { await openConversation(with: user) }
-                } label: {
-                    Text("Message").frame(maxWidth: .infinity)
+                Button { Task { await toggleFollow(user) } } label: {
+                    Text(isFollowing ? "Following" : "Follow")
+                        .font(LokipsFont.sans(14, .bold))
+                        .foregroundStyle(isFollowing ? Color.lokipsInk : .white)
+                        .padding(.horizontal, 20).padding(.vertical, 8)
+                        .background(isFollowing ? Color.clear : Color.lokipsBlue)
+                        .overlay(Capsule().stroke(isFollowing ? Color.lokipsBorder : Color.clear, lineWidth: 1))
+                        .clipShape(Capsule())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .disabled(isOpeningConversation)
+                .buttonStyle(.plain).disabled(isFollowPending)
+            }
+        }
+    }
+
+    private var profileTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(profileTabs, id: \.self) { t in
+                let isSel = profileTab == t
+                Button { profileTab = t } label: {
+                    VStack(spacing: 6) {
+                        Text(t)
+                            .font(LokipsFont.sans(15, isSel ? .bold : .regular))
+                            .foregroundStyle(isSel ? Color.lokipsInk : Color.lokipsMuted)
+                        Capsule().fill(isSel ? Color.lokipsBlue : Color.clear).frame(height: 3)
+                    }
+                    .frame(maxWidth: .infinity).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
     private var headerSkeleton: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Color(.systemGray5).frame(height: 140).shimmer()
-            Circle().fill(Color(.systemGray5)).frame(width: 80, height: 80).offset(x: 16, y: -40).shimmer()
+            Color.lokipsHover.frame(height: 140).shimmer()
+            Circle().fill(Color.lokipsHover).frame(width: 80, height: 80).offset(x: 16, y: -40).shimmer()
             VStack(alignment: .leading, spacing: 8) {
-                Capsule().fill(Color(.systemGray5)).frame(width: 180, height: 18).shimmer()
-                Capsule().fill(Color(.systemGray6)).frame(width: 100, height: 14).shimmer()
+                Capsule().fill(Color.lokipsHover).frame(width: 180, height: 18).shimmer()
+                Capsule().fill(Color.lokipsHover).frame(width: 100, height: 14).shimmer()
             }.padding(.horizontal, 16).padding(.top, -20)
         }
     }
@@ -323,45 +360,5 @@ struct ProfileView: View {
             followersCount += next ? -1 : 1
         }
         isFollowPending = false
-    }
-}
-
-/// Erases concrete ButtonStyle to allow conditional `.buttonStyle(...)` in
-/// the action row. iOS 17 ButtonStyle doesn't ship type-erasure out of the
-/// box; this is a one-line wrapper.
-struct AnyButtonStyle: ButtonStyle {
-    private let _make: (Configuration) -> AnyView
-    init<S: PrimitiveButtonStyle>(_ style: S) {
-        self._make = { _ in AnyView(EmptyView()) }  // not used
-    }
-    init(_ style: BorderedProminentButtonStyle) {
-        self._make = { config in
-            AnyView(
-                config.label
-                    .font(.system(size: 14, weight: .bold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(Color(.label))
-                    .foregroundStyle(Color(.systemBackground))
-                    .clipShape(Capsule())
-                    .opacity(config.isPressed ? 0.6 : 1)
-            )
-        }
-    }
-    init(_ style: BorderedButtonStyle) {
-        self._make = { config in
-            AnyView(
-                config.label
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .overlay(Capsule().stroke(Color(.separator), lineWidth: 1))
-                    .clipShape(Capsule())
-                    .opacity(config.isPressed ? 0.6 : 1)
-            )
-        }
-    }
-    func makeBody(configuration: Configuration) -> some View {
-        _make(configuration)
     }
 }

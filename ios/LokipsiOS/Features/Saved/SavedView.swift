@@ -23,21 +23,37 @@ struct SavedView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Tab", selection: $tab) {
-                Text("Posts").tag(Tab.posts)
-                Text("Tools").tag(Tab.tools)
-                Text("Ideas").tag(Tab.ideas)
+            HStack(spacing: 0) {
+                savedTab("Posts", .posts)
+                savedTab("Tools", .tools)
+                savedTab("Ideas", .ideas)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
+            .padding(.top, 8)
+            Divider().overlay(Color.lokipsBorder)
             content
         }
+        .background(Color.lokipsBackground)
         .navigationTitle("Saved")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: tab) { await loadCurrent() }
         .refreshable { await loadCurrent() }
+    }
+
+    private func savedTab(_ title: String, _ value: Tab) -> some View {
+        let isSelected = tab == value
+        return Button { tab = value } label: {
+            VStack(spacing: 6) {
+                Text(title)
+                    .font(LokipsFont.sans(15, isSelected ? .bold : .regular))
+                    .foregroundStyle(isSelected ? Color.lokipsInk : Color.lokipsMuted)
+                Capsule()
+                    .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                    .frame(width: 40, height: 3)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -110,7 +126,7 @@ struct SavedView: View {
                             toolRow(tool)
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 76)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 76)
                     }
                 }
             }
@@ -123,13 +139,13 @@ struct SavedView: View {
                 if let image = tool.image, let url = URL(string: image) {
                     AsyncImage(url: url) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFill() }
-                        else { Color(.systemGray6) }
+                        else { Color.lokipsHover }
                     }
                 } else {
                     ZStack {
-                        Color(.systemGray6)
+                        Color.lokipsHover
                         Image(systemName: "wrench.and.screwdriver.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.lokipsMuted)
                     }
                 }
             }
@@ -137,11 +153,11 @@ struct SavedView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(tool.name).font(.system(size: 15, weight: .semibold))
+                Text(tool.name).font(LokipsFont.sans(15, .semibold))
                 if !tool.tagline.isEmpty {
                     Text(tool.tagline)
                         .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.lokipsMuted)
                         .lineLimit(2)
                 }
             }
@@ -168,7 +184,7 @@ struct SavedView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(ideas) { idea in
                         ideaRow(idea)
-                        Divider().padding(.leading, 16)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 16)
                     }
                 }
             }
@@ -178,12 +194,12 @@ struct SavedView: View {
     private func ideaRow(_ idea: InnovationIdea) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(idea.authorName).font(.system(size: 13, weight: .semibold))
-                Text("@\(idea.authorHandle)").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(idea.authorName).font(LokipsFont.sans(13, .semibold))
+                Text("@\(idea.authorHandle)").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
             }
-            Text(idea.title).font(.system(size: 15, weight: .semibold))
+            Text(idea.title).font(LokipsFont.sans(15, .semibold))
             if !idea.body.isEmpty {
-                Text(idea.body).font(.system(size: 13)).lineLimit(3)
+                Text(idea.body).font(LokipsFont.sans(13)).lineLimit(3)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

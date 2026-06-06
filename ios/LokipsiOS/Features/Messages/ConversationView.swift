@@ -65,7 +65,7 @@ struct ConversationView: View {
                     } else if messages.isEmpty {
                         Text("Say hi.")
                             .font(.system(size: 14))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.lokipsMuted)
                             .padding(.top, 80)
                     } else {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -114,10 +114,10 @@ struct ConversationView: View {
                 if let mediaUrl = message.mediaUrl, let url = URL(string: mediaUrl) {
                     AsyncImage(url: url) { phase in
                         switch phase {
-                        case .empty: Color(.systemGray6)
+                        case .empty: Color.lokipsHover
                         case .success(let img): img.resizable().scaledToFit()
-                        case .failure: Color(.systemGray5)
-                        @unknown default: Color(.systemGray6)
+                        case .failure: Color.lokipsHover
+                        @unknown default: Color.lokipsHover
                         }
                     }
                     .frame(maxWidth: 240, maxHeight: 260)
@@ -126,24 +126,24 @@ struct ConversationView: View {
 
                 if let doc = message.document {
                     HStack(spacing: 8) {
-                        Image(systemName: "doc.fill").foregroundStyle(.blue)
+                        Image(systemName: "doc.fill").foregroundStyle(.lokipsBlue)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(doc.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                            Text(formatBytes(doc.size)).font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(doc.name).font(LokipsFont.sans(13, .semibold)).lineLimit(1)
+                            Text(formatBytes(doc.size)).font(.system(size: 11)).foregroundStyle(.lokipsMuted)
                         }
                     }
                     .padding(10)
-                    .background(isMine ? Color.blue.opacity(0.12) : Color(.systemGray6))
+                    .background(isMine ? Color.lokipsBlue.opacity(0.12) : Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
                 if !message.body.isEmpty {
                     Text(message.body)
-                        .font(.system(size: 15))
-                        .foregroundStyle(isMine ? Color.white : Color(.label))
+                        .font(LokipsFont.sans(15))
+                        .foregroundStyle(isMine ? Color.white : Color.lokipsInk)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(isMine ? Color.blue : Color(.systemGray6))
+                        .background(isMine ? Color.lokipsBlue : Color.lokipsHover)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
             }
@@ -160,14 +160,14 @@ struct ConversationView: View {
 
     private func quotedReplyChip(_ quoted: Message) -> some View {
         HStack(spacing: 6) {
-            Rectangle().fill(Color.blue).frame(width: 2)
+            Rectangle().fill(Color.lokipsBlue).frame(width: 2)
             VStack(alignment: .leading, spacing: 1) {
                 Text(quoted.senderId == viewerId ? "You" : (otherUserName ?? "Them"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(LokipsFont.sans(11, .semibold))
+                    .foregroundStyle(.lokipsMuted)
                 Text(quoted.preview)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                     .lineLimit(2)
             }
         }
@@ -182,18 +182,18 @@ struct ConversationView: View {
         if let target = replyingTo {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "arrowshape.turn.up.left.fill")
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.lokipsBlue)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Replying to \(target.isMine(currentUserId: viewerId) ? "yourself" : (otherUserName ?? "them"))")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(LokipsFont.sans(12, .semibold))
                     Text(target.preview)
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.lokipsMuted)
                         .lineLimit(1)
                 }
                 Spacer()
                 Button { replyingTo = nil } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
             }
@@ -235,24 +235,24 @@ struct ConversationView: View {
                 PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
                     Image(systemName: "photo")
                         .font(.system(size: 18))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.lokipsBlue)
                         .frame(width: 36, height: 36)
                 }
 
                 TextField("Message", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
-                    .font(.system(size: 15))
+                    .font(LokipsFont.sans(15))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
+                    .background(Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
 
                 Button { Task { await send() } } label: {
                     Image(systemName: "paperplane.fill")
-                        .font(.system(size: 16))
+                        .font(LokipsFont.sans(16))
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(canSend ? Color.blue : Color(.systemGray3))
+                        .background(canSend ? Color.lokipsBlue : Color.lokipsBorder)
                         .clipShape(Circle())
                 }
                 .disabled(!canSend || isSending)

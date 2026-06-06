@@ -20,21 +20,18 @@ struct NotificationsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                filterChips
-                Divider()
+                filterTabs
+                Divider().overlay(Color.lokipsBorder)
                 content
             }
-            .navigationTitle("Activity")
+            .background(Color.lokipsBackground)
+            .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Mark all as read", systemImage: "checkmark.circle") {
-                            showMarkAllConfirm = true
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
+                    Button("Mark all read") { showMarkAllConfirm = true }
+                        .font(LokipsFont.sans(15, .semibold))
+                        .foregroundStyle(.lokipsBlue)
                 }
             }
             .navigationDestination(for: FeedTabView.Route.self) { route in
@@ -58,27 +55,28 @@ struct NotificationsView: View {
         }
     }
 
-    // MARK: - Filter chips
+    // MARK: - Filter tabs (web underline tabs)
 
-    private var filterChips: some View {
+    private var filterTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 ForEach(NotificationFilter.allCases, id: \.self) { f in
                     let isSelected = filter == f
                     Button { filter = f } label: {
-                        Text(f.label)
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(isSelected ? Color(.label) : Color(.systemGray6))
-                            .foregroundStyle(isSelected ? Color(.systemBackground) : Color(.label))
-                            .clipShape(Capsule())
+                        VStack(spacing: 6) {
+                            Text(f.label)
+                                .font(LokipsFont.sans(15, isSelected ? .bold : .regular))
+                                .foregroundStyle(isSelected ? Color.lokipsInk : Color.lokipsMuted)
+                                .padding(.horizontal, 16)
+                            Capsule()
+                                .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                                .frame(height: 3)
+                        }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.top, 8)
         }
     }
 
@@ -129,32 +127,32 @@ struct NotificationsView: View {
                             UserAvatar(name: actorName, imageURL: avatar, size: 22)
                         }
                         Text(note.summary)
-                            .font(.system(size: 14, weight: note.isRead ? .regular : .semibold))
-                            .foregroundStyle(Color(.label))
+                            .font(LokipsFont.sans(14, note.isRead ? .regular : .semibold))
+                            .foregroundStyle(.lokipsInk)
                             .lineLimit(2)
                     }
                     if let preview = note.preview, !preview.isEmpty {
                         Text(preview)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
+                            .font(LokipsFont.sans(13))
+                            .foregroundStyle(.lokipsMuted)
                             .lineLimit(2)
                     }
                     Text(RelativeTime.short(fromUnixMs: note.createdAt))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .font(LokipsFont.sans(12))
+                        .foregroundStyle(.lokipsMuted)
                 }
                 Spacer()
                 if !note.isRead {
-                    Circle().fill(Color.blue).frame(width: 8, height: 8)
+                    Circle().fill(Color.lokipsBlue).frame(width: 8, height: 8)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(note.isRead ? Color.clear : Color.blue.opacity(0.04))
+            .background(note.isRead ? Color.clear : Color.lokipsBlue.opacity(0.05))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        Divider().padding(.leading, 64)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 64)
     }
 
     // MARK: - Routing
@@ -219,14 +217,14 @@ struct NotificationsView: View {
 
     private func tint(for type: NotificationType) -> Color {
         switch type {
-        case .like, .toolLike:       return .pink
-        case .repost:                return .green
-        case .reply:                 return .blue
-        case .message:               return .purple
-        case .follow, .followAccepted: return .indigo
-        case .followRequest:         return .orange
-        case .collaborationRequest:  return .teal
-        case .unknown:               return .secondary
+        case .like, .toolLike:       return .lokipsLike
+        case .repost:                return .lokipsSuccess
+        case .reply:                 return .lokipsBlue
+        case .message:               return .lokipsBlue
+        case .follow, .followAccepted: return .lokipsBlue
+        case .followRequest:         return .lokipsBlue
+        case .collaborationRequest:  return .lokipsSuccess
+        case .unknown:               return .lokipsMuted
         }
     }
 }

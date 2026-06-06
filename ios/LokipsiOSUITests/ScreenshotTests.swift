@@ -143,6 +143,45 @@ final class ScreenshotTests: XCTestCase {
         snap("30-drawer")
     }
 
+    /// Captures Batch 3 screens reached via the nav drawer.
+    func test_captureBatch3() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        sleep(5); dismissSystemDialogs()
+
+        func openDrawer() {
+            if app.buttons["line.3.horizontal"].exists {
+                app.buttons["line.3.horizontal"].tap()
+            } else {
+                let s = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+                let e = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+                s.press(forDuration: 0.05, thenDragTo: e)
+            }
+            sleep(1)
+        }
+
+        openDrawer()
+        if app.buttons["Profile"].waitForExistence(timeout: 3) { app.buttons["Profile"].tap() }
+        sleep(3); snap("40-profile")
+
+        openDrawer()
+        if app.buttons["Notifications"].waitForExistence(timeout: 3) { app.buttons["Notifications"].tap() }
+        sleep(2); snap("42-notifications")
+
+        openDrawer()
+        if app.buttons["Messages"].waitForExistence(timeout: 3) { app.buttons["Messages"].tap() }
+        sleep(2); snap("41-messages")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

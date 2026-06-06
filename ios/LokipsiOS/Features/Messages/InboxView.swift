@@ -25,7 +25,7 @@ struct InboxView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showNewMessage = true } label: {
-                            Image(systemName: "square.and.pencil")
+                            Image(systemName: "square.and.pencil").foregroundStyle(.lokipsBlue)
                         }
                     }
                 }
@@ -101,30 +101,30 @@ struct InboxView: View {
                     if let handle = other?.username {
                         Text("@\(handle)")
                             .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.lokipsMuted)
                             .lineLimit(1)
                     }
                     Spacer()
                     if let when = conv.lastMessage?.createdAt ?? conv.lastMessageAt {
                         Text(RelativeTime.short(fromUnixMs: when))
                             .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.lokipsMuted)
                     }
                 }
 
                 HStack {
                     Text(previewText(for: conv, viewerId: viewerId))
-                        .font(.system(size: 14))
+                        .font(LokipsFont.sans(14))
                         .foregroundStyle(conv.unreadCount > 0 ? Color(.label) : .secondary)
                         .lineLimit(2)
                     Spacer()
                     if conv.unreadCount > 0 {
                         Text("\(conv.unreadCount)")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(LokipsFont.sans(11, .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.blue)
+                            .background(Color.lokipsBlue)
                             .clipShape(Capsule())
                     }
                 }
