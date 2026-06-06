@@ -47,8 +47,8 @@ struct UserService {
     }
 
     /// Recent profile visitors. Only the profile owner can see this.
-    func profileViews(forUserId userId: String) async throws -> [ProfileView] {
-        struct R: Decodable { let views: [ProfileView] }
+    func profileViews(forUserId userId: String) async throws -> [ProfileVisit] {
+        struct R: Decodable { let views: [ProfileVisit] }
         let result = try await client.request(
             Endpoint(path: "/users/\(userId)/profile-views", method: .GET),
             as: R.self
@@ -58,7 +58,7 @@ struct UserService {
 }
 
 /// One profile-view event.
-struct ProfileView: Decodable, Identifiable, Hashable {
+struct ProfileVisit: Decodable, Identifiable, Hashable {
     /// Unix-ms when the view happened. Used as the id (unique enough for UI).
     let ts: Int64
     let viewer: UserStub?

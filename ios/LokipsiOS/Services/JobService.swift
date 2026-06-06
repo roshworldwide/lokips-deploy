@@ -102,13 +102,16 @@ struct JobService {
         )
     }
 
-    func buyCredits(kind: JobCreditKind, quantity: Int) async throws {
+    /// Creates the credit-purchase order. In dev it settles immediately; in
+    /// prod the caller drives the returned order through `PaymentsService`.
+    func buyCredits(kind: JobCreditKind, quantity: Int) async throws -> OrderResponse {
         try await client.request(
             Endpoint(
                 path: "/me/job-credits/buy",
                 method: .POST,
                 body: BuyJobCreditsPayload(kind: kind, quantity: quantity)
-            )
+            ),
+            as: OrderResponse.self
         )
     }
 }

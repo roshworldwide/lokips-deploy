@@ -111,7 +111,7 @@ struct PublishToolView: View {
             heroURL = resp.url
         } catch {
             heroImage = nil
-            error = "Image upload failed"
+            self.error = "Image upload failed"
         }
     }
 

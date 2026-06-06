@@ -89,6 +89,13 @@ final class FeedStore {
         do {
             let (posts, nextCursor) = try await service.feed(kind, cursor: cursor, limit: 20)
             mergePosts(posts)
+            // Prefetch this page's images so they're warm before they scroll in.
+            ImagePrefetch.warm(posts.flatMap { post -> [URL] in
+                var urls: [URL] = []
+                if let hero = post.heroMediaURL { urls.append(hero) }
+                if let avatar = post.authorAvatar, let url = URL(string: avatar) { urls.append(url) }
+                return urls
+            })
             var newState = state(kind)
             // Append, dedupe by id.
             let existing = Set(newState.postIds)
@@ -115,6 +122,7 @@ final class FeedStore {
         guard let current = postsById[id] else { return }
         let next = !current.isLiked
         postsById[id] = current.adjustingLikes(by: next ? 1 : -1)
+        if next { Haptics.lightTap() }
         do {
             if next { try await service.like(id) }
             else { try await service.unlike(id) }
@@ -128,6 +136,7 @@ final class FeedStore {
         guard let current = postsById[id] else { return }
         let next = !current.isReposted
         postsById[id] = current.adjustingReposts(by: next ? 1 : -1)
+        if next { Haptics.lightTap() }
         do {
             if next { try await service.repost(id) }
             else { try await service.unrepost(id) }

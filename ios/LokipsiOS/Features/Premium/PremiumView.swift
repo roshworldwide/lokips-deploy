@@ -173,8 +173,16 @@ struct PremiumView: View {
         processingTier = tier
         defer { processingTier = nil }
         do {
-            try await service.subscribe(to: tier)
+            // Create the order, then run it through checkout (dev auto-settles).
+            let order = try await service.subscribe(to: tier)
+            let outcome = await PaymentsService().settle(order)
+            guard outcome == .paid else {
+                ToastCenter.shared.show("Payment not completed",
+                                      systemImage: "exclamationmark.triangle.fill", tint: .red)
+                return
+            }
             await load()
+            Haptics.success()
             ToastCenter.shared.show("Upgraded to \(tier.rawValue.capitalized)",
                                    systemImage: "checkmark.circle.fill", tint: .green)
         } catch let err as APIError {

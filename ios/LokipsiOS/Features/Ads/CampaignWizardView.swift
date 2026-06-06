@@ -279,8 +279,16 @@ struct CampaignWizardView: View {
             status: .active
         )
         do {
+            // Campaigns are created as drafts; they activate only when the ads
+            // order is paid (dev auto-settles, so this resolves immediately).
             let campaign = try await service.create(payload)
+            let outcome = await PaymentsService().purchase(kind: "ads", ref: ["campaignId": campaign.id])
+            guard outcome == .paid else {
+                error = "Payment not completed."
+                return
+            }
             onCreated(campaign)
+            Haptics.success()
             ToastCenter.shared.show("Campaign launched", systemImage: "checkmark.circle.fill", tint: .green)
             dismiss()
         } catch let err as APIError {

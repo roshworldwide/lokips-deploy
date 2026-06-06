@@ -156,6 +156,7 @@ struct SearchView: View {
         .padding(.bottom, 4)
     }
 
+    @ViewBuilder
     private func userRow(_ user: User) -> some View {
         Button { path.append(FeedTabView.Route.profile(user.username)) } label: {
             HStack(spacing: 10) {
@@ -179,6 +180,7 @@ struct SearchView: View {
         Divider().padding(.leading, 68)
     }
 
+    @ViewBuilder
     private func postRow(_ post: Post) -> some View {
         Button { path.append(FeedTabView.Route.post(post.id)) } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -198,6 +200,7 @@ struct SearchView: View {
         Divider().padding(.leading, 16)
     }
 
+    @ViewBuilder
     private func hashtagRow(_ tag: String) -> some View {
         Button { path.append(FeedTabView.Route.hashtag(tag.replacingOccurrences(of: "#", with: ""))) } label: {
             HStack(spacing: 10) {
@@ -217,6 +220,7 @@ struct SearchView: View {
         Divider().padding(.leading, 68)
     }
 
+    @ViewBuilder
     private func toolRow(_ tool: SearchTool) -> some View {
         HStack(spacing: 10) {
             UserAvatar(name: tool.name, imageURL: tool.imageUrl, size: 42)
@@ -232,6 +236,7 @@ struct SearchView: View {
         Divider().padding(.leading, 68)
     }
 
+    @ViewBuilder
     private func clubRow(_ club: SearchClub) -> some View {
         HStack(spacing: 10) {
             UserAvatar(name: club.name, imageURL: club.avatarUrl, size: 42)
@@ -247,6 +252,7 @@ struct SearchView: View {
         Divider().padding(.leading, 68)
     }
 
+    @ViewBuilder
     private func jobRow(_ job: SearchJob) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "briefcase.fill")

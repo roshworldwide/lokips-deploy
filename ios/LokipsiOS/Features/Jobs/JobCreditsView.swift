@@ -40,7 +40,7 @@ struct JobCreditsView: View {
                 Text("Hot job credits promote a job posting to the top of /work for 7 days. Hot apply credits surface your application above other candidates.")
             }
 
-            Section("Buy more") {
+            Section {
                 Stepper("Quantity: \(quantity)", value: $quantity, in: 1...10)
 
                 purchaseRow(
@@ -53,6 +53,8 @@ struct JobCreditsView: View {
                     price: credits.prices.hotApp,
                     kind: .hotApp
                 )
+            } header: {
+                Text("Buy more")
             } footer: {
                 Text("Payment is mocked in dev — the backend immediately increments your balance.")
             }
@@ -91,8 +93,15 @@ struct JobCreditsView: View {
         purchasingKind = kind
         defer { purchasingKind = nil }
         do {
-            try await service.buyCredits(kind: kind, quantity: quantity)
+            let order = try await service.buyCredits(kind: kind, quantity: quantity)
+            let outcome = await PaymentsService().settle(order)
+            guard outcome == .paid else {
+                ToastCenter.shared.show("Payment not completed",
+                                      systemImage: "exclamationmark.triangle.fill", tint: .red)
+                return
+            }
             await load()
+            Haptics.success()
             ToastCenter.shared.show("Credits added", systemImage: "checkmark.circle.fill", tint: .green)
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't buy credits",

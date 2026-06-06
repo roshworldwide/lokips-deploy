@@ -169,7 +169,7 @@ struct CreateInnovationIdeaView: View {
     var onCreated: (InnovationIdea) -> Void
 
     @State private var title: String = ""
-    @State private var body: String = ""
+    @State private var ideaBody: String = ""
     @State private var tagsRaw: String = ""
     @State private var isSubmitting = false
     @State private var error: String?
@@ -180,7 +180,7 @@ struct CreateInnovationIdeaView: View {
         Form {
             Section("Idea") {
                 TextField("Title", text: $title)
-                TextField("Describe it", text: $body, axis: .vertical)
+                TextField("Describe it", text: $ideaBody, axis: .vertical)
                     .lineLimit(5...12)
             }
             Section("Tags") {
@@ -221,7 +221,7 @@ struct CreateInnovationIdeaView: View {
             let idea = try await service.create(
                 CreateInnovationIdeaPayload(
                     title: title.trimmingCharacters(in: .whitespaces),
-                    body: body,
+                    body: ideaBody,
                     tags: tags
                 )
             )

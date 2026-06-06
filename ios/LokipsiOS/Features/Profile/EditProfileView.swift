@@ -89,8 +89,8 @@ struct EditProfileView: View {
             }
         }
         .onAppear { hydrate() }
-        .onChange(of: avatarPicker) { _, item in Task { await loadImage(item, into: &avatarImage, urlOut: &avatarURL) } }
-        .onChange(of: bannerPicker) { _, item in Task { await loadImage(item, into: &bannerImage, urlOut: &bannerURL) } }
+        .onChange(of: avatarPicker) { _, item in Task { let (img, url) = await loadImage(item); if let img { avatarImage = img }; if let url { avatarURL = url } } }
+        .onChange(of: bannerPicker) { _, item in Task { let (img, url) = await loadImage(item); if let img { bannerImage = img }; if let url { bannerURL = url } } }
     }
 
     private var avatarPickerRow: some View {
@@ -142,19 +142,21 @@ struct EditProfileView: View {
         bannerURL = user.banner
     }
 
-    private func loadImage(_ item: PhotosPickerItem?, into image: inout UIImage?, urlOut: inout String?) async {
-        guard let item else { return }
+    /// Loads + uploads the picked image, returning (preview, uploadedURL).
+    /// Returns the values rather than mutating `@State` via `inout` (which can't
+    /// cross an `async` boundary on a `@MainActor` view).
+    private func loadImage(_ item: PhotosPickerItem?) async -> (UIImage?, String?) {
+        guard let item else { return (nil, nil) }
         guard let data = try? await item.loadTransferable(type: Data.self),
-              let img = UIImage(data: data) else { return }
-        image = img
+              let img = UIImage(data: data) else { return (nil, nil) }
         uploadInProgress = true
         defer { uploadInProgress = false }
         do {
             let resp = try await uploadService.uploadImage(img)
-            urlOut = resp.url
+            return (img, resp.url)
         } catch {
             errorMessage = "Image upload failed."
-            image = nil
+            return (nil, nil)
         }
     }
 

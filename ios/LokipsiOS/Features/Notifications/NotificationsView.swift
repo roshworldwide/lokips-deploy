@@ -109,6 +109,7 @@ struct NotificationsView: View {
         }
     }
 
+    @ViewBuilder
     private func notificationRow(_ note: LokipsNotification) -> some View {
         Button { Task { await handleTap(note) } } label: {
             HStack(alignment: .top, spacing: 12) {

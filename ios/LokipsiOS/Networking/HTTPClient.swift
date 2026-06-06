@@ -42,7 +42,7 @@ actor HTTPClient {
     /// Make a request and decode the response into `T`.
     func request<T: Decodable>(_ endpoint: Endpoint, as type: T.Type) async throws -> T {
         let (data, response) = try await perform(endpoint)
-        return try decode(T.self, from: data, response: response)
+        return try await decode(T.self, from: data, response: response)
     }
 
     /// Make a request that returns no useful body (e.g., a 204 or `{ ok: true }`
@@ -76,7 +76,7 @@ actor HTTPClient {
         req.httpBody = body
 
         let (data, response) = try await session.upload(for: req, from: body)
-        return try decode(UploadResponse.self, from: data, response: response)
+        return try await decode(UploadResponse.self, from: data, response: response)
     }
 
     // MARK: - Internals
@@ -120,7 +120,7 @@ actor HTTPClient {
         }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data, response: URLResponse) throws -> T {
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data, response: URLResponse) async throws -> T {
         guard let http = response as? HTTPURLResponse else {
             throw APIError.invalidResponse
         }

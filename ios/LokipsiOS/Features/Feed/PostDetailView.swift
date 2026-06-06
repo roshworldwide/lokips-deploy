@@ -136,16 +136,20 @@ struct PostDetailView: View {
 
     // MARK: - Replies
 
-    @ViewBuilder
-    private func replyNode(_ node: Reply.Node, depth: Int) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            replyRow(node.reply, depth: depth)
-            ForEach(node.children) { child in
-                replyNode(child, depth: depth + 1)
+    // Returns AnyView so the recursive `replyNode` call doesn't define the
+    // opaque return type in terms of itself.
+    private func replyNode(_ node: Reply.Node, depth: Int) -> AnyView {
+        AnyView(
+            VStack(alignment: .leading, spacing: 0) {
+                replyRow(node.reply, depth: depth)
+                ForEach(node.children) { child in
+                    replyNode(child, depth: depth + 1)
+                }
             }
-        }
+        )
     }
 
+    @ViewBuilder
     private func replyRow(_ reply: Reply, depth: Int) -> some View {
         HStack(alignment: .top, spacing: 10) {
             UserAvatar(name: reply.authorName, imageURL: reply.authorAvatar, size: 32)

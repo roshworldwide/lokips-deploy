@@ -228,7 +228,7 @@ struct ProfileView: View {
         await loadProfile()
         if let user = profileUser {
             await loadInitialPosts(for: user.id)
-            isFollowing = authStore.user?.followingList?.contains(user.id) ?? false
+            isFollowing = authStore.user?.followingList.contains(user.id) ?? false
             followersCount = user.followers
         }
     }
@@ -314,6 +314,7 @@ struct ProfileView: View {
         let next = !isFollowing
         isFollowing = next
         followersCount += next ? 1 : -1
+        if next { Haptics.lightTap() }
         do {
             if next { _ = try await followService.follow(user.id) }
             else { _ = try await followService.unfollow(user.id) }
