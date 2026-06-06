@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Notification, getTimeAgo } from '@/lib/notifications';
+import { acceptCollaboration, rejectCollaboration } from '@/lib/api/tools';
 
 interface NotificationItemProps {
   notification: Notification;
@@ -10,40 +11,18 @@ interface NotificationItemProps {
 }
 
 // ─── Handle Accept / Decline from within the notification ────────────────────
-function handleCollabResponse(notification: any, responseStatus: 'accepted' | 'declined') {
+async function handleCollabResponse(notification: any, responseStatus: 'accepted' | 'declined') {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
 
-  // 1. Update the collaboration request status in the tool data
-  const toolStorageKeys = ['lokips_tools', 'lokips_user_tools'];
-  for (const key of toolStorageKeys) {
-    const tools = JSON.parse(localStorage.getItem(key) || '[]');
-    const toolIndex = tools.findIndex((t: any) => t.id === (notification.toolId || notification.projectId));
-    if (toolIndex >= 0) {
-      if (!tools[toolIndex].collaborationRequests) tools[toolIndex].collaborationRequests = [];
-      const reqIndex = tools[toolIndex].collaborationRequests.findIndex(
-        (r: any) => r.id === notification.requestId || r.userId === notification.userId
-      );
-      if (reqIndex >= 0) {
-        tools[toolIndex].collaborationRequests[reqIndex].status = responseStatus;
-        tools[toolIndex].collaborationRequests[reqIndex].respondedAt = Date.now();
-
-        if (responseStatus === 'accepted') {
-          if (!tools[toolIndex].collaborators) tools[toolIndex].collaborators = [];
-          const alreadyCollab = tools[toolIndex].collaborators.some(
-            (c: any) => (typeof c === 'string' ? c === notification.userId : c.userId === notification.userId)
-          );
-          if (!alreadyCollab) {
-            tools[toolIndex].collaborators.push({
-              userId: notification.userId,
-              userName: notification.userName,
-              userAvatar: notification.userAvatar,
-              addedAt: Date.now(),
-            });
-          }
-        }
-      }
-      localStorage.setItem(key, JSON.stringify(tools));
-      break;
+  // 1. Accept/reject the collaboration request on the backend.
+  const toolId = notification.toolId || notification.projectId;
+  const requestId = notification.requestId;
+  if (toolId && requestId) {
+    try {
+      if (responseStatus === 'accepted') await acceptCollaboration(toolId, requestId);
+      else await rejectCollaboration(toolId, requestId);
+    } catch (e) {
+      console.error('Collaboration response failed:', e);
     }
   }
 

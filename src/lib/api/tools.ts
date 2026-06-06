@@ -196,3 +196,33 @@ export async function rejectToolVersion(id: string, versionId: string): Promise<
   );
   return r.version;
 }
+
+export interface ApiCollaborationRequest {
+  requestId: string;
+  toolId: string;
+  toolName: string;
+  message: string | null;
+  createdAt: number;
+  requester: { id: string; name: string; username: string; avatar: string | null };
+}
+
+export interface ApiToolCollaborator {
+  requestId: string;
+  userId: string;
+  userName: string;
+  userHandle: string;
+  userAvatar: string | null;
+}
+
+export interface MyCollaborations {
+  /** Pending collaboration requests for tools the viewer owns. */
+  incoming: ApiCollaborationRequest[];
+  /** Tools the viewer is an accepted collaborator on. */
+  collaborating: ApiTool[];
+  /** Accepted collaborators on each tool the viewer owns, keyed by toolId. */
+  collaboratorsByTool: Record<string, ApiToolCollaborator[]>;
+}
+
+export async function fetchMyCollaborations(): Promise<MyCollaborations> {
+  return apiGet<MyCollaborations>('/tools/collaborations/me');
+}

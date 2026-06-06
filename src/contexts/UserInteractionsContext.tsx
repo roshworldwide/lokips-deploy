@@ -259,62 +259,9 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       likedTools: [...prev.likedTools.filter(id => id !== toolId), toolId]
     }));
     
-    // Update the tool's likesCount in localStorage
-    try {
-      const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-      const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-      
-      let tool: any = null;
-      let storageKey = '';
-      let toolIndex = -1;
-      
-      // Find the tool in live tools
-      const liveIndex = liveTools.findIndex((t: any) => t.id === toolId);
-      if (liveIndex !== -1) {
-        tool = liveTools[liveIndex];
-        storageKey = 'lokips_user_tools';
-        toolIndex = liveIndex;
-        
-        // Update like count
-        liveTools[liveIndex].likesCount = (liveTools[liveIndex].likesCount || 0) + 1;
-        localStorage.setItem(storageKey, JSON.stringify(liveTools));
-      }
-      
-      // Find the tool in offline tools
-      const offlineIndex = offlineTools.findIndex((t: any) => t.id === toolId);
-      if (offlineIndex !== -1 && liveIndex === -1) {
-        tool = offlineTools[offlineIndex];
-        storageKey = 'lokips_offline_tools';
-        toolIndex = offlineIndex;
-        
-        // Update like count
-        offlineTools[offlineIndex].likesCount = (offlineTools[offlineIndex].likesCount || 0) + 1;
-        localStorage.setItem(storageKey, JSON.stringify(offlineTools));
-      }
-      
-      // Create notification for tool owner
-      if (tool) {
-        const currentUserJson = localStorage.getItem('lokips_current_user');
-        if (currentUserJson) {
-          const currentUser = JSON.parse(currentUserJson);
-          const toolOwnerId = tool.sellerId || tool.publisherId || tool.userId;
-          
-          createToolNotification(
-            'like',
-            tool.id,
-            tool.name,
-            toolOwnerId,
-            currentUser.id,
-            currentUser.name,
-            currentUser.avatar
-          );
-        }
-      }
-    } catch (error) {
-      console.error('Error updating tool like:', error);
-    }
-    
-    console.log('❤️ Liked tool:', toolId);
+    // Tool like counts + the owner notification are maintained by the backend
+    // (POST /tools/:id/like). The viewer's liked set above is the only client
+    // state — no localStorage tool source of truth.
   };
 
   const unlikeTool = (toolId: string) => {
@@ -323,32 +270,8 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       likedTools: prev.likedTools.filter(id => id !== toolId)
     }));
     
-    // Update the tool's likesCount in localStorage
-    try {
-      const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-      const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-      
-      // Find and update the tool in live tools
-      const liveIndex = liveTools.findIndex((t: any) => t.id === toolId);
-      if (liveIndex !== -1) {
-        liveTools[liveIndex].likesCount = Math.max(0, (liveTools[liveIndex].likesCount || 0) - 1);
-        localStorage.setItem('lokips_user_tools', JSON.stringify(liveTools));
-      }
-      
-      // Find and update the tool in offline tools
-      const offlineIndex = offlineTools.findIndex((t: any) => t.id === toolId);
-      if (offlineIndex !== -1) {
-        offlineTools[offlineIndex].likesCount = Math.max(0, (offlineTools[offlineIndex].likesCount || 0) - 1);
-        localStorage.setItem('lokips_offline_tools', JSON.stringify(offlineTools));
-      }
-      
-      // Dispatch event to refresh tool data
-      window.dispatchEvent(new CustomEvent('tool-published'));
-    } catch (error) {
-      console.error('Error updating tool likes:', error);
-    }
-    
-    console.log('💔 Unliked tool:', toolId);
+    // Counts are backend-maintained; just nudge any tool list to refresh.
+    window.dispatchEvent(new CustomEvent('tool-published'));
   };
 
   const saveTool = (toolId: string) => {
@@ -447,16 +370,9 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
   };
 
   const getLikedTools = (): AITool[] => {
-    // Get demo tools
-    const likedDemoTools = demoAITools.filter((tool: AITool) => interactions.likedTools.includes(tool.id));
-    
-    // Get user-created tools from localStorage
-    const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-    const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-    const allUserTools = [...liveTools, ...offlineTools];
-    const likedUserTools = allUserTools.filter((tool: any) => interactions.likedTools.includes(tool.id));
-    
-    return [...likedDemoTools, ...likedUserTools];
+    // Demo tools the viewer liked. (API tools are surfaced where they're listed
+    // — e.g. Marketplace/Saved — via the backend, not from localStorage here.)
+    return demoAITools.filter((tool: AITool) => interactions.likedTools.includes(tool.id));
   };
 
   const getSavedPosts = (): Post[] => {
@@ -476,16 +392,9 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
   };
 
   const getSavedTools = (): AITool[] => {
-    // Get demo tools
-    const savedDemoTools = demoAITools.filter((tool: AITool) => interactions.savedTools.includes(tool.id));
-    
-    // Get user-created tools from localStorage
-    const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-    const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-    const allUserTools = [...liveTools, ...offlineTools];
-    const savedUserTools = allUserTools.filter((tool: any) => interactions.savedTools.includes(tool.id));
-    
-    return [...savedDemoTools, ...savedUserTools];
+    // Demo tools the viewer saved. (API tools surface via the backend
+    // GET /tools/saved where the saved list is shown, not from localStorage here.)
+    return demoAITools.filter((tool: AITool) => interactions.savedTools.includes(tool.id));
   };
 
   const getRepostedPosts = (): Post[] => {

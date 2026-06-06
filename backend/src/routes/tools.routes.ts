@@ -181,6 +181,79 @@ const routes: FastifyPluginAsync = async (app) => {
     return { tools: rows.map((r) => decorateTool(r, userId)) };
   });
 
+  // GET /collaborations/me — everything the Manage Projects page needs:
+  //   incoming           pending collaboration requests for tools I OWN
+  //   collaborating      tools where I'm an ACCEPTED collaborator
+  //   collaboratorsByTool accepted collaborators on each tool I own (with requestId)
+  // Declared before /:id so it isn't captured as id="collaborations".
+  app.get('/collaborations/me', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const db = getDb();
+
+    const incomingRows = db
+      .prepare(
+        `SELECT cr.id AS requestId, cr.tool_id AS toolId, cr.message, cr.created_at AS createdAt,
+                t.name AS toolName,
+                u.id AS requesterId, u.name AS requesterName, u.username AS requesterHandle, u.avatar_url AS requesterAvatar
+           FROM tool_collaboration_requests cr
+           JOIN tools t ON t.id = cr.tool_id
+           JOIN users u ON u.id = cr.requester_id
+          WHERE t.owner_id = ? AND cr.status = 'pending'
+          ORDER BY cr.created_at DESC`,
+      )
+      .all(userId) as {
+      requestId: string; toolId: string; message: string | null; createdAt: number; toolName: string;
+      requesterId: string; requesterName: string; requesterHandle: string; requesterAvatar: string | null;
+    }[];
+
+    const collaboratingRows = db
+      .prepare(
+        `SELECT t.* FROM tools t
+           JOIN tool_collaboration_requests cr ON cr.tool_id = t.id
+          WHERE cr.requester_id = ? AND cr.status = 'accepted'
+          ORDER BY t.created_at DESC`,
+      )
+      .all(userId) as ToolRow[];
+
+    const acceptedRows = db
+      .prepare(
+        `SELECT cr.id AS requestId, cr.tool_id AS toolId,
+                u.id AS userId, u.name AS userName, u.username AS userHandle, u.avatar_url AS userAvatar
+           FROM tool_collaboration_requests cr
+           JOIN tools t ON t.id = cr.tool_id
+           JOIN users u ON u.id = cr.requester_id
+          WHERE t.owner_id = ? AND cr.status = 'accepted'
+          ORDER BY cr.responded_at DESC`,
+      )
+      .all(userId) as {
+      requestId: string; toolId: string; userId: string; userName: string; userHandle: string; userAvatar: string | null;
+    }[];
+
+    const collaboratorsByTool: Record<string, unknown[]> = {};
+    for (const a of acceptedRows) {
+      (collaboratorsByTool[a.toolId] ??= []).push({
+        requestId: a.requestId,
+        userId: a.userId,
+        userName: a.userName,
+        userHandle: a.userHandle,
+        userAvatar: a.userAvatar,
+      });
+    }
+
+    return {
+      incoming: incomingRows.map((r) => ({
+        requestId: r.requestId,
+        toolId: r.toolId,
+        toolName: r.toolName,
+        message: r.message,
+        createdAt: r.createdAt,
+        requester: { id: r.requesterId, name: r.requesterName, username: r.requesterHandle, avatar: r.requesterAvatar },
+      })),
+      collaborating: collaboratingRows.map((t) => decorateTool(t, userId)),
+      collaboratorsByTool,
+    };
+  });
+
   app.get('/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const row = getDb().prepare('SELECT * FROM tools WHERE id = ? OR slug = ?').get(id, id) as ToolRow | undefined;

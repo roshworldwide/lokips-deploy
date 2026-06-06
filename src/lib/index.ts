@@ -745,10 +745,11 @@ export const FileFingerprint = {
       return [];
     }
 
-    const allTools = [
-      ...(() => { try { return JSON.parse(localStorage.getItem('lokips_user_tools') || '[]'); } catch { return []; } })(),
-      ...(() => { try { return JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]'); } catch { return []; } })(),
-    ];
+    // The fingerprint DB (lokips_file_fingerprints) is the source of truth for
+    // duplicate detection; published tools now live in the backend, so we no
+    // longer aggregate them from localStorage here (this only enriched the
+    // violation message metadata).
+    const allTools: any[] = [];
 
     const violations: any[] = [];
 

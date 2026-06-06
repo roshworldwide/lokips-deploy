@@ -38,6 +38,7 @@ import {
   ROUTE_PATHS 
 } from '@/lib/index';
 import { demoUsers, demoAITools, demoPosts } from '@/data/index';
+import { fetchTools, adaptApiTool } from '@/lib/api/tools';
 import { AIToolCard, PostCard } from '@/components/Cards';
 import { UniversalShareModal } from '@/components/UniversalShareModal';
 import { VerifiedBadge, VerifySuccessAnimation, ShareProfileMenu, invalidateVerifiedCache, SubscriptionBadge, getUserSubscriptionTier } from '@/components/VerifiedBadge';
@@ -212,35 +213,34 @@ export default function Profile() {
   }, [showProfileOptions]);
   
 
-  // Load live tools (Web Network)
-  const userLiveTools = useMemo(() => {
-    try {
-      const userPublishedTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-      const allTools = [...demoAITools, ...userPublishedTools];
-      return allTools.filter(t => 
-        (t.sellerId === profileUser?.id || t.publisherId === profileUser?.id) &&
-        (t.listingType === 'live' || !t.listingType) // Include tools without listingType (old tools)
-      );
-    } catch (error) {
-      console.error('Failed to load user tools:', error);
-      return demoAITools.filter(t => t.sellerId === profileUser?.id);
-    }
+  // The profile user's tools come from the backend now (the owner sees their
+  // drafts too; visitors see only published ones — enforced server-side).
+  const [apiUserTools, setApiUserTools] = useState<any[]>([]);
+  useEffect(() => {
+    if (!profileUser?.id) { setApiUserTools([]); return; }
+    let cancelled = false;
+    fetchTools({ ownerId: profileUser.id })
+      .then((ts) => {
+        if (cancelled) return;
+        setApiUserTools(
+          ts.map((t) => ({ ...adaptApiTool(t), isPublished: t.isPublished, listingType: t.isPublished ? 'live' : 'offline' })),
+        );
+      })
+      .catch(() => { if (!cancelled) setApiUserTools([]); });
+    return () => { cancelled = true; };
   }, [profileUser, toolsKey]);
 
-  // Load offline tools (Profile only)
-  const userOfflineTools = useMemo(() => {
-    try {
-      const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-      return offlineTools.filter((t: any) =>
-        t.sellerId === profileUser?.id || 
-        t.publisherId === profileUser?.id ||
-        t.userId === profileUser?.id
-      );
-    } catch (error) {
-      console.error('Failed to load offline tools:', error);
-      return [];
-    }
-  }, [profileUser, toolsKey]);
+  // Live tools (Web Network): demo tools for this user + published API tools.
+  const userLiveTools = useMemo(() => {
+    const demo = demoAITools.filter(t =>
+      (t.sellerId === profileUser?.id || t.publisherId === profileUser?.id) &&
+      (t.listingType === 'live' || !t.listingType),
+    );
+    return [...demo, ...apiUserTools.filter((t) => t.isPublished)];
+  }, [profileUser, apiUserTools]);
+
+  // Offline (private) tools: unpublished API tools.
+  const userOfflineTools = useMemo(() => apiUserTools.filter((t) => !t.isPublished), [apiUserTools]);
 
   // Combined for backward compatibility
   const userTools = useMemo(() => [...userLiveTools, ...userOfflineTools], [userLiveTools, userOfflineTools]);

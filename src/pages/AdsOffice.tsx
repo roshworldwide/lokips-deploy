@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { createCampaign, fetchCampaigns, fetchCampaignSummary, updateCampaign, type ApiCampaign, type CreateCampaignPayload } from '@/lib/api/ads';
 import { useAuth } from '@/hooks/useAuth';
 import { purchase } from '@/lib/payments';
+import { fetchTools } from '@/lib/api/tools';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Campaign {
@@ -129,6 +130,16 @@ function StepContentSelect({
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [hovered, setHovered] = useState('');
   const [expandedInfo, setExpandedInfo] = useState('');
+  // The user's published tools (for promoting in a Web Network campaign) come
+  // from the backend now.
+  const [publishedTools, setPublishedTools] = useState<any[]>([]);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    fetchTools({ ownerId: currentUser.id })
+      .then((ts) => setPublishedTools(ts.filter((t) => t.isPublished)))
+      .catch(() => setPublishedTools([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Web Network sub-type selection ──
   if (campaign.type === 'web_network' && !campaign.subType) {
@@ -323,13 +334,7 @@ function StepContentSelect({
         : 'Your tool will appear in the Trending and Recommended sections.';
     emptyMessage = 'You need to publish tools/projects on Web Network first.';
 
-    const allTools = JSON.parse(
-      localStorage.getItem('lokips_tools') ||
-      localStorage.getItem('lokips_web_network_tools') ||
-      localStorage.getItem('lokips_published_tools') ||
-      localStorage.getItem('lokips_user_tools') ||
-      '[]'
-    );
+    const allTools = publishedTools;
     contentItems = allTools
       .filter((t: any) => {
         const uid = t.publisherId || t.userId || t.authorId || t.creatorId || t.sellerId;
