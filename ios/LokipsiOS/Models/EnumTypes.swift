@@ -54,6 +54,15 @@ enum NotificationType: String, Codable, Sendable {
     case message
     case collaborationRequest = "collaboration_request"
     case toolLike = "tool_like"
+    /// Any backend type the app doesn't model yet (e.g. `tool_version`). Decoding
+    /// an unknown value falls back here instead of throwing — one unmodeled row
+    /// must not break the whole notifications list.
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = NotificationType(rawValue: raw) ?? .unknown
+    }
 }
 
 /// Club member role.

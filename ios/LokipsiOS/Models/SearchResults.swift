@@ -24,6 +24,13 @@ struct SearchTool: Decodable, Identifiable, Hashable, Sendable {
     var category: String?
     var imageUrl: String?
     var priceInr: Int?
+
+    // /search returns raw tool rows (snake_case), not decorateTool output.
+    enum CodingKeys: String, CodingKey {
+        case id, name, slug, tagline, category
+        case imageUrl = "image_url"
+        case priceInr = "price_inr"
+    }
 }
 
 struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
@@ -33,6 +40,12 @@ struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
     var description: String?
     var category: String?
     var avatarUrl: String?
+
+    // /search returns raw club rows (snake_case).
+    enum CodingKeys: String, CodingKey {
+        case id, name, slug, description, category
+        case avatarUrl = "avatar_url"
+    }
 }
 
 struct SearchJob: Decodable, Identifiable, Hashable, Sendable {

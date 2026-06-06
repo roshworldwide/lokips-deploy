@@ -42,3 +42,4 @@ vendor/
 *.dSYM
 *.ipa
 *.app
+qa/

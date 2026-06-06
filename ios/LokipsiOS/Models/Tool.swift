@@ -16,13 +16,26 @@ struct Tool: Codable, Identifiable, Hashable, Sendable {
     var priceInr: Int
     var isPublished: Bool
     let createdAt: Int64
-    var tags: [String]
+    var tags: [String] = []          // decorateTool doesn't send tags → default
 
-    // Viewer-aware counts + state
+    // Viewer-aware counts + state. decorateTool sends likesCount/savesCount but
+    // not the viewer's like/save state, so those default to false.
     var likes: Int
     var saves: Int
-    var isLiked: Bool
-    var isSaved: Bool
+    var isLiked: Bool = false
+    var isSaved: Bool = false
+
+    // decorateTool's JSON keys differ from these property names
+    // (sellerId/imageUrl/likesCount/savesCount). tags/isLiked/isSaved ARE sent
+    // and decode by name; their defaults above are just a fallback if absent.
+    enum CodingKeys: String, CodingKey {
+        case id, name, slug, tagline, description, category, websiteUrl, priceInr, isPublished, createdAt
+        case tags, isLiked, isSaved
+        case ownerId = "sellerId"
+        case image = "imageUrl"
+        case likes = "likesCount"
+        case saves = "savesCount"
+    }
 }
 
 struct ToolListEnvelope: Decodable {

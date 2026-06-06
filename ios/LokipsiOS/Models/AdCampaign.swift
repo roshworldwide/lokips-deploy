@@ -20,6 +20,12 @@ struct AdCampaign: Codable, Identifiable, Hashable, Sendable {
         var email: String?
         var gst: String?
     }
+
+    // The ads decorate() serializer sends `ownerId`, not `userId`.
+    enum CodingKeys: String, CodingKey {
+        case id, type, subType, contentId, amount, durationDays, goal, websiteUrl, status, billing, createdAt
+        case userId = "ownerId"
+    }
 }
 
 struct AdCampaignListEnvelope: Decodable {

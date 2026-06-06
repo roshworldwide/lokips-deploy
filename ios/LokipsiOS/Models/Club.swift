@@ -22,6 +22,15 @@ struct Club: Codable, Identifiable, Hashable, Sendable {
     var isMember: Bool?
     var memberRole: ClubRole?
     var memberStatus: ClubMemberStatus?
+
+    // decorateClub sends `isJoined` (not isMember). memberRole isn't sent
+    // (decodeIfPresent → nil); the rest match by name.
+    enum CodingKeys: String, CodingKey {
+        case id, name, slug, description, category, isPrivate, requiresApproval
+        case avatar, banner, ownerId, memberCount, createdAt, tags
+        case isMember = "isJoined"
+        case memberRole, memberStatus
+    }
 }
 
 struct ClubListEnvelope: Decodable {

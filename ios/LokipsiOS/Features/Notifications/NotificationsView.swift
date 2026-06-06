@@ -183,6 +183,8 @@ struct NotificationsView: View {
         case .collaborationRequest:
             // P6 (Tools) will route to ToolDetailView.
             break
+        case .unknown:
+            break
         }
     }
 
@@ -224,6 +226,7 @@ struct NotificationsView: View {
         case .follow, .followAccepted: return .indigo
         case .followRequest:         return .orange
         case .collaborationRequest:  return .teal
+        case .unknown:               return .secondary
         }
     }
 }

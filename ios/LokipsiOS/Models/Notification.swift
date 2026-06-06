@@ -46,6 +46,7 @@ extension LokipsNotification {
             let tool = payload?.toolName ?? "your tool"
             return "\(actor) wants to collaborate on \(tool)"
         case .toolLike:         return "\(actor) liked your tool"
+        case .unknown:          return "You have a new notification"
         }
     }
 
@@ -58,7 +59,7 @@ extension LokipsNotification {
             return payload?.messagePreview
         case .collaborationRequest:
             return payload?.message
-        case .follow, .followRequest, .followAccepted:
+        case .follow, .followRequest, .followAccepted, .unknown:
             return nil
         }
     }
@@ -73,6 +74,7 @@ extension LokipsNotification {
         case .reply:                   return "bubble.left.fill"
         case .message:                 return "envelope.fill"
         case .collaborationRequest:    return "person.2.fill"
+        case .unknown:                 return "bell.fill"
         }
     }
 }

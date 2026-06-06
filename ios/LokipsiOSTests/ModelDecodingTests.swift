@@ -60,7 +60,9 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(user.type, .individual)
         XCTAssertEqual(user.subscriptionTier, .free)
         XCTAssertFalse(user.phoneVerified)
-        XCTAssertFalse(user.mustVerifyPhone)
+        // createdAt is 2023 (well past the 24h grace) and phone is unverified,
+        // so the gate must trigger: mustVerifyPhone = !phoneVerified && age >= 24h.
+        XCTAssertTrue(user.mustVerifyPhone)
     }
 
     // MARK: - Post

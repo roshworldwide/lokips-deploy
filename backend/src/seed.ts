@@ -278,6 +278,33 @@ async function seed() {
   );
 
   db.transaction(() => {
+    // Stable QA account — deterministic creds for the iOS review loop + UI test.
+    // created_at = NOW so hoursSinceSignup < 24 → no phone-verify gate; the
+    // INSERT already sets is_onboarded = 1, so this user lands straight on the feed.
+    const qaId = makeId('usr');
+    insertUser.run({
+      id: qaId,
+      name: 'QA Reviewer',
+      username: 'qa_reviewer',
+      email: 'qa@lokips.dev',
+      password_hash: HASH,
+      bio: 'Walking every screen so launch day is smooth.',
+      type: 'individual',
+      is_verified: 1,
+      joined_date: new Date(NOW).toISOString().split('T')[0],
+      created_at: NOW,
+      tagline: 'Quality Assurance · Product',
+      industry: 'Technology',
+      current_role: 'QA Engineer',
+      country: 'India',
+      city: 'Bengaluru',
+      open_to_work: 0,
+      is_hiring: 0,
+      subscription_tier: 'free',
+    });
+    usernames.push('qa_reviewer');
+    userIds.push(qaId);
+
     for (let i = 0; i < 50; i++) {
       const id = makeId('usr');
       const industry = pickOne(INDUSTRIES);
@@ -628,6 +655,110 @@ async function seed() {
     }
   })();
 
+  // ─── Tools (the Marketplace surface) ───────────────────────────────────────
+  console.log('🧰  Seeding tools…');
+  const TOOL_SEED = [
+    { name: 'PixelForge AI', category: 'Design', tagline: 'Generate production-ready UI mockups from a prompt.', price: 0 },
+    { name: 'QueryPilot', category: 'Data Science', tagline: 'Natural-language SQL for your warehouse.', price: 499 },
+    { name: 'DeployBot', category: 'DevOps', tagline: 'Zero-config CI/CD for indie teams.', price: 999 },
+    { name: 'InboxZero AI', category: 'Product', tagline: 'Triage and draft replies to your whole inbox.', price: 299 },
+    { name: 'LegalLens', category: 'Legal', tagline: 'Plain-English contract review in seconds.', price: 1499 },
+    { name: 'GrowthGraph', category: 'Marketing', tagline: 'Attribution analytics that actually make sense.', price: 0 },
+    { name: 'SoundScribe', category: 'Media', tagline: 'Transcribe and caption any podcast.', price: 199 },
+    { name: 'HealthPulse', category: 'Healthcare', tagline: 'Symptom triage assistant for clinics.', price: 0 },
+    { name: 'CodeReviewer GPT', category: 'Engineering', tagline: 'Catch bugs before your teammates do.', price: 799 },
+    { name: 'BudgetWise', category: 'Finance', tagline: 'Personal finance that plans ahead.', price: 0 },
+    { name: 'TeachMate', category: 'Education', tagline: 'Build a full course from one outline.', price: 399 },
+    { name: 'SecureScan', category: 'Cybersecurity', tagline: 'Continuous vuln scanning for small teams.', price: 1299 },
+  ];
+  const insertTool = db.prepare(`
+    INSERT INTO tools (id, owner_id, name, slug, tagline, description, category, image_url, website_url, price_inr, is_published, created_at, updated_at)
+    VALUES (@id, @owner_id, @name, @slug, @tagline, @description, @category, @image_url, @website_url, @price_inr, 1, @created_at, @created_at)
+  `);
+  const insertToolTag = db.prepare('INSERT OR IGNORE INTO tool_tags (tool_id, tag) VALUES (?, ?)');
+  const insertToolLike = db.prepare('INSERT OR IGNORE INTO tool_likes (tool_id, user_id, created_at) VALUES (?, ?, ?)');
+  const toolIds: string[] = [];
+  db.transaction(() => {
+    TOOL_SEED.forEach((t, i) => {
+      const id = makeId('tool');
+      const owner = userIds[(i + 1) % userIds.length];
+      const slug = `${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}-${i}`;
+      const createdAt = ts(60 * 24 * 60 * 60 * 1000);
+      insertTool.run({
+        id,
+        owner_id: owner,
+        name: t.name,
+        slug,
+        tagline: t.tagline,
+        description: `${t.tagline}\n\n${t.name} helps teams move faster with a focused, well-designed workflow. Built by an indie maker on Lokips.`,
+        category: t.category,
+        image_url: null,
+        website_url: `https://example.com/${slug}`,
+        price_inr: t.price,
+        created_at: createdAt,
+      });
+      for (const tag of [t.category, 'AI', 'Tools']) insertToolTag.run(id, tag);
+      for (const u of pickRandom(userIds, faker.number.int({ min: 2, max: 12 }))) insertToolLike.run(id, u, createdAt + 1000);
+      toolIds.push(id);
+    });
+  })();
+
+  // ─── Innovation ideas ──────────────────────────────────────────────────────
+  console.log('💡  Seeding innovation ideas…');
+  const IDEA_SEED = [
+    { title: 'Offline-first note sync without a server', body: 'CRDTs + local SQLite, sync via QR handoff. No accounts, no cloud.' },
+    { title: 'Carbon-aware job scheduler', body: 'Shift batch compute to when the grid is greenest. API + k8s operator.' },
+    { title: 'AI rubber-duck for code reviews', body: 'Explains why a diff is risky, not just what changed.' },
+    { title: 'Community fridge logistics app', body: 'Match surplus food to nearby fridges with volunteer routing.' },
+    { title: 'Voice-first journaling for elders', body: 'Daily prompts, transcribed, shareable with family.' },
+    { title: 'Resume to portfolio site in one click', body: 'Parse a PDF resume into a clean static site.' },
+    { title: 'Local-first password vault', body: 'No cloud, sync over your own LAN, audited crypto.' },
+    { title: 'Micro-grants for open source', body: 'Stripe-powered $50 bounties for good-first-issues.' },
+  ];
+  const insertIdea = db.prepare('INSERT INTO innovation_ideas (id, author_id, title, body, tags_json, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+  db.transaction(() => {
+    IDEA_SEED.forEach((idea, i) => {
+      insertIdea.run(makeId('idea'), userIds[(i + 3) % userIds.length], idea.title, idea.body, JSON.stringify(['Innovation', 'Startup']), ts(45 * 24 * 60 * 60 * 1000));
+    });
+  })();
+
+  // ─── Notifications for qa_reviewer (so the Activity tab has content) ────────
+  // Includes a `tool_version` row — a type the iOS app doesn't model — to prove
+  // the notifications list still decodes (NotificationType falls back to .unknown).
+  console.log('🔔  Seeding notifications for qa_reviewer…');
+  const qa = db.prepare("SELECT id FROM users WHERE username = 'qa_reviewer'").get() as { id: string } | undefined;
+  if (qa) {
+    const somePost = db.prepare('SELECT id FROM posts LIMIT 1').get() as { id: string } | undefined;
+    const insertNotif = db.prepare(`
+      INSERT INTO notifications (id, user_id, actor_id, type, post_id, tool_id, payload_json, is_read, created_at)
+      VALUES (@id, @user_id, @actor_id, @type, @post_id, @tool_id, @payload_json, @is_read, @created_at)
+    `);
+    db.transaction(() => {
+      const actors = pickRandom(userIds, 10);
+      const types = ['like', 'repost', 'reply', 'follow', 'message', 'like', 'reply', 'follow', 'tool_like', 'tool_version'];
+      types.forEach((type, i) => {
+        const actorId = actors[i % actors.length];
+        const actor = db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(actorId) as { name: string; username: string; avatar_url: string | null };
+        insertNotif.run({
+          id: makeId('ntf'),
+          user_id: qa.id,
+          actor_id: actorId,
+          type,
+          post_id: ['like', 'repost', 'reply'].includes(type) ? (somePost?.id ?? null) : null,
+          tool_id: ['tool_like', 'tool_version'].includes(type) ? (toolIds[0] ?? null) : null,
+          payload_json: JSON.stringify({
+            userName: actor.name,
+            userHandle: actor.username,
+            userAvatar: actor.avatar_url,
+            postPreview: 'Great point — totally agree with this.',
+          }),
+          is_read: i > 6 ? 1 : 0,
+          created_at: ts(5 * 24 * 60 * 60 * 1000),
+        });
+      });
+    })();
+  }
+
   // ─── Final summary ─────────────────────────────────────────────────────────
 
   const counts = {
@@ -637,6 +768,9 @@ async function seed() {
     follows: (db.prepare('SELECT COUNT(*) AS c FROM follows').get() as { c: number }).c,
     likes: (db.prepare('SELECT COUNT(*) AS c FROM post_likes').get() as { c: number }).c,
     replies: (db.prepare('SELECT COUNT(*) AS c FROM replies').get() as { c: number }).c,
+    tools: (db.prepare('SELECT COUNT(*) AS c FROM tools').get() as { c: number }).c,
+    ideas: (db.prepare('SELECT COUNT(*) AS c FROM innovation_ideas').get() as { c: number }).c,
+    notifications: (db.prepare('SELECT COUNT(*) AS c FROM notifications').get() as { c: number }).c,
   };
 
   console.log('\n✅  Seed complete!');
@@ -646,7 +780,11 @@ async function seed() {
   console.log(`   Follows: ${counts.follows}`);
   console.log(`   Likes:   ${counts.likes}`);
   console.log(`   Replies: ${counts.replies}`);
+  console.log(`   Tools:   ${counts.tools}`);
+  console.log(`   Ideas:   ${counts.ideas}`);
+  console.log(`   Notifs:  ${counts.notifications} (for qa_reviewer)`);
   console.log(`\n   Password for all accounts: ${SEED_PASSWORD}`);
+  console.log(`   ⭐ Primary review login: qa_reviewer / ${SEED_PASSWORD} (lands straight on the feed)`);
 }
 
 seed().catch((err) => {

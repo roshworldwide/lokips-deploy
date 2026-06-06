@@ -99,6 +99,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios
+        # Bundle/executable is "Lokips" (project-level PRODUCT_NAME), but the
+        # Swift module name must stay "LokipsiOS" — the codebase + tests use
+        # `@testable import LokipsiOS`, and it keeps the app's module distinct
+        # from the test bundle so they don't both emit "Lokips.swiftmodule".
+        PRODUCT_MODULE_NAME: LokipsiOS
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
@@ -120,6 +125,34 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # Override the project-level PRODUCT_NAME ("Lokips") so the test bundle
+        # gets its own product/module and doesn't collide with the app's
+        # "Lokips.swiftmodule".
+        PRODUCT_NAME: LokipsiOSTests
+        PRODUCT_MODULE_NAME: LokipsiOSTests
+        # The app's PRODUCT_NAME is "Lokips" (≠ the target name "LokipsiOS"), so
+        # XcodeGen's auto-generated TEST_HOST (.../LokipsiOS.app/LokipsiOS) points
+        # at a product that doesn't exist → "Could not find test host". Point it
+        # at the real product.
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Lokips.app/Lokips"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  LokipsiOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: LokipsiOSUITests
+    dependencies:
+      - target: LokipsiOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        # Own product/module name (project-level PRODUCT_NAME is "Lokips").
+        PRODUCT_NAME: LokipsiOSUITests
+        PRODUCT_MODULE_NAME: LokipsiOSUITests
+        # UI tests launch the app externally; point at the app target under test.
+        TEST_TARGET_NAME: LokipsiOS
 
 schemes:
   LokipsiOS:
@@ -127,12 +160,14 @@ schemes:
       targets:
         LokipsiOS: all
         LokipsiOSTests: [test]
+        LokipsiOSUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - LokipsiOSTests
+        - LokipsiOSUITests
     archive:
       config: Release
     profile:
