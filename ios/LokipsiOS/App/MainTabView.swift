@@ -46,6 +46,9 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { _ in
             selection = .messages
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
+            selection = .search
+        }
         .overlay(alignment: .top) { ToastHost() }
     }
 
@@ -218,6 +221,11 @@ struct MainTabView: View {
             selection = .activity
         }
     }
+}
+
+extension Notification.Name {
+    /// Posted by the home "search" affordance; MainTabView switches to the Search tab.
+    static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
 }
 
 #Preview {

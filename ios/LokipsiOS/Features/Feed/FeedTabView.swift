@@ -1,12 +1,17 @@
 import SwiftUI
 
-/// Root of the Social tab. Three segmented feeds (For You / Following /
-/// Trending) sharing the same FeedStore.
+/// Home — a native rendering of the web Social home (`src/pages/Social.tsx`):
+/// centered "Social | Web Network" pill tabs with a search icon, the feed, and a
+/// blue compose FAB. "Web Network" navigates to the Tools marketplace (the web
+/// `navigate(AI_NETWORK)`); the search icon switches to the Search tab.
 struct FeedTabView: View {
     @Environment(\.feedStore) private var store
     @Environment(\.authStore) private var authStore
 
-    @State private var tab: PostService.FeedKind = .forYou
+    /// The web home surfaces a single "Social" feed (no For-You/Following/
+    /// Trending sub-tabs), so the home shows the main feed.
+    private let feedKind: PostService.FeedKind = .forYou
+
     @State private var path = NavigationPath()
     @State private var showCompose: Bool = false
 
@@ -19,22 +24,16 @@ struct FeedTabView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                tabBar
-                Divider()
+                homeTabBar
+                Divider().overlay(Color.lokipsBorder)
                 feedList
             }
+            .overlay(alignment: .bottomTrailing) { composeFAB }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Image("LokipsLogo").resizable().scaledToFill()
                         .frame(width: 30, height: 30).clipShape(Circle())
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showCompose = true } label: {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.lokipsBlue)
-                    }
                 }
             }
             .navigationDestination(for: Route.self) { route in
@@ -47,53 +46,78 @@ struct FeedTabView: View {
                     HashtagFeedView(tag: tag, path: $path)
                 }
             }
-            .sheet(isPresented: $showCompose) {
-                NavigationStack {
-                    ComposePostView()
+            .navigationDestination(for: MoreRoute.self) { route in
+                switch route {
+                case .tools:           ToolsListView(path: $path)
+                case .tool(let id):    ToolDetailView(toolId: id, path: $path)
+                case .publishTool:     PublishToolView()
+                default:               EmptyView()
                 }
             }
+            .sheet(isPresented: $showCompose) {
+                NavigationStack { ComposePostView() }
+            }
         }
     }
 
-    // MARK: - Segmented tab bar
+    // MARK: - Home tab bar (web: Social | Web Network pills + search)
 
-    private var tabBar: some View {
-        HStack(spacing: 0) {
-            tabButton("For You", kind: .forYou)
-            tabButton("Following", kind: .following)
-            tabButton("Trending", kind: .trending)
+    private var homeTabBar: some View {
+        ZStack {
+            HStack(spacing: 8) {
+                pill("Social", active: true) {}   // already the active surface
+                pill("Web Network", active: false) { path.append(MoreRoute.tools) }
+            }
+            HStack {
+                Spacer()
+                Button {
+                    NotificationCenter.default.post(name: .lokipsOpenSearch, object: nil)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.lokipsMuted)
+                }
+                .padding(.trailing, 12)
+            }
         }
-        .frame(height: 44)
+        .padding(.vertical, 8)
     }
 
-    private func tabButton(_ title: String, kind: PostService.FeedKind) -> some View {
-        Button {
-            withAnimation(.snappy(duration: 0.18)) { tab = kind }
-            // Load if empty.
-            let posts = store.posts(kind)
-            if posts.isEmpty {
-                Task { await store.refresh(kind) }
-            }
-        } label: {
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(LokipsFont.sans(15, tab == kind ? .bold : .regular))
-                    .foregroundStyle(tab == kind ? Color.lokipsInk : Color.lokipsMuted)
-                Capsule()
-                    .fill(tab == kind ? Color.lokipsBlue : Color.clear)
-                    .frame(width: 32, height: 3)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+    /// Active pill uses the web home's literal #296CD8 (Social.tsx inline style).
+    private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(LokipsFont.sans(15, .medium))
+                .foregroundStyle(active ? .white : Color.lokipsMuted)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+                .background(active ? Color(hex: 0x296CD8) : Color.clear)
+                .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Compose FAB
+
+    private var composeFAB: some View {
+        Button { showCompose = true } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(Color.lokipsBlue)
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+        }
+        .padding(.trailing, 18)
+        .padding(.bottom, 18)
     }
 
     // MARK: - Feed list
 
     private var feedList: some View {
         let state = currentState
-        let posts = store.posts(tab)
+        let posts = store.posts(feedKind)
 
         return ScrollView {
             LazyVStack(spacing: 0) {
@@ -106,9 +130,7 @@ struct FeedTabView: View {
                     EmptyStateView(
                         systemImage: "sparkles",
                         title: "No posts yet",
-                        message: tab == .following
-                            ? "Follow some people and their posts show up here."
-                            : "Be the first to share something.",
+                        message: "Be the first to share something.",
                         action: ("Compose a post", { showCompose = true })
                     )
                     .padding(.top, 40)
@@ -123,7 +145,7 @@ struct FeedTabView: View {
                         .onAppear {
                             // Infinite scroll trigger.
                             if post.id == posts.last?.id {
-                                Task { await store.loadMore(tab) }
+                                Task { await store.loadMore(feedKind) }
                             }
                         }
                     }
@@ -134,17 +156,17 @@ struct FeedTabView: View {
             }
         }
         .refreshable {
-            await store.refresh(tab)
+            await store.refresh(feedKind)
         }
-        .task(id: tab) {
-            if store.posts(tab).isEmpty {
-                await store.refresh(tab)
+        .task {
+            if store.posts(feedKind).isEmpty {
+                await store.refresh(feedKind)
             }
         }
     }
 
     private var currentState: FeedStore.TabState {
-        switch tab {
+        switch feedKind {
         case .forYou:    return store.forYou
         case .following: return store.following
         case .trending:  return store.trending
