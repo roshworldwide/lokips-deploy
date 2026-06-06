@@ -142,16 +142,38 @@ struct ProfileView: View {
             Text("@\(user.username)")
                 .font(LokipsFont.sans(15))
                 .foregroundStyle(.lokipsMuted)
+
+            // Status badges (web parity): Open to Work / Hiring / Organization.
+            if user.openToWork || user.isHiring || user.type == .company {
+                HStack(spacing: 8) {
+                    if user.openToWork { statusBadge("🟢 Open to Work", color: .lokipsSuccess) }
+                    if user.isHiring { statusBadge("🟣 Hiring", color: .purple) }
+                    if user.type == .company { statusBadge("Organization", color: .lokipsMuted) }
+                }
+                .padding(.top, 6)
+            }
+
+            // Company tagline.
+            if user.type == .company, let tagline = user.tagline, !tagline.isEmpty {
+                Text(tagline).font(LokipsFont.sans(16, .medium)).foregroundStyle(.lokipsInk).padding(.top, 6)
+            }
+
             if !user.bio.isEmpty {
                 Text(user.bio).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk).padding(.top, 8)
             }
-            HStack(spacing: 16) {
-                if let location = user.location, !location.isEmpty {
-                    Label(location, systemImage: "mappin.and.ellipse")
-                        .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+
+            // Metadata: role · location · website · joined.
+            FlowLayout(spacing: 12) {
+                if let role = user.currentRole, !role.isEmpty {
+                    metaLabel("💼 " + role + (user.professionalCompany.map { " at \($0)" } ?? ""), system: nil)
                 }
-                Label("Joined \(RelativeTime.short(fromUnixMs: user.createdAt))", systemImage: "calendar")
-                    .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                if let location = user.location, !location.isEmpty {
+                    metaLabel(location, system: "mappin.and.ellipse")
+                }
+                if let website = user.website, !website.isEmpty {
+                    websiteLink(website)
+                }
+                metaLabel("Joined \(RelativeTime.short(fromUnixMs: user.createdAt))", system: "calendar")
             }
             .padding(.top, 8)
 
@@ -182,6 +204,33 @@ struct ProfileView: View {
         profileTabBar.padding(.top, 12)
     }
 
+    private func statusBadge(_ text: String, color: Color) -> some View {
+        Text(text).font(LokipsFont.sans(11, .semibold)).foregroundStyle(color)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.12)).clipShape(Capsule())
+    }
+
+    @ViewBuilder
+    private func metaLabel(_ text: String, system: String?) -> some View {
+        if let system {
+            Label(text, systemImage: system).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+        } else {
+            Text(text).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+        }
+    }
+
+    @ViewBuilder
+    private func websiteLink(_ website: String) -> some View {
+        let display = website.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
+        if let url = URL(string: website.hasPrefix("http") ? website : "https://\(website)") {
+            Link(destination: url) {
+                Label(display, systemImage: "link").font(LokipsFont.sans(14)).foregroundStyle(.lokipsBlue)
+            }
+        } else {
+            Text(display).font(LokipsFont.sans(14)).foregroundStyle(.lokipsBlue)
+        }
+    }
+
     @ViewBuilder
     private func bannerView(_ user: User) -> some View {
         if let banner = user.banner, let url = URL(string: banner) {
@@ -200,17 +249,33 @@ struct ProfileView: View {
     }
 
     @ViewBuilder
+    private func shareButton(_ user: User) -> some View {
+        ShareLink(item: URL(string: "https://lokips.com/profile/\(user.username)")!,
+                  subject: Text(user.name),
+                  message: Text("Check out @\(user.username) on Lokips")) {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 15)).foregroundStyle(.lokipsInk)
+                .frame(width: 36, height: 36)
+                .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 1))
+        }
+    }
+
+    @ViewBuilder
     private func actionRow(for user: User) -> some View {
         if authStore.user?.id == user.id {
-            Button { showEdit = true } label: {
-                Text("Edit Profile")
-                    .font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+            HStack(spacing: 8) {
+                shareButton(user)
+                Button { showEdit = true } label: {
+                    Text("Edit Profile")
+                        .font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         } else {
             HStack(spacing: 8) {
+                shareButton(user)
                 Button { Task { await openConversation(with: user) } } label: {
                     Image(systemName: "envelope")
                         .font(.system(size: 15)).foregroundStyle(.lokipsInk)
