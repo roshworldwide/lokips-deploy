@@ -1,35 +1,47 @@
 import SwiftUI
 import AVKit
 
-/// A demo reel (web `getDemoReels()` — public Big Buck Bunny samples).
-struct DemoReel: Identifiable, Hashable {
+/// A runtime reel — backed by a real Post (`postId` set) or a demo clip.
+struct VideoReel: Identifiable {
     let id: String
     let authorName: String
     let authorHandle: String
+    let authorAvatar: String?
     let video: String
-    let likes: Int
-    let reposts: Int
-    let comments: Int
+    var likes: Int
+    var reposts: Int
+    var comments: Int
+    var liked: Bool
+    var reposted: Bool
+    let postId: String?
+}
 
-    static let all: [DemoReel] = [
-        .init(id: "reel-1", authorName: "Sarah Chen", authorHandle: "sarahchen", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", likes: 456, reposts: 89, comments: 34),
-        .init(id: "reel-2", authorName: "Marcus Lee", authorHandle: "marcuslee", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", likes: 1203, reposts: 210, comments: 88),
-        .init(id: "reel-3", authorName: "Priya Nair", authorHandle: "priyanair", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", likes: 902, reposts: 142, comments: 61),
-        .init(id: "reel-4", authorName: "Diego Torres", authorHandle: "diegot", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", likes: 318, reposts: 44, comments: 19),
-        .init(id: "reel-5", authorName: "Aisha Khan", authorHandle: "aishak", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", likes: 2104, reposts: 388, comments: 175),
-        .init(id: "reel-6", authorName: "Tom Becker", authorHandle: "tombecker", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", likes: 76, reposts: 9, comments: 4),
-        .init(id: "reel-7", authorName: "Lina Park", authorHandle: "linapark", video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", likes: 540, reposts: 70, comments: 28),
+/// Demo clips (web `getDemoReels()` — public Big Buck Bunny samples). Shown when
+/// there are no real video posts yet so the player is never empty.
+enum DemoReels {
+    static let all: [VideoReel] = [
+        .init(id: "reel-1", authorName: "Sarah Chen", authorHandle: "sarahchen", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", likes: 456, reposts: 89, comments: 34, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-2", authorName: "Marcus Lee", authorHandle: "marcuslee", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", likes: 1203, reposts: 210, comments: 88, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-3", authorName: "Priya Nair", authorHandle: "priyanair", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", likes: 902, reposts: 142, comments: 61, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-4", authorName: "Diego Torres", authorHandle: "diegot", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", likes: 318, reposts: 44, comments: 19, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-5", authorName: "Aisha Khan", authorHandle: "aishak", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", likes: 2104, reposts: 388, comments: 175, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-6", authorName: "Tom Becker", authorHandle: "tombecker", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", likes: 76, reposts: 9, comments: 4, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-7", authorName: "Lina Park", authorHandle: "linapark", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", likes: 540, reposts: 70, comments: 28, liked: false, reposted: false, postId: nil),
     ]
 }
 
-/// Videos / Reels — vertical TikTok-style player (web `Videos.tsx`).
+/// Videos / Reels — vertical TikTok-style player (web `Videos.tsx`). Real video
+/// posts (with full like/repost/comment/share) appear first; demo clips fill in.
 struct VideosView: View {
+    @Binding var path: NavigationPath
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.feedStore) private var feedStore
+
+    @State private var reels: [VideoReel] = []
     @State private var currentId: String?
     @State private var muted = true
-    @State private var liked: Set<String> = []
 
-    private let reels = DemoReel.all
+    private let postService = PostService()
 
     var body: some View {
         GeometryReader { geo in
@@ -50,10 +62,10 @@ struct VideosView: View {
         .background(.black)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
-        .onAppear { if currentId == nil { currentId = reels.first?.id } }
+        .task { await load() }
     }
 
-    private func reelPage(_ reel: DemoReel, size: CGSize) -> some View {
+    private func reelPage(_ reel: VideoReel, size: CGSize) -> some View {
         ZStack {
             ReelPlayer(url: reel.video, isActive: currentId == reel.id, muted: muted)
                 .frame(width: size.width, height: size.height)
@@ -61,7 +73,6 @@ struct VideosView: View {
 
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
 
-            // Top bar: back + counter
             VStack {
                 HStack {
                     Button { dismiss() } label: {
@@ -79,34 +90,39 @@ struct VideosView: View {
                 Spacer()
             }
 
-            // Right action rail
             VStack(spacing: 18) {
                 Spacer()
-                railButton(liked.contains(reel.id) ? "heart.fill" : "heart",
-                           count: reel.likes + (liked.contains(reel.id) ? 1 : 0),
-                           tint: liked.contains(reel.id) ? .lokipsLike : .white) {
-                    if liked.contains(reel.id) { liked.remove(reel.id) } else { liked.insert(reel.id) }
+                railButton(reel.liked ? "heart.fill" : "heart", count: reel.likes,
+                           tint: reel.liked ? .lokipsLike : .white) { toggleLike(reel) }
+                railButton(reel.reposted ? "arrow.2.squarepath" : "arrow.2.squarepath", count: reel.reposts,
+                           tint: reel.reposted ? .lokipsSuccess : .white) { toggleRepost(reel) }
+                railButton("bubble.left", count: reel.comments, tint: .white) { openComments(reel) }
+                ShareLink(item: shareText(reel)) {
+                    VStack(spacing: 4) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 24)).foregroundStyle(.white)
+                    }.frame(width: 48)
                 }
-                railButton("arrow.2.squarepath", count: reel.reposts, tint: .white) {}
-                railButton("bubble.left", count: reel.comments, tint: .white) {}
-                railButton("square.and.arrow.up", count: nil, tint: .white) {}
                 railButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", count: nil, tint: .white) { muted.toggle() }
             }
             .padding(.trailing, 12).padding(.bottom, 120)
             .frame(maxWidth: .infinity, alignment: .trailing)
 
-            // Bottom: author + view post
             VStack(spacing: 10) {
                 Spacer()
                 HStack(spacing: 10) {
-                    UserAvatar(name: reel.authorName, imageURL: nil, size: 40)
+                    UserAvatar(name: reel.authorName, imageURL: reel.authorAvatar, size: 40)
                     Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
-                    Text("Follow").font(LokipsFont.sans(13, .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .overlay(Capsule().stroke(.white, lineWidth: 1))
                     Spacer()
                 }
                 .padding(.horizontal, 16)
+                if reel.postId != nil {
+                    Button { openComments(reel) } label: {
+                        Text("View Post →").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .background(.white).clipShape(Capsule())
+                    }
+                    .padding(.horizontal, 16)
+                }
             }
             .padding(.bottom, 40)
         }
@@ -122,7 +138,49 @@ struct VideosView: View {
         }
     }
 
-    private func idx(_ reel: DemoReel) -> Int { reels.firstIndex(of: reel) ?? 0 }
+    private func idx(_ reel: VideoReel) -> Int { reels.firstIndex(where: { $0.id == reel.id }) ?? 0 }
+    private func shareText(_ reel: VideoReel) -> String { "Watch \(reel.authorName)'s video on Lokips" }
+
+    // MARK: - Interactions
+
+    private func toggleLike(_ reel: VideoReel) {
+        guard let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
+        reels[i].liked.toggle()
+        reels[i].likes += reels[i].liked ? 1 : -1
+        if let pid = reel.postId { Task { await feedStore.toggleLike(pid) } }
+    }
+
+    private func toggleRepost(_ reel: VideoReel) {
+        guard let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
+        reels[i].reposted.toggle()
+        reels[i].reposts += reels[i].reposted ? 1 : -1
+        if let pid = reel.postId { Task { await feedStore.toggleRepost(pid) } }
+    }
+
+    private func openComments(_ reel: VideoReel) {
+        guard let pid = reel.postId else { return }
+        path.append(FeedTabView.Route.post(pid))
+    }
+
+    // MARK: - Load
+
+    private func load() async {
+        var loaded: [VideoReel] = []
+        if let result = try? await postService.feed(.forYou, limit: 50) {
+            for p in result.posts where p.mediaType == .video {
+                guard let url = p.heroMediaURL?.absoluteString else { continue }
+                if feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
+                loaded.append(VideoReel(
+                    id: p.id, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
+                    video: url, likes: p.likes, reposts: p.reposts, comments: p.comments,
+                    liked: p.isLiked, reposted: p.isReposted, postId: p.id
+                ))
+            }
+        }
+        loaded.append(contentsOf: DemoReels.all)
+        reels = loaded
+        if currentId == nil { currentId = reels.first?.id }
+    }
 }
 
 /// AVPlayerLayer-backed video view (controls-free, looping) for reels.
