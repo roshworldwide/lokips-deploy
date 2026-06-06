@@ -48,6 +48,16 @@ struct PostService {
         return (env.posts, env.nextCursor)
     }
 
+    /// Posts the user has reposted (web Profile "Reposts" tab).
+    func repostsByUser(_ userId: String, limit: Int = 50) async throws -> [Post] {
+        let env = try await client.request(
+            Endpoint(path: "/posts/reposts-by-user/\(userId)", method: .GET,
+                     query: [.init(name: "limit", value: String(limit))], requiresAuth: false),
+            as: PostListEnvelope.self
+        )
+        return env.posts
+    }
+
     func postsByHashtag(_ tag: String, limit: Int = 20) async throws -> [Post] {
         let env = try await client.request(
             Endpoint(

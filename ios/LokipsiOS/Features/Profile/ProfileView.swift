@@ -25,6 +25,12 @@ struct ProfileView: View {
     @State private var projects: [Tool] = []
     @State private var isLoadingProjects = false
     @State private var loadedProjects = false
+    @State private var reposts: [Post] = []
+    @State private var isLoadingReposts = false
+    @State private var loadedReposts = false
+    @State private var clubs: [Club] = []
+    @State private var isLoadingClubs = false
+    @State private var loadedClubs = false
 
     @State private var isFollowing: Bool = false
     @State private var followersCount: Int = 0
@@ -41,6 +47,7 @@ struct ProfileView: View {
     private let postService = PostService()
     private let messageService = MessageService()
     private let toolService = ToolService()
+    private let clubService = ClubService()
 
     var body: some View {
         ScrollView {
@@ -54,6 +61,10 @@ struct ProfileView: View {
                         postsSection
                     } else if profileTab == "Projects" {
                         projectsSection(for: user)
+                    } else if profileTab == "Reposts" {
+                        repostsSection(for: user)
+                    } else if profileTab == "Clubs" {
+                        clubsSection(for: user)
                     } else {
                         EmptyStateView(
                             systemImage: "tray",
@@ -277,6 +288,86 @@ struct ProfileView: View {
         projects = (try? await toolService.list(ownerId: userId)) ?? []
     }
 
+    // MARK: - Reposts
+
+    @ViewBuilder
+    private func repostsSection(for user: User) -> some View {
+        if isLoadingReposts && reposts.isEmpty {
+            ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if reposts.isEmpty {
+            EmptyStateView(systemImage: "arrow.2.squarepath", title: "No reposts yet",
+                           message: "Posts they reposted will show up here.")
+                .padding(.top, 32)
+                .task { await loadReposts(for: user.id) }
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(reposts) { post in
+                    PostCardView(
+                        postId: post.id,
+                        onOpenDetail: { p in path.append(FeedTabView.Route.post(p.id)) },
+                        onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
+                        onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) }
+                    )
+                    Divider().overlay(Color.lokipsBorder)
+                }
+            }
+            .task { await loadReposts(for: user.id) }
+        }
+    }
+
+    private func loadReposts(for userId: String) async {
+        guard !loadedReposts else { return }
+        loadedReposts = true
+        isLoadingReposts = true
+        defer { isLoadingReposts = false }
+        let fetched = (try? await postService.repostsByUser(userId)) ?? []
+        for p in fetched where feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
+        reposts = fetched
+    }
+
+    // MARK: - Clubs
+
+    @ViewBuilder
+    private func clubsSection(for user: User) -> some View {
+        if isLoadingClubs && clubs.isEmpty {
+            ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if clubs.isEmpty {
+            EmptyStateView(systemImage: "person.3", title: "No clubs yet",
+                           message: "Clubs they've joined will show up here.")
+                .padding(.top, 32)
+                .task { await loadClubs(for: user.id) }
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(clubs) { club in
+                    Button { path.append(MoreRoute.club(club.id)) } label: {
+                        HStack(spacing: 12) {
+                            UserAvatar(name: club.name, imageURL: club.avatar, size: 40)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(club.name).font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                                Text("\(club.memberCount) member\(club.memberCount == 1 ? "" : "s")")
+                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+                        }
+                        .padding(16).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Color.lokipsBorder)
+                }
+            }
+            .task { await loadClubs(for: user.id) }
+        }
+    }
+
+    private func loadClubs(for userId: String) async {
+        guard !loadedClubs else { return }
+        loadedClubs = true
+        isLoadingClubs = true
+        defer { isLoadingClubs = false }
+        clubs = (try? await clubService.clubsByMember(userId)) ?? []
+    }
+
     // MARK: - Posts
 
     @ViewBuilder
@@ -312,6 +403,8 @@ struct ProfileView: View {
 
     private func loadAll() async {
         loadedProjects = false
+        loadedReposts = false
+        loadedClubs = false
         await loadProfile()
         if let user = profileUser {
             await loadInitialPosts(for: user.id)

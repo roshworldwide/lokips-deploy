@@ -283,6 +283,21 @@ const routes: FastifyPluginAsync = async (app) => {
     return { posts: decoratePosts(rows, tryCurrentUserId(req)), nextCursor: next };
   });
 
+  // Posts a user has reposted (web Profile "Reposts" tab). Ordered by repost time.
+  app.get('/posts/reposts-by-user/:userId', { preHandler: optionalUser }, async (req) => {
+    const { userId } = parseParams(req, ByUserParam);
+    const q = parseQuery(req, Cursor);
+    const rows = getDb()
+      .prepare(
+        `SELECT p.* FROM post_reposts r
+           JOIN posts p ON p.id = r.post_id
+          WHERE r.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+          ORDER BY r.created_at DESC LIMIT ?`,
+      )
+      .all(userId, q.limit) as PostRow[];
+    return { posts: decoratePosts(rows, tryCurrentUserId(req)), nextCursor: null };
+  });
+
   app.get('/posts/by-hashtag/:tag', { preHandler: optionalUser }, async (req) => {
     const { tag } = parseParams(req, HashtagParam);
     const q = parseQuery(req, Cursor);

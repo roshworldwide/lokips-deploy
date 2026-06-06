@@ -19,6 +19,15 @@ struct ClubService {
         return env.clubs
     }
 
+    /// Clubs a user belongs to (web Profile "Clubs" tab).
+    func clubsByMember(_ userId: String) async throws -> [Club] {
+        let env = try await client.request(
+            Endpoint(path: "/clubs/by-member/\(userId)", method: .GET, requiresAuth: false),
+            as: ClubListEnvelope.self
+        )
+        return env.clubs
+    }
+
     func create(_ payload: CreateClubPayload) async throws -> Club {
         let env = try await client.request(
             Endpoint(path: "/clubs", method: .POST, body: payload),

@@ -159,6 +159,20 @@ const routes: FastifyPluginAsync = async (app) => {
     return { clubs: rows.map((r) => decorateClub(r, tryCurrentUserId(req))) };
   });
 
+  // Clubs a user belongs to (web Profile "Clubs" tab).
+  app.get('/by-member/:userId', { preHandler: optionalUser }, async (req) => {
+    const { userId } = parseParams(req, z.object({ userId: z.string().min(1).max(128) }));
+    const rows = getDb()
+      .prepare(
+        `SELECT c.* FROM club_members m
+           JOIN clubs c ON c.id = m.club_id
+          WHERE m.user_id = ? AND m.status = 'active'
+          ORDER BY m.joined_at DESC`,
+      )
+      .all(userId) as ClubRow[];
+    return { clubs: rows.map((r) => decorateClub(r, tryCurrentUserId(req))) };
+  });
+
   app.get('/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const row = getDb().prepare('SELECT * FROM clubs WHERE id = ? OR slug = ?').get(id, id) as ClubRow | undefined;
