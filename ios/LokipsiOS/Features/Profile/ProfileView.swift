@@ -37,6 +37,7 @@ struct ProfileView: View {
     @State private var isFollowPending: Bool = false
 
     @State private var showEdit = false
+    @State private var isVerifying = false
     @State private var isOpeningConversation = false
     @State private var profileTab = "Posts"
 
@@ -120,6 +121,22 @@ struct ProfileView: View {
                     .foregroundStyle(.lokipsInk)
                 if user.isVerified {
                     VerifiedBadge(userType: user.type, size: 18)
+                } else if authStore.user?.id == user.id {
+                    // Own, unverified profile → "Verify" pill (web parity). Hits the
+                    // real /users/me/verify, which is a paid perk; free tier gets a
+                    // clear message (no purchase CTA on iOS per App Store 3.1.1).
+                    Button { Task { await verify() } } label: {
+                        HStack(spacing: 3) {
+                            if isVerifying { ProgressView().scaleEffect(0.6) }
+                            Text("Verify")
+                        }
+                        .font(LokipsFont.sans(12, .semibold))
+                        .foregroundStyle(.lokipsBlue)
+                        .padding(.horizontal, 10).padding(.vertical, 3)
+                        .overlay(Capsule().stroke(Color.lokipsBlue, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isVerifying)
                 }
             }
             Text("@\(user.username)")
@@ -400,6 +417,24 @@ struct ProfileView: View {
     }
 
     // MARK: - Loading
+
+    private func verify() async {
+        isVerifying = true
+        defer { isVerifying = false }
+        do {
+            let updated = try await userService.selfVerify()
+            profileUser = updated
+            await authStore.refreshMe(silently: true)
+            ToastCenter.shared.show("You're verified!", systemImage: "checkmark.seal.fill", tint: .lokipsBlue)
+        } catch let err as APIError {
+            // Free tier → server returns Forbidden with an explanatory message.
+            ToastCenter.shared.show(err.errorDescription ?? "The verified badge requires a paid plan.",
+                                    systemImage: "info.circle", tint: .orange)
+        } catch {
+            ToastCenter.shared.show("Couldn't verify right now. Try again.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
 
     private func loadAll() async {
         loadedProjects = false
