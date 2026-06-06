@@ -174,11 +174,11 @@ final class ScreenshotTests: XCTestCase {
         sleep(3); snap("40-profile")
 
         openDrawer()
-        if app.buttons["Notifications"].waitForExistence(timeout: 3) { app.buttons["Notifications"].tap() }
+        if app.buttons["Notifications"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Notifications"].firstMatch.tap() }
         sleep(2); snap("42-notifications")
 
         openDrawer()
-        if app.buttons["Messages"].waitForExistence(timeout: 3) { app.buttons["Messages"].tap() }
+        if app.buttons["Messages"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Messages"].firstMatch.tap() }
         sleep(2); snap("41-messages")
     }
 
@@ -198,8 +198,8 @@ final class ScreenshotTests: XCTestCase {
         sleep(5); dismissSystemDialogs()
 
         // Web Network — inline toggle (NO back button should appear).
-        if app.buttons["Web Network"].waitForExistence(timeout: 4) {
-            app.buttons["Web Network"].tap(); sleep(3); snap("50-webnetwork")
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(3); snap("50-webnetwork")
             app.buttons["Social"].tap(); sleep(1)   // back to feed inline
         }
 
@@ -220,6 +220,67 @@ final class ScreenshotTests: XCTestCase {
         openDrawer()
         if app.buttons["Settings & Privacy"].waitForExistence(timeout: 3) { app.buttons["Settings & Privacy"].tap() }
         sleep(2); snap("52-settings")
+    }
+
+    /// Captures the screens flagged in the bug report (spacing + nav issues).
+    func test_captureReportedIssues() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        // Tab bar is hidden in this app — wait for a feed element instead.
+        _ = app.buttons["Web Network"].waitForExistence(timeout: 25)
+        _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 5)
+        sleep(4); dismissSystemDialogs()
+        snap("59-feed-start")
+
+        func openDrawer() {
+            if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap() }
+            else {
+                let s = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+                let e = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+                s.press(forDuration: 0.05, thenDragTo: e)
+            }
+            sleep(1)
+        }
+
+        // Web Network (issue 1)
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(3); snap("60-webnetwork")
+            if app.buttons["Social"].exists { app.buttons["Social"].tap(); sleep(1) }
+        }
+
+        // Saved (issue 5)
+        openDrawer()
+        if app.buttons["Saved"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Saved"].firstMatch.tap() }
+        sleep(2); snap("61-saved")
+        // Back behaviour (issue 8): where does back land?
+        if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(2); snap("62-after-back-from-saved") }
+
+        // Finance Office (issue 7)
+        openDrawer()
+        if app.buttons["Finance Office"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Finance Office"].firstMatch.tap() }
+        sleep(2); snap("63-finance")
+
+        // Notifications (issue 6)
+        openDrawer()
+        if app.buttons["Notifications"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Notifications"].firstMatch.tap() }
+        sleep(2); snap("64-notifications")
+
+        // New Message (issue 3)
+        openDrawer()
+        if app.buttons["Messages"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Messages"].firstMatch.tap() }
+        sleep(2)
+        if app.buttons["square.and.pencil"].waitForExistence(timeout: 3) { app.buttons["square.and.pencil"].tap() }
+        else if app.navigationBars.buttons.element(boundBy: 1).exists { app.navigationBars.buttons.element(boundBy: 1).tap() }
+        sleep(2); snap("65-new-message")
     }
 
     private func attemptSignIn() {
