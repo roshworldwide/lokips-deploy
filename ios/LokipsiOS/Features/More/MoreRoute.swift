@@ -51,4 +51,7 @@ enum MoreRoute: Hashable {
 
     // Services (bookable consulting/dev services)
     case services
+
+    // Videos / Reels
+    case videos
 }

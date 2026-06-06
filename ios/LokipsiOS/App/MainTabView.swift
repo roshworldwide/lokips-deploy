@@ -213,6 +213,7 @@ struct MainTabView: View {
         case .myFundListings:      FinanceOfficeView(path: $profilePath, mineOnly: true)
 
         case .services:            ServicesView()
+        case .videos:              VideosView()
         }
     }
 
