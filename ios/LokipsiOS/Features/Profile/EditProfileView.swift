@@ -15,6 +15,12 @@ struct EditProfileView: View {
     @State private var bio = ""
     @State private var location = ""
     @State private var website = ""
+    @State private var tagline = ""
+    @State private var currentRole = ""
+    @State private var professionalCompany = ""
+    @State private var industry = ""
+    @State private var openToWork = false
+    @State private var isHiring = false
     @State private var avatarImage: UIImage?
     @State private var avatarURL: String?
     @State private var bannerImage: UIImage?
@@ -61,6 +67,15 @@ struct EditProfileView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+            }
+
+            Section("Professional") {
+                TextField("Tagline", text: $tagline)
+                TextField("Current role", text: $currentRole)
+                TextField("Company", text: $professionalCompany)
+                TextField("Industry", text: $industry)
+                Toggle("Open to work", isOn: $openToWork)
+                Toggle("Hiring", isOn: $isHiring)
             }
 
             if let errorMessage {
@@ -138,6 +153,12 @@ struct EditProfileView: View {
         bio = user.bio
         location = user.location ?? ""
         website = user.website ?? ""
+        tagline = user.tagline ?? ""
+        currentRole = user.currentRole ?? ""
+        professionalCompany = user.professionalCompany ?? ""
+        industry = user.industry ?? ""
+        openToWork = user.openToWork
+        isHiring = user.isHiring
         avatarURL = user.avatar
         bannerURL = user.banner
     }
@@ -170,8 +191,14 @@ struct EditProfileView: View {
             bio: bio.trimmingCharacters(in: .whitespaces),
             avatar: avatarURL,
             banner: bannerURL,
+            tagline: tagline.isEmpty ? nil : tagline,
+            industry: industry.isEmpty ? nil : industry,
+            currentRole: currentRole.isEmpty ? nil : currentRole,
+            professionalCompany: professionalCompany.isEmpty ? nil : professionalCompany,
             website: website.isEmpty ? nil : website,
-            location: location.isEmpty ? nil : location
+            location: location.isEmpty ? nil : location,
+            openToWork: openToWork,
+            isHiring: isHiring
         )
 
         await authStore.updateProfile(payload)
