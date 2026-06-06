@@ -40,23 +40,29 @@ struct JobCreditsView: View {
                 Text("Hot job credits promote a job posting to the top of /work for 7 days. Hot apply credits surface your application above other candidates.")
             }
 
-            Section {
-                Stepper("Quantity: \(quantity)", value: $quantity, in: 1...10)
+            if BuildConfig.purchasesEnabled {
+                Section {
+                    Stepper("Quantity: \(quantity)", value: $quantity, in: 1...10)
 
-                purchaseRow(
-                    title: "Hot job × \(quantity)",
-                    price: credits.prices.hotJob,
-                    kind: .hotJob
-                )
-                purchaseRow(
-                    title: "Hot apply × \(quantity)",
-                    price: credits.prices.hotApp,
-                    kind: .hotApp
-                )
-            } header: {
-                Text("Buy more")
-            } footer: {
-                Text("Payment is mocked in dev — the backend immediately increments your balance.")
+                    purchaseRow(
+                        title: "Hot job × \(quantity)",
+                        price: credits.prices.hotJob,
+                        kind: .hotJob
+                    )
+                    purchaseRow(
+                        title: "Hot apply × \(quantity)",
+                        price: credits.prices.hotApp,
+                        kind: .hotApp
+                    )
+                } header: {
+                    Text("Buy more")
+                }
+            } else {
+                // App Store 3.1.1 (Option B): credits are bought on the web.
+                Section {
+                    Text("Credits are purchased on the web. Your balance above stays available here.")
+                        .font(.footnote).foregroundStyle(.lokipsMuted)
+                }
             }
         }
     }

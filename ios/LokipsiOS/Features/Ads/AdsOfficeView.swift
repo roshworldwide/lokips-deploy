@@ -20,8 +20,10 @@ struct AdsOfficeView: View {
                 EmptyStateView(
                     systemImage: "megaphone",
                     title: "No campaigns yet",
-                    message: "Launch your first ad campaign in a few taps.",
-                    action: ("Create campaign", { showWizard = true })
+                    message: BuildConfig.purchasesEnabled
+                        ? "Launch your first ad campaign in a few taps."
+                        : "Campaigns are created on the web. Active campaigns appear here.",
+                    action: BuildConfig.purchasesEnabled ? ("Create campaign", { showWizard = true }) : nil
                 )
             } else {
                 List {
@@ -41,9 +43,11 @@ struct AdsOfficeView: View {
         .navigationTitle("Ads")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showWizard = true } label: {
-                    Image(systemName: "plus.app")
+            if BuildConfig.purchasesEnabled {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showWizard = true } label: {
+                        Image(systemName: "plus.app")
+                    }
                 }
             }
         }

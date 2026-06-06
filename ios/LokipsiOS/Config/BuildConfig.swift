@@ -35,6 +35,16 @@ enum BuildConfig {
         return "\(v) (\(b))"
     }()
 
+    /// App Store Guideline 3.1.1: selling digital goods (Premium subscription,
+    /// job credits, ad-campaign funding) through a non-StoreKit processor inside
+    /// the app is rejected. For v1 we DISABLE in-app purchasing of digital goods
+    /// (Option B): tiers/credits/campaigns are shown read-only; web-purchased
+    /// entitlements still work. StoreKit 2 IAP is the planned fast-follow.
+    /// NOTE: physical/in-person Services (consultations, dev work, etc.) are
+    /// real-world services (Guideline 3.1.5(a)) and keep their payment flow —
+    /// this flag does NOT gate those.
+    static let purchasesEnabled = false
+
     /// Whether this build was compiled in Debug. Use sparingly — feature
     /// flags are better than scattered #if DEBUG checks.
     static let isDebug: Bool = {

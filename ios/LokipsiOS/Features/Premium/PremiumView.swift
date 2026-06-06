@@ -19,9 +19,11 @@ struct PremiumView: View {
                 ForEach(tiers, id: \.tier) { card in
                     tierCard(card)
                 }
-                Text("Payment is mocked in dev. In production this routes through Apple's in-app purchase or a server-side checkout.")
-                    .font(.footnote).foregroundStyle(.lokipsMuted)
-                    .padding(.top, 8)
+                if !BuildConfig.purchasesEnabled {
+                    Text("Subscriptions are managed on the web. Plans you already have stay active here.")
+                        .font(.footnote).foregroundStyle(.lokipsMuted)
+                        .padding(.top, 8)
+                }
             }
             .padding(20)
         }
@@ -138,18 +140,27 @@ struct PremiumView: View {
                 .disabled(card.tier == .free || processingTier != nil)
                 .tint(card.tier == .free ? .secondary : .red)
             } else if card.tier != .free {
-                Button {
-                    Task { await subscribe(to: card.tier) }
-                } label: {
-                    HStack {
-                        if processingTier == card.tier { ProgressView().tint(.white) }
-                        Text("Upgrade").frame(maxWidth: .infinity)
+                if BuildConfig.purchasesEnabled {
+                    Button {
+                        Task { await subscribe(to: card.tier) }
+                    } label: {
+                        HStack {
+                            if processingTier == card.tier { ProgressView().tint(.white) }
+                            Text("Upgrade").frame(maxWidth: .infinity)
+                        }
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .tint(card.color)
+                    .disabled(processingTier != nil)
+                } else {
+                    // App Store 3.1.1 (Option B): no in-app purchase CTA for digital goods.
+                    Text("Not available in this version")
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                .tint(card.color)
-                .disabled(processingTier != nil)
             }
         }
         .padding(16)
