@@ -119,6 +119,30 @@ final class ScreenshotTests: XCTestCase {
         snap("22-compose")
     }
 
+    /// Captures the new shell: feed (web header, no tab bar) + the nav drawer.
+    func test_captureShell() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        sleep(5); dismissSystemDialogs()
+        snap("31-home-shell")
+
+        // Open the drawer via the hamburger (leading nav button).
+        let hamburger = app.buttons["line.3.horizontal"]
+        if hamburger.waitForExistence(timeout: 3) { hamburger.tap() }
+        else { app.navigationBars.buttons.firstMatch.tap() }
+        sleep(2)
+        snap("30-drawer")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

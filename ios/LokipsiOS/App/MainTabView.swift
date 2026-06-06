@@ -12,30 +12,75 @@ struct MainTabView: View {
 
     @State private var selection: Tab = .social
     @State private var profilePath = NavigationPath()
+    @State private var drawerOpen = false
+
+    /// Web mobile has NO bottom tab bar — navigation is the drawer + in-page.
+    /// Flip to `true` to restore the native bottom tab bar (one-line revert).
+    private let showBottomTabBar = false
+    private var tabBarVisibility: Visibility { showBottomTabBar ? .visible : .hidden }
 
     enum Tab: Hashable { case social, search, messages, activity, profile }
 
     var body: some View {
+        ZStack(alignment: .leading) {
+            tabShell
+                // Edge swipe-right opens the drawer (web behavior). Restricted to
+                // the left edge so it doesn't fight content scroll/taps.
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 25)
+                        .onEnded { v in
+                            if !drawerOpen, v.startLocation.x < 60,
+                               v.translation.width > 70, abs(v.translation.height) < 60 {
+                                withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
+                            }
+                        }
+                )
+
+            if drawerOpen {
+                Color.black.opacity(0.4).ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture { closeDrawer() }
+                NavDrawer(onNavigate: handleDrawer, onClose: closeDrawer)
+                    .frame(width: UIScreen.main.bounds.width * 0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .ignoresSafeArea(edges: .bottom)
+                    .transition(.move(edge: .leading))
+                    .zIndex(1)
+            }
+        }
+        .overlay(alignment: .top) { ToastHost() }
+    }
+
+    private var tabShell: some View {
         TabView(selection: $selection) {
-            FeedTabView()
-                .tabItem { Label("Social", systemImage: "house.fill") }
-                .tag(Tab.social)
+            FeedTabView(
+                openDrawer: { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } },
+                unreadNotifications: notificationStore.unreadCount,
+                openNotifications: { selection = .activity }
+            )
+            .toolbar(tabBarVisibility, for: .tabBar)
+            .tabItem { Label("Social", systemImage: "house.fill") }
+            .tag(Tab.social)
 
             SearchView()
+                .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(Tab.search)
 
             InboxView()
+                .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Messages", systemImage: "envelope.fill") }
                 .badge(inboxStore.totalUnread > 0 ? inboxStore.totalUnread : 0)
                 .tag(Tab.messages)
 
             NotificationsView()
+                .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Activity", systemImage: "bell.fill") }
                 .badge(notificationStore.unreadCount > 0 ? notificationStore.unreadCount : 0)
                 .tag(Tab.activity)
 
             profileTab
+                .toolbar(tabBarVisibility, for: .tabBar)
                 .tabItem { Label("Profile", systemImage: "person.fill") }
                 .tag(Tab.profile)
         }
@@ -49,7 +94,23 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
             selection = .search
         }
-        .overlay(alignment: .top) { ToastHost() }
+    }
+
+    private func closeDrawer() {
+        withAnimation(.snappy(duration: 0.2)) { drawerOpen = false }
+    }
+
+    private func handleDrawer(_ action: DrawerAction) {
+        closeDrawer()
+        switch action {
+        case .section(let tab):
+            selection = tab
+        case .more(let route):
+            selection = .profile
+            profilePath.append(route)
+        case .comingSoon(let name):
+            ToastCenter.shared.show("\(name) is coming soon", systemImage: "clock")
+        }
     }
 
     // MARK: - Profile tab

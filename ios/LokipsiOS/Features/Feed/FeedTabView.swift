@@ -8,6 +8,11 @@ struct FeedTabView: View {
     @Environment(\.feedStore) private var store
     @Environment(\.authStore) private var authStore
 
+    /// Web mobile header callbacks (provided by the shell).
+    var openDrawer: () -> Void = {}
+    var unreadNotifications: Int = 0
+    var openNotifications: () -> Void = {}
+
     /// The web home surfaces a single "Social" feed (no For-You/Following/
     /// Trending sub-tabs), so the home shows the main feed.
     private let feedKind: PostService.FeedKind = .forYou
@@ -31,9 +36,34 @@ struct FeedTabView: View {
             .overlay(alignment: .bottomTrailing) { composeFAB }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: openDrawer) {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.lokipsInk)
+                    }
+                }
                 ToolbarItem(placement: .principal) {
                     Image("LokipsLogo").resizable().scaledToFill()
                         .frame(width: 30, height: 30).clipShape(Circle())
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: openNotifications) {
+                        Image(systemName: "bell")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.lokipsInk)
+                            .overlay(alignment: .topTrailing) {
+                                if unreadNotifications > 0 {
+                                    Text(unreadNotifications > 9 ? "9+" : "\(unreadNotifications)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4).padding(.vertical, 1)
+                                        .background(Color.lokipsError)
+                                        .clipShape(Capsule())
+                                        .offset(x: 8, y: -6)
+                                }
+                            }
+                    }
                 }
             }
             .navigationDestination(for: Route.self) { route in
