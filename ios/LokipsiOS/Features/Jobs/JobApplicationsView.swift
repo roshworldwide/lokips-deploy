@@ -27,9 +27,14 @@ struct JobApplicationsView: View {
                 List {
                     Section("\(applications.count) application\(applications.count == 1 ? "" : "s")") {
                         ForEach(applications) { app in
-                            Button { path.append(FeedTabView.Route.profile(app.username)) } label: {
-                                row(for: app)
+                            VStack(alignment: .leading, spacing: 10) {
+                                Button { path.append(FeedTabView.Route.profile(app.username)) } label: {
+                                    row(for: app)
+                                }
+                                .buttonStyle(.plain)
+                                statusControls(for: app)
                             }
+                            .padding(.vertical, 4)
                         }
                     }
                 }
@@ -62,6 +67,49 @@ struct JobApplicationsView: View {
                     .padding(.top, 2)
             }
             Spacer()
+        }
+    }
+
+    @State private var updating: String?
+
+    @ViewBuilder
+    private func statusControls(for app: JobApplicationRow) -> some View {
+        HStack(spacing: 8) {
+            statusButton("Shortlist", .shortlisted, app, color: .orange)
+            statusButton("Accept", .accepted, app, color: .lokipsSuccess)
+            statusButton("Reject", .rejected, app, color: .lokipsError)
+            if updating == app.applicantId { ProgressView().scaleEffect(0.7) }
+        }
+    }
+
+    private func statusButton(_ label: String, _ status: JobApplicationStatus, _ app: JobApplicationRow, color: Color) -> some View {
+        let active = app.status == status
+        return Button {
+            Task { await setStatus(app, status) }
+        } label: {
+            HStack(spacing: 3) {
+                if active { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
+                Text(label).font(LokipsFont.sans(12, .semibold))
+            }
+            .foregroundStyle(active ? .white : color)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(active ? color : color.opacity(0.12))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(updating != nil)
+    }
+
+    private func setStatus(_ app: JobApplicationRow, _ status: JobApplicationStatus) async {
+        updating = app.applicantId
+        defer { updating = nil }
+        do {
+            try await service.updateApplicationStatus(jobId: jobId, applicantId: app.applicantId, status: status)
+            if let i = applications.firstIndex(where: { $0.applicantId == app.applicantId }) {
+                applications[i].status = status
+            }
+        } catch {
+            ToastCenter.shared.show("Couldn't update status. Try again.", systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 

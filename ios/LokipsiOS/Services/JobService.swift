@@ -53,6 +53,14 @@ struct JobService {
         return env.job
     }
 
+    /// Publisher changes an applicant's status (PATCH /jobs/:id/applications/:applicantId).
+    func updateApplicationStatus(jobId: String, applicantId: String, status: JobApplicationStatus) async throws {
+        struct Body: Encodable { let status: String }
+        try await client.request(
+            Endpoint(path: "/jobs/\(jobId)/applications/\(applicantId)", method: .PATCH, body: Body(status: status.rawValue))
+        )
+    }
+
     func delete(_ id: String) async throws {
         try await client.request(Endpoint(path: "/jobs/\(id)", method: .DELETE))
     }
