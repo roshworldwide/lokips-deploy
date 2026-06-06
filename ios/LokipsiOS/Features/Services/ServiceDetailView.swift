@@ -63,7 +63,9 @@ struct ServiceDetailView: View {
     }
 }
 
-/// Booking form (common fields). Physical service → booked here, paid on contact.
+/// Service-aware booking form (web has a bespoke form per service). One adaptive
+/// form keyed on the service's category collects the fields the web collects.
+/// Physical service → booked here, paid on contact.
 struct ServiceBookingView: View {
     let service: LokipsService
     var onBooked: () -> Void = {}
@@ -72,24 +74,62 @@ struct ServiceBookingView: View {
 
     @State private var name = ""
     @State private var phone = ""
+    @State private var legalName = ""
     @State private var city = ""
-    @State private var stateRegion = ""
+    @State private var stateRegion = ServiceForms.states[0]
+    @State private var pincode = ""
+    @State private var industry = ServiceForms.industries[0]
+    @State private var directors = ""
+    @State private var currentCompany = ""
+    @State private var appliedCompany = ""
+    @State private var jobType = ServiceForms.jobTypes[0]
     @State private var details = ""
     @State private var isSubmitting = false
 
     private let service_ = ServicesService()
+
+    private var cat: String { service.category }
 
     var body: some View {
         Form {
             Section("Your details") {
                 TextField("Full name", text: $name)
                 TextField("Phone", text: $phone).keyboardType(.phonePad)
-                TextField("City", text: $city)
-                TextField("State", text: $stateRegion)
             }
+
+            if cat == "Registration" {
+                Section("Company") {
+                    TextField("Company name", text: $legalName)
+                    TextField("Number of directors", text: $directors).keyboardType(.numberPad)
+                    statePicker
+                    TextField("City", text: $city)
+                    TextField("Pincode", text: $pincode).keyboardType(.numberPad)
+                }
+            } else if cat == "Consultation" || cat == "Courses" {
+                Section("About your venture") {
+                    TextField("Legal / business name", text: $legalName)
+                    industryPicker
+                    TextField("Number of directors / founders", text: $directors).keyboardType(.numberPad)
+                    statePicker
+                    TextField("City", text: $city)
+                }
+            } else if cat == "Interview" {
+                Section("Interview context") {
+                    TextField("Current company", text: $currentCompany)
+                    TextField("Company you're applying to", text: $appliedCompany)
+                    jobTypePicker
+                }
+            } else if cat == "Development" {
+                Section("Project") {
+                    industryPicker
+                    statePicker
+                }
+            }
+
             Section("Tell us more") {
-                TextField("What do you need help with?", text: $details, axis: .vertical).lineLimit(3...6)
+                TextField(detailsPrompt, text: $details, axis: .vertical).lineLimit(3...6)
             }
+
             Section {
                 Text(service.price <= 0
                      ? "Free — \(service.priceNote). \(service.responseTime)."
@@ -111,10 +151,41 @@ struct ServiceBookingView: View {
         .task { name = authStore.user?.name ?? "" }
     }
 
+    private var detailsPrompt: String {
+        switch cat {
+        case "Development": return "Describe your project + tech preferences"
+        case "Interview": return "Role, level, and what you want to focus on"
+        default: return "What do you need help with?"
+        }
+    }
+
+    private var statePicker: some View {
+        Picker("State", selection: $stateRegion) { ForEach(ServiceForms.states, id: \.self) { Text($0) } }
+    }
+    private var industryPicker: some View {
+        Picker("Industry", selection: $industry) { ForEach(ServiceForms.industries, id: \.self) { Text($0) } }
+    }
+    private var jobTypePicker: some View {
+        Picker("Job type", selection: $jobType) { ForEach(ServiceForms.jobTypes, id: \.self) { Text($0) } }
+    }
+
     private func submit() async {
         isSubmitting = true
         defer { isSubmitting = false }
-        let form = ["name": name, "phone": phone, "city": city, "state": stateRegion, "details": details]
+        var form = ["name": name, "phone": phone, "details": details]
+        switch cat {
+        case "Registration":
+            form["companyName"] = legalName; form["directors"] = directors
+            form["state"] = stateRegion; form["city"] = city; form["pincode"] = pincode
+        case "Consultation", "Courses":
+            form["legalName"] = legalName; form["industry"] = industry
+            form["directors"] = directors; form["state"] = stateRegion; form["city"] = city
+        case "Interview":
+            form["currentCompany"] = currentCompany; form["appliedCompany"] = appliedCompany; form["jobType"] = jobType
+        case "Development":
+            form["industry"] = industry; form["state"] = stateRegion
+        default: break
+        }
         do {
             try await service_.book(serviceId: service.id, form: form)
             ToastCenter.shared.show("Booking requested — we'll reach out.", systemImage: "checkmark.circle.fill", tint: .green)
@@ -124,4 +195,11 @@ struct ServiceBookingView: View {
             ToastCenter.shared.show("Couldn't submit. Try again.", systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }
+}
+
+/// Static option lists for service booking forms (mirror the web pickers).
+enum ServiceForms {
+    static let states = ["Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Delhi", "Jammu & Kashmir", "Ladakh", "Puducherry", "Chandigarh", "Andaman & Nicobar", "Dadra & Nagar Haveli", "Lakshadweep"]
+    static let industries = ["AgriTech", "AI / ML", "Automotive", "CleanTech", "E-commerce", "EdTech", "FinTech", "Gaming", "Hardware", "HealthTech", "Logistics", "Media", "Real Estate", "Retail", "SaaS", "Social", "Travel", "Web3", "Other"]
+    static let jobTypes = ["Full-Time (On-site)", "Full-Time (Hybrid)", "Full-Time (Remote)", "Part-Time", "Contract", "Freelance", "Internship", "Apprenticeship"]
 }
