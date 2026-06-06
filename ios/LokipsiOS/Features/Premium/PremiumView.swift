@@ -16,6 +16,11 @@ struct PremiumView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
+                Picker("Billing", selection: $yearly) {
+                    Text("Monthly").tag(false)
+                    Text("Yearly").tag(true)
+                }
+                .pickerStyle(.segmented)
                 ForEach(tiers, id: \.tier) { card in
                     tierCard(card)
                 }
@@ -54,12 +59,24 @@ struct PremiumView: View {
 
     // MARK: - Tier cards
 
+    @State private var yearly = false
+
     private struct TierCard {
         let tier: SubscriptionTier
         let title: String
-        let price: String
+        let monthlyINR: Int
+        let yearlySaveINR: Int
         let highlights: [String]
         let color: Color
+
+        func priceLabel(yearly: Bool) -> String {
+            guard monthlyINR > 0 else { return "Free" }
+            if yearly { return "₹\((monthlyINR * 12 - yearlySaveINR).formatted())/yr" }
+            return "₹\(monthlyINR.formatted())/mo"
+        }
+        func savingLabel() -> String? {
+            yearlySaveINR > 0 ? "Save ₹\(yearlySaveINR.formatted())/yr" : nil
+        }
     }
 
     private var tiers: [TierCard] {
@@ -67,7 +84,8 @@ struct PremiumView: View {
             TierCard(
                 tier: .free,
                 title: "Basic",
-                price: "Free",
+                monthlyINR: 0,
+                yearlySaveINR: 0,
                 highlights: [
                     "All core features",
                     "Up to 10M impressions/mo",
@@ -78,7 +96,8 @@ struct PremiumView: View {
             TierCard(
                 tier: .portfolio,
                 title: "Portfolio",
-                price: "₹499/mo",
+                monthlyINR: 499,
+                yearlySaveINR: 500,
                 highlights: [
                     "Everything in Basic",
                     "Verified badge",
@@ -90,7 +109,8 @@ struct PremiumView: View {
             TierCard(
                 tier: .bureaucrat,
                 title: "Bureaucrat",
-                price: "₹1,499/mo",
+                monthlyINR: 1499,
+                yearlySaveINR: 989,
                 highlights: [
                     "Everything in Portfolio",
                     "Bureaucrat badge",
@@ -111,9 +131,14 @@ struct PremiumView: View {
                 Text(card.title)
                     .font(LokipsFont.sans(18, .bold))
                 Spacer()
-                Text(card.price)
-                    .font(LokipsFont.sans(16, .semibold))
-                    .foregroundStyle(card.color)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(card.priceLabel(yearly: yearly))
+                        .font(LokipsFont.sans(16, .semibold))
+                        .foregroundStyle(card.color)
+                    if yearly, let saving = card.savingLabel() {
+                        Text(saving).font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsSuccess)
+                    }
+                }
             }
             ForEach(card.highlights, id: \.self) { highlight in
                 HStack(alignment: .top, spacing: 6) {
