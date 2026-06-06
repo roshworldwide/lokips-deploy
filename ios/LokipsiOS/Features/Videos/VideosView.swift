@@ -4,6 +4,7 @@ import AVKit
 /// A runtime reel — backed by a real Post (`postId` set) or a demo clip.
 struct VideoReel: Identifiable {
     let id: String
+    let authorId: String
     let authorName: String
     let authorHandle: String
     let authorAvatar: String?
@@ -20,28 +21,34 @@ struct VideoReel: Identifiable {
 /// there are no real video posts yet so the player is never empty.
 enum DemoReels {
     static let all: [VideoReel] = [
-        .init(id: "reel-1", authorName: "Sarah Chen", authorHandle: "sarahchen", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", likes: 456, reposts: 89, comments: 34, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-2", authorName: "Marcus Lee", authorHandle: "marcuslee", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", likes: 1203, reposts: 210, comments: 88, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-3", authorName: "Priya Nair", authorHandle: "priyanair", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", likes: 902, reposts: 142, comments: 61, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-4", authorName: "Diego Torres", authorHandle: "diegot", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", likes: 318, reposts: 44, comments: 19, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-5", authorName: "Aisha Khan", authorHandle: "aishak", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", likes: 2104, reposts: 388, comments: 175, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-6", authorName: "Tom Becker", authorHandle: "tombecker", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", likes: 76, reposts: 9, comments: 4, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-7", authorName: "Lina Park", authorHandle: "linapark", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", likes: 540, reposts: 70, comments: 28, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-1", authorId: "demo-sarahchen", authorName: "Sarah Chen", authorHandle: "sarahchen", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", likes: 456, reposts: 89, comments: 34, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-2", authorId: "demo-marcuslee", authorName: "Marcus Lee", authorHandle: "marcuslee", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", likes: 1203, reposts: 210, comments: 88, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-3", authorId: "demo-priyanair", authorName: "Priya Nair", authorHandle: "priyanair", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", likes: 902, reposts: 142, comments: 61, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-4", authorId: "demo-diegot", authorName: "Diego Torres", authorHandle: "diegot", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", likes: 318, reposts: 44, comments: 19, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-5", authorId: "demo-aishak", authorName: "Aisha Khan", authorHandle: "aishak", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", likes: 2104, reposts: 388, comments: 175, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-6", authorId: "demo-tombecker", authorName: "Tom Becker", authorHandle: "tombecker", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", likes: 76, reposts: 9, comments: 4, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-7", authorId: "demo-linapark", authorName: "Lina Park", authorHandle: "linapark", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", likes: 540, reposts: 70, comments: 28, liked: false, reposted: false, postId: nil),
     ]
 }
 
 /// Videos / Reels — vertical TikTok-style player (web `Videos.tsx`). Real video
-/// posts (with full like/repost/comment/share) appear first; demo clips fill in.
+/// posts (full like/repost/comment/share/follow) appear first; demo clips fill in.
+/// Tap to pause/play; loading spinner while buffering.
 struct VideosView: View {
     @Binding var path: NavigationPath
     @Environment(\.dismiss) private var dismiss
     @Environment(\.feedStore) private var feedStore
+    @Environment(\.authStore) private var authStore
 
     @State private var reels: [VideoReel] = []
     @State private var currentId: String?
     @State private var muted = true
+    @State private var paused = false
+    @State private var followed: Set<String> = []
+    @State private var loadingReels: Set<String> = []
 
     private let postService = PostService()
+    private let followService = FollowService()
 
     var body: some View {
         GeometryReader { geo in
@@ -62,16 +69,34 @@ struct VideosView: View {
         .background(.black)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
+        .onChange(of: currentId) { _, _ in paused = false }   // resume when swiping to a new reel
         .task { await load() }
     }
 
     private func reelPage(_ reel: VideoReel, size: CGSize) -> some View {
-        ZStack {
-            ReelPlayer(url: reel.video, isActive: currentId == reel.id, muted: muted)
+        let isCurrent = currentId == reel.id
+        return ZStack {
+            ReelPlayer(url: reel.video, isActive: isCurrent, paused: paused && isCurrent, muted: muted,
+                       onLoadingChange: { loading in
+                           if loading { loadingReels.insert(reel.id) } else { loadingReels.remove(reel.id) }
+                       })
                 .frame(width: size.width, height: size.height)
                 .clipped()
 
+            // Tap layer (below the controls) → pause/play.
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture { if isCurrent { paused.toggle() } }
+
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                .allowsHitTesting(false)
+
+            if isCurrent && loadingReels.contains(reel.id) {
+                ProgressView().tint(.white).scaleEffect(1.4).allowsHitTesting(false)
+            }
+            if isCurrent && paused {
+                Image(systemName: "play.fill").font(.system(size: 56)).foregroundStyle(.white.opacity(0.85))
+                    .allowsHitTesting(false)
+            }
 
             VStack {
                 HStack {
@@ -94,13 +119,12 @@ struct VideosView: View {
                 Spacer()
                 railButton(reel.liked ? "heart.fill" : "heart", count: reel.likes,
                            tint: reel.liked ? .lokipsLike : .white) { toggleLike(reel) }
-                railButton(reel.reposted ? "arrow.2.squarepath" : "arrow.2.squarepath", count: reel.reposts,
+                railButton("arrow.2.squarepath", count: reel.reposts,
                            tint: reel.reposted ? .lokipsSuccess : .white) { toggleRepost(reel) }
                 railButton("bubble.left", count: reel.comments, tint: .white) { openComments(reel) }
                 ShareLink(item: shareText(reel)) {
-                    VStack(spacing: 4) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 24)).foregroundStyle(.white)
-                    }.frame(width: 48)
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 24)).foregroundStyle(.white)
+                        .frame(width: 48)
                 }
                 railButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", count: nil, tint: .white) { muted.toggle() }
             }
@@ -112,6 +136,18 @@ struct VideosView: View {
                 HStack(spacing: 10) {
                     UserAvatar(name: reel.authorName, imageURL: reel.authorAvatar, size: 40)
                     Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
+                    if reel.authorId != authStore.user?.id {
+                        Button { toggleFollow(reel) } label: {
+                            Text(followed.contains(reel.authorId) ? "Following" : "Follow")
+                                .font(LokipsFont.sans(13, .bold))
+                                .foregroundStyle(followed.contains(reel.authorId) ? .white : .black)
+                                .padding(.horizontal, 14).padding(.vertical, 6)
+                                .background(followed.contains(reel.authorId) ? Color.clear : .white)
+                                .overlay(Capsule().stroke(.white.opacity(followed.contains(reel.authorId) ? 0.6 : 0), lineWidth: 1))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Spacer()
                 }
                 .padding(.horizontal, 16)
@@ -157,6 +193,15 @@ struct VideosView: View {
         if let pid = reel.postId { Task { await feedStore.toggleRepost(pid) } }
     }
 
+    private func toggleFollow(_ reel: VideoReel) {
+        let wasFollowing = followed.contains(reel.authorId)
+        if wasFollowing { followed.remove(reel.authorId) } else { followed.insert(reel.authorId) }
+        // Real authors (from a post) hit the backend; demo authors stay local.
+        if reel.postId != nil, !reel.authorId.hasPrefix("demo-") {
+            Task { _ = wasFollowing ? try? await followService.unfollow(reel.authorId) : try? await followService.follow(reel.authorId) }
+        }
+    }
+
     private func openComments(_ reel: VideoReel) {
         guard let pid = reel.postId else { return }
         path.append(FeedTabView.Route.post(pid))
@@ -171,7 +216,7 @@ struct VideosView: View {
                 guard let url = p.heroMediaURL?.absoluteString else { continue }
                 if feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
                 loaded.append(VideoReel(
-                    id: p.id, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
+                    id: p.id, authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
                     video: url, likes: p.likes, reposts: p.reposts, comments: p.comments,
                     liked: p.isLiked, reposted: p.isReposted, postId: p.id
                 ))
@@ -180,40 +225,66 @@ struct VideosView: View {
         loaded.append(contentsOf: DemoReels.all)
         reels = loaded
         if currentId == nil { currentId = reels.first?.id }
+        // Pre-seed the viewer's follow state for real authors.
+        if let following = authStore.user?.followingList { followed.formUnion(following) }
     }
 }
 
-/// AVPlayerLayer-backed video view (controls-free, looping) for reels.
+/// AVPlayerLayer-backed video view (controls-free, looping) for reels. Reports
+/// buffering so the player can show a loading spinner.
 struct ReelPlayer: UIViewRepresentable {
     let url: String
     let isActive: Bool
+    let paused: Bool
     let muted: Bool
+    var onLoadingChange: (Bool) -> Void = { _ in }
 
-    func makeUIView(context: Context) -> PlayerUIView { PlayerUIView() }
+    func makeUIView(context: Context) -> PlayerUIView {
+        let v = PlayerUIView()
+        v.onLoadingChange = onLoadingChange
+        return v
+    }
 
     func updateUIView(_ view: PlayerUIView, context: Context) {
+        view.onLoadingChange = onLoadingChange
         view.configure(urlString: url)
         view.player?.isMuted = muted
-        if isActive { view.player?.play() } else { view.player?.pause() }
+        if isActive && !paused { view.player?.play() } else { view.player?.pause() }
     }
+
+    static func dismantleUIView(_ view: PlayerUIView, coordinator: ()) { view.teardown() }
 
     final class PlayerUIView: UIView {
         var player: AVPlayer?
+        var onLoadingChange: (Bool) -> Void = { _ in }
         private var current: String?
+        private var statusObs: NSKeyValueObservation?
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 
         func configure(urlString: String) {
             guard current != urlString, let url = URL(string: urlString) else { return }
             current = urlString
+            statusObs?.invalidate()
             let p = AVPlayer(url: url)
             p.actionAtItemEnd = .none
             player = p
             playerLayer.player = p
             playerLayer.videoGravity = .resizeAspectFill
+            onLoadingChange(true)
+            statusObs = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+                let loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                DispatchQueue.main.async { self?.onLoadingChange(loading) }
+            }
             NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main
             ) { [weak p] _ in p?.seek(to: .zero); p?.play() }
+        }
+
+        func teardown() {
+            statusObs?.invalidate()
+            player?.pause()
+            NotificationCenter.default.removeObserver(self)
         }
     }
 }
