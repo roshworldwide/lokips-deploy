@@ -87,6 +87,38 @@ final class ScreenshotTests: XCTestCase {
         snap("12-logged-in")
     }
 
+    /// Captures the restyled feed surfaces: feed → post detail → compose.
+    func test_captureFeedSurfaces() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        guard app.tabBars.firstMatch.waitForExistence(timeout: 25) else { return }
+        sleep(4)                       // let the feed load
+        dismissSystemDialogs()
+        snap("20-feed")
+
+        // Open a post's detail (tap the card body region, avoiding buttons).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.34)).tap()
+        sleep(3)
+        snap("21-detail")
+
+        // Back → compose.
+        if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(1) }
+        let compose = app.buttons["square.and.pencil"]
+        if compose.waitForExistence(timeout: 3) { compose.tap() }
+        else if app.navigationBars.buttons.count > 1 { app.navigationBars.buttons.element(boundBy: 1).tap() }
+        sleep(2)
+        snap("22-compose")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

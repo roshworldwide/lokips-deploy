@@ -10,8 +10,12 @@ struct HashtagText: View {
     let content: String
     var onHashtag: ((String) -> Void)?
     var onMention: ((String) -> Void)?
+    /// Body point size. `#hashtag`/`@mention` tokens stay blue at this size.
+    /// (The AttributedString font wins over `.font(...)`, so callers that want a
+    /// larger body — e.g. the post-detail header — must pass `fontSize` here.)
+    var fontSize: CGFloat = 15
 
-    private static let linkColor = Color(red: 0x1D/255, green: 0x9B/255, blue: 0xF0/255)
+    private static let linkColor = Color.lokipsBlue
 
     var body: some View {
         Text(attributed)
@@ -23,8 +27,8 @@ struct HashtagText: View {
 
     private var attributed: AttributedString {
         var attr = AttributedString(content)
-        attr.foregroundColor = Color(.label)
-        attr.font = .system(size: 15)
+        attr.foregroundColor = .lokipsInk
+        attr.font = LokipsFont.sans(fontSize)
 
         annotateHashtags(into: &attr)
         annotateMentions(into: &attr)
@@ -42,6 +46,7 @@ struct HashtagText: View {
                 let rangeInAttr = attr.range(of: String(raw[r]))
             else { continue }
             attr[rangeInAttr].foregroundColor = Self.linkColor
+            attr[rangeInAttr].font = LokipsFont.sans(fontSize, .medium)
             let tag = String(raw[r].dropFirst())
             attr[rangeInAttr].link = URL(string: "lokips://hashtag/\(tag)")
         }
@@ -58,6 +63,7 @@ struct HashtagText: View {
                 let rangeInAttr = attr.range(of: String(raw[r]))
             else { continue }
             attr[rangeInAttr].foregroundColor = Self.linkColor
+            attr[rangeInAttr].font = LokipsFont.sans(fontSize, .medium)
             let user = String(raw[r].dropFirst())
             attr[rangeInAttr].link = URL(string: "lokips://user/\(user)")
         }

@@ -59,6 +59,8 @@ extension Color {
     // Semantic
     static let lokipsError = Color(hex: 0xF4212E)
     static let lokipsSuccess = Color(hex: 0x00BA7C)
+    /// Liked-heart accent (Twitter-style pink, web #F91880).
+    static let lokipsLike = Color(hex: 0xF91880)
 }
 
 /// Lets the tokens be used with the `.foregroundStyle(.lokipsBlue)` shorthand
@@ -74,6 +76,7 @@ extension ShapeStyle where Self == Color {
     static var lokipsHover: Color { .lokipsHover }
     static var lokipsError: Color { .lokipsError }
     static var lokipsSuccess: Color { .lokipsSuccess }
+    static var lokipsLike: Color { .lokipsLike }
 }
 
 // MARK: - Typography

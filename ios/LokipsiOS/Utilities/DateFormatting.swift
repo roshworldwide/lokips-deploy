@@ -43,12 +43,12 @@ enum RelativeTime {
         return f.string(from: date)
     }
 
-    /// "May 14, 2026 · 3:49 PM" — used in post-detail header.
+    /// "3:49 PM · May 14, 2026" — time-then-date, matching the web post-detail header.
     static func fullDateTime(fromUnixMs ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
         let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "h:mm a '·' MMM d, yyyy"
         return f.string(from: date)
     }
 }

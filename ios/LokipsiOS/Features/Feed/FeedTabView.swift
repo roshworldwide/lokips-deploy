@@ -23,13 +23,17 @@ struct FeedTabView: View {
                 Divider()
                 feedList
             }
-            .navigationTitle("Lokips")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Image("LokipsLogo").resizable().scaledToFill()
+                        .frame(width: 30, height: 30).clipShape(Circle())
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showCompose = true } label: {
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.lokipsBlue)
                     }
                 }
             }
@@ -73,11 +77,11 @@ struct FeedTabView: View {
         } label: {
             VStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 14, weight: tab == kind ? .bold : .regular))
-                    .foregroundStyle(tab == kind ? Color(.label) : .secondary)
+                    .font(LokipsFont.sans(15, tab == kind ? .bold : .regular))
+                    .foregroundStyle(tab == kind ? Color.lokipsInk : Color.lokipsMuted)
                 Capsule()
-                    .fill(tab == kind ? Color(.label) : Color.clear)
-                    .frame(height: 3)
+                    .fill(tab == kind ? Color.lokipsBlue : Color.clear)
+                    .frame(width: 32, height: 3)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

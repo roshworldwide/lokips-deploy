@@ -16,6 +16,7 @@ struct PostCardView: View {
     @Environment(\.authStore) private var authStore
     @State private var didLogImpression: Bool = false
     @State private var showActionSheet: Bool = false
+    @State private var showFullText: Bool = false
 
     var body: some View {
         if let post = store.post(for: postId) {
@@ -76,6 +77,7 @@ struct PostCardView: View {
         HStack(alignment: .top, spacing: 10) {
             Button { onOpenProfile(post.authorHandle) } label: {
                 UserAvatar(name: post.authorName, imageURL: post.authorAvatar)
+                    .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 0.5))
             }
             .buttonStyle(.plain)
 
@@ -83,23 +85,23 @@ struct PostCardView: View {
                 HStack(spacing: 4) {
                     Button { onOpenProfile(post.authorHandle) } label: {
                         Text(post.authorName)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color(.label))
+                            .font(LokipsFont.sans(15, .bold))
+                            .foregroundStyle(.lokipsInk)
                             .lineLimit(1)
                     }
                     .buttonStyle(.plain)
 
                     Text("@\(post.authorHandle)")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
+                        .font(LokipsFont.sans(14))
+                        .foregroundStyle(.lokipsMuted)
                         .lineLimit(1)
 
                     Text("·")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.lokipsMuted.opacity(0.5))
 
                     Text(RelativeTime.short(fromUnixMs: post.createdAt))
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
                 }
             }
 
@@ -110,7 +112,7 @@ struct PostCardView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
@@ -118,14 +120,29 @@ struct PostCardView: View {
     }
 
     private func bodyText(_ post: Post) -> some View {
-        HashtagText(
-            content: post.content,
-            onHashtag: onOpenHashtag,
-            onMention: onOpenProfile
-        )
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
+        // Web truncates the feed-card body at 140 chars with a blue "Show more".
+        let isLong = post.content.count > 140
+        let shown = (isLong && !showFullText) ? String(post.content.prefix(140)) + "…" : post.content
+        return VStack(alignment: .leading, spacing: 2) {
+            HashtagText(
+                content: shown,
+                onHashtag: onOpenHashtag,
+                onMention: onOpenProfile
+            )
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .lineSpacing(3)
+
+            if isLong && !showFullText {
+                Button { showFullText = true } label: {
+                    Text("Show more")
+                        .font(LokipsFont.sans(15, .medium))
+                        .foregroundStyle(.lokipsBlue)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     @ViewBuilder
@@ -146,18 +163,19 @@ struct PostCardView: View {
             AsyncImage(url: url) { phase in
                 switch phase {
                 case .empty:
-                    Color(.systemGray6)
+                    Color.lokipsHover
                 case .success(let img):
                     img.resizable().scaledToFill()
                 case .failure:
-                    Color(.systemGray5)
+                    Color.lokipsHover
                 @unknown default:
-                    Color(.systemGray6)
+                    Color.lokipsHover
                 }
             }
             .aspectRatio(contentMode: .fit)
             .frame(maxWidth: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 0.5))
             .padding(.horizontal, 16)
         }
     }

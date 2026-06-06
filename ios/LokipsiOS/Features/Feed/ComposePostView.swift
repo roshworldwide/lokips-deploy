@@ -40,9 +40,18 @@ struct ComposePostView: View {
                         imageURL: authStore.user?.avatar
                     )
 
-                    TextField("What's happening?", text: $text, axis: .vertical)
-                        .font(.system(size: 17))
-                        .lineLimit(6, reservesSpace: true)
+                    ZStack(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text("What's happening?")
+                                .font(LokipsFont.sans(17))
+                                .foregroundStyle(.lokipsMuted)
+                                .allowsHitTesting(false)
+                        }
+                        TextField("", text: $text, axis: .vertical)
+                            .font(LokipsFont.sans(17))
+                            .foregroundStyle(.lokipsInk)
+                            .lineLimit(6, reservesSpace: true)
+                    }
                 }
 
                 if let image = attachedImage {
@@ -78,16 +87,17 @@ struct ComposePostView: View {
 
                 if let error {
                     Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsError)
                 }
 
-                Divider().padding(.vertical, 4)
+                Divider().overlay(Color.lokipsBorder).padding(.vertical, 4)
 
                 HStack(spacing: 18) {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
                         Image(systemName: "photo")
-                            .foregroundStyle(.blue)
+                            .font(.system(size: 18))
+                            .foregroundStyle(.lokipsBlue)
                     }
 
                     Menu {
@@ -101,40 +111,49 @@ struct ComposePostView: View {
                         HStack(spacing: 4) {
                             Image(systemName: replyPermissionIcon)
                             Text(replyPermissionLabel)
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(LokipsFont.sans(13, .semibold))
                         }
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(.lokipsBlue)
                     }
 
                     Spacer()
 
                     Text("\(text.count)/\(charLimit)")
-                        .font(.footnote)
-                        .foregroundStyle(text.count > charLimit ? .red : .secondary)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(text.count > charLimit ? .lokipsError : .lokipsMuted)
                 }
-                .font(.system(size: 18))
             }
             .padding(16)
         }
+        .background(Color.lokipsBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").foregroundStyle(.lokipsInk)
+                }
+            }
+            ToolbarItem(placement: .principal) {
+                Image("LokipsLogo").resizable().scaledToFill()
+                    .frame(width: 30, height: 30).clipShape(Circle())
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await submit() }
                 } label: {
-                    if isSubmitting {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text("Post")
-                            .font(.system(size: 15, weight: .bold))
+                    Group {
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Post").font(LokipsFont.sans(15, .bold)).foregroundStyle(.white)
+                        }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 7)
+                    .background(canSubmit ? Color.lokipsBlue : Color.lokipsBlueDisabled)
+                    .clipShape(Capsule())
                 }
                 .disabled(!canSubmit || isSubmitting)
-                .buttonStyle(.borderedProminent)
-                .clipShape(Capsule())
             }
         }
         .onChange(of: pickerItem) { _, newValue in
