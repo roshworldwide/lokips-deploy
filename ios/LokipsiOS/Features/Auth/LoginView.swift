@@ -46,6 +46,7 @@ struct LoginView: View {
                             Image(systemName: showPassword ? "eye.slash" : "eye")
                                 .foregroundStyle(.lokipsMuted)
                         }
+                        .accessibilityIdentifier("revealPassword")
                     )
                 )
 

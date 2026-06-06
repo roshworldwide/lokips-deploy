@@ -223,6 +223,7 @@ struct LokipsFloatingField: View {
                     .keyboardType(keyboard)
                     .textInputAutocapitalization(autocapitalization)
                     .autocorrectionDisabled()
+                    .accessibilityLabel(label)   // the visible label is a decorative Text
                     .offset(y: active ? 8 : 0)
 
                     if let trailing { trailing }

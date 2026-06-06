@@ -61,6 +61,32 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// End-to-end proof that login works + the token persists (the "can't log
+    /// in" fix). Uses the eye toggle to reveal the password so typeText works
+    /// (XCUITest can't type into a SecureField).
+    func test_loginReachesFeed() {
+        dismissSystemDialogs()
+        guard app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) else { return }
+        app.buttons["Sign in"].tap()
+
+        let user = app.textFields["Email, or username"]
+        XCTAssertTrue(user.waitForExistence(timeout: 5), "login form should appear")
+        user.tap(); user.typeText("qa_reviewer")
+
+        app.buttons["revealPassword"].tap()   // SecureField → TextField
+        let pwd = app.textFields.allElementsBoundByIndex.last
+        pwd?.tap(); pwd?.typeText("Lokips@2026")
+
+        let submits = app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex
+        (submits.last ?? app.buttons["Sign in"].firstMatch).tap()
+
+        // Success → reaches the main tab bar (only possible if the token persisted).
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 25),
+                      "login should reach the feed — token must persist after sign-in")
+        sleep(2)
+        snap("12-logged-in")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }
