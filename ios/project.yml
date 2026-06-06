@@ -63,11 +63,15 @@ targets:
       - path: LokipsiOS/Resources/Assets.xcassets
       - path: LokipsiOS/Resources/Localizable.strings
       - path: LokipsiOS/Resources/PrivacyInfo.xcprivacy
+      - path: LokipsiOS/Resources/Fonts
     info:
       path: LokipsiOS/Resources/Info.plist
       properties:
         CFBundleDisplayName: Lokips
         LokipsAPIBaseURL: $(API_BASE_URL)
+        UIAppFonts:
+          - Inter.ttf
+          - JetBrainsMono.ttf
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIBackgroundModes:
