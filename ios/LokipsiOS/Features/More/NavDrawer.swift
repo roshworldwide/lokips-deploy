@@ -33,7 +33,7 @@ struct NavDrawer: View {
             ("briefcase",                "Work",              .more(.jobs)),
             ("wallet.pass",              "Executive Room",    .more(.premium)),
             ("banknote",                 "Finance Office",    .more(.financeOffice)),
-            ("wrench.and.screwdriver",   "Services",          .comingSoon("Services")),
+            ("wrench.and.screwdriver",   "Services",          .more(.services)),
         ]
     }
 

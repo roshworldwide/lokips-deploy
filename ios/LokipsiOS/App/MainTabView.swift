@@ -211,6 +211,8 @@ struct MainTabView: View {
         case .fundListing(let id): FundListingDetailView(id: id, path: $profilePath)
         case .createFunding:       CreateFundingView()
         case .myFundListings:      FinanceOfficeView(path: $profilePath, mineOnly: true)
+
+        case .services:            ServicesView()
         }
     }
 
