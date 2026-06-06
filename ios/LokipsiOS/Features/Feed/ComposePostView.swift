@@ -23,6 +23,9 @@ struct ComposePostView: View {
     @State private var uploadingImage: Bool = false
     @State private var uploadedImageURL: String?
     @State private var pickerItem: PhotosPickerItem?
+    @State private var videoPickerItem: PhotosPickerItem?
+    @State private var uploadedVideoURL: String?
+    @State private var uploadingVideo: Bool = false
     @State private var error: String?
     @State private var replyPermission: ReplyPermission = .everyone
 
@@ -100,6 +103,16 @@ struct ComposePostView: View {
                             .foregroundStyle(.lokipsBlue)
                     }
 
+                    PhotosPicker(selection: $videoPickerItem, matching: .videos, photoLibrary: .shared()) {
+                        if uploadingVideo {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Image(systemName: uploadedVideoURL != nil ? "video.fill" : "video")
+                                .font(.system(size: 18))
+                                .foregroundStyle(.lokipsBlue)
+                        }
+                    }
+
                     Menu {
                         Picker("Who can reply?", selection: $replyPermission) {
                             Label("Everyone", systemImage: "globe").tag(ReplyPermission.everyone)
@@ -159,6 +172,9 @@ struct ComposePostView: View {
         .onChange(of: pickerItem) { _, newValue in
             Task { await loadPickedImage(newValue) }
         }
+        .onChange(of: videoPickerItem) { _, newValue in
+            Task { await loadPickedVideo(newValue) }
+        }
     }
 
     // MARK: - Computed
@@ -166,7 +182,7 @@ struct ComposePostView: View {
     private var canSubmit: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= charLimit else { return false }
-        return !trimmed.isEmpty || attachedImage != nil
+        return !trimmed.isEmpty || attachedImage != nil || uploadedVideoURL != nil
     }
 
     private var replyPermissionIcon: String {
@@ -198,6 +214,24 @@ struct ComposePostView: View {
         }
     }
 
+    private func loadPickedVideo(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        uploadingVideo = true
+        defer { uploadingVideo = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else { return }
+            let resp = try await uploadService.upload(data: data, filename: "clip.mp4", mime: "video/mp4")
+            uploadedVideoURL = resp.url
+            // A post carries one media kind; choosing a video clears any image.
+            attachedImage = nil
+            uploadedImageURL = nil
+        } catch let err as APIError {
+            error = err.errorDescription
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func uploadImage(_ image: UIImage) async {
         uploadingImage = true
         defer { uploadingImage = false }
@@ -219,10 +253,12 @@ struct ComposePostView: View {
         defer { isSubmitting = false }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let media: [String]? = uploadedVideoURL.map { [$0] } ?? uploadedImageURL.map { [$0] }
+        let mediaType: PostMediaType? = uploadedVideoURL != nil ? .video : (attachedImage != nil ? .image : nil)
         let payload = CreatePostPayload(
             content: trimmed,
-            media: uploadedImageURL.map { [$0] },
-            mediaType: attachedImage != nil ? .image : nil,
+            media: media,
+            mediaType: mediaType,
             clubId: clubId,
             replyPermission: replyPermission
         )
