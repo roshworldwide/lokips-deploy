@@ -28,8 +28,10 @@ struct RootView: View {
 
     @ViewBuilder
     private func signedInRoot(user: User) -> some View {
-        // Phase-4 parity: onboarding gate, then phone-verify gate, then app.
-        if !user.isOnboarded {
+        // Gates in web order: verify email (at signup) → onboarding → phone → app.
+        if !user.emailVerified {
+            EmailVerificationView()
+        } else if !user.isOnboarded {
             OnboardingView()
         } else if user.mustVerifyPhone {
             PhoneVerifyView()

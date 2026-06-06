@@ -70,12 +70,14 @@ struct AuthService {
         )
     }
 
-    func confirmPasswordReset(token: String, newPassword: String) async throws {
+    /// Confirm with the 6-digit CODE the server emails (matches the web flow;
+    /// the production reset email carries a code, not a token).
+    func confirmPasswordReset(identifier: String, code: String, newPassword: String) async throws {
         try await client.request(
             Endpoint(
-                path: "/auth/password-reset/confirm",
+                path: "/auth/password-reset/confirm-code",
                 method: .POST,
-                body: ["token": token, "password": newPassword],
+                body: ["identifier": identifier, "code": code, "password": newPassword],
                 requiresAuth: false
             )
         )

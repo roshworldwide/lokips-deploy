@@ -183,6 +183,19 @@ final class AuthStore {
         saveCachedUser(user)
     }
 
+    /// Email verification (post-signup gate). The confirm endpoint marks the
+    /// account verified by email; we then reload /auth/me so the gate clears.
+    func requestEmailOTP() async throws {
+        guard let email = user?.email else { return }
+        try await service.requestEmailVerification(email: email)
+    }
+
+    func confirmEmailOTP(code: String) async throws {
+        guard let email = user?.email else { return }
+        try await service.confirmEmailVerification(email: email, code: code)
+        await refreshMe(silently: true)
+    }
+
     /// Onboarding completion. Returns the refreshed user.
     func completeOnboarding(interests: [String], follow: [String]) async {
         do {

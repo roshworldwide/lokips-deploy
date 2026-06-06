@@ -9,7 +9,7 @@ struct ForgotPasswordView: View {
     private let service = AuthService()
 
     @State private var identifier: String = ""
-    @State private var token: String = ""
+    @State private var code: String = ""
     @State private var newPassword: String = ""
     @State private var step: Step = .request
     @State private var isLoading: Bool = false
@@ -26,7 +26,7 @@ struct ForgotPasswordView: View {
 
             switch step {
             case .request:
-                Text("Enter your email or username and we'll send a reset link.")
+                Text("Enter your email or username and we'll send a reset code.")
                     .foregroundStyle(.lokipsMuted)
 
                 TextField("Email or username", text: $identifier)
@@ -42,22 +42,26 @@ struct ForgotPasswordView: View {
 
                 Spacer()
 
-                primaryButton("Send reset link") {
+                primaryButton("Send reset code") {
                     Task { await requestReset() }
                 }
 
             case .confirm:
-                Text("Enter the token from your email and choose a new password.")
+                Text("Enter the code we emailed you and choose a new password.")
                     .foregroundStyle(.lokipsMuted)
 
-                TextField("Reset token", text: $token)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                TextField("6-digit code", text: $code)
+                    .keyboardType(.numberPad)
                     .textFieldStyle(LokipsTextFieldStyle())
+                    .onChange(of: code) { _, v in code = String(v.filter(\.isNumber).prefix(6)) }
 
                 SecureField("New password (min 8 chars)", text: $newPassword)
                     .textContentType(.newPassword)
                     .textFieldStyle(LokipsTextFieldStyle())
+
+                #if DEBUG
+                Text("Dev: the code is 000000.").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                #endif
 
                 if let error {
                     Text(error.errorDescription ?? "Failed")
@@ -141,7 +145,7 @@ struct ForgotPasswordView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            try await service.confirmPasswordReset(token: token, newPassword: newPassword)
+            try await service.confirmPasswordReset(identifier: identifier, code: code, newPassword: newPassword)
             successMessage = "You can now sign in with your new password."
             step = .done
         } catch let e as APIError {
