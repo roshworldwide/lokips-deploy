@@ -45,6 +45,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
 
     var openToWork: Bool
     var isHiring: Bool
+    var isPrivate: Bool?   // optional for backward-compatible decode of cached users
 
     var subscriptionTier: SubscriptionTier
     var subscriptionStartedAt: Int64?

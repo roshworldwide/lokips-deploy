@@ -13,6 +13,7 @@ import { m011ToolVersions } from './011_tool_versions.js';
 import { m012FundListings } from './012_fund_listings.js';
 import { m013ServiceBookings } from './013_service_bookings.js';
 import { m014AccountDeletion } from './014_account_deletion.js';
+import { m015FollowRequests } from './015_follow_requests.js';
 
 /**
  * Ordered migrations applied on top of the schema.sql baseline (version 1).
@@ -34,6 +35,7 @@ const ALL: Migration[] = [
   m012FundListings,
   m013ServiceBookings,
   m014AccountDeletion,
+  m015FollowRequests,
 ].sort((a, b) => a.version - b.version);
 
 export function runMigrations(db: DB): void {

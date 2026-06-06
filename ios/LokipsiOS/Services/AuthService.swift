@@ -208,6 +208,7 @@ struct UpdateProfilePayload: Encodable {
     var phoneVerified: Bool?
     var openToWork: Bool?
     var isHiring: Bool?
+    var isPrivate: Bool?
     var allowMessages: Bool?
     var interests: [String]?
 }

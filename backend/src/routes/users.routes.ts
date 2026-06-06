@@ -28,6 +28,7 @@ const UpdateMeBody = z
     phoneVerified: z.boolean().optional(),
     openToWork: z.boolean().optional(),
     isHiring: z.boolean().optional(),
+    isPrivate: z.boolean().optional(),
     allowMessages: z.boolean().optional(),
     interests: z.array(z.string().min(1).max(60)).max(50).optional(),
   })
@@ -59,6 +60,7 @@ const COL_MAP: Record<string, string> = {
   // field (older iOS builds) — it is accepted by the schema but ignored here.
   openToWork: 'open_to_work',
   isHiring: 'is_hiring',
+  isPrivate: 'is_private',
   allowMessages: 'allow_messages',
 };
 

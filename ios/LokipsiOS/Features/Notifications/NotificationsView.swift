@@ -14,6 +14,9 @@ struct NotificationsView: View {
     @State private var error: APIError?
     @State private var path = NavigationPath()
     @State private var showMarkAllConfirm = false
+    @State private var pendingRequests: [User] = []
+    @State private var pendingBusy: Set<String> = []
+    private let followService = FollowService()
 
     private let service = NotificationService()
 
@@ -89,11 +92,63 @@ struct NotificationsView: View {
 
     // MARK: - Content
 
+    private var showRequests: Bool {
+        (filter == .all || filter == .follows) && !pendingRequests.isEmpty
+    }
+
+    @ViewBuilder
+    private var pendingRequestsSection: some View {
+        if showRequests {
+            HStack {
+                Text("Follow requests").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
+                Text("\(pendingRequests.count)").font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsMuted)
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
+            ForEach(pendingRequests) { req in
+                HStack(spacing: 10) {
+                    Button { path.append(FeedTabView.Route.profile(req.username)) } label: {
+                        UserAvatar(name: req.name, imageURL: req.avatar, size: 40)
+                    }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(req.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                        Text("@\(req.username) · wants to follow you").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                    }
+                    Spacer()
+                    if pendingBusy.contains(req.id) {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        Button { Task { await respond(req, accept: true) } } label: {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 26)).foregroundStyle(.lokipsBlue)
+                        }
+                        Button { Task { await respond(req, accept: false) } } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 26)).foregroundStyle(.lokipsMuted)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            Divider().overlay(Color.lokipsBorder)
+        }
+    }
+
+    private func respond(_ req: User, accept: Bool) async {
+        pendingBusy.insert(req.id)
+        defer { pendingBusy.remove(req.id) }
+        do {
+            if accept { try await followService.acceptRequest(req.id) }
+            else { try await followService.declineRequest(req.id) }
+            pendingRequests.removeAll { $0.id == req.id }
+        } catch {
+            ToastCenter.shared.show("Couldn't update the request.", systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
-        if isLoading && items.isEmpty {
+        if isLoading && items.isEmpty && pendingRequests.isEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
-        } else if items.isEmpty {
+        } else if items.isEmpty && !showRequests {
             EmptyStateView(
                 systemImage: "bell.slash",
                 title: "No notifications yet",
@@ -102,6 +157,7 @@ struct NotificationsView: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    pendingRequestsSection
                     ForEach(items) { note in
                         notificationRow(note)
                             .onAppear {
@@ -207,6 +263,7 @@ struct NotificationsView: View {
         } catch {
             // best-effort
         }
+        pendingRequests = (try? await followService.pendingRequests()) ?? []
     }
 
     private func loadMore() async {

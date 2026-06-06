@@ -148,11 +148,13 @@ struct SettingsView: View {
                     Task { await authStore.updateProfile(UpdateProfilePayload(allowMessages: new)) }
                 }
             Toggle("Private account", isOn: $isPrivate)
-                .disabled(true)
+                .onChange(of: isPrivate) { _, new in
+                    Task { await authStore.updateProfile(UpdateProfilePayload(isPrivate: new)) }
+                }
         } header: {
             Text("Privacy")
         } footer: {
-            Text("Private account is a deferred backend item (Phase 4). The toggle is parked here until the API supports it.")
+            Text("When your account is private, new followers must be approved before they can see your posts.")
         }
     }
 
@@ -232,5 +234,6 @@ struct SettingsView: View {
     private func hydrate() {
         guard let user = authStore.user else { return }
         allowMessages = user.allowMessages
+        isPrivate = user.isPrivate ?? false
     }
 }

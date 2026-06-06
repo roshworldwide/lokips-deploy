@@ -76,6 +76,7 @@ export function publicUser(
     location: row.location,
     openToWork: !!row.open_to_work,
     isHiring: !!row.is_hiring,
+    isPrivate: !!(row as { is_private?: number }).is_private,
     subscriptionTier: row.subscription_tier,
     subscriptionStartedAt: row.subscription_started_at,
     followers: extra.followers ?? 0,

@@ -1,11 +1,8 @@
-import { apiDelete, apiPost } from '@/lib/apiClient';
+import { apiDelete, apiGet, apiPost } from '@/lib/apiClient';
 
 /**
- * Follow request flow placeholders.
- * The Fastify backend doesn't yet support pending follow requests (Phase 4
- * deferred item). These shapes are kept for compile-compat with the frontend
- * UI; the helpers throw if called. Re-implement the backend route handlers
- * to revive the feature.
+ * Follow request flow. Following a private account creates a pending request
+ * (held in the backend `follow_requests` table) until the owner approves it.
  */
 export interface FollowRequester {
   id: string;
@@ -18,24 +15,25 @@ export interface FollowRequester {
 }
 
 export async function followUserApi(userId: string): Promise<{ status: 'pending' | 'accepted' }> {
-  await apiPost<{ ok: true }>(`/follows/${encodeURIComponent(userId)}`);
-  return { status: 'accepted' };
+  const res = await apiPost<{ ok: true; isFollowing: boolean; pending: boolean }>(`/follows/${encodeURIComponent(userId)}`);
+  return { status: res.pending ? 'pending' : 'accepted' };
 }
 
 export async function unfollowUserApi(userId: string): Promise<void> {
   await apiDelete<{ ok: true }>(`/follows/${encodeURIComponent(userId)}`);
 }
 
-export async function acceptFollowRequest(_followerId: string): Promise<void> {
-  throw new Error('Follow requests are not yet supported by the local backend');
+export async function acceptFollowRequest(followerId: string): Promise<void> {
+  await apiPost<{ ok: true }>(`/follows/${encodeURIComponent(followerId)}/accept`);
 }
 
-export async function declineFollowRequest(_followerId: string): Promise<void> {
-  throw new Error('Follow requests are not yet supported by the local backend');
+export async function declineFollowRequest(followerId: string): Promise<void> {
+  await apiPost<{ ok: true }>(`/follows/${encodeURIComponent(followerId)}/decline`);
 }
 
 export async function fetchPendingFollowRequests(): Promise<FollowRequester[]> {
-  return [];
+  const res = await apiGet<{ requests: FollowRequester[] }>(`/follows/requests`);
+  return res.requests ?? [];
 }
 
 export async function isFollowerOf(_viewerId: string, _targetId: string): Promise<boolean> {
