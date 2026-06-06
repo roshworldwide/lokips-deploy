@@ -26,7 +26,7 @@ struct PhoneVerifyView: View {
                     .font(.title2.bold())
                 Text("Your 24-hour grace period has ended. Please verify your phone number to continue using Lokips.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             }
             .padding(.top, 24)
 
@@ -49,12 +49,12 @@ struct PhoneVerifyView: View {
                 HStack {
                     if isSubmitting { ProgressView().tint(Color(.systemBackground)) }
                     Text(step == .phone ? "Send verification code" : "Verify")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(LokipsFont.sans(16, .bold))
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
                 .background(canSubmit ? Color(.label) : Color(.secondaryLabel))
-                .foregroundStyle(Color(.systemBackground))
+                .foregroundStyle(.white)
                 .clipShape(Capsule())
             }
             .disabled(!canSubmit || isSubmitting)
@@ -69,7 +69,7 @@ struct PhoneVerifyView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Phone number")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.lokipsMuted)
 
             HStack(spacing: 8) {
                 CountryCodePickerButton(country: $country)
@@ -87,7 +87,7 @@ struct PhoneVerifyView: View {
             if !local.isEmpty {
                 Text("Format: \(country.dialCode) \(local)")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                     .padding(.top, 4)
             }
         }
@@ -99,7 +99,7 @@ struct PhoneVerifyView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Enter the 6-digit code sent to \(country.dialCode) \(local)")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.lokipsMuted)
 
             TextField("123456", text: $otp)
                 .keyboardType(.numberPad)
@@ -113,7 +113,7 @@ struct PhoneVerifyView: View {
             HStack(spacing: 4) {
                 Text("We sent a code to your phone.")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                 Spacer()
                 Button("Change number") { step = .phone; error = nil }
                     .font(.caption)

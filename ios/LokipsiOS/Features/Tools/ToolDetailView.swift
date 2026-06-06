@@ -68,7 +68,7 @@ struct ToolDetailView: View {
                     if case .success(let img) = phase {
                         img.resizable().scaledToFill()
                     } else {
-                        Color(.systemGray6)
+                        Color.lokipsHover
                     }
                 }
                 .aspectRatio(16/9, contentMode: .fill)
@@ -79,9 +79,9 @@ struct ToolDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(tool.name).font(.system(size: 24, weight: .bold))
+                Text(tool.name).font(LokipsFont.sans(24, .bold))
                 if !tool.tagline.isEmpty {
-                    Text(tool.tagline).font(.system(size: 16)).foregroundStyle(.secondary)
+                    Text(tool.tagline).font(.system(size: 16)).foregroundStyle(.lokipsMuted)
                 }
                 HStack(spacing: 8) {
                     if let category = tool.category, !category.isEmpty {
@@ -96,9 +96,9 @@ struct ToolDetailView: View {
 
             if !tool.description.isEmpty {
                 Divider()
-                Text("About").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+                Text("About").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
                     .padding(.horizontal, 16)
-                Text(tool.description).font(.system(size: 15)).padding(.horizontal, 16)
+                Text(tool.description).font(LokipsFont.sans(15)).padding(.horizontal, 16)
             }
 
             Divider()
@@ -151,11 +151,11 @@ struct ToolDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Comments")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(LokipsFont.sans(14, .semibold))
+                    .foregroundStyle(.lokipsMuted)
                 Text("\(comments.count)")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -163,9 +163,9 @@ struct ToolDetailView: View {
             HStack(spacing: 8) {
                 TextField("Add a comment…", text: $newComment, axis: .vertical)
                     .lineLimit(1...3)
-                    .font(.system(size: 14))
+                    .font(LokipsFont.sans(14))
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color(.systemGray6))
+                    .background(Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 Button {
                     Task { await postComment(toolId: toolId) }
@@ -188,13 +188,13 @@ struct ToolDetailView: View {
                     UserAvatar(name: comment.author.name, imageURL: comment.author.avatar, size: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
-                            Text(comment.author.name).font(.system(size: 13, weight: .semibold))
-                            Text("@\(comment.author.username)").font(.system(size: 12)).foregroundStyle(.secondary)
-                            Text("·").foregroundStyle(.secondary)
+                            Text(comment.author.name).font(LokipsFont.sans(13, .semibold))
+                            Text("@\(comment.author.username)").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                            Text("·").foregroundStyle(.lokipsMuted)
                             Text(RelativeTime.short(fromUnixMs: comment.createdAt))
-                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                                .font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                         }
-                        Text(comment.content).font(.system(size: 14))
+                        Text(comment.content).font(LokipsFont.sans(14))
                     }
                     Spacer()
                 }
@@ -231,7 +231,7 @@ struct ToolDetailView: View {
 
     private func pill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(LokipsFont.sans(12, .semibold))
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(color.opacity(0.12))
             .foregroundStyle(color)

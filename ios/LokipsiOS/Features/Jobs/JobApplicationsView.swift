@@ -48,17 +48,17 @@ struct JobApplicationsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     if app.isHot {
-                        Image(systemName: "flame.fill").foregroundStyle(.orange).font(.system(size: 12))
+                        Image(systemName: "flame.fill").foregroundStyle(.orange).font(LokipsFont.sans(12))
                     }
-                    Text(app.name).font(.system(size: 15, weight: .semibold))
+                    Text(app.name).font(LokipsFont.sans(15, .semibold))
                 }
-                Text("@\(app.username)").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("@\(app.username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                 if let note = app.coverNote, !note.isEmpty {
-                    Text(note).font(.system(size: 13)).lineLimit(3).padding(.top, 4)
+                    Text(note).font(LokipsFont.sans(13)).lineLimit(3).padding(.top, 4)
                 }
                 Text(RelativeTime.short(fromUnixMs: app.appliedAt))
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                     .padding(.top, 2)
             }
             Spacer()

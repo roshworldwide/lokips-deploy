@@ -41,7 +41,7 @@ struct CreateClubView: View {
                     .autocorrectionDisabled()
                 Text("Up to 20 tags. Used for discovery.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             }
 
             if let error {

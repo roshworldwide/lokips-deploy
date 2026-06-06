@@ -67,8 +67,8 @@ struct ClubAdminView: View {
         HStack(spacing: 10) {
             UserAvatar(name: member.user.name, imageURL: member.user.avatar, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                Text(member.user.name).font(.system(size: 14, weight: .semibold))
-                Text("@\(member.user.username)").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(member.user.name).font(LokipsFont.sans(14, .semibold))
+                Text("@\(member.user.username)").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
             }
             Spacer()
             Button {
@@ -77,7 +77,7 @@ struct ClubAdminView: View {
                 if pendingActionFor == member.user.id {
                     ProgressView()
                 } else {
-                    Text("Approve").font(.system(size: 13, weight: .semibold))
+                    Text("Approve").font(LokipsFont.sans(13, .semibold))
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -91,8 +91,8 @@ struct ClubAdminView: View {
         HStack(spacing: 10) {
             UserAvatar(name: member.user.name, imageURL: member.user.avatar, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                Text(member.user.name).font(.system(size: 14, weight: .semibold))
-                Text("@\(member.user.username)").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(member.user.name).font(LokipsFont.sans(14, .semibold))
+                Text("@\(member.user.username)").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
             }
             Spacer()
             roleBadge(member.role)
@@ -103,7 +103,7 @@ struct ClubAdminView: View {
                     if pendingActionFor == member.user.id {
                         ProgressView()
                     } else {
-                        Text("Make admin").font(.system(size: 12, weight: .semibold))
+                        Text("Make admin").font(LokipsFont.sans(12, .semibold))
                     }
                 }
                 .buttonStyle(.bordered)
@@ -115,11 +115,11 @@ struct ClubAdminView: View {
 
     private func roleBadge(_ role: ClubRole) -> some View {
         Text(role.rawValue.capitalized)
-            .font(.system(size: 11, weight: .semibold))
+            .font(LokipsFont.sans(11, .semibold))
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(role == .owner ? Color.purple.opacity(0.15) :
-                        role == .admin ? Color.blue.opacity(0.15) :
-                        Color(.systemGray6))
+                        role == .admin ? Color.lokipsBlue.opacity(0.15) :
+                        Color.lokipsHover)
             .foregroundStyle(role == .owner ? Color.purple :
                              role == .admin ? Color.blue :
                              Color(.label))

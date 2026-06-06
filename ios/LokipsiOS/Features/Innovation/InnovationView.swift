@@ -44,18 +44,18 @@ struct InnovationView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
             TextField("Search ideas", text: $query)
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color(.systemGray6))
+        .background(Color.lokipsHover)
         .clipShape(Capsule())
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
@@ -76,7 +76,7 @@ struct InnovationView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(ideas) { idea in
                         row(for: idea)
-                        Divider().padding(.leading, 60)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 60)
                     }
                 }
             }
@@ -90,23 +90,23 @@ struct InnovationView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    Text(idea.authorName).font(.system(size: 13, weight: .semibold))
-                    Text("@\(idea.authorHandle)").font(.system(size: 12)).foregroundStyle(.secondary)
-                    Text("·").foregroundStyle(.secondary)
+                    Text(idea.authorName).font(LokipsFont.sans(13, .semibold))
+                    Text("@\(idea.authorHandle)").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                    Text("·").foregroundStyle(.lokipsMuted)
                     Text(RelativeTime.short(fromUnixMs: idea.createdAt))
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                 }
-                Text(idea.title).font(.system(size: 16, weight: .semibold))
+                Text(idea.title).font(LokipsFont.sans(16, .semibold))
                 if !idea.body.isEmpty {
-                    Text(idea.body).font(.system(size: 14)).lineLimit(4)
+                    Text(idea.body).font(LokipsFont.sans(14)).lineLimit(4)
                 }
                 if !idea.tags.isEmpty {
                     FlowLayout(spacing: 4) {
                         ForEach(idea.tags, id: \.self) { tag in
                             Text("#\(tag)")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(LokipsFont.sans(11, .medium))
                                 .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color(.systemGray6))
+                                .background(Color.lokipsHover)
                                 .clipShape(Capsule())
                         }
                     }

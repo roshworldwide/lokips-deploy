@@ -53,8 +53,8 @@ struct FollowersFollowingView: View {
                             HStack(spacing: 12) {
                                 UserAvatar(name: user.name, imageURL: user.avatar, size: 44)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(user.name).font(.system(size: 15, weight: .semibold))
-                                    Text("@\(user.username)").font(.system(size: 13)).foregroundStyle(.secondary)
+                                    Text(user.name).font(LokipsFont.sans(15, .semibold))
+                                    Text("@\(user.username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -62,7 +62,7 @@ struct FollowersFollowingView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 72)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 72)
                     }
                 }
             }

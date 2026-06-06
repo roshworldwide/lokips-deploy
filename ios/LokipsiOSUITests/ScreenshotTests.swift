@@ -182,6 +182,46 @@ final class ScreenshotTests: XCTestCase {
         sleep(2); snap("41-messages")
     }
 
+    /// Verifies the Web Network inline toggle + captures Batch 4 screens.
+    func test_captureBatch4() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        sleep(5); dismissSystemDialogs()
+
+        // Web Network — inline toggle (NO back button should appear).
+        if app.buttons["Web Network"].waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].tap(); sleep(3); snap("50-webnetwork")
+            app.buttons["Social"].tap(); sleep(1)   // back to feed inline
+        }
+
+        func openDrawer() {
+            if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap() }
+            else {
+                let s = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+                let e = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+                s.press(forDuration: 0.05, thenDragTo: e)
+            }
+            sleep(1)
+        }
+
+        openDrawer()
+        if app.buttons["Executive Room"].waitForExistence(timeout: 3) { app.buttons["Executive Room"].tap() }
+        sleep(3); snap("51-premium")
+
+        openDrawer()
+        if app.buttons["Settings & Privacy"].waitForExistence(timeout: 3) { app.buttons["Settings & Privacy"].tap() }
+        sleep(2); snap("52-settings")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

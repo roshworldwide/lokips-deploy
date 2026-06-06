@@ -117,7 +117,7 @@ struct NotificationsView: View {
                         .fill(tint(for: note.type).opacity(0.16))
                         .frame(width: 36, height: 36)
                     Image(systemName: note.iconName)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(LokipsFont.sans(14, .bold))
                         .foregroundStyle(tint(for: note.type))
                 }
 

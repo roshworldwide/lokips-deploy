@@ -57,19 +57,19 @@ struct ClubsListView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
             TextField("Search clubs", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color(.systemGray6))
+        .background(Color.lokipsHover)
         .clipShape(Capsule())
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
@@ -83,11 +83,11 @@ struct ClubsListView: View {
                         category = c == "All" ? "" : c.lowercased()
                     } label: {
                         Text(c)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(LokipsFont.sans(13, .semibold))
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(isSelected ? Color(.label) : Color(.systemGray6))
-                            .foregroundStyle(isSelected ? Color(.systemBackground) : Color(.label))
+                            .background(isSelected ? Color.lokipsBlue : Color.lokipsHover)
+                            .foregroundStyle(isSelected ? Color.white : Color.lokipsInk)
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -118,7 +118,7 @@ struct ClubsListView: View {
                             row(for: club)
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 70)
                     }
                 }
             }
@@ -130,24 +130,24 @@ struct ClubsListView: View {
             UserAvatar(name: club.name, imageURL: club.avatar, size: 48)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(club.name).font(.system(size: 15, weight: .semibold))
+                    Text(club.name).font(LokipsFont.sans(15, .semibold))
                     if club.isPrivate {
                         Image(systemName: "lock.fill")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(.lokipsMuted)
                     }
                 }
                 if !club.description.isEmpty {
-                    Text(club.description).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(club.description).font(.system(size: 13)).foregroundStyle(.lokipsMuted).lineLimit(2)
                 }
                 HStack(spacing: 8) {
                     Label("\(club.memberCount)", systemImage: "person.2.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.lokipsMuted)
                     if let category = club.category, !category.isEmpty {
                         Text(category.capitalized)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(LokipsFont.sans(11, .semibold))
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Color(.systemGray6))
+                            .background(Color.lokipsHover)
                             .clipShape(Capsule())
                     }
                 }

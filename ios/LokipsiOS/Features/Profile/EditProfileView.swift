@@ -104,7 +104,7 @@ struct EditProfileView: View {
                 } else {
                     UserAvatar(name: name, imageURL: authStore.user?.avatar)
                 }
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
+                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
             }
         }
     }
@@ -120,14 +120,14 @@ struct EditProfileView: View {
                 } else if let banner = authStore.user?.banner, let url = URL(string: banner) {
                     AsyncImage(url: url) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFill() }
-                        else { Color(.systemGray5) }
+                        else { Color.lokipsHover }
                     }
                     .frame(width: 48, height: 32).clipShape(RoundedRectangle(cornerRadius: 6))
                 } else {
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(.systemGray5)).frame(width: 48, height: 32)
+                        .fill(Color.lokipsHover).frame(width: 48, height: 32)
                 }
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
+                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
             }
         }
     }

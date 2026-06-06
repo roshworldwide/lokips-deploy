@@ -54,21 +54,21 @@ struct CompaniesListView: View {
         HStack(alignment: .top, spacing: 12) {
             UserAvatar(name: company.name, imageURL: company.avatar, size: 44)
             VStack(alignment: .leading, spacing: 3) {
-                Text(company.name).font(.system(size: 15, weight: .semibold))
+                Text(company.name).font(LokipsFont.sans(15, .semibold))
                 if let tagline = company.tagline, !tagline.isEmpty {
                     Text(tagline)
                         .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.lokipsMuted)
                         .lineLimit(2)
                 }
                 HStack(spacing: 10) {
                     if let industry = company.industry, !industry.isEmpty {
-                        Text(industry).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(industry).font(.system(size: 11)).foregroundStyle(.lokipsMuted)
                     }
                     if let city = company.city, !city.isEmpty {
                         Label(city, systemImage: "mappin")
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.lokipsMuted)
                     }
                 }
             }

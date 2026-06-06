@@ -43,9 +43,9 @@ struct PublishToolView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         } else {
                             RoundedRectangle(cornerRadius: 6)
-                                .fill(Color(.systemGray5))
+                                .fill(Color.lokipsHover)
                                 .frame(width: 64, height: 40)
-                                .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                                .overlay(Image(systemName: "photo").foregroundStyle(.lokipsMuted))
                         }
                         Text(heroImage == nil ? "Choose image" : "Change image")
                         Spacer()

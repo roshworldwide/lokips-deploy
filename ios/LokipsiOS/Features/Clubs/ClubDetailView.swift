@@ -74,7 +74,7 @@ struct ClubDetailView: View {
                 if let banner = club.banner, let url = URL(string: banner) {
                     AsyncImage(url: url) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFill() }
-                        else { Color(.systemGray5) }
+                        else { Color.lokipsHover }
                     }
                 } else {
                     LinearGradient(colors: [.indigo.opacity(0.25), .teal.opacity(0.25)],
@@ -93,28 +93,28 @@ struct ClubDetailView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(club.name).font(.system(size: 20, weight: .bold))
+                Text(club.name).font(LokipsFont.sans(20, .bold))
                 if club.isPrivate {
                     Image(systemName: "lock.fill")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                 }
             }
             if let category = club.category, !category.isEmpty {
                 Text(category.capitalized)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(LokipsFont.sans(12, .semibold))
+                    .foregroundStyle(.lokipsMuted)
             }
             if !club.description.isEmpty {
-                Text(club.description).font(.system(size: 14)).padding(.top, 4)
+                Text(club.description).font(LokipsFont.sans(14)).padding(.top, 4)
             }
             HStack(spacing: 12) {
                 Label("\(club.memberCount)", systemImage: "person.2.fill")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                 if let role = club.memberRole {
                     Text(role.rawValue.capitalized)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(LokipsFont.sans(11, .semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(role == .owner ? Color.purple.opacity(0.15) : Color(.systemGray6))
+                        .background(role == .owner ? Color.purple.opacity(0.15) : Color.lokipsHover)
                         .foregroundStyle(role == .owner ? Color.purple : Color(.label))
                         .clipShape(Capsule())
                 }
@@ -234,16 +234,16 @@ struct ClubDetailView: View {
                     HStack(spacing: 12) {
                         UserAvatar(name: member.user.name, imageURL: member.user.avatar, size: 40)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(member.user.name).font(.system(size: 15, weight: .semibold))
-                            Text("@\(member.user.username)").font(.system(size: 13)).foregroundStyle(.secondary)
+                            Text(member.user.name).font(LokipsFont.sans(15, .semibold))
+                            Text("@\(member.user.username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                         }
                         Spacer()
                         Text(member.role.rawValue.capitalized)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(LokipsFont.sans(11, .semibold))
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(member.role == .owner ? Color.purple.opacity(0.15) :
-                                        member.role == .admin ? Color.blue.opacity(0.15) :
-                                        Color(.systemGray6))
+                                        member.role == .admin ? Color.lokipsBlue.opacity(0.15) :
+                                        Color.lokipsHover)
                             .foregroundStyle(member.role == .owner ? Color.purple :
                                              member.role == .admin ? Color.blue :
                                              Color(.label))
@@ -253,7 +253,7 @@ struct ClubDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                Divider().padding(.leading, 68)
+                Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
             }
         }
     }
@@ -262,21 +262,21 @@ struct ClubDetailView: View {
         VStack(alignment: .leading, spacing: 16) {
             if !club.description.isEmpty {
                 section("Description") {
-                    Text(club.description).font(.system(size: 14))
+                    Text(club.description).font(LokipsFont.sans(14))
                 }
             }
             section("Privacy") {
                 Text(club.isPrivate ? "Private — admins approve new members" : "Public — anyone can join")
-                    .font(.system(size: 14))
+                    .font(LokipsFont.sans(14))
             }
             if !club.tags.isEmpty {
                 section("Tags") {
                     FlowLayout(spacing: 6) {
                         ForEach(club.tags, id: \.self) { tag in
                             Text("#\(tag)")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(LokipsFont.sans(12, .medium))
                                 .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(Color(.systemGray6))
+                                .background(Color.lokipsHover)
                                 .clipShape(Capsule())
                         }
                     }
@@ -285,7 +285,7 @@ struct ClubDetailView: View {
             section("Created") {
                 Text(RelativeTime.fullDateTime(fromUnixMs: club.createdAt))
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             }
         }
         .padding(16)
@@ -293,7 +293,7 @@ struct ClubDetailView: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            Text(title).font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsMuted)
             content()
         }
     }

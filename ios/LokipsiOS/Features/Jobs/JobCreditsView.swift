@@ -64,8 +64,8 @@ struct JobCreditsView: View {
     private func purchaseRow(title: String, price: Int, kind: JobCreditKind) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15))
-                Text("₹\(price * quantity)").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text(title).font(LokipsFont.sans(15))
+                Text("₹\(price * quantity)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
             Spacer()
             Button {
@@ -74,7 +74,7 @@ struct JobCreditsView: View {
                 if purchasingKind == kind {
                     ProgressView()
                 } else {
-                    Text("Buy").font(.system(size: 14, weight: .semibold))
+                    Text("Buy").font(LokipsFont.sans(14, .semibold))
                 }
             }
             .buttonStyle(.borderedProminent)

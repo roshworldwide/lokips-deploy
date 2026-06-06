@@ -27,7 +27,7 @@ struct ForgotPasswordView: View {
             switch step {
             case .request:
                 Text("Enter your email or username and we'll send a reset link.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
 
                 TextField("Email or username", text: $identifier)
                     .textInputAutocapitalization(.never)
@@ -48,7 +48,7 @@ struct ForgotPasswordView: View {
 
             case .confirm:
                 Text("Enter the token from your email and choose a new password.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
 
                 TextField("Reset token", text: $token)
                     .textInputAutocapitalization(.never)
@@ -74,7 +74,7 @@ struct ForgotPasswordView: View {
             case .done:
                 VStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 56))
+                        .font(LokipsFont.sans(56))
                         .foregroundStyle(.green)
                     Text(successMessage ?? "Password updated.")
                         .font(.headline)
@@ -110,12 +110,12 @@ struct ForgotPasswordView: View {
             HStack {
                 if isLoading { ProgressView().tint(Color(.systemBackground)) }
                 Text(label)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(LokipsFont.sans(16, .bold))
             }
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(Color(.label))
-            .foregroundStyle(Color(.systemBackground))
+            .background(Color.lokipsBlue)
+            .foregroundStyle(.white)
             .clipShape(Capsule())
         }
         .disabled(isLoading)

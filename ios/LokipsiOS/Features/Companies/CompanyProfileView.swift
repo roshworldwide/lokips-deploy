@@ -58,7 +58,7 @@ struct CompanyProfileView: View {
                 if let banner = company.banner, let url = URL(string: banner) {
                     AsyncImage(url: url) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFill() }
-                        else { Color(.systemGray5) }
+                        else { Color.lokipsHover }
                     }
                 } else {
                     LinearGradient(colors: [.purple.opacity(0.2), .blue.opacity(0.2)],
@@ -75,15 +75,15 @@ struct CompanyProfileView: View {
                 .padding(.bottom, -36)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(company.name).font(.system(size: 22, weight: .bold))
+                Text(company.name).font(LokipsFont.sans(22, .bold))
                 if let tagline = company.tagline, !tagline.isEmpty {
-                    Text(tagline).font(.system(size: 15)).foregroundStyle(.secondary)
+                    Text(tagline).font(.system(size: 15)).foregroundStyle(.lokipsMuted)
                 }
                 metadataRow(company)
                 if !company.description.isEmpty {
                     Divider().padding(.vertical, 8)
-                    Text("About").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-                    Text(company.description).font(.system(size: 15))
+                    Text("About").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
+                    Text(company.description).font(LokipsFont.sans(15))
                 }
                 detailsList(company)
             }
@@ -97,15 +97,15 @@ struct CompanyProfileView: View {
         HStack(spacing: 12) {
             if let industry = c.industry, !industry.isEmpty {
                 Label(industry, systemImage: "building.2.fill")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
             if let size = c.size, !size.isEmpty {
                 Label(size, systemImage: "person.3.fill")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
             if let city = c.city, !city.isEmpty {
                 Label(city, systemImage: "mappin.and.ellipse")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
         }
         .padding(.top, 4)
@@ -117,12 +117,12 @@ struct CompanyProfileView: View {
             if let website = c.website, !website.isEmpty {
                 Label(website, systemImage: "globe")
                     .font(.system(size: 14))
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(.lokipsBlue)
             }
             if let address = c.address, !address.isEmpty {
                 Label(address, systemImage: "mappin")
                     .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             }
         }
         .padding(.top, 12)

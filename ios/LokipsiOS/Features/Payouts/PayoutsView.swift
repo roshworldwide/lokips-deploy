@@ -57,14 +57,14 @@ struct PayoutsView: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(banking.bankName).font(.system(size: 14, weight: .semibold))
+                            Text(banking.bankName).font(LokipsFont.sans(14, .semibold))
                             Text("•••• \(banking.accountLast4 ?? "")")
                                 .font(.system(size: 13))
-                                .foregroundStyle(.secondary)
-                            Text(banking.holderName).font(.system(size: 12)).foregroundStyle(.secondary)
+                                .foregroundStyle(.lokipsMuted)
+                            Text(banking.holderName).font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
+                        Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
                     }
                 }
                 .buttonStyle(.plain)
@@ -85,7 +85,7 @@ struct PayoutsView: View {
             if payouts.isEmpty {
                 Text("No payouts yet.")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             } else {
                 ForEach(payouts) { payout in
                     row(for: payout)
@@ -97,13 +97,13 @@ struct PayoutsView: View {
     private func row(for payout: Payout) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("₹\(payout.amount)").font(.system(size: 16, weight: .bold))
+                Text("₹\(payout.amount)").font(LokipsFont.sans(16, .bold))
                 Text("Requested \(RelativeTime.short(fromUnixMs: payout.requestedAt))")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                 if let bank = payout.bankName, let last4 = payout.accountLast4 {
                     Text("\(bank) •••• \(last4)")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.lokipsMuted)
                 }
             }
             Spacer()
@@ -120,7 +120,7 @@ struct PayoutsView: View {
             }
         }()
         return Text(label)
-            .font(.system(size: 11, weight: .bold))
+            .font(LokipsFont.sans(11, .bold))
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(color.opacity(0.15))
             .foregroundStyle(color)

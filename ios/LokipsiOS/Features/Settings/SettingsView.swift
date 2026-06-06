@@ -67,9 +67,9 @@ struct SettingsView: View {
                     if user.emailVerified {
                         Label("Verified", systemImage: "checkmark.seal.fill")
                             .foregroundStyle(.green)
-                            .font(.system(size: 13))
+                            .font(LokipsFont.sans(13))
                     } else {
-                        Text("Unverified").foregroundStyle(.orange).font(.system(size: 13))
+                        Text("Unverified").foregroundStyle(.orange).font(LokipsFont.sans(13))
                     }
                 }
                 phoneRow(user: user)
@@ -82,11 +82,11 @@ struct SettingsView: View {
             Text("Phone")
             Spacer()
             if user.phoneVerified, let phone = user.phone {
-                Text(phone).foregroundStyle(.secondary)
+                Text(phone).foregroundStyle(.lokipsMuted)
                 Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
             } else {
                 Button("Verify") { showPhoneVerify = true }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(LokipsFont.sans(13, .semibold))
             }
         }
     }
@@ -119,7 +119,7 @@ struct SettingsView: View {
                             UIApplication.shared.open(url)
                         }
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(LokipsFont.sans(13, .semibold))
                 }
             }
             Toggle("Likes & reposts", isOn: $notifyPosts)
@@ -129,7 +129,7 @@ struct SettingsView: View {
             HStack {
                 Text("Unread")
                 Spacer()
-                Text("\(notificationStore.unreadCount)").foregroundStyle(.secondary)
+                Text("\(notificationStore.unreadCount)").foregroundStyle(.lokipsMuted)
             }
         } header: {
             Text("Notifications")
@@ -148,8 +148,8 @@ struct SettingsView: View {
     private var blockedSection: some View {
         Section("Blocked") {
             Text("No one is blocked.")
-                .foregroundStyle(.secondary)
-                .font(.system(size: 14))
+                .foregroundStyle(.lokipsMuted)
+                .font(LokipsFont.sans(14))
         }
     }
 

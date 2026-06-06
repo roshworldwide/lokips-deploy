@@ -70,35 +70,35 @@ struct AdsOfficeView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(prettyType(campaign.type))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(LokipsFont.sans(15, .semibold))
                 Spacer()
                 statusBadge(campaign.status)
             }
             HStack(spacing: 12) {
                 Label("₹\(campaign.amount)", systemImage: "indianrupeesign.circle")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                 Label("\(campaign.durationDays)d", systemImage: "calendar")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                 if let goal = campaign.goal {
                     Text(prettyGoal(goal))
-                        .font(.system(size: 11, weight: .medium))
+                        .font(LokipsFont.sans(11, .medium))
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Color.blue.opacity(0.12))
-                        .foregroundStyle(.blue)
+                        .background(Color.lokipsBlue.opacity(0.12))
+                        .foregroundStyle(.lokipsBlue)
                         .clipShape(Capsule())
                 }
             }
             Text("Created \(RelativeTime.short(fromUnixMs: campaign.createdAt))")
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.lokipsMuted)
         }
     }
 
     private func statusBadge(_ status: AdStatus) -> some View {
         Text(status.rawValue.capitalized)
-            .font(.system(size: 11, weight: .bold))
+            .font(LokipsFont.sans(11, .bold))
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(color(for: status).opacity(0.15))
             .foregroundStyle(color(for: status))

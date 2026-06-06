@@ -111,7 +111,7 @@ struct PostCardView: View {
                 showActionSheet = true
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(LokipsFont.sans(14, .bold))
                     .foregroundStyle(.lokipsMuted)
                     .frame(width: 28, height: 28)
             }
@@ -153,7 +153,7 @@ struct PostCardView: View {
             ZStack {
                 Color.black
                 Image(systemName: "play.circle.fill")
-                    .font(.system(size: 48))
+                    .font(LokipsFont.sans(48))
                     .foregroundStyle(.white)
             }
             .aspectRatio(16/9, contentMode: .fit)

@@ -20,7 +20,7 @@ struct PremiumView: View {
                     tierCard(card)
                 }
                 Text("Payment is mocked in dev. In production this routes through Apple's in-app purchase or a server-side checkout.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.lokipsMuted)
                     .padding(.top, 8)
             }
             .padding(20)
@@ -34,10 +34,10 @@ struct PremiumView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Lokips Premium")
-                .font(.system(size: 28, weight: .bold))
+                .font(LokipsFont.sans(28, .bold))
             Text(currentTierDescription)
                 .font(.system(size: 15))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.lokipsMuted)
         }
     }
 
@@ -107,19 +107,19 @@ struct PremiumView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(card.title)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(LokipsFont.sans(18, .bold))
                 Spacer()
                 Text(card.price)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(LokipsFont.sans(16, .semibold))
                     .foregroundStyle(card.color)
             }
             ForEach(card.highlights, id: \.self) { highlight in
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(LokipsFont.sans(11, .bold))
                         .foregroundStyle(card.color)
                         .frame(width: 14, height: 14)
-                    Text(highlight).font(.system(size: 14))
+                    Text(highlight).font(LokipsFont.sans(14))
                 }
             }
             if isCurrent {
@@ -153,7 +153,7 @@ struct PremiumView: View {
             }
         }
         .padding(16)
-        .background(isCurrent ? card.color.opacity(0.08) : Color(.systemGray6))
+        .background(isCurrent ? card.color.opacity(0.08) : Color.lokipsHover)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)

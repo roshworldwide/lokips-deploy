@@ -60,19 +60,19 @@ struct JobDetailView: View {
         VStack(alignment: .leading, spacing: 14) {
             if job.isHot {
                 Label("🔥 HOT JOB", systemImage: "flame.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(LokipsFont.sans(12, .bold))
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color.orange.opacity(0.15))
                     .foregroundStyle(.orange)
                     .clipShape(Capsule())
             }
 
-            Text(job.title).font(.system(size: 24, weight: .bold))
+            Text(job.title).font(LokipsFont.sans(24, .bold))
             if let company = job.company, !company.isEmpty {
-                Text(company).font(.system(size: 16))
+                Text(company).font(LokipsFont.sans(16))
             }
             if !job.locationLine.isEmpty {
-                Text(job.locationLine).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(job.locationLine).font(.system(size: 14)).foregroundStyle(.lokipsMuted)
             }
 
             HStack(spacing: 8) {
@@ -89,19 +89,19 @@ struct JobDetailView: View {
 
             if !job.description.isEmpty {
                 Divider().padding(.vertical, 4)
-                Text("About the role").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-                Text(job.description).font(.system(size: 15))
+                Text("About the role").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
+                Text(job.description).font(LokipsFont.sans(15))
             }
 
             if !job.skills.isEmpty {
                 Divider().padding(.vertical, 4)
-                Text("Skills").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+                Text("Skills").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
                 FlowLayout(spacing: 6) {
                     ForEach(job.skills, id: \.self) { skill in
                         Text(skill)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(LokipsFont.sans(12, .medium))
                             .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Color(.systemGray6))
+                            .background(Color.lokipsHover)
                             .clipShape(Capsule())
                     }
                 }
@@ -173,7 +173,7 @@ struct JobDetailView: View {
 
     private func pill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(LokipsFont.sans(12, .semibold))
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(color.opacity(0.12))
             .foregroundStyle(color)

@@ -56,18 +56,18 @@ struct JobsListView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
             TextField("Search jobs", text: $query)
                 .textInputAutocapitalization(.never)
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color(.systemGray6))
+        .background(Color.lokipsHover)
         .clipShape(Capsule())
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
@@ -97,9 +97,9 @@ struct JobsListView: View {
     private func chip(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(LokipsFont.sans(13, .semibold))
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(isOn ? Color(.label) : Color(.systemGray6))
+                .background(isOn ? Color(.label) : Color.lokipsHover)
                 .foregroundStyle(isOn ? Color(.systemBackground) : Color(.label))
                 .clipShape(Capsule())
         }
@@ -137,7 +137,7 @@ struct JobsListView: View {
                             row(for: job)
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 16)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 16)
                     }
                 }
             }
@@ -149,7 +149,7 @@ struct JobsListView: View {
             HStack(spacing: 6) {
                 if job.isHot {
                     Text("🔥 HOT JOB")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(LokipsFont.sans(10, .bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Color.orange.opacity(0.18))
                         .foregroundStyle(.orange)
@@ -157,14 +157,14 @@ struct JobsListView: View {
                 }
                 Spacer()
                 Text(RelativeTime.short(fromUnixMs: job.createdAt))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).foregroundStyle(.lokipsMuted)
             }
-            Text(job.title).font(.system(size: 16, weight: .semibold))
+            Text(job.title).font(LokipsFont.sans(16, .semibold))
             if let company = job.company, !company.isEmpty {
-                Text(company).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(company).font(.system(size: 14)).foregroundStyle(.lokipsMuted)
             }
             if !job.locationLine.isEmpty {
-                Text(job.locationLine).font(.system(size: 13)).foregroundStyle(.secondary)
+                Text(job.locationLine).font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
             HStack(spacing: 6) {
                 if let type = job.type {
@@ -181,7 +181,7 @@ struct JobsListView: View {
 
     private func pill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(LokipsFont.sans(11, .semibold))
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(color.opacity(0.12))
             .foregroundStyle(color)

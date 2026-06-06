@@ -37,11 +37,11 @@ struct ApplyJobView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Label("Hot Apply", systemImage: "flame.fill")
                             .foregroundStyle(.orange)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(LokipsFont.sans(15, .semibold))
                         if let credits {
                             Text("\(credits.hotApps) credits left")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.lokipsMuted)
                         }
                     }
                 }

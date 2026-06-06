@@ -19,6 +19,11 @@ struct FeedTabView: View {
 
     @State private var path = NavigationPath()
     @State private var showCompose: Bool = false
+    /// "Social | Web Network" toggles content INLINE (web SPA behavior — same
+    /// shell, no push/new page).
+    @State private var homeTab: HomeTab = .social
+
+    enum HomeTab { case social, webNetwork }
 
     enum Route: Hashable {
         case post(String)         // post id
@@ -31,7 +36,10 @@ struct FeedTabView: View {
             VStack(spacing: 0) {
                 homeTabBar
                 Divider().overlay(Color.lokipsBorder)
-                feedList
+                switch homeTab {
+                case .social:     feedList
+                case .webNetwork: ToolsListView(path: $path, embedded: true)
+                }
             }
             .overlay(alignment: .bottomTrailing) { composeFAB }
             .navigationBarTitleDisplayMode(.inline)
@@ -39,7 +47,7 @@ struct FeedTabView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: openDrawer) {
                         Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(LokipsFont.sans(18, .semibold))
                             .foregroundStyle(.lokipsInk)
                     }
                 }
@@ -55,7 +63,7 @@ struct FeedTabView: View {
                             .overlay(alignment: .topTrailing) {
                                 if unreadNotifications > 0 {
                                     Text(unreadNotifications > 9 ? "9+" : "\(unreadNotifications)")
-                                        .font(.system(size: 9, weight: .bold))
+                                        .font(LokipsFont.sans(9, .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 4).padding(.vertical, 1)
                                         .background(Color.lokipsError)
@@ -95,8 +103,8 @@ struct FeedTabView: View {
     private var homeTabBar: some View {
         ZStack {
             HStack(spacing: 8) {
-                pill("Social", active: true) {}   // already the active surface
-                pill("Web Network", active: false) { path.append(MoreRoute.tools) }
+                pill("Social", active: homeTab == .social) { homeTab = .social }
+                pill("Web Network", active: homeTab == .webNetwork) { homeTab = .webNetwork }
             }
             HStack {
                 Spacer()
@@ -130,9 +138,12 @@ struct FeedTabView: View {
     // MARK: - Compose FAB
 
     private var composeFAB: some View {
-        Button { showCompose = true } label: {
+        Button {
+            if homeTab == .webNetwork { path.append(MoreRoute.publishTool) }
+            else { showCompose = true }
+        } label: {
             Image(systemName: "plus")
-                .font(.system(size: 24, weight: .semibold))
+                .font(LokipsFont.sans(24, .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 56, height: 56)
                 .background(Color.lokipsBlue)

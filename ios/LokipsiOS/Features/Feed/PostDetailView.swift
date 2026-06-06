@@ -113,7 +113,7 @@ struct PostDetailView: View {
 
             // Reply-audience pill (web "Everyone can reply")
             HStack(spacing: 6) {
-                Image(systemName: "globe").font(.system(size: 13))
+                Image(systemName: "globe").font(LokipsFont.sans(13))
                 Text(replyAudienceLabel(p.replySettings.permission)).font(LokipsFont.sans(13, .medium))
             }
             .foregroundStyle(.lokipsSuccess)

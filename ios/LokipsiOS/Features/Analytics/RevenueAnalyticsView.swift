@@ -38,13 +38,13 @@ struct RevenueAnalyticsView: View {
 
     private var revenueHero: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Estimated revenue").font(.system(size: 13)).foregroundStyle(.secondary)
+            Text("Estimated revenue").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             Text("₹\(estimatedINRString)")
                 .font(.system(size: 36, weight: .heavy))
             if let r = revenue {
                 Text("\(r.posts.impressions) post · \(r.ads.impressions) ad impressions")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             } else if isLoading {
                 ProgressView().padding(.top, 2)
             }
@@ -69,7 +69,7 @@ struct RevenueAnalyticsView: View {
 
     private var overviewGrid: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Overview").font(.system(size: 16, weight: .bold))
+            Text("Overview").font(LokipsFont.sans(16, .bold))
             let o = dashboard?.overview
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                 statTile("Posts",        CompactNumber.format(o?.totalPosts ?? 0),       icon: "text.bubble", color: .blue)
@@ -85,12 +85,12 @@ struct RevenueAnalyticsView: View {
     private func statTile(_ label: String, _ value: String, icon: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: icon).foregroundStyle(color)
-            Text(value).font(.system(size: 22, weight: .bold))
-            Text(label).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(value).font(LokipsFont.sans(22, .bold))
+            Text(label).font(.system(size: 12)).foregroundStyle(.lokipsMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(.systemGray6))
+        .background(Color.lokipsHover)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
@@ -99,7 +99,7 @@ struct RevenueAnalyticsView: View {
     @ViewBuilder
     private var topPostsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Top posts").font(.system(size: 16, weight: .bold))
+            Text("Top posts").font(LokipsFont.sans(16, .bold))
             if let top = dashboard?.topPosts, !top.isEmpty {
                 ForEach(top) { post in
                     Button { path.append(FeedTabView.Route.post(post.id)) } label: {
@@ -109,7 +109,7 @@ struct RevenueAnalyticsView: View {
                 }
             } else if !isLoading {
                 Text("No posts yet — share something to see it here.")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
         }
     }
@@ -117,19 +117,19 @@ struct RevenueAnalyticsView: View {
     private func topPostRow(_ post: AnalyticsDashboard.TopPost) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(post.content)
-                .font(.system(size: 14))
+                .font(LokipsFont.sans(14))
                 .lineLimit(3)
-                .foregroundStyle(Color(.label))
+                .foregroundStyle(.lokipsInk)
             HStack(spacing: 14) {
                 Label("\(CompactNumber.format(post.likes))", systemImage: "heart.fill")
-                    .font(.system(size: 12)).foregroundStyle(.pink)
+                    .font(LokipsFont.sans(12)).foregroundStyle(.pink)
                 Label("\(CompactNumber.format(post.impressions))", systemImage: "eye.fill")
-                    .font(.system(size: 12)).foregroundStyle(.purple)
+                    .font(LokipsFont.sans(12)).foregroundStyle(.purple)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(.systemGray6))
+        .background(Color.lokipsHover)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 

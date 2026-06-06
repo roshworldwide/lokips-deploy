@@ -17,9 +17,9 @@ struct CollaborationRequestView: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tool.name).font(.system(size: 17, weight: .semibold))
+                    Text(tool.name).font(LokipsFont.sans(17, .semibold))
                     if !tool.tagline.isEmpty {
-                        Text(tool.tagline).font(.system(size: 14)).foregroundStyle(.secondary)
+                        Text(tool.tagline).font(.system(size: 14)).foregroundStyle(.lokipsMuted)
                     }
                 }
             }

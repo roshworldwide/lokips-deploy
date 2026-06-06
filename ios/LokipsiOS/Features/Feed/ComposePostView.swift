@@ -75,7 +75,7 @@ struct ComposePostView: View {
                             uploadedImageURL = nil
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(LokipsFont.sans(12, .bold))
                                 .foregroundStyle(.white)
                                 .padding(6)
                                 .background(.black.opacity(0.6))

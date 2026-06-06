@@ -59,25 +59,25 @@ struct SupportView: View {
                 ProgressView()
             } else if tickets.isEmpty {
                 Text("No tickets yet.")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 13))
+                    .foregroundStyle(.lokipsMuted)
+                    .font(LokipsFont.sans(13))
             } else {
                 ForEach(tickets) { ticket in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(ticket.subject)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(LokipsFont.sans(14, .semibold))
                                 .lineLimit(1)
                             Spacer()
                             statusBadge(ticket.status)
                         }
                         Text(ticket.message)
                             .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.lokipsMuted)
                             .lineLimit(2)
                         Text(RelativeTime.short(fromUnixMs: ticket.createdAt))
                             .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.lokipsMuted)
                     }
                 }
             }
@@ -96,7 +96,7 @@ struct SupportView: View {
             }
         }()
         return Text(status.capitalized)
-            .font(.system(size: 10, weight: .bold))
+            .font(LokipsFont.sans(10, .bold))
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(color.opacity(0.15))
             .foregroundStyle(color)

@@ -22,19 +22,19 @@ struct NewMessageView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
                 TextField("To: name or @handle", text: $query)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 if !query.isEmpty {
                     Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(Color(.systemGray6))
+            .background(Color.lokipsHover)
             .clipShape(Capsule())
             .padding(.horizontal, 16).padding(.vertical, 12)
             Divider()
@@ -77,19 +77,19 @@ struct NewMessageView: View {
                                 UserAvatar(name: user.name, imageURL: user.avatar, size: 44)
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 4) {
-                                        Text(user.name).font(.system(size: 15, weight: .semibold))
+                                        Text(user.name).font(LokipsFont.sans(15, .semibold))
                                         if user.isVerified { VerifiedBadge(userType: user.type, size: 13) }
                                     }
-                                    Text("@\(user.username)").font(.system(size: 13)).foregroundStyle(.secondary)
+                                    Text("@\(user.username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.footnote)
+                                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
                             }
                             .padding(.horizontal, 16).padding(.vertical, 10)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        Divider().padding(.leading, 70)
+                        Divider().overlay(Color.lokipsBorder).padding(.leading, 70)
                     }
                 }
             }

@@ -79,20 +79,20 @@ struct CampaignWizardView: View {
     private var typeStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Where should this ad run?")
-                .font(.system(size: 17, weight: .semibold))
+                .font(LokipsFont.sans(17, .semibold))
             ForEach(AdCampaignType.allCases, id: \.self) { t in
                 Button { type = t } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(prettyType(t)).font(.system(size: 15, weight: .semibold))
-                            Text(descriptionFor(t)).font(.system(size: 13)).foregroundStyle(.secondary)
+                            Text(prettyType(t)).font(LokipsFont.sans(15, .semibold))
+                            Text(descriptionFor(t)).font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                         }
                         Spacer()
                         Image(systemName: type == t ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(type == t ? .blue : .secondary)
                     }
                     .padding(14)
-                    .background(type == t ? Color.blue.opacity(0.08) : Color(.systemGray6))
+                    .background(type == t ? Color.lokipsBlue.opacity(0.08) : Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
@@ -104,7 +104,7 @@ struct CampaignWizardView: View {
     private var contentStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("What's the call to action?")
-                .font(.system(size: 17, weight: .semibold))
+                .font(LokipsFont.sans(17, .semibold))
             Picker("Goal", selection: $goal) {
                 ForEach(AdGoal.allCases, id: \.self) { g in
                     Text(prettyGoal(g)).tag(g)
@@ -118,7 +118,7 @@ struct CampaignWizardView: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .padding(12)
-                    .background(Color(.systemGray6))
+                    .background(Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             }
 
@@ -126,24 +126,24 @@ struct CampaignWizardView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .padding(12)
-                .background(Color(.systemGray6))
+                .background(Color.lokipsHover)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
             Text("Leave content ID blank to promote your profile in general.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(.lokipsMuted)
         }
     }
 
     @ViewBuilder
     private var budgetStep: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Budget").font(.system(size: 17, weight: .semibold))
+            Text("Budget").font(LokipsFont.sans(17, .semibold))
             VStack(alignment: .leading, spacing: 8) {
-                Text("Daily budget").font(.subheadline).foregroundStyle(.secondary)
+                Text("Daily budget").font(.subheadline).foregroundStyle(.lokipsMuted)
                 Stepper("₹\(amount)", value: $amount, in: 100...100_000, step: 100)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Duration").font(.subheadline).foregroundStyle(.secondary)
+                Text("Duration").font(.subheadline).foregroundStyle(.lokipsMuted)
                 Stepper("\(durationDays) day\(durationDays == 1 ? "" : "s")",
                        value: $durationDays, in: 1...90)
             }
@@ -152,9 +152,9 @@ struct CampaignWizardView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Estimated total")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.lokipsMuted)
                 Text("₹\(amount * durationDays)")
-                    .font(.system(size: 28, weight: .bold))
+                    .font(LokipsFont.sans(28, .bold))
             }
         }
     }
@@ -162,7 +162,7 @@ struct CampaignWizardView: View {
     @ViewBuilder
     private var reviewStep: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Review & pay").font(.system(size: 17, weight: .semibold))
+            Text("Review & pay").font(LokipsFont.sans(17, .semibold))
             reviewRow("Format", prettyType(type))
             reviewRow("Goal", prettyGoal(goal))
             if goal == .websiteVisit, !websiteUrl.isEmpty {
@@ -174,16 +174,16 @@ struct CampaignWizardView: View {
             Divider().padding(.vertical, 6)
             reviewRow("Total", "₹\(amount * durationDays)", emphasized: true)
 
-            Text("Billing (optional)").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+            Text("Billing (optional)").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
                 .padding(.top, 8)
             TextField("Name on invoice", text: $billingName)
-                .padding(10).background(Color(.systemGray6)).clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(10).background(Color.lokipsHover).clipShape(RoundedRectangle(cornerRadius: 10))
             TextField("Email", text: $billingEmail)
                 .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .padding(10).background(Color(.systemGray6)).clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(10).background(Color.lokipsHover).clipShape(RoundedRectangle(cornerRadius: 10))
             TextField("GST number", text: $billingGst)
                 .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                .padding(10).background(Color(.systemGray6)).clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(10).background(Color.lokipsHover).clipShape(RoundedRectangle(cornerRadius: 10))
 
             if let error {
                 Text(error).foregroundStyle(.red).font(.footnote)
@@ -191,14 +191,14 @@ struct CampaignWizardView: View {
 
             Text("Payment is mocked in dev — the campaign activates immediately.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.lokipsMuted)
                 .padding(.top, 6)
         }
     }
 
     private func reviewRow(_ label: String, _ value: String, emphasized: Bool = false) -> some View {
         HStack {
-            Text(label).font(.system(size: 14)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 14)).foregroundStyle(.lokipsMuted)
             Spacer()
             Text(value).font(.system(size: emphasized ? 17 : 14, weight: emphasized ? .bold : .regular))
         }

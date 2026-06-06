@@ -12,7 +12,7 @@ struct EmptyStateView: View {
         VStack(spacing: 12) {
             Image(systemName: systemImage)
                 .font(.system(size: 44))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.lokipsMuted)
                 .padding(.bottom, 4)
             Text(title)
                 .font(.headline)
@@ -20,7 +20,7 @@ struct EmptyStateView: View {
             if let message {
                 Text(message)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }

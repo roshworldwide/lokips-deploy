@@ -39,14 +39,14 @@ struct CampaignAnalyticsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(prettyType(campaign.type)).font(.system(size: 18, weight: .bold))
+            Text(prettyType(campaign.type)).font(LokipsFont.sans(18, .bold))
             Text("Daily ₹\(campaign.amount) · \(campaign.durationDays) days")
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.lokipsMuted)
             if let goal = campaign.goal {
                 Text("Goal: \(prettyGoal(goal))")
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.lokipsMuted)
             }
         }
     }
@@ -67,18 +67,18 @@ struct CampaignAnalyticsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: systemImage).foregroundStyle(tint)
             Text(isPercent ? "\(value)%" : CompactNumber.format(value))
-                .font(.system(size: 22, weight: .bold))
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(LokipsFont.sans(22, .bold))
+            Text(label).font(.system(size: 11)).foregroundStyle(.lokipsMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(.systemGray6))
+        .background(Color.lokipsHover)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     private var statusRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Status").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+            Text("Status").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
             Picker("Status", selection: $status) {
                 ForEach(AdStatus.allCases, id: \.self) { s in
                     Text(s.rawValue.capitalized).tag(s)
