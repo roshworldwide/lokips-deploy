@@ -1,84 +1,151 @@
 import SwiftUI
 
-/// Initial unauthenticated screen. Mirrors the web `/#/auth` "It Starts Here"
-/// landing — logo + tagline + Sign In / Create Account buttons.
+/// Unauthenticated welcome — a native rendering of the web `/#/auth` landing
+/// (`src/pages/Auth.tsx`): real circular logo, "It Starts Here / Join Now.",
+/// Google/Apple → or → Create account (blue) → Sign in (outline, blue text),
+/// terms, footer. Buttons open the Sign-in / Create-account sheets.
 struct AuthLandingView: View {
     @State private var showLogin = false
     @State private var showSignup = false
+    @State private var showSocialMessage = false
+    @State private var socialProvider = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
+        ScrollView {
+            VStack(spacing: 0) {
+                // Company Account — top-right outline pill (web mobile label: "Company")
+                HStack {
+                    Spacer()
+                    Button { showSignup = true } label: {
+                        Text("Company")
+                            .font(LokipsFont.sans(15, .medium))
+                            .foregroundStyle(.lokipsInk)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
 
-            // Logo + wordmark
-            VStack(spacing: 12) {
-                Image("Lokips-Logo")
+                Spacer(minLength: 24)
+
+                // Brand
+                Image("LokipsLogo")
                     .resizable()
-                    .scaledToFit()
-                    .frame(width: 80, height: 80)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .scaledToFill()
+                    .frame(width: 72, height: 72)
+                    .clipShape(Circle())
                 Text("Lokips")
-                    .font(.system(size: 22, weight: .semibold))
-            }
-            .padding(.bottom, 32)
-
-            // Tagline
-            VStack(spacing: 12) {
-                Text("It Starts Here")
-                    .font(.system(size: 40, weight: .heavy))
-                    .multilineTextAlignment(.center)
-                Text("Join Now.")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 48)
-
-            Spacer()
-
-            // CTA buttons
-            VStack(spacing: 12) {
-                Button {
-                    showSignup = true
-                } label: {
-                    Text("Create account")
-                        .font(.system(size: 16, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(Color(.label))
-                        .foregroundStyle(Color(.systemBackground))
-                        .clipShape(Capsule())
-                }
-
-                Button {
-                    showLogin = true
-                } label: {
-                    Text("Sign in")
-                        .font(.system(size: 16, weight: .bold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .overlay(
-                            Capsule().stroke(Color(.separator), lineWidth: 1)
-                        )
-                }
-                .foregroundStyle(Color(.label))
-
-                Text("By signing up, you agree to our Terms and Privacy Policy.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                    .font(LokipsFont.sans(20, .semibold))
+                    .foregroundStyle(.lokipsInk)
                     .padding(.top, 8)
+                    .padding(.bottom, 32)
+
+                Text("It Starts Here")
+                    .font(LokipsFont.sans(36, .heavy))
+                    .foregroundStyle(.lokipsInk)
+                    .padding(.bottom, 8)
+                Text("Join Now.")
+                    .font(LokipsFont.sans(24, .bold))
+                    .foregroundStyle(.lokipsInk)
+                    .padding(.bottom, 32)
+
+                // Button stack
+                VStack(spacing: 12) {
+                    socialButton("Sign up with Google") {
+                        Image("GoogleG").resizable().scaledToFit().frame(width: 20, height: 20)
+                    }
+                    socialButton("Sign up with Apple") {
+                        Image(systemName: "apple.logo").font(.system(size: 18)).foregroundStyle(.lokipsInk)
+                    }
+
+                    // "or" divider
+                    HStack(spacing: 8) {
+                        Rectangle().fill(Color.lokipsBorder).frame(height: 1)
+                        Text("or").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                        Rectangle().fill(Color.lokipsBorder).frame(height: 1)
+                    }
+                    .padding(.vertical, 2)
+
+                    Button { showSignup = true } label: { Text("Create account") }
+                        .buttonStyle(LokipsPillButtonStyle(kind: .filled))
+
+                    Text("By signing up, you agree to the Terms of Service and Privacy Policy, including Cookie Use.")
+                        .font(LokipsFont.sans(11))
+                        .foregroundStyle(.lokipsMuted)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 2)
+
+                    Text("Already have an account?")
+                        .font(LokipsFont.sans(17, .bold))
+                        .foregroundStyle(.lokipsInk)
+                        .padding(.top, 24)
+
+                    // Sign in — grey border, blue text (matches web welcome)
+                    Button { showLogin = true } label: {
+                        Text("Sign in")
+                            .font(LokipsFont.sans(15, .bold))
+                            .foregroundStyle(.lokipsBlue)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 48)
+                            .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                    }
+                }
+                .frame(maxWidth: 320)
+                .padding(.horizontal, 24)
+
+                Spacer(minLength: 40)
+
+                // Footer
+                VStack(spacing: 8) {
+                    HStack(spacing: 16) {
+                        footerLink("About")
+                        footerLink("Terms of Service")
+                        footerLink("Privacy Policy")
+                    }
+                    Text("© 2026 Lokips")
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
+                }
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .background(Color.lokipsBackground.ignoresSafeArea())
         .sheet(isPresented: $showLogin) {
             NavigationStack { LoginView() }
         }
         .sheet(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
+        .alert("\(socialProvider) Sign-In", isPresented: $showSocialMessage) {
+            Button("Create account") { showSignup = true }
+            Button("Close", role: .cancel) {}
+        } message: {
+            Text("\(socialProvider) authentication will be available soon. For now, please create an account using email and password.")
+        }
+    }
+
+    private func socialButton(_ title: String, @ViewBuilder icon: () -> some View) -> some View {
+        Button {
+            socialProvider = title.contains("Google") ? "Google" : "Apple"
+            showSocialMessage = true
+        } label: {
+            HStack(spacing: 8) {
+                icon()
+                Text(title).font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+        }
+    }
+
+    private func footerLink(_ text: String) -> some View {
+        Text(text)
+            .font(LokipsFont.sans(13))
+            .foregroundStyle(.lokipsMuted)
     }
 }
 

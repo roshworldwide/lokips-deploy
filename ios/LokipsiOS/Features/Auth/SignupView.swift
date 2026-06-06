@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Create-account sheet — native rendering of the web "Create your account"
+/// modal (`src/pages/Auth.tsx`). Restyle only; the sign-up call is unchanged.
+/// (The web collects these fields across multiple steps + a DOB/email-verify
+/// flow; iOS keeps its single form, restyled to the web visual language.)
 struct SignupView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
@@ -10,41 +14,38 @@ struct SignupView: View {
     @State private var password: String = ""
     @State private var confirmPassword: String = ""
     @State private var accountType: UserType = .individual
+    @State private var showPassword: Bool = false
     @State private var isLoading: Bool = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Create your account")
-                    .font(.title.bold())
-
-                Text("Join the AI revolution today.")
-                    .foregroundStyle(.secondary)
+                    .font(LokipsFont.sans(30, .bold))
+                    .foregroundStyle(.lokipsInk)
                     .padding(.bottom, 8)
 
-                TextField("Full name", text: $name)
-                    .textContentType(.name)
-                    .textFieldStyle(LokipsTextFieldStyle())
-
-                TextField("Username", text: $username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(LokipsTextFieldStyle())
-
-                TextField("Email", text: $email)
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(LokipsTextFieldStyle())
-
-                SecureField("Password (min 8 characters)", text: $password)
-                    .textContentType(.newPassword)
-                    .textFieldStyle(LokipsTextFieldStyle())
-
-                SecureField("Confirm password", text: $confirmPassword)
-                    .textContentType(.newPassword)
-                    .textFieldStyle(LokipsTextFieldStyle())
+                LokipsFloatingField(
+                    label: "Name",
+                    text: $name,
+                    autocapitalization: .words,
+                    trailing: AnyView(
+                        Text("\(name.count)/50").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    )
+                )
+                LokipsFloatingField(label: "Username", text: $username)
+                LokipsFloatingField(label: "Email", text: $email, keyboard: .emailAddress)
+                LokipsFloatingField(
+                    label: "Password",
+                    text: $password,
+                    isSecure: !showPassword,
+                    trailing: AnyView(
+                        Button { showPassword.toggle() } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye").foregroundStyle(.lokipsMuted)
+                        }
+                    )
+                )
+                LokipsFloatingField(label: "Confirm password", text: $confirmPassword, isSecure: !showPassword)
 
                 Picker("Account type", selection: $accountType) {
                     Text("Individual").tag(UserType.individual)
@@ -55,17 +56,16 @@ struct SignupView: View {
 
                 if let error = authStore.lastError {
                     Text(error.errorDescription ?? "Sign-up failed")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsError)
                 }
-
                 if !passwordsMatch && !confirmPassword.isEmpty {
                     Text("Passwords don't match.")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsError)
                 }
 
-                Spacer(minLength: 24)
+                Spacer(minLength: 16)
 
                 Button {
                     Task {
@@ -81,34 +81,33 @@ struct SignupView: View {
                         if authStore.isSignedIn { dismiss() }
                     }
                 } label: {
-                    HStack {
-                        if isLoading {
-                            ProgressView().tint(Color(.systemBackground))
-                        }
+                    HStack(spacing: 8) {
+                        if isLoading { ProgressView().tint(.white) }
                         Text("Create account")
-                            .font(.system(size: 16, weight: .bold))
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(canSubmit ? Color(.label) : Color(.secondaryLabel))
-                    .foregroundStyle(Color(.systemBackground))
-                    .clipShape(Capsule())
                 }
+                .buttonStyle(LokipsPillButtonStyle(kind: .filled, isEnabled: canSubmit))
                 .disabled(!canSubmit || isLoading)
+                .padding(.top, 8)
             }
             .padding(24)
         }
+        .background(Color.lokipsBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").foregroundStyle(.lokipsInk)
+                }
+            }
+            ToolbarItem(placement: .principal) {
+                Image("LokipsLogo").resizable().scaledToFill()
+                    .frame(width: 32, height: 32).clipShape(Circle())
             }
         }
     }
 
-    private var passwordsMatch: Bool {
-        password == confirmPassword
-    }
+    private var passwordsMatch: Bool { password == confirmPassword }
 
     private var canSubmit: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty

@@ -1,22 +1,24 @@
 import SwiftUI
 
-/// Two-step onboarding after signup:
-///   Step 1: pick at least 3 interests from a fixed list
-///   Step 2: follow at least 3 suggested users (skippable)
-///
-/// Completion POSTs to `/auth/onboarding` and the server flips
-/// `users.is_onboarded = 1`. RootView then routes to MainTabView.
+/// Two-step onboarding after signup — native rendering of the web onboarding
+/// (`src/pages/Auth.tsx`):
+///   Step 1: pick ≥3 interest topics (chips)
+///   Step 2: follow ≥3 suggested accounts
+/// Completion POSTs to `/auth/onboarding`; RootView routes to MainTabView.
 struct OnboardingView: View {
     @Environment(\.authStore) private var authStore
 
     @State private var selectedInterests: Set<String> = []
     @State private var followedUserIds: Set<String> = []
+    @State private var suggestedUsers: [User] = []
     @State private var step: Step = .interests
     @State private var isSubmitting: Bool = false
 
+    private let userService = UserService()
+
     enum Step { case interests, follow }
 
-    // Mirrors the web's TOPICS list (src/pages/Auth.tsx line 425).
+    // Mirrors the web's TOPICS list (src/pages/Auth.tsx).
     private let topics: [String] = [
         "AI & ML", "Web Dev", "Mobile Dev", "Blockchain", "Data Science",
         "Design", "DevOps", "Security", "Open Source", "Startups",
@@ -25,139 +27,175 @@ struct OnboardingView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            stepHeader
-
-            switch step {
-            case .interests:
-                interestsBody
-            case .follow:
-                followBody
+        VStack {
+            VStack(alignment: .leading, spacing: 0) {
+                switch step {
+                case .interests: interestsBody
+                case .follow: followBody
+                }
+                footer
             }
-
-            footer
+            .lokipsCard(padding: 24)
+            .frame(maxWidth: 500)
+            .padding(16)
         }
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.lokipsBackground.ignoresSafeArea())
     }
 
-    // MARK: - Step header
-
-    private var stepHeader: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Capsule()
-                    .fill(step == .interests || step == .follow ? Color(.label) : Color(.separator))
-                    .frame(height: 4)
-                Capsule()
-                    .fill(step == .follow ? Color(.label) : Color(.separator))
-                    .frame(height: 4)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 12)
-
-            Text(step == .interests ? "What are you interested in?" : "Find people to follow")
-                .font(.title2.bold())
-                .padding(.top, 16)
-
-            Text(step == .interests
-                 ? "Pick at least 3 topics to personalize your feed."
-                 : "Following a few accounts kick-starts your feed.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-        }
-    }
-
-    // MARK: - Interests
+    // MARK: - Step 1: interests
 
     private var interestsBody: some View {
-        ScrollView {
-            FlowLayout(spacing: 8) {
-                ForEach(topics, id: \.self) { topic in
-                    let isSelected = selectedInterests.contains(topic)
-                    Button {
-                        if isSelected { selectedInterests.remove(topic) }
-                        else { selectedInterests.insert(topic) }
-                    } label: {
-                        Text(topic)
-                            .font(.system(size: 14, weight: .medium))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(isSelected ? Color(.label) : Color(.systemGray6))
-                            .foregroundStyle(isSelected ? Color(.systemBackground) : Color(.label))
-                            .clipShape(Capsule())
+        VStack(alignment: .leading, spacing: 0) {
+            Text("What are you interested in?")
+                .font(LokipsFont.sans(24, .bold))
+                .foregroundStyle(.lokipsInk)
+                .padding(.bottom, 4)
+            Text("Select topics to personalize your feed")
+                .font(LokipsFont.sans(15))
+                .foregroundStyle(.lokipsMuted)
+                .padding(.bottom, 24)
+
+            ScrollView {
+                FlowLayout(spacing: 8) {
+                    ForEach(topics, id: \.self) { topic in
+                        let isSelected = selectedInterests.contains(topic)
+                        Button {
+                            if isSelected { selectedInterests.remove(topic) } else { selectedInterests.insert(topic) }
+                        } label: {
+                            Text(topic)
+                                .font(LokipsFont.sans(14, .medium))
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .foregroundStyle(isSelected ? .white : Color.lokipsInk)
+                                .background(isSelected ? Color.lokipsBlue : .clear)
+                                .overlay(Capsule().stroke(isSelected ? Color.lokipsBlue : Color.lokipsBorder, lineWidth: 1))
+                                .clipShape(Capsule())
+                        }
                     }
                 }
             }
-            .padding(24)
+            .frame(maxHeight: 320)
+            .padding(.bottom, 16)
         }
     }
 
-    // MARK: - Follow
+    // MARK: - Step 2: follow
 
     private var followBody: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                // P1 deferred: real suggested-users fetch lives in P3 (Search/Users service).
-                // For now, the user can skip; onboarding completes with an empty follow list.
-                Text("Suggested follows coming soon.")
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 32)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Suggested accounts to follow")
+                .font(LokipsFont.sans(24, .bold))
+                .foregroundStyle(.lokipsInk)
+                .padding(.bottom, 4)
+            Text("Follow at least 3 accounts")
+                .font(LokipsFont.sans(15))
+                .foregroundStyle(.lokipsMuted)
+                .padding(.bottom, 24)
+
+            ScrollView {
+                VStack(spacing: 12) {
+                    if suggestedUsers.isEmpty {
+                        Text("Loading suggestions…")
+                            .font(LokipsFont.sans(15))
+                            .foregroundStyle(.lokipsMuted)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
+                    ForEach(suggestedUsers) { user in
+                        suggestionRow(user)
+                    }
+                }
             }
-            .padding(24)
+            .frame(maxHeight: 360)
+            .padding(.bottom, 16)
         }
+        .task {
+            guard suggestedUsers.isEmpty else { return }
+            if let users = try? await userService.search("a", limit: 10) {
+                suggestedUsers = users.filter { $0.id != authStore.user?.id }
+            }
+        }
+    }
+
+    private func suggestionRow(_ user: User) -> some View {
+        let isFollowing = followedUserIds.contains(user.id)
+        return HStack(spacing: 12) {
+            UserAvatar(name: user.name, imageURL: user.avatar, size: 48)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(user.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                Text("@\(user.username)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                if !user.bio.isEmpty {
+                    Text(user.bio).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                }
+            }
+            Spacer()
+            Button {
+                if isFollowing { followedUserIds.remove(user.id) } else { followedUserIds.insert(user.id) }
+            } label: {
+                Text(isFollowing ? "Following" : "Follow")
+                    .font(LokipsFont.sans(14, .bold))
+                    .foregroundStyle(isFollowing ? Color.lokipsInk : .white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(isFollowing ? Color.clear : Color.lokipsBlue)
+                    .overlay(Capsule().stroke(isFollowing ? Color.lokipsBorder : Color.clear, lineWidth: 1))
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(12)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
     }
 
     // MARK: - Footer
 
     private var footer: some View {
-        VStack(spacing: 8) {
+        HStack {
+            Text(counterText)
+                .font(LokipsFont.sans(14))
+                .foregroundStyle(.lokipsMuted)
+            Spacer()
             Button {
                 handlePrimaryTap()
             } label: {
-                HStack {
-                    if isSubmitting { ProgressView().tint(Color(.systemBackground)) }
+                HStack(spacing: 6) {
+                    if isSubmitting { ProgressView().tint(.white) }
                     Text(primaryButtonTitle)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(LokipsFont.sans(15, .bold))
+                        .foregroundStyle(.white)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(canAdvance ? Color(.label) : Color(.secondaryLabel))
-                .foregroundStyle(Color(.systemBackground))
+                .padding(.horizontal, 24)
+                .padding(.vertical, 10)
+                .background(canAdvance ? Color.lokipsBlue : Color.lokipsBlueDisabled)
                 .clipShape(Capsule())
             }
             .disabled(!canAdvance || isSubmitting)
-
-            if step == .follow {
-                Button("Skip for now") {
-                    Task { await complete() }
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            }
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 24)
+        .padding(.top, 8)
     }
 
-    private var primaryButtonTitle: String {
-        step == .interests ? "Continue" : "Done"
+    private var counterText: String {
+        switch step {
+        case .interests:
+            return selectedInterests.count < 3 ? "Select \(3 - selectedInterests.count) more" : "\(selectedInterests.count) selected ✓"
+        case .follow:
+            return followedUserIds.count < 3 ? "Follow \(3 - followedUserIds.count) more" : "\(followedUserIds.count) followed ✓"
+        }
     }
+
+    private var primaryButtonTitle: String { step == .interests ? "Next →" : "Finish →" }
 
     private var canAdvance: Bool {
         switch step {
         case .interests: return selectedInterests.count >= 3
-        case .follow: return true
+        case .follow: return followedUserIds.count >= 3
         }
     }
 
     private func handlePrimaryTap() {
         switch step {
-        case .interests:
-            step = .follow
-        case .follow:
-            Task { await complete() }
+        case .interests: step = .follow
+        case .follow: Task { await complete() }
         }
     }
 
@@ -171,8 +209,7 @@ struct OnboardingView: View {
     }
 }
 
-/// Simple wrap-flow layout. Used by the interests grid. iOS 17+ has
-/// `Layout` protocol; this is a minimal implementation.
+/// Simple wrap-flow layout used by the interests grid.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 
@@ -181,7 +218,6 @@ struct FlowLayout: Layout {
         var rowWidth: CGFloat = 0
         var totalHeight: CGFloat = 0
         var rowMaxHeight: CGFloat = 0
-
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
             if rowWidth + size.width > width {
@@ -201,7 +237,6 @@ struct FlowLayout: Layout {
         var x: CGFloat = bounds.minX
         var y: CGFloat = bounds.minY
         var rowMaxHeight: CGFloat = 0
-
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
             if x + size.width > bounds.maxX {

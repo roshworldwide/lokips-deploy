@@ -164,6 +164,20 @@ extension View {
     }
 }
 
+// MARK: - Simple bordered input (web text inputs; used by Forgot/Phone-verify)
+
+struct LokipsTextFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .font(LokipsFont.sans(17))
+            .foregroundStyle(.lokipsInk)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 14)
+            .background(Color.lokipsSurface)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.lokipsBorder, lineWidth: 1))
+    }
+}
+
 // MARK: - Web-style text field (mirrors Auth.tsx FloatingInput)
 
 /// A bordered input that floats its label up on focus/fill, with the web's

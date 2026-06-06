@@ -40,6 +40,27 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// Capture the restyled auth sheets (welcome buttons are tappable — no
+    /// SecureField typing needed).
+    func test_captureAuthSheets() {
+        dismissSystemDialogs()
+        guard app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) else { return }
+        snap("01-welcome")
+
+        if app.buttons["Create account"].waitForExistence(timeout: 3) {
+            app.buttons["Create account"].tap()
+            sleep(1)
+            snap("10-signup")
+            app.swipeDown(velocity: .fast)   // dismiss the sheet
+            sleep(1)
+        }
+        if app.buttons["Sign in"].waitForExistence(timeout: 3) {
+            app.buttons["Sign in"].tap()
+            sleep(1)
+            snap("11-login")
+        }
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }
