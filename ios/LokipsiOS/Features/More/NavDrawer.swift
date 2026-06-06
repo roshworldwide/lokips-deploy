@@ -19,6 +19,7 @@ struct NavDrawer: View {
 
     @State private var showAccountMenu = false
     @State private var showMore = false
+    @State private var showAddAccount = false
 
     // Web order (navigationConfig.ts), lucide → SF Symbols.
     private var items: [(icon: String, label: String, action: DrawerAction)] {
@@ -122,20 +123,41 @@ struct NavDrawer: View {
 
             if showAccountMenu {
                 VStack(alignment: .leading, spacing: 4) {
-                    accountButton(icon: "plus", "Add an existing account")
-                    accountButton(icon: "person.2", "Create a new account")
+                    ForEach(otherAccounts) { acct in
+                        Button {
+                            Task { await authStore.switchAccount(to: acct.id) }
+                            onClose()
+                        } label: {
+                            HStack(spacing: 12) {
+                                UserAvatar(name: acct.name, imageURL: acct.avatar, size: 32)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(acct.name).font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk).lineLimit(1)
+                                    Text("@\(acct.username)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    accountButton(icon: "plus", "Add an existing account") { showAddAccount = true }
+                    accountButton(icon: "person.badge.plus", "Create a new account") { showAddAccount = true }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
             }
         }
         .overlay(alignment: .bottom) { Divider().overlay(Color.lokipsBorder) }
+        .fullScreenCover(isPresented: $showAddAccount) {
+            AddAccountCover()
+        }
     }
 
-    private func accountButton(icon: String, _ label: String) -> some View {
-        Button {
-            ToastCenter.shared.show("Multi-account is coming soon", systemImage: "person.crop.circle.badge.plus")
-        } label: {
+    private var otherAccounts: [SavedAccount] {
+        MultiAccountStore.accounts.filter { $0.id != authStore.user?.id }
+    }
+
+    private func accountButton(icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 15)).foregroundStyle(.lokipsInk)
@@ -189,5 +211,29 @@ struct NavDrawer: View {
                 }
             }
         }
+    }
+}
+
+/// Presents the auth flow to add/switch into another account. Dismisses once a
+/// different account becomes active (the new session is auto-saved to
+/// `MultiAccountStore` on sign-in/up).
+private struct AddAccountCover: View {
+    @Environment(\.authStore) private var authStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var startUserId: String?
+
+    var body: some View {
+        AuthLandingView()
+            .overlay(alignment: .topTrailing) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 26)).foregroundStyle(.lokipsMuted)
+                        .padding(16)
+                }
+            }
+            .onAppear { startUserId = authStore.user?.id }
+            .onChange(of: authStore.user?.id) { _, newId in
+                if newId != startUserId { dismiss() }
+            }
     }
 }

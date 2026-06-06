@@ -105,6 +105,7 @@ final class AuthStore {
             await tokenStore.write(response.token)
             phase = .signedIn(response.user)
             saveCachedUser(response.user)
+            MultiAccountStore.upsert(token: response.token, user: response.user)
         } catch let error as APIError {
             lastError = error
         } catch {
@@ -133,6 +134,7 @@ final class AuthStore {
             await tokenStore.write(response.token)
             phase = .signedIn(response.user)
             saveCachedUser(response.user)
+            MultiAccountStore.upsert(token: response.token, user: response.user)
         } catch let error as APIError {
             lastError = error
         } catch {
@@ -140,9 +142,22 @@ final class AuthStore {
         }
     }
 
+    // MARK: - Multi-account
+
+    /// Switch to another remembered account: swap the active JWT and re-bootstrap
+    /// from /auth/me. Mirrors the web's `switchAccount`.
+    func switchAccount(to id: String) async {
+        guard let token = MultiAccountStore.token(for: id) else { return }
+        await tokenStore.write(token)
+        cache.removeObject(forKey: userCacheKey)
+        phase = .bootstrapping
+        await refreshMe()
+    }
+
     // MARK: - Sign out
 
     func signOut() async {
+        if let id = user?.id { MultiAccountStore.remove(id) }
         try? await service.signOut()
         forceSignOut()
     }
