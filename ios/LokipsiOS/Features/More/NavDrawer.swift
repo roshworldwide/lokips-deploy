@@ -21,6 +21,15 @@ struct NavDrawer: View {
     @State private var showMore = false
     @State private var showAddAccount = false
 
+    /// Home-indicator inset (the drawer ignores the bottom safe area, so we add
+    /// it back to the last row). 0 on devices without a home indicator.
+    private var bottomSafeInset: CGFloat {
+        (UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.safeAreaInsets.bottom) ?? 0
+    }
+
     // Web order (navigationConfig.ts), lucide → SF Symbols.
     private var items: [(icon: String, label: String, action: DrawerAction)] {
         [
@@ -79,6 +88,9 @@ struct NavDrawer: View {
                     .padding(.vertical, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // The drawer ignores the bottom safe area so its background fills the
+            // screen — pad the last row up so it clears the home indicator.
+            .padding(.bottom, bottomSafeInset)
         }
         .background(Color.lokipsBackground)
     }
