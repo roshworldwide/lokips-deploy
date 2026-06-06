@@ -14,8 +14,19 @@ struct ToolsListView: View {
     @State private var isLoading = false
     @State private var error: APIError?
     @State private var searchTask: Task<Void, Never>?
+    @State private var animatedPlaceholder = ""
+    @FocusState private var searchFocused: Bool
 
     private let service = ToolService()
+
+    /// Typewriter placeholder phrases (web Marketplace search animation).
+    private let placeholderPhrases = [
+        "i want to build a mobile app without coding",
+        "i saw this video online, how can I make one?",
+        "i want to convert my text to different audio types",
+        "i want to create a website without coding",
+        "i want to automate my social media posting",
+    ]
 
     private let categories: [String] = [
         "All", "AI", "Productivity", "Design", "Developer", "Marketing",
@@ -56,8 +67,18 @@ struct ToolsListView: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
-            TextField("Search tools & services", text: $query)
-                .textInputAutocapitalization(.never)
+            ZStack(alignment: .leading) {
+                // Animated typewriter placeholder (only while empty + unfocused).
+                if query.isEmpty && !searchFocused {
+                    Text(animatedPlaceholder.isEmpty ? "Search tools & services" : animatedPlaceholder)
+                        .foregroundStyle(.lokipsMuted)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                }
+                TextField("", text: $query)
+                    .focused($searchFocused)
+                    .textInputAutocapitalization(.never)
+            }
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
@@ -69,6 +90,39 @@ struct ToolsListView: View {
         .background(Color.lokipsHover)
         .clipShape(Capsule())
         .padding(.horizontal, 16).padding(.vertical, 8)
+        .task { await runPlaceholderAnimation() }
+    }
+
+    /// Typewriter effect: type a phrase, hold, delete, advance — like the web.
+    private func runPlaceholderAnimation() async {
+        var phraseIdx = 0, charIdx = 0, deleting = false
+        while !Task.isCancelled {
+            guard query.isEmpty && !searchFocused else {
+                animatedPlaceholder = ""
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                continue
+            }
+            let phrase = Array(placeholderPhrases[phraseIdx])
+            if !deleting {
+                if charIdx < phrase.count {
+                    charIdx += 1
+                    animatedPlaceholder = String(phrase.prefix(charIdx))
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                } else {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    deleting = true
+                }
+            } else {
+                if charIdx > 0 {
+                    charIdx -= 1
+                    animatedPlaceholder = String(phrase.prefix(charIdx))
+                    try? await Task.sleep(nanoseconds: 30_000_000)
+                } else {
+                    deleting = false
+                    phraseIdx = (phraseIdx + 1) % placeholderPhrases.count
+                }
+            }
+        }
     }
 
     private var categoryChips: some View {
