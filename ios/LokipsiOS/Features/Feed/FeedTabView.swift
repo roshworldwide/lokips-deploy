@@ -176,7 +176,7 @@ struct FeedTabView: View {
                     )
                     .padding(.top, 40)
                 } else {
-                    ForEach(posts) { post in
+                    ForEach(posts.filter { !MutedWords.isMuted($0.content) }) { post in
                         PostCardView(
                             postId: post.id,
                             onOpenDetail: { p in path.append(Route.post(p.id)) },

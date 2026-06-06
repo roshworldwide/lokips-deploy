@@ -192,6 +192,8 @@ struct SettingsView: View {
         Section("Content") {
             Toggle("Autoplay videos", isOn: $autoplayVideo)
             Toggle("Data saver", isOn: $dataSaver)
+            NavigationLink { InterestsEditView() } label: { Text("Your interests") }
+            NavigationLink { MutedWordsView() } label: { Text("Muted words") }
         }
     }
 
