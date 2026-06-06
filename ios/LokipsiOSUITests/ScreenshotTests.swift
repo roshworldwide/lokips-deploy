@@ -283,6 +283,45 @@ final class ScreenshotTests: XCTestCase {
         sleep(2); snap("65-new-message")
     }
 
+    /// Captures the typewriter Web Network search + the Videos reel (Follow + player).
+    func test_captureVideoAndSearch() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        _ = app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 25)
+        sleep(3); dismissSystemDialogs()
+
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(2); snap("80-webnet-typing-a")
+            sleep(2); snap("81-webnet-typing-b")
+            if app.buttons["Social"].firstMatch.exists { app.buttons["Social"].firstMatch.tap(); sleep(1) }
+        }
+
+        func openDrawer() {
+            if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap() }
+            else {
+                let s = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+                let e = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+                s.press(forDuration: 0.05, thenDragTo: e)
+            }
+            sleep(1)
+        }
+
+        openDrawer()
+        if app.buttons["Videos"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Videos"].firstMatch.tap() }
+        sleep(4); snap("82-videos")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        sleep(1); snap("83-videos-paused")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }
