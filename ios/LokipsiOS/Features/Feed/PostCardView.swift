@@ -68,9 +68,15 @@ struct PostCardView: View {
                     store.remove(post.id)
                     ToastCenter.shared.show("Post hidden", systemImage: "eye.slash")
                 }
-                Button("Block @\(post.authorHandle)") {
+                Button("Mute @\(post.authorHandle)") {
+                    AccountBlockStore.mute(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
                     store.remove(post.id)
-                    ToastCenter.shared.show("You won't see posts from @\(post.authorHandle)", systemImage: "hand.raised")
+                    ToastCenter.shared.show("You won't see posts from @\(post.authorHandle)", systemImage: "speaker.slash")
+                }
+                Button("Block @\(post.authorHandle)", role: .destructive) {
+                    AccountBlockStore.block(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
+                    store.remove(post.id)
+                    ToastCenter.shared.show("Blocked @\(post.authorHandle)", systemImage: "hand.raised")
                 }
                 Button("Report post", role: .destructive) {
                     store.remove(post.id)

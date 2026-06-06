@@ -322,6 +322,35 @@ final class ScreenshotTests: XCTestCase {
         sleep(1); snap("83-videos-paused")
     }
 
+    /// Captures the rebuilt tabbed Settings page (Account / Privacy / Content / About).
+    func test_captureSettings() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
+        sleep(3); dismissSystemDialogs()
+
+        if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap() }
+        sleep(1)
+        if app.buttons["Settings & Privacy"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Settings & Privacy"].firstMatch.tap() }
+        sleep(2); snap("90-settings-account")
+        if app.buttons["Privacy"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Privacy"].firstMatch.tap() }
+        sleep(1); snap("91-settings-privacy")
+        if app.buttons["Content"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Content"].firstMatch.tap() }
+        sleep(1); snap("92-settings-content")
+        // Scroll the tab bar to reach About, then capture it.
+        app.swipeLeft(); sleep(1)
+        if app.staticTexts["About"].firstMatch.exists { app.staticTexts["About"].firstMatch.tap(); sleep(1); snap("93-settings-about") }
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

@@ -186,7 +186,7 @@ struct FeedTabView: View {
                     )
                     .padding(.top, 40)
                 } else {
-                    ForEach(posts.filter { !MutedWords.isMuted($0.content) }) { post in
+                    ForEach(posts.filter { !MutedWords.isMuted($0.content) && !AccountBlockStore.isHidden(userId: $0.userId) }) { post in
                         PostCardView(
                             postId: post.id,
                             onOpenDetail: { p in path.append(Route.post(p.id)) },

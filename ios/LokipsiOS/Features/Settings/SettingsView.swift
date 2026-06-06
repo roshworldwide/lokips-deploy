@@ -1,71 +1,93 @@
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 
-/// Settings — Account / Privacy / Notifications / About sections in a single
-/// Form with grouped sections. Mirrors web's Settings page minus the
-/// Phase-4 deletions ("Who can tag you", "Who can see likes", etc.).
-///
-/// Per-type notification preferences and content filters are UI-only for
-/// v1 — the backend has no per-type preference column. Toggles persist
-/// locally via UserDefaults so the user's choices survive across launches.
+/// Settings & Privacy — a native rendering of the web `Settings.tsx`: a top tab
+/// bar (Account · Privacy · Notifications · Content · Blocked · About) with the
+/// selected category's content below. Matches the web copy + controls.
 struct SettingsView: View {
     @Environment(\.authStore) private var authStore
-    @Environment(\.notificationStore) private var notificationStore
-    @Environment(\.pushTokenStore) private var pushTokenStore
+    @Environment(\.openURL) private var openURL
 
-    @AppStorage("settings.notifications.posts")     private var notifyPosts = true
-    @AppStorage("settings.notifications.follows")   private var notifyFollows = true
-    @AppStorage("settings.notifications.messages")  private var notifyMessages = true
-    @AppStorage("settings.notifications.mentions")  private var notifyMentions = true
-    @AppStorage("settings.content.autoplayVideo")   private var autoplayVideo = true
-    @AppStorage("settings.content.dataSaver")       private var dataSaver = false
-
-    @State private var allowMessages: Bool = true
-    @State private var isPrivate: Bool = false  // UI-only until backend support lands
-    @State private var showPhoneVerify = false
-    @State private var showSignOutConfirm = false
-    @State private var showDeleteConfirm = false
-    @State private var isDeleting = false
-    @AppStorage("lokips_theme") private var theme = "light"
-
-    private var appearanceSection: some View {
-        Section("Appearance") {
-            Picker("Theme", selection: $theme) {
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
-                Text("System").tag("system")
+    enum Category: String, CaseIterable {
+        case account = "Account", privacy = "Privacy", notifications = "Notifications",
+             content = "Content", blocked = "Blocked", about = "About"
+        var icon: String {
+            switch self {
+            case .account: return "gearshape"
+            case .privacy: return "shield"
+            case .notifications: return "bell"
+            case .content: return "eye"
+            case .blocked: return "person.2"
+            case .about: return "globe"
             }
         }
     }
+    @State private var category: Category = .account
+
+    // Account
+    @State private var editingName = false
+    @State private var nameDraft = ""
+    @State private var showPhoneVerify = false
+    @State private var showChangePassword = false
+    @State private var showDeleteConfirm = false
+    @State private var isDeleting = false
+
+    // Privacy (isPrivate is backend; the rest mirror the web's local settings)
+    @State private var isPrivate = false
+    @AppStorage("set_whoCanMessage") private var whoCanMessage = "everyone"
+    @AppStorage("set_discoverability") private var discoverability = true
+    @AppStorage("set_showLocation") private var showLocation = false
+
+    // Notifications
+    @AppStorage("set_pushNotifications") private var pushNotifications = true
+    @AppStorage("set_emailNotifications") private var emailNotifications = true
+    @AppStorage("set_notifyLikes") private var notifyLikes = true
+    @AppStorage("set_notifyComments") private var notifyComments = true
+    @AppStorage("set_notifyFollowers") private var notifyFollowers = true
+    @AppStorage("set_notifyMentions") private var notifyMentions = true
+    @AppStorage("set_notifyMessages") private var notifyMessages = true
+
+    // Content
+    @AppStorage("set_showSensitive") private var showSensitive = false
+    @AppStorage("lokips_theme") private var theme = "light"
+    @State private var interests: Set<String> = []
+    @State private var mutedWords: [String] = MutedWords.all
+    @State private var newMutedWord = ""
+
+    // Blocked & muted accounts
+    @State private var blockedUsers: [BlockedAccount] = []
+    @State private var mutedUsers: [BlockedAccount] = []
+
+    private let topics = [
+        "AI Research", "Machine Learning", "Deep Learning", "NLP", "Computer Vision",
+        "Robotics", "Data Science", "Neural Networks", "LLMs", "Generative AI",
+        "AI Ethics", "AGI", "AI Safety", "Reinforcement Learning", "AI Tools",
+    ]
 
     var body: some View {
-        Form {
-            accountSection
-            appearanceSection
-            privacySection
-            notificationsSection
-            contentSection
-            blockedSection
-            aboutSection
-            signOutSection
-            deleteAccountSection
+        VStack(spacing: 0) {
+            categoryBar
+            Divider().overlay(Color.lokipsBorder)
+            ScrollView {
+                Group {
+                    switch category {
+                    case .account:       accountTab
+                    case .privacy:       privacyTab
+                    case .notifications: notificationsTab
+                    case .content:       contentTab
+                    case .blocked:       blockedTab
+                    case .about:         aboutTab
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .navigationTitle("Settings")
+        .background(Color.lokipsBackground)
+        .navigationTitle("Settings & Privacy")
         .navigationBarTitleDisplayMode(.inline)
         .task { hydrate() }
-        .sheet(isPresented: $showPhoneVerify) {
-            PhoneVerifyView()
-        }
-        .confirmationDialog("Sign out of Lokips?",
-                            isPresented: $showSignOutConfirm,
-                            titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                Task { await authStore.signOut() }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .sheet(isPresented: $showPhoneVerify) { PhoneVerifyView() }
+        .sheet(isPresented: $showChangePassword) { NavigationStack { ForgotPasswordView() } }
         .alert("Delete your account?", isPresented: $showDeleteConfirm) {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             Button("Cancel", role: .cancel) {}
@@ -74,21 +96,391 @@ struct SettingsView: View {
         }
     }
 
-    private var deleteAccountSection: some View {
-        Section {
-            Button(role: .destructive) {
-                showDeleteConfirm = true
-            } label: {
-                HStack {
-                    if isDeleting { ProgressView() }
-                    Image(systemName: "trash")
-                    Text("Delete account")
+    // MARK: - Category bar
+
+    private var categoryBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Category.allCases, id: \.self) { c in
+                    let sel = category == c
+                    Button { category = c } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: c.icon).font(.system(size: 15))
+                            Text(c.rawValue).font(LokipsFont.sans(15, sel ? .semibold : .regular))
+                        }
+                        .foregroundStyle(sel ? .lokipsBlue : Color.lokipsInk)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(sel ? Color.lokipsBlue.opacity(0.1) : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .disabled(isDeleting)
-        } footer: {
-            Text("Permanently deletes your account and data.")
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
+    }
+
+    // MARK: - Account
+
+    private var accountTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Account", subtitle: "Manage your account information and login details.")
+
+            infoRow(label: "Username", value: "@\(authStore.user?.username ?? "")", note: "Username cannot be changed")
+
+            // Display Name (inline edit)
+            settingsDivider
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Display Name").font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+                    if editingName {
+                        TextField("Name", text: $nameDraft)
+                            .textFieldStyle(.roundedBorder).frame(width: 200)
+                    } else {
+                        Text(authStore.user?.name ?? "").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                    }
+                }
+                Spacer()
+                if editingName {
+                    HStack(spacing: 8) {
+                        pillButton("Cancel", outline: true, muted: true) { editingName = false }
+                        pillButton("Save", outline: true) { Task { await saveName() } }
+                    }
+                } else {
+                    pillButton("Edit", outline: true) { nameDraft = authStore.user?.name ?? ""; editingName = true }
+                }
+            }
+            .padding(.vertical, 14)
+
+            infoRow(label: "Email", value: authStore.user?.email ?? "Not set", note: "Email cannot be changed once linked")
+
+            // Phone
+            settingsDivider
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Phone").font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+                    HStack(spacing: 6) {
+                        Text(authStore.user?.phone ?? "Not set").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                        if authStore.user?.phoneVerified == true {
+                            Label("Verified", systemImage: "checkmark.seal.fill")
+                                .font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsBlue)
+                        }
+                    }
+                    if authStore.user?.phoneVerified != true {
+                        Text("Verify your phone to secure your account").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    }
+                }
+                Spacer()
+                if authStore.user?.phoneVerified != true {
+                    Button("Verify") { showPhoneVerify = true }
+                        .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 32))
+                }
+            }
+            .padding(.vertical, 14)
+
+            // Password
+            settingsDivider
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Password").font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+                    Text("••••••••").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                }
+                Spacer()
+                pillButton("Change", outline: true) { showChangePassword = true }
+            }
+            .padding(.vertical, 14)
+            settingsDivider
+
+            // Deactivate
+            Button { showDeleteConfirm = true } label: {
+                HStack(spacing: 6) {
+                    if isDeleting { ProgressView() }
+                    Text("Deactivate your account")
+                }
+                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsError)
+                .padding(.horizontal, 20).padding(.vertical, 10)
+                .overlay(Capsule().stroke(Color.lokipsError, lineWidth: 1))
+            }
+            .buttonStyle(.plain).disabled(isDeleting)
+            .padding(.top, 28)
+        }
+    }
+
+    // MARK: - Privacy
+
+    private var privacyTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Privacy & Safety", subtitle: nil)
+            toggleRow("Private account", "Only approved followers can see your posts and lists. New follows become requests.",
+                      isOn: $isPrivate) { new in Task { await authStore.updateProfile(UpdateProfilePayload(isPrivate: new)) } }
+            selectRow("Who can message you", selection: $whoCanMessage,
+                      options: [("everyone", "Everyone"), ("following", "People you follow"), ("none", "No one")])
+            toggleRow("Discoverability", "Let others find you by email or phone", isOn: $discoverability)
+            toggleRow("Show location in posts", "Add location information to your posts", isOn: $showLocation)
+        }
+    }
+
+    // MARK: - Notifications
+
+    private var notificationsTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Notification Preferences", subtitle: nil)
+            toggleRow("Push notifications", "Receive push notifications on this device", isOn: $pushNotifications)
+            toggleRow("Email notifications", "Receive email updates about your activity", isOn: $emailNotifications)
+            toggleRow("Likes", "Notify when someone likes your post", isOn: $notifyLikes)
+            toggleRow("Comments", "Notify when someone comments on your post", isOn: $notifyComments)
+            toggleRow("New followers", "Notify when someone follows you", isOn: $notifyFollowers)
+            toggleRow("Mentions", "Notify when someone mentions you", isOn: $notifyMentions)
+            toggleRow("Direct messages", "Notify when you receive a message", isOn: $notifyMessages)
+        }
+    }
+
+    // MARK: - Content
+
+    private var contentTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Content Preferences", subtitle: nil)
+
+            // Interests
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your Interests").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
+                Text("These are used to personalize your feed. Tap to add/remove.")
+                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                FlowLayout(spacing: 8) {
+                    ForEach(topics, id: \.self) { topic in
+                        let on = interests.contains(topic)
+                        Button { toggleInterest(topic) } label: {
+                            Text(topic).font(LokipsFont.sans(13, .medium))
+                                .padding(.horizontal, 14).padding(.vertical, 6)
+                                .foregroundStyle(on ? .white : Color.lokipsInk)
+                                .background(on ? Color.lokipsBlue : Color.lokipsBackground)
+                                .overlay(Capsule().stroke(on ? Color.lokipsBlue : Color.lokipsBorder, lineWidth: 1))
+                                .clipShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.bottom, 24)
+
+            toggleRow("Sensitive content", "Show posts that may contain sensitive content", isOn: $showSensitive)
+
+            // Theme (iOS dark-mode control; web applies the same `theme` setting)
+            selectRow("Theme", selection: $theme,
+                      options: [("light", "Light"), ("dark", "Dark"), ("system", "System")])
+
+            // Muted Words
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Muted Words").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
+                Text("Posts containing these words won't appear in your feed.")
+                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                if !mutedWords.isEmpty {
+                    FlowLayout(spacing: 8) {
+                        ForEach(mutedWords, id: \.self) { word in
+                            HStack(spacing: 6) {
+                                Text(word).font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                                Button { removeMutedWord(word) } label: {
+                                    Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.lokipsMuted)
+                                }.buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color.lokipsHover).clipShape(Capsule())
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    TextField("Add a word...", text: $newMutedWord)
+                        .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onSubmit { addMutedWord() }
+                    Button("Add") { addMutedWord() }
+                        .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 36))
+                        .disabled(newMutedWord.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .padding(.top, 24)
+        }
+    }
+
+    // MARK: - Blocked
+
+    private var blockedTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Blocked & Muted", subtitle: nil)
+            accountListSection("Blocked Accounts", users: blockedUsers, action: "Unblock", emptyText: "No blocked accounts.") { id in
+                AccountBlockStore.unblock(id); blockedUsers = AccountBlockStore.blocked
+            }
+            accountListSection("Muted Accounts", users: mutedUsers, action: "Unmute", emptyText: "No muted accounts.") { id in
+                AccountBlockStore.unmute(id); mutedUsers = AccountBlockStore.muted
+            }
+            .padding(.top, 24)
+        }
+    }
+
+    private func accountListSection(_ title: String, users: [BlockedAccount], action: String, emptyText: String, onAction: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(LokipsFont.sans(18, .semibold)).foregroundStyle(.lokipsInk)
+            if users.isEmpty {
+                Text(emptyText).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                    .frame(maxWidth: .infinity).padding(.vertical, 32)
+            } else {
+                ForEach(users) { user in
+                    HStack(spacing: 12) {
+                        UserAvatar(name: user.name, imageURL: user.avatar, size: 40)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(user.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                            Text("@\(user.username)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                        }
+                        Spacer()
+                        pillButton(action, outline: true, muted: action == "Unmute", destructive: action == "Unblock") { onAction(user.id) }
+                    }
+                    .padding(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    // MARK: - About
+
+    private var aboutTab: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("About", subtitle: nil)
+            VStack(spacing: 8) {
+                Image("LokipsLogo").resizable().scaledToFill().frame(width: 64, height: 64).clipShape(Circle())
+                Text("Lokips").font(LokipsFont.sans(28, .bold)).foregroundStyle(.lokipsInk)
+                Text("Version 1.0.0 (Beta)").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 24)
+            settingsDivider
+
+            aboutLink("Terms of Service") { openURL(URL(string: "https://info.lokips.com")!) }
+            aboutLink("Privacy Policy") { openURL(URL(string: "https://info.lokips.com")!) }
+            aboutLink("Community Guidelines") { openURL(URL(string: "https://info.lokips.com")!) }
+            aboutLink("Help Centre") { openURL(URL(string: "https://info.lokips.com")!) }
+            aboutLink("Contact Support") { openURL(URL(string: "https://info.lokips.com")!) }
+
+            Button { Task { await authStore.signOut() } } label: {
+                Text("Log out @\(authStore.user?.username ?? "")")
+                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsError)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .overlay(Capsule().stroke(Color.lokipsError, lineWidth: 1))
+            }
+            .buttonStyle(.plain).padding(.top, 28)
+        }
+    }
+
+    private func aboutLink(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(label).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 14)).foregroundStyle(.lokipsMuted)
+            }
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { settingsDivider }
+    }
+
+    // MARK: - Reusable rows
+
+    private func heading(_ title: String, subtitle: String?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(LokipsFont.sans(24, .bold)).foregroundStyle(.lokipsInk)
+            if let subtitle { Text(subtitle).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted) }
+        }
+        .padding(.bottom, subtitle == nil ? 24 : 24)
+    }
+
+    private var settingsDivider: some View { Divider().overlay(Color.lokipsBorder) }
+
+    private func infoRow(label: String, value: String, note: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+            Text(value).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+            if let note { Text(note).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted.opacity(0.8)) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 14)
+    }
+
+    private func toggleRow(_ label: String, _ description: String, isOn: Binding<Bool>, onChange: ((Bool) -> Void)? = nil) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+                    Text(description).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                }
+                Spacer()
+                Toggle("", isOn: isOn).labelsHidden().tint(.lokipsBlue)
+                    .onChange(of: isOn.wrappedValue) { _, new in onChange?(new) }
+            }
+            .padding(.vertical, 14)
+            settingsDivider
+        }
+    }
+
+    private func selectRow(_ label: String, selection: Binding<String>, options: [(String, String)]) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(label).font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
+                Spacer()
+                Menu {
+                    ForEach(options, id: \.0) { opt in
+                        Button(opt.1) { selection.wrappedValue = opt.0 }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(options.first { $0.0 == selection.wrappedValue }?.1 ?? options.first?.1 ?? "")
+                            .font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsBlue)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 11)).foregroundStyle(.lokipsBlue)
+                    }
+                }
+            }
+            .padding(.vertical, 14)
+            settingsDivider
+        }
+    }
+
+    private func pillButton(_ label: String, outline: Bool, muted: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        let color: Color = destructive ? .lokipsError : (muted ? .lokipsInk : .lokipsBlue)
+        return Button(action: action) {
+            Text(label).font(LokipsFont.sans(13, .medium)).foregroundStyle(color)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .overlay(Capsule().stroke(muted ? Color.lokipsBorder : color, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Actions
+
+    private func hydrate() {
+        isPrivate = authStore.user?.isPrivate ?? false
+        interests = Set(authStore.user?.interests ?? [])
+        mutedWords = MutedWords.all
+        blockedUsers = AccountBlockStore.blocked
+        mutedUsers = AccountBlockStore.muted
+    }
+
+    private func saveName() async {
+        let trimmed = nameDraft.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { editingName = false; return }
+        await authStore.updateProfile(UpdateProfilePayload(name: trimmed))
+        editingName = false
+    }
+
+    private func toggleInterest(_ topic: String) {
+        if interests.contains(topic) { interests.remove(topic) } else { interests.insert(topic) }
+        Task { await authStore.updateProfile(UpdateProfilePayload(interests: Array(interests))) }
+    }
+
+    private func addMutedWord() {
+        let w = newMutedWord.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !w.isEmpty, !mutedWords.contains(w) else { return }
+        mutedWords.append(w); MutedWords.all = mutedWords; newMutedWord = ""
+    }
+    private func removeMutedWord(_ word: String) {
+        mutedWords.removeAll { $0 == word }; MutedWords.all = mutedWords
     }
 
     private func deleteAccount() async {
@@ -101,139 +493,5 @@ struct SettingsView: View {
             ToastCenter.shared.show("Couldn't delete account. Try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
-    }
-
-    // MARK: - Sections
-
-    private var accountSection: some View {
-        Section("Account") {
-            if let user = authStore.user {
-                LabeledContent("Name", value: user.name)
-                LabeledContent("Username", value: "@\(user.username)")
-                LabeledContent("Email", value: user.email)
-                HStack {
-                    Text("Email")
-                    Spacer()
-                    if user.emailVerified {
-                        Label("Verified", systemImage: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
-                            .font(LokipsFont.sans(13))
-                    } else {
-                        Text("Unverified").foregroundStyle(.orange).font(LokipsFont.sans(13))
-                    }
-                }
-                phoneRow(user: user)
-            }
-        }
-    }
-
-    private func phoneRow(user: User) -> some View {
-        HStack {
-            Text("Phone")
-            Spacer()
-            if user.phoneVerified, let phone = user.phone {
-                Text(phone).foregroundStyle(.lokipsMuted)
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
-            } else {
-                Button("Verify") { showPhoneVerify = true }
-                    .font(LokipsFont.sans(13, .semibold))
-            }
-        }
-    }
-
-    private var privacySection: some View {
-        Section {
-            Toggle("Allow direct messages", isOn: $allowMessages)
-                .onChange(of: allowMessages) { _, new in
-                    Task { await authStore.updateProfile(UpdateProfilePayload(allowMessages: new)) }
-                }
-            Toggle("Private account", isOn: $isPrivate)
-                .onChange(of: isPrivate) { _, new in
-                    Task { await authStore.updateProfile(UpdateProfilePayload(isPrivate: new)) }
-                }
-        } header: {
-            Text("Privacy")
-        } footer: {
-            Text("When your account is private, new followers must be approved before they can see your posts.")
-        }
-    }
-
-    private var notificationsSection: some View {
-        Section {
-            // Authorization status row.
-            if pushTokenStore.authorizationStatus == .denied {
-                HStack {
-                    Image(systemName: "bell.slash.fill").foregroundStyle(.orange)
-                    Text("Push notifications are off")
-                    Spacer()
-                    Button("Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                    .font(LokipsFont.sans(13, .semibold))
-                }
-            }
-            Toggle("Likes & reposts", isOn: $notifyPosts)
-            Toggle("Comments & mentions", isOn: $notifyMentions)
-            Toggle("New followers", isOn: $notifyFollows)
-            Toggle("Direct messages", isOn: $notifyMessages)
-            HStack {
-                Text("Unread")
-                Spacer()
-                Text("\(notificationStore.unreadCount)").foregroundStyle(.lokipsMuted)
-            }
-        } header: {
-            Text("Notifications")
-        } footer: {
-            Text("Granular preferences are stored on this device. Background pushes still require system permission above.")
-        }
-    }
-
-    private var contentSection: some View {
-        Section("Content") {
-            Toggle("Autoplay videos", isOn: $autoplayVideo)
-            Toggle("Data saver", isOn: $dataSaver)
-            NavigationLink { InterestsEditView() } label: { Text("Your interests") }
-            NavigationLink { MutedWordsView() } label: { Text("Muted words") }
-        }
-    }
-
-    private var blockedSection: some View {
-        Section("Blocked") {
-            Text("No one is blocked.")
-                .foregroundStyle(.lokipsMuted)
-                .font(LokipsFont.sans(14))
-        }
-    }
-
-    private var aboutSection: some View {
-        Section("About") {
-            LabeledContent("Version", value: BuildConfig.versionString)
-            LabeledContent("Build", value: BuildConfig.isDebug ? "Debug" : "Release")
-            Link("Terms of Service", destination: URL(string: "https://lokips.com/terms")!)
-            Link("Privacy Policy", destination: URL(string: "https://lokips.com/privacy")!)
-        }
-    }
-
-    private var signOutSection: some View {
-        Section {
-            Button(role: .destructive) {
-                showSignOutConfirm = true
-            } label: {
-                HStack {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                    Text("Sign out")
-                }
-            }
-        }
-    }
-
-    // MARK: - Hydrate
-
-    private func hydrate() {
-        guard let user = authStore.user else { return }
-        allowMessages = user.allowMessages
-        isPrivate = user.isPrivate ?? false
     }
 }
