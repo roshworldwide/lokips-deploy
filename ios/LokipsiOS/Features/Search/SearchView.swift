@@ -30,6 +30,13 @@ struct SearchView: View {
             .background(Color.lokipsBackground)
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+                    }
+                }
+            }
             .navigationDestination(for: FeedTabView.Route.self) { route in
                 switch route {
                 case .post(let id):       PostDetailView(postId: id, path: $path)
@@ -90,6 +97,8 @@ struct SearchView: View {
                 }
             }
         }
+        .frame(height: 44)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Results

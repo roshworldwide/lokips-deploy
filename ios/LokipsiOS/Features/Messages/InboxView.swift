@@ -23,6 +23,11 @@ struct InboxView: View {
                 .navigationTitle("Messages")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showNewMessage = true } label: {
                             Image(systemName: "square.and.pencil").foregroundStyle(.lokipsBlue)

@@ -94,6 +94,9 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
             selection = .search
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
+            withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
+        }
     }
 
     private func closeDrawer() {
@@ -208,6 +211,11 @@ struct MainTabView: View {
 
     @ToolbarContentBuilder
     private var profileToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } } label: {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("Explore") {
@@ -259,7 +267,7 @@ struct MainTabView: View {
                     Task { await authStore.signOut() }
                 } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
             } label: {
-                Image(systemName: "line.3.horizontal")
+                Image(systemName: "ellipsis").foregroundStyle(.lokipsInk)
             }
         }
     }
@@ -287,6 +295,8 @@ struct MainTabView: View {
 extension Notification.Name {
     /// Posted by the home "search" affordance; MainTabView switches to the Search tab.
     static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
+    /// Posted by the hamburger on any screen; MainTabView opens the nav drawer.
+    static let lokipsOpenDrawer = Notification.Name("LokipsOpenDrawer")
 }
 
 #Preview {

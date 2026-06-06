@@ -28,6 +28,11 @@ struct NotificationsView: View {
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Mark all read") { showMarkAllConfirm = true }
                         .font(LokipsFont.sans(15, .semibold))
@@ -78,6 +83,8 @@ struct NotificationsView: View {
             }
             .padding(.top, 8)
         }
+        .frame(height: 44)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Content
