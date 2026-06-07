@@ -92,18 +92,8 @@ struct PostDetailView: View {
             )
             .padding(.horizontal, 16)
 
-            if let url = p.heroMediaURL, p.mediaType != .video {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .empty: Color.lokipsHover
-                    case .success(let img): img.resizable().scaledToFit()
-                    case .failure: Color.lokipsHover
-                    @unknown default: Color.lokipsHover
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 0.5))
-                .padding(.horizontal, 16)
+            if !p.media.isEmpty {
+                PostMediaGallery(media: p.media, isVideo: p.mediaType == .video)
             }
 
             Text(RelativeTime.fullDateTime(fromUnixMs: p.createdAt))

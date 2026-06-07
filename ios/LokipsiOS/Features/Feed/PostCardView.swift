@@ -45,8 +45,8 @@ struct PostCardView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
 
-            if let url = post.heroMediaURL {
-                mediaView(url: url, isVideo: post.mediaType == .video)
+            if !post.media.isEmpty {
+                PostMediaGallery(media: post.media, isVideo: post.mediaType == .video)
                     .padding(.top, 10)
             }
 

@@ -119,6 +119,12 @@ struct ProfileView: View {
                 Text(user.name)
                     .font(LokipsFont.sans(22, .bold))
                     .foregroundStyle(.lokipsInk)
+                if user.type == .company {
+                    Text("Organization").font(LokipsFont.sans(10, .bold)).foregroundStyle(.lokipsMuted)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.lokipsHover).clipShape(Capsule())
+                }
+                SubscriptionBadge(tier: user.subscriptionTier, size: 18)
                 if user.isVerified {
                     VerifiedBadge(userType: user.type, size: 18)
                 } else if authStore.user?.id == user.id {
@@ -143,12 +149,11 @@ struct ProfileView: View {
                 .font(LokipsFont.sans(15))
                 .foregroundStyle(.lokipsMuted)
 
-            // Status badges (web parity): Open to Work / Hiring / Organization.
-            if user.openToWork || user.isHiring || user.type == .company {
+            // Status badges (web parity): Open to Work / Hiring.
+            if user.openToWork || user.isHiring {
                 HStack(spacing: 8) {
                     if user.openToWork { statusBadge("🟢 Open to Work", color: .lokipsSuccess) }
                     if user.isHiring { statusBadge("🟣 Hiring", color: .purple) }
-                    if user.type == .company { statusBadge("Organization", color: .lokipsMuted) }
                 }
                 .padding(.top, 6)
             }
