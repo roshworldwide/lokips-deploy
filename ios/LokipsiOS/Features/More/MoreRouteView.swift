@@ -55,6 +55,7 @@ struct MoreRouteView: View {
         case .services:            ServicesView()
         case .videos:              VideosView(path: $path)
         case .manageProjects:      ManageProjectsView(path: $path)
+        case .profileViews(let id): ProfileViewsView(userId: id, path: $path)
         }
     }
 }

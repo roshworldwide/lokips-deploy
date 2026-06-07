@@ -202,6 +202,15 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 12)
+
+            // Own profile → "see who viewed your profile" (web parity).
+            if authStore.user?.id == user.id {
+                Button { path.append(MoreRoute.profileViews(user.id)) } label: {
+                    Label("See who viewed your profile", systemImage: "eye")
+                        .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                }
+                .padding(.top, 10)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -539,7 +548,9 @@ struct ProfileView: View {
             for p in fetched where feedStore.post(for: p.id) == nil {
                 feedStore.prepend(p)
             }
-            posts = fetched
+            // Show only standalone posts + thread heads (web parity — reply-posts
+            // within a thread don't appear as separate profile entries).
+            posts = fetched.filter { $0.threadId == nil || $0.isThreadHead }
             postsNextCursor = cursor
             postsHasMore = cursor != nil
         } catch {

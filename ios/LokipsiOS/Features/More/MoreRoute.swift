@@ -57,4 +57,7 @@ enum MoreRoute: Hashable {
 
     // Manage Projects (tool/collaboration/version management)
     case manageProjects
+
+    // Profile views (who viewed your profile)
+    case profileViews(String)
 }
