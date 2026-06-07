@@ -43,12 +43,6 @@ enum MoreRoute: Hashable {
     case settings
     case support
 
-    // Finance Office (funding listings)
-    case financeOffice
-    case fundListing(String)
-    case createFunding
-    case myFundListings
-
     // Services (bookable consulting/dev services)
     case services
 

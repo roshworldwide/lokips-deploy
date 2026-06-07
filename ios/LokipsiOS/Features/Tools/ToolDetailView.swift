@@ -92,6 +92,8 @@ struct ToolDetailView: View {
             }
             .padding(.horizontal, 16)
 
+            publisherRow(tool)
+            tryNowButton(tool)
             actionRow(for: tool).padding(.horizontal, 16)
 
             if !tool.description.isEmpty {
@@ -105,6 +107,57 @@ struct ToolDetailView: View {
             commentsSection(toolId: tool.id)
         }
         .padding(.bottom, 24)
+    }
+
+    /// Publisher card — avatar + name + @handle, tappable to the seller's profile
+    /// (web ToolDetail's seller section).
+    @ViewBuilder
+    private func publisherRow(_ tool: Tool) -> some View {
+        if let name = tool.publisherName {
+            Button {
+                if let handle = tool.publisherHandle {
+                    path.append(FeedTabView.Route.profile(handle))
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    UserAvatar(name: name, imageURL: tool.publisherAvatar, size: 40)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                        if let handle = tool.publisherHandle {
+                            Text("@\(handle)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+                }
+                .padding(12)
+                .background(Color.lokipsSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+        }
+    }
+
+    /// "Try Now" — opens the tool's website (web ToolDetail's primary CTA).
+    @ViewBuilder
+    private func tryNowButton(_ tool: Tool) -> some View {
+        if let site = tool.websiteUrl, !site.isEmpty,
+           let url = URL(string: site.hasPrefix("http") ? site : "https://\(site)") {
+            Link(destination: url) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.right")
+                    Text("Try Now").font(LokipsFont.sans(16, .bold))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity).padding(.vertical, 13)
+                .background(Color.lokipsBlue)
+                .clipShape(Capsule())
+            }
+            .padding(.horizontal, 16)
+        }
     }
 
     @ViewBuilder

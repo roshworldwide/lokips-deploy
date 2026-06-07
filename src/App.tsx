@@ -61,7 +61,6 @@ const SearchPage = lazy(() => import("@/pages/SearchPage"));
 const SearchResultsPage = lazy(() => import("@/pages/SearchResultsPage"));
 const HelpCentre = lazy(() => import("@/pages/HelpCentre"));
 const ContactSupport = lazy(() => import("@/pages/ContactSupport"));
-const FinanceOffice = lazy(() => import("@/pages/FinanceOffice"));
 const Onboarding = lazy(() => import("@/pages/Onboarding"));
 const HashtagSearch = lazy(() => import("@/pages/HashtagSearch"));
 const MobileCreatePost = lazy(() => import("@/pages/MobileCreatePost"));
@@ -255,7 +254,6 @@ const App = () => {
                   <Route path={ROUTE_PATHS.SEARCH_RESULTS} element={<ProtectedRoute><SearchResultsPage /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.HELP_CENTRE} element={<ProtectedRoute><HelpCentre /></ProtectedRoute>} />
                   <Route path="/contact-support" element={<ProtectedRoute><ContactSupport /></ProtectedRoute>} />
-                  <Route path="/finance-office" element={<ProtectedRoute><FinanceOffice /></ProtectedRoute>} />
                   <Route path="/search" element={<ProtectedRoute><HashtagSearch /></ProtectedRoute>} />
                   <Route path="/mobile/create-post" element={<ProtectedRoute><MobileCreatePost /></ProtectedRoute>} />
                   <Route path="/innovation" element={<ProtectedRoute><Innovation /></ProtectedRoute>} />

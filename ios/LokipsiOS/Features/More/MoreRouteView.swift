@@ -47,11 +47,6 @@ struct MoreRouteView: View {
         case .settings: SettingsView()
         case .support:  SupportView()
 
-        case .financeOffice:       FinanceOfficeView(path: $path)
-        case .fundListing(let id): FundListingDetailView(id: id, path: $path)
-        case .createFunding:       CreateFundingView()
-        case .myFundListings:      FinanceOfficeView(path: $path, mineOnly: true)
-
         case .services:            ServicesView()
         case .videos:              VideosView(path: $path)
         case .manageProjects:      ManageProjectsView(path: $path)

@@ -217,6 +217,11 @@ struct ToolsListView: View {
                 footerStat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
                            tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
                 footerStat("chart.bar", tool.saves)
+                ShareLink(item: toolShareText(tool)) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 14)).foregroundStyle(.lokipsMuted)
+                        .padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
@@ -261,6 +266,11 @@ struct ToolsListView: View {
             Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint)
             Text(CompactNumber.format(count)).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
         }
+    }
+
+    private func toolShareText(_ tool: Tool) -> String {
+        if let site = tool.websiteUrl, !site.isEmpty { return "Check out \(tool.name) on Lokips — \(site)" }
+        return "Check out \(tool.name) on Lokips"
     }
 
     private func load() async {

@@ -400,6 +400,40 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(found, "New post '\(marker)' should appear in the author's profile")
     }
 
+    /// Captures the four fixes: feed (no share count), drawer (no Finance
+    /// Office), Web Network card (share button), tool detail (publisher + Try Now).
+    func test_captureFixes() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
+        sleep(3); dismissSystemDialogs()
+        snap("A0-feed-no-share-count")
+
+        // Drawer — Finance Office should be gone.
+        if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap() }
+        sleep(1); snap("A1-drawer-no-finance")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap(); sleep(1)
+
+        // Web Network — card with share button.
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(3); snap("A2-webnet-card-share")
+            // First tool card → detail (publisher header + Try Now).
+            let firstTool = app.staticTexts["LegalLens"].firstMatch
+            if firstTool.waitForExistence(timeout: 4) { firstTool.tap() }
+            else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.42)).tap() }
+            sleep(3); snap("A3-tool-detail")
+        }
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

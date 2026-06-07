@@ -43,9 +43,9 @@ struct PostActionsBar: View {
             )
             Spacer(minLength: 0)
 
-            // Share — native share sheet
+            // Share — native share sheet (no count shown)
             ShareLink(item: shareText) {
-                actionLabel(icon: "square.and.arrow.up", count: post.shares, tint: .lokipsMuted)
+                actionLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)

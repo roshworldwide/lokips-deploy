@@ -297,7 +297,6 @@ function getServicesData(): Service[] {
         'Pitch facilitation and scheduling',
         'Guaranteed written feedback from investors',
         'Follow-up support for investor discussions',
-        'Access to Finance Office for ongoing fundraising',
       ],
       comparison: {
         others: [
