@@ -160,81 +160,102 @@ struct ToolsListView: View {
             )
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                          alignment: .leading, spacing: 10) {
                     ForEach(tools) { tool in
-                        Button { path.append(MoreRoute.tool(tool.id)) } label: {
-                            row(for: tool)
-                        }
-                        .buttonStyle(.plain)
-                        Divider().overlay(Color.lokipsBorder).padding(.leading, 76)
+                        toolCard(tool)
+                            .contentShape(Rectangle())
+                            .onTapGesture { path.append(MoreRoute.tool(tool.id)) }
                     }
                 }
+                .padding(.horizontal, 12).padding(.vertical, 10)
             }
         }
     }
 
-    private func row(for tool: Tool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            // Square thumbnail
-            Group {
-                if let image = tool.image, let url = URL(string: image) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            Color.lokipsHover
-                        }
-                    }
-                } else {
-                    ZStack {
-                        Color.lokipsHover
-                        Image(systemName: "wrench.and.screwdriver.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(.lokipsMuted)
+    /// Web `AIToolCard` — seller header → hero image → name → description → stats.
+    private func toolCard(_ tool: Tool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                UserAvatar(name: tool.publisherName ?? tool.name, imageURL: tool.publisherAvatar, size: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tool.publisherName ?? "Unknown")
+                        .font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                    Text("@\(tool.publisherHandle ?? "")")
+                        .font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                    if let cat = tool.category, !cat.isEmpty {
+                        Text(cat).font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsBlue)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.lokipsBlue.opacity(0.1)).clipShape(Capsule())
+                            .padding(.top, 1)
                     }
                 }
+                Spacer(minLength: 0)
+                Image(systemName: "ellipsis").font(.system(size: 14)).foregroundStyle(.lokipsMuted)
             }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding(10)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    Text(tool.name).font(LokipsFont.sans(15, .semibold))
-                    if !tool.isPublished {
-                        Text("DRAFT")
-                            .font(LokipsFont.sans(9, .bold))
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.18))
-                            .foregroundStyle(.orange)
-                            .clipShape(Capsule())
-                    }
-                }
-                if !tool.tagline.isEmpty {
-                    Text(tool.tagline).font(.system(size: 13)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                }
-                HStack(spacing: 12) {
-                    if let category = tool.category, !category.isEmpty {
-                        Text(category.capitalized)
-                            .font(LokipsFont.sans(11, .semibold))
-                            .foregroundStyle(.lokipsMuted)
-                    }
-                    if tool.priceInr > 0 {
-                        Text("₹\(tool.priceInr)")
-                            .font(LokipsFont.sans(12, .semibold))
-                            .foregroundStyle(.green)
-                    } else {
-                        Text("Free").font(LokipsFont.sans(12, .semibold)).foregroundStyle(.green)
-                    }
-                    Label("\(tool.likes)", systemImage: "heart.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.lokipsMuted)
-                }
-                .padding(.top, 2)
+            heroImage(tool).padding(.horizontal, 10)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tool.name).font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                Text(tool.tagline.isEmpty ? tool.description : tool.tagline)
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer()
+            .padding(.horizontal, 10).padding(.top, 8)
+
+            Spacer(minLength: 8)
+            Divider().overlay(Color.lokipsBorder)
+            HStack(spacing: 0) {
+                footerStat("bubble.left", tool.comments)
+                Spacer()
+                footerStat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
+                           tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
+                Spacer()
+                footerStat("chart.bar", tool.saves)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, minHeight: 250, alignment: .top)
+        .background(Color.lokipsBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
+    }
+
+    private func heroImage(_ tool: Tool) -> some View {
+        Group {
+            if let img = tool.image, !img.isEmpty, let url = URL(string: img) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let i): i.resizable().scaledToFill()
+                    default: imagePlaceholder(tool)
+                    }
+                }
+            } else {
+                imagePlaceholder(tool)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 86)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 0.5))
+    }
+
+    private func imagePlaceholder(_ tool: Tool) -> some View {
+        ZStack {
+            Color.lokipsHover
+            Text(tool.name).font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsMuted)
+                .lineLimit(1).padding(.horizontal, 8)
+        }
+    }
+
+    private func footerStat(_ icon: String, _ count: Int, tint: Color = .lokipsMuted) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(tint)
+            Text("\(count)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+        }
     }
 
     private func load() async {
