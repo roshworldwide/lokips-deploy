@@ -267,6 +267,9 @@ struct ComposePostView: View {
             let post = try await postService.create(payload)
             if clubId == nil {
                 feedStore.prepend(post)
+                // Web parity (`lokips-posts-changed`): let the author's profile
+                // prepend this immediately so new posts/videos show up there.
+                NotificationCenter.default.post(name: .lokipsPostCreated, object: nil, userInfo: ["post": post])
             }
             onPosted?(post)
             ToastCenter.shared.show("Posted", systemImage: "checkmark.circle.fill", tint: .green)
@@ -277,6 +280,13 @@ struct ComposePostView: View {
             self.error = error.localizedDescription
         }
     }
+}
+
+extension Notification.Name {
+    /// Posted by ComposePostView after a post is created. ProfileView listens
+    /// and prepends the new post to the author's own profile feed — mirrors the
+    /// web's `lokips-posts-changed` event so posts/videos appear without reload.
+    static let lokipsPostCreated = Notification.Name("LokipsPostCreated")
 }
 
 #Preview {

@@ -88,6 +88,16 @@ struct ProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await loadAll() }
         .task { await loadAll() }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsPostCreated)) { note in
+            // A new post by the user we're viewing → show it immediately (incl.
+            // video posts), without waiting for a manual refresh.
+            guard let post = note.userInfo?["post"] as? Post,
+                  post.userId == profileUser?.id,
+                  post.threadId == nil || post.isThreadHead,
+                  !posts.contains(where: { $0.id == post.id })
+            else { return }
+            posts.insert(post, at: 0)
+        }
         .sheet(isPresented: $showEdit) {
             NavigationStack {
                 EditProfileView()

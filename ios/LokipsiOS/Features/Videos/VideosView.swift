@@ -9,6 +9,7 @@ struct VideoReel: Identifiable {
     let authorHandle: String
     let authorAvatar: String?
     let video: String
+    var caption: String = ""
     var likes: Int
     var reposts: Int
     var comments: Int
@@ -21,13 +22,13 @@ struct VideoReel: Identifiable {
 /// there are no real video posts yet so the player is never empty.
 enum DemoReels {
     static let all: [VideoReel] = [
-        .init(id: "reel-1", authorId: "demo-sarahchen", authorName: "Sarah Chen", authorHandle: "sarahchen", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", likes: 456, reposts: 89, comments: 34, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-2", authorId: "demo-marcuslee", authorName: "Marcus Lee", authorHandle: "marcuslee", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", likes: 1203, reposts: 210, comments: 88, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-3", authorId: "demo-priyanair", authorName: "Priya Nair", authorHandle: "priyanair", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", likes: 902, reposts: 142, comments: 61, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-4", authorId: "demo-diegot", authorName: "Diego Torres", authorHandle: "diegot", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", likes: 318, reposts: 44, comments: 19, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-5", authorId: "demo-aishak", authorName: "Aisha Khan", authorHandle: "aishak", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", likes: 2104, reposts: 388, comments: 175, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-6", authorId: "demo-tombecker", authorName: "Tom Becker", authorHandle: "tombecker", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", likes: 76, reposts: 9, comments: 4, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-7", authorId: "demo-linapark", authorName: "Lina Park", authorHandle: "linapark", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", likes: 540, reposts: 70, comments: 28, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-1", authorId: "demo-sarahchen", authorName: "Sarah Chen", authorHandle: "sarahchen", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", caption: "Check out our new AI model in action! Real-time object detection running at 60fps. 🚀", likes: 456, reposts: 89, comments: 34, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-2", authorId: "demo-marcuslee", authorName: "Marcus Lee", authorHandle: "marcuslee", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", caption: "Built this dashboard in 2 hours using our new component library. What do you think?", likes: 1203, reposts: 210, comments: 88, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-3", authorId: "demo-priyanair", authorName: "Priya Nair", authorHandle: "priyanair", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", caption: "Voice cloning demo — input any text and hear it in any voice. The future of TTS is here! 🎙️", likes: 902, reposts: 142, comments: 61, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-4", authorId: "demo-diegot", authorName: "Diego Torres", authorHandle: "diegot", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", caption: "Startup pitch day! Here is our 60-second elevator pitch for the AI marketplace.", likes: 318, reposts: 44, comments: 19, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-5", authorId: "demo-aishak", authorName: "Aisha Khan", authorHandle: "aishak", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", caption: "Fine-tuning a model live — watch the loss curve drop in real time. 📉", likes: 2104, reposts: 388, comments: 175, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-6", authorId: "demo-tombecker", authorName: "Tom Becker", authorHandle: "tombecker", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", caption: "Shipping a feature end-to-end before lunch. Let's go. 🛠️", likes: 76, reposts: 9, comments: 4, liked: false, reposted: false, postId: nil),
+        .init(id: "reel-7", authorId: "demo-linapark", authorName: "Lina Park", authorHandle: "linapark", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", caption: "Designing the new onboarding flow in Figma → production in a day. ✨", likes: 540, reposts: 70, comments: 28, liked: false, reposted: false, postId: nil),
     ]
 }
 
@@ -131,11 +132,14 @@ struct VideosView: View {
             .padding(.trailing, 12).padding(.bottom, 120)
             .frame(maxWidth: .infinity, alignment: .trailing)
 
-            VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 Spacer()
                 HStack(spacing: 10) {
                     UserAvatar(name: reel.authorName, imageURL: reel.authorAvatar, size: 40)
-                    Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
+                        Text("@\(reel.authorHandle)").font(LokipsFont.sans(13)).foregroundStyle(.white.opacity(0.85))
+                    }
                     if reel.authorId != authStore.user?.id {
                         Button { toggleFollow(reel) } label: {
                             Text(followed.contains(reel.authorId) ? "Following" : "Follow")
@@ -150,16 +154,26 @@ struct VideosView: View {
                     }
                     Spacer()
                 }
-                .padding(.horizontal, 16)
+
+                // Instagram-style caption (the post's text), truncated.
+                if !reel.caption.isEmpty {
+                    Text(reel.caption)
+                        .font(LokipsFont.sans(14)).foregroundStyle(.white)
+                        .lineLimit(2)
+                        .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                        .padding(.trailing, 56)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 if reel.postId != nil {
                     Button { openComments(reel) } label: {
                         Text("View Post →").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.black)
                             .frame(maxWidth: .infinity).padding(.vertical, 12)
                             .background(.white).clipShape(Capsule())
                     }
-                    .padding(.horizontal, 16)
                 }
             }
+            .padding(.horizontal, 16)
             .padding(.bottom, 40)
         }
     }
@@ -217,7 +231,7 @@ struct VideosView: View {
                 if feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
                 loaded.append(VideoReel(
                     id: p.id, authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
-                    video: url, likes: p.likes, reposts: p.reposts, comments: p.comments,
+                    video: url, caption: p.content, likes: p.likes, reposts: p.reposts, comments: p.comments,
                     liked: p.isLiked, reposted: p.isReposted, postId: p.id
                 ))
             }

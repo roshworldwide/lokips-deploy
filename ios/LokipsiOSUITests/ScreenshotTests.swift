@@ -351,6 +351,55 @@ final class ScreenshotTests: XCTestCase {
         if app.staticTexts["About"].firstMatch.exists { app.staticTexts["About"].firstMatch.tap(); sleep(1); snap("93-settings-about") }
     }
 
+    /// Regression: a freshly-composed post (and video) must appear in the
+    /// author's own Profile → Posts without a manual refresh.
+    func test_postShowsInProfile() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
+        sleep(3); dismissSystemDialogs()
+
+        let marker = "QAcheck\(Int.random(in: 100000...999999))"
+
+        func drawerTap(_ label: String) {
+            if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap(); sleep(1) }
+            if app.buttons[label].firstMatch.waitForExistence(timeout: 3) { app.buttons[label].firstMatch.tap() }
+            sleep(2)
+        }
+
+        // 1. Prime the profile so it's loaded + kept alive (the bug's precondition).
+        drawerTap("Profile")
+        // 2. Back to the feed.
+        drawerTap("Social")
+
+        // 3. Compose a uniquely-identifiable post.
+        let add = app.buttons["Add"].firstMatch
+        if add.waitForExistence(timeout: 3) { add.tap() }
+        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.92)).tap() }
+        sleep(1)
+        let editor = app.textViews.firstMatch.waitForExistence(timeout: 4)
+            ? app.textViews.firstMatch : app.textFields.firstMatch
+        editor.tap(); editor.typeText(marker)
+        if app.buttons["Post"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Post"].firstMatch.tap() }
+        sleep(3)
+
+        // 4. Return to the profile — the new post must be there.
+        drawerTap("Profile")
+        let found = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", marker))
+            .firstMatch.waitForExistence(timeout: 8)
+        snap("96-profile-after-post")
+        XCTAssertTrue(found, "New post '\(marker)' should appear in the author's profile")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }
