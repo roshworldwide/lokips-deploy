@@ -173,16 +173,18 @@ struct ToolsListView: View {
         }
     }
 
-    /// Web `AIToolCard` — seller header → hero image → name → description → stats.
+    /// Web `AIToolCard` — seller header → aspect-video hero → name →
+    /// description → comment/like/impression bar. Elevated card, 2-up grid.
     private func toolCard(_ tool: Tool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Header — publisher info (p-3, avatar size=sm)
             HStack(alignment: .top, spacing: 8) {
                 UserAvatar(name: tool.publisherName ?? tool.name, imageURL: tool.publisherAvatar, size: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tool.publisherName ?? "Unknown")
-                        .font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                        .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
                     Text("@\(tool.publisherHandle ?? "")")
-                        .font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                        .font(LokipsFont.sans(10)).foregroundStyle(.lokipsMuted).lineLimit(1)
                     if let cat = tool.category, !cat.isEmpty {
                         Text(cat).font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsBlue)
                             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -191,36 +193,39 @@ struct ToolsListView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "ellipsis").font(.system(size: 14)).foregroundStyle(.lokipsMuted)
+                Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(.lokipsMuted)
             }
-            .padding(10)
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
 
-            heroImage(tool).padding(.horizontal, 10)
+            // Media — aspect-video hero (px-2)
+            heroImage(tool).padding(.horizontal, 8).padding(.bottom, 8)
 
+            // Content — name + 2-line tagline
             VStack(alignment: .leading, spacing: 4) {
-                Text(tool.name).font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                Text(tool.name).font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
                 Text(tool.tagline.isEmpty ? tool.description : tool.tagline)
                     .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 10).padding(.top, 8)
+            .padding(.horizontal, 10).padding(.bottom, 8)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
+            // Interaction bar (border-t) — comment / like / impressions
             Divider().overlay(Color.lokipsBorder)
-            HStack(spacing: 0) {
+            HStack(spacing: 14) {
                 footerStat("bubble.left", tool.comments)
-                Spacer()
                 footerStat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
                            tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
-                Spacer()
                 footerStat("chart.bar", tool.saves)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 10).padding(.vertical, 9)
         }
-        .frame(maxWidth: .infinity, minHeight: 250, alignment: .top)
+        .frame(maxWidth: .infinity, minHeight: 264, alignment: .top)
         .background(Color.lokipsBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.06), radius: 4, x: 0, y: 2)
     }
 
     private func heroImage(_ tool: Tool) -> some View {
@@ -236,8 +241,8 @@ struct ToolsListView: View {
                 imagePlaceholder(tool)
             }
         }
+        .aspectRatio(16.0 / 9.0, contentMode: .fill)
         .frame(maxWidth: .infinity)
-        .frame(height: 86)
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 0.5))
@@ -253,8 +258,8 @@ struct ToolsListView: View {
 
     private func footerStat(_ icon: String, _ count: Int, tint: Color = .lokipsMuted) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(tint)
-            Text("\(count)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint)
+            Text(CompactNumber.format(count)).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
         }
     }
 
