@@ -81,8 +81,7 @@ struct ToolDetailView: View {
             headerSection(tool)
             statsRow(tool).padding(.horizontal, 16)
             tagsRow(tool)
-            tryNowButton(tool)
-            actionRow(for: tool).padding(.horizontal, 16)
+            actionSection(tool)
             pricingCard(tool)
             publisherCard(tool)
             statisticsCard(tool)
@@ -157,11 +156,9 @@ struct ToolDetailView: View {
                                 : "Be the first to contribute — request to collaborate on this tool.")
                 if tool.ownerId != authStore.user?.id {
                     Button { showCollabSheet = true } label: {
-                        Label("Request to Collaborate", systemImage: "person.2.fill")
-                            .font(LokipsFont.sans(15, .semibold))
-                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        actionButtonLabel("Request to Collaborate", icon: "person.2.fill", filled: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
                     .padding(.horizontal, 16)
                 }
             } else {
@@ -333,11 +330,11 @@ struct ToolDetailView: View {
                 if tool.ownerId != authStore.user?.id {
                     Button { Task { await sendMessage(to: tool.ownerId, name: tool.publisherName) } } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "bubble.left.fill")
-                            Text("Send Message").font(LokipsFont.sans(14, .semibold))
+                            Image(systemName: "bubble.left.fill").font(.system(size: 14, weight: .semibold))
+                            Text("Send Message").font(LokipsFont.sans(15, .semibold))
                         }
                         .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.lokipsBlue).clipShape(Capsule())
                     }.buttonStyle(.plain)
                 }
@@ -388,60 +385,48 @@ struct ToolDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    /// "Try Now" — opens the tool's website (web ToolDetail's primary CTA).
+    /// Try Now (website) + Like/Save + Collaborate — uniform 46pt capsule
+    /// buttons, grouped tightly. Web ToolDetail's primary actions.
     @ViewBuilder
-    private func tryNowButton(_ tool: Tool) -> some View {
-        if let site = tool.websiteUrl, !site.isEmpty,
-           let url = URL(string: site.hasPrefix("http") ? site : "https://\(site)") {
-            Link(destination: url) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.right")
-                    Text("Try Now").font(LokipsFont.sans(16, .bold))
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity).padding(.vertical, 13)
-                .background(Color.lokipsBlue)
-                .clipShape(Capsule())
+    private func actionSection(_ tool: Tool) -> some View {
+        VStack(spacing: 8) {
+            if let url = websiteURL(tool) {
+                Link(destination: url) { actionButtonLabel("Try Now", icon: "arrow.up.right", filled: true) }
             }
-            .padding(.horizontal, 16)
+            HStack(spacing: 8) {
+                Button { Task { await toggleLike(tool) } } label: {
+                    actionButtonLabel("\(tool.likes)", icon: tool.isLiked ? "heart.fill" : "heart",
+                                      filled: false, tint: tool.isLiked ? .lokipsLike : .lokipsInk)
+                }.buttonStyle(.plain)
+                Button { Task { await toggleSave(tool) } } label: {
+                    actionButtonLabel(tool.isSaved ? "Saved" : "Save", icon: tool.isSaved ? "bookmark.fill" : "bookmark",
+                                      filled: false, tint: tool.isSaved ? .lokipsBlue : .lokipsInk)
+                }.buttonStyle(.plain)
+            }
+            if tool.ownerId != authStore.user?.id {
+                Button { showCollabSheet = true } label: {
+                    actionButtonLabel("Collaborate", icon: "person.2.fill", filled: true)
+                }.buttonStyle(.plain)
+            }
         }
+        .padding(.horizontal, 16)
     }
 
-    @ViewBuilder
-    private func actionRow(for tool: Tool) -> some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    Task { await toggleLike(tool) }
-                } label: {
-                    Label("\(tool.likes)", systemImage: tool.isLiked ? "heart.fill" : "heart")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(tool.isLiked ? .pink : .gray)
+    private func websiteURL(_ tool: Tool) -> URL? {
+        guard let site = tool.websiteUrl, !site.isEmpty else { return nil }
+        return URL(string: site.hasPrefix("http") ? site : "https://\(site)")
+    }
 
-                Button {
-                    Task { await toggleSave(tool) }
-                } label: {
-                    Label(tool.isSaved ? "Saved" : "Save", systemImage: tool.isSaved ? "bookmark.fill" : "bookmark")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(tool.isSaved ? .blue : .gray)
-            }
-
-            // Full-width so the label never wraps to "Collab-orate".
-            if tool.ownerId != authStore.user?.id {
-                Button {
-                    showCollabSheet = true
-                } label: {
-                    Label("Collaborate", systemImage: "person.2.fill")
-                        .font(LokipsFont.sans(15, .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-            }
+    private func actionButtonLabel(_ text: String, icon: String, filled: Bool,
+                                   tint: Color = .white) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+            Text(text).font(LokipsFont.sans(15, .semibold))
         }
+        .foregroundStyle(filled ? .white : tint)
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .background(filled ? Color.lokipsBlue : Color.lokipsHover)
+        .clipShape(Capsule())
     }
 
     @ViewBuilder
