@@ -15,7 +15,14 @@ struct ToolDetailView: View {
     @State private var showReportSheet = false
     @State private var error: APIError?
 
+    // Publisher detail (web's Publisher sidebar card).
+    @State private var publisher: User?
+    @State private var publisherToolCount = 0
+    @State private var isOpeningConversation = false
+
     private let service = ToolService()
+    private let userService = UserService()
+    private let messageService = MessageService()
 
     var body: some View {
         Group {
@@ -62,39 +69,14 @@ struct ToolDetailView: View {
     @ViewBuilder
     private func content(_ tool: Tool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Hero image
-            if let image = tool.image, let url = URL(string: image) {
-                AsyncImage(url: url) { phase in
-                    if case .success(let img) = phase {
-                        img.resizable().scaledToFill()
-                    } else {
-                        Color.lokipsHover
-                    }
-                }
-                .aspectRatio(16/9, contentMode: .fill)
-                .frame(maxWidth: .infinity)
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal, 16)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(tool.name).font(LokipsFont.sans(24, .bold))
-                if !tool.tagline.isEmpty {
-                    Text(tool.tagline).font(.system(size: 16)).foregroundStyle(.lokipsMuted)
-                }
-                HStack(spacing: 8) {
-                    if let category = tool.category, !category.isEmpty {
-                        pill(category.capitalized, color: .blue)
-                    }
-                    pill(tool.priceInr > 0 ? "₹\(tool.priceInr)" : "Free", color: .green)
-                }
-            }
-            .padding(.horizontal, 16)
-
-            publisherRow(tool)
+            headerSection(tool)
+            statsRow(tool).padding(.horizontal, 16)
+            tagsRow(tool)
             tryNowButton(tool)
             actionRow(for: tool).padding(.horizontal, 16)
+            pricingCard(tool)
+            publisherCard(tool)
+            statisticsCard(tool)
 
             if !tool.description.isEmpty {
                 Divider()
@@ -109,36 +91,186 @@ struct ToolDetailView: View {
         .padding(.bottom, 24)
     }
 
-    /// Publisher card — avatar + name + @handle, tappable to the seller's profile
-    /// (web ToolDetail's seller section).
+    /// Banner on the left, title + tagline on the right (web header layout).
     @ViewBuilder
-    private func publisherRow(_ tool: Tool) -> some View {
-        if let name = tool.publisherName {
-            Button {
-                if let handle = tool.publisherHandle {
-                    path.append(FeedTabView.Route.profile(handle))
+    private func headerSection(_ tool: Tool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            banner(tool)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(tool.name).font(LokipsFont.sans(22, .bold)).foregroundStyle(.lokipsInk)
+                        .lineLimit(2)
+                    Text("TOOL").font(LokipsFont.sans(9, .bold)).foregroundStyle(.lokipsMuted)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Color.lokipsHover).clipShape(RoundedRectangle(cornerRadius: 4))
                 }
-            } label: {
-                HStack(spacing: 10) {
-                    UserAvatar(name: name, imageURL: tool.publisherAvatar, size: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                        if let handle = tool.publisherHandle {
-                            Text("@\(handle)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                        }
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+                if !tool.tagline.isEmpty {
+                    Text(tool.tagline).font(.system(size: 14)).foregroundStyle(.lokipsMuted).lineLimit(3)
                 }
-                .padding(12)
-                .background(Color.lokipsSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.top, 8)
+    }
+
+    private func banner(_ tool: Tool) -> some View {
+        Group {
+            if let image = tool.image, !image.isEmpty, let url = URL(string: image) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let img) = phase { img.resizable().scaledToFill() }
+                    else { bannerPlaceholder(tool) }
+                }
+            } else {
+                bannerPlaceholder(tool)
+            }
+        }
+        .frame(width: 96, height: 96)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
+    }
+
+    private func bannerPlaceholder(_ tool: Tool) -> some View {
+        ZStack {
+            Color.lokipsHover
+            Text(String(tool.name.prefix(1)).uppercased())
+                .font(LokipsFont.sans(34, .bold)).foregroundStyle(.lokipsBlue)
+        }
+    }
+
+    /// Engagement counts — comments · likes · saves · share (web stats row).
+    @ViewBuilder
+    private func statsRow(_ tool: Tool) -> some View {
+        HStack(spacing: 18) {
+            stat("bubble.left", tool.comments)
+            Button { Task { await toggleLike(tool) } } label: {
+                stat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
+                     tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
+            }.buttonStyle(.plain)
+            stat("bookmark", tool.saves)
+            ShareLink(item: "Check out \(tool.name) on Lokips") {
+                Image(systemName: "square.and.arrow.up").font(.system(size: 15)).foregroundStyle(.lokipsMuted)
+            }.buttonStyle(.plain)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func stat(_ icon: String, _ count: Int, tint: Color = .lokipsMuted) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(tint)
+            Text(CompactNumber.format(count)).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+        }
+    }
+
+    /// Category + tags + #hashtags (web's badge row).
+    @ViewBuilder
+    private func tagsRow(_ tool: Tool) -> some View {
+        let tags = tool.tags.filter { !$0.isEmpty }
+        if (tool.category?.isEmpty == false) || !tags.isEmpty {
+            FlowLayout(spacing: 8) {
+                if let category = tool.category, !category.isEmpty {
+                    pill(category.capitalized, color: .blue)
+                }
+                ForEach(tags, id: \.self) { tag in
+                    Text("#\(tag)").font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsBlue)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                }
+            }
             .padding(.horizontal, 16)
         }
+    }
+
+    /// Pricing card — price only (in-app digital purchase is gated; "Try Now"
+    /// is the action). Mirrors the web's Pricing card.
+    private func pricingCard(_ tool: Tool) -> some View {
+        card(title: "Pricing") {
+            Text(tool.priceInr > 0 ? "₹\(tool.priceInr)" : "Free")
+                .font(LokipsFont.sans(26, .bold)).foregroundStyle(.lokipsBlue)
+        }
+    }
+
+    /// Publisher card — avatar, name, @handle, follower + tool counts, message.
+    private func publisherCard(_ tool: Tool) -> some View {
+        card(title: "Publisher") {
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    if let handle = tool.publisherHandle { path.append(FeedTabView.Route.profile(handle)) }
+                } label: {
+                    HStack(spacing: 10) {
+                        UserAvatar(name: tool.publisherName ?? "?", imageURL: tool.publisherAvatar, size: 44)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tool.publisherName ?? "Unknown").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                            if let handle = tool.publisherHandle {
+                                Text("@\(handle)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                            }
+                        }
+                        Spacer()
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+
+                HStack(spacing: 0) {
+                    statColumn("\(publisher?.followers ?? 0)", "Followers")
+                    statColumn("\(publisherToolCount)", publisherToolCount == 1 ? "Tool Published" : "Tools Published")
+                    Spacer()
+                }
+
+                if tool.ownerId != authStore.user?.id {
+                    Button { Task { await sendMessage(to: tool.ownerId, name: tool.publisherName) } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bubble.left.fill")
+                            Text("Send Message").font(LokipsFont.sans(14, .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .background(Color.lokipsBlue).clipShape(Capsule())
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func statColumn(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
+            Text(label).font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted)
+        }
+        .frame(maxWidth: 130, alignment: .leading)
+    }
+
+    /// Statistics card — published date, version, category (web's card).
+    private func statisticsCard(_ tool: Tool) -> some View {
+        card(title: "Statistics") {
+            VStack(spacing: 8) {
+                statRow("Published", RelativeTime.absolute(fromUnixMs: tool.createdAt))
+                statRow("Version", "1.0")
+                if let category = tool.category, !category.isEmpty {
+                    statRow("Category", category.capitalized)
+                }
+            }
+        }
+    }
+
+    private func statRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+            Spacer()
+            Text(value).font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsInk)
+        }
+    }
+
+    /// Card container with a title — matches the web sidebar cards.
+    private func card<Content: View>(title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.lokipsSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
+        .padding(.horizontal, 16)
     }
 
     /// "Try Now" — opens the tool's website (web ToolDetail's primary CTA).
@@ -162,36 +294,34 @@ struct ToolDetailView: View {
 
     @ViewBuilder
     private func actionRow(for tool: Tool) -> some View {
-        HStack(spacing: 8) {
-            Button {
-                Task { await toggleLike(tool) }
-            } label: {
-                Label(
-                    "\(tool.likes)",
-                    systemImage: tool.isLiked ? "heart.fill" : "heart"
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .tint(tool.isLiked ? .pink : .gray)
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    Task { await toggleLike(tool) }
+                } label: {
+                    Label("\(tool.likes)", systemImage: tool.isLiked ? "heart.fill" : "heart")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(tool.isLiked ? .pink : .gray)
 
-            Button {
-                Task { await toggleSave(tool) }
-            } label: {
-                Label(
-                    tool.isSaved ? "Saved" : "Save",
-                    systemImage: tool.isSaved ? "bookmark.fill" : "bookmark"
-                )
-                .frame(maxWidth: .infinity)
+                Button {
+                    Task { await toggleSave(tool) }
+                } label: {
+                    Label(tool.isSaved ? "Saved" : "Save", systemImage: tool.isSaved ? "bookmark.fill" : "bookmark")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(tool.isSaved ? .blue : .gray)
             }
-            .buttonStyle(.bordered)
-            .tint(tool.isSaved ? .blue : .gray)
 
+            // Full-width so the label never wraps to "Collab-orate".
             if tool.ownerId != authStore.user?.id {
                 Button {
                     showCollabSheet = true
                 } label: {
                     Label("Collaborate", systemImage: "person.2.fill")
+                        .font(LokipsFont.sans(15, .semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -301,6 +431,32 @@ struct ToolDetailView: View {
         let (t, c) = await (toolTask, commentsTask)
         if let t { tool = t }
         comments = c
+        if let t { await loadPublisher(t) }
+    }
+
+    /// Followers + "Tools Published" count for the Publisher card.
+    private func loadPublisher(_ tool: Tool) async {
+        async let toolsTask = (try? service.list(ownerId: tool.ownerId, limit: 100)) ?? []
+        if let handle = tool.publisherHandle {
+            publisher = try? await userService.byUsername(handle)
+        }
+        publisherToolCount = (await toolsTask).count
+    }
+
+    private func sendMessage(to userId: String, name: String?) async {
+        guard !isOpeningConversation else { return }
+        isOpeningConversation = true
+        defer { isOpeningConversation = false }
+        do {
+            let conversationId = try await messageService.findOrCreate(targetUserId: userId)
+            NotificationCenter.default.post(
+                name: .lokipsOpenConversation, object: nil,
+                userInfo: ["conversationId": conversationId, "otherUserName": name as Any]
+            )
+        } catch {
+            ToastCenter.shared.show("Couldn't start a conversation",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
     }
 
     private func toggleLike(_ tool: Tool) async {

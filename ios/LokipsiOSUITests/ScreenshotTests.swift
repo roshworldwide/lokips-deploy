@@ -434,6 +434,51 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    private func loginQA() {
+        dismissSystemDialogs()
+        if app.staticTexts["It Starts Here"].waitForExistence(timeout: 6) {
+            app.buttons["Sign in"].tap()
+            let user = app.textFields["Email, or username"]
+            guard user.waitForExistence(timeout: 5) else { return }
+            user.tap(); user.typeText("qa_reviewer")
+            app.buttons["revealPassword"].tap()
+            let pwd = app.textFields.allElementsBoundByIndex.last
+            pwd?.tap(); pwd?.typeText("Lokips@2026")
+            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+        }
+        _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
+        sleep(3); dismissSystemDialogs()
+    }
+
+    /// Tool detail (header/stats/tags/cards), publish-on-web, and the More popup.
+    func test_captureToolDetail2() {
+        loginQA()
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(3)
+            let firstTool = app.staticTexts["LegalLens"].firstMatch
+            if firstTool.waitForExistence(timeout: 4) { firstTool.tap() }
+            else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.42)).tap() }
+            sleep(3); snap("T0-tool-detail-top")
+            app.swipeUp(); sleep(1); snap("T1-tool-detail-cards")
+            app.swipeUp(); sleep(1); snap("T2-tool-detail-bottom")
+            // Back to Web Network, then publish FAB → web-redirect screen.
+            app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2)
+            let add = app.buttons["Add"].firstMatch
+            if add.waitForExistence(timeout: 3) { add.tap() }
+            else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.92)).tap() }
+            sleep(2); snap("T3-publish-on-web")
+        }
+    }
+
+    /// Drawer "More" opens a popup menu.
+    func test_captureMorePopup() {
+        loginQA()
+        if app.buttons["line.3.horizontal"].exists { app.buttons["line.3.horizontal"].tap() }
+        sleep(1)
+        if app.buttons["More"].firstMatch.waitForExistence(timeout: 3) { app.buttons["More"].firstMatch.tap() }
+        sleep(1); snap("T4-more-popup")
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

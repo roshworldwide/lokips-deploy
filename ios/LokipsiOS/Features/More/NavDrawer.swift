@@ -18,7 +18,6 @@ struct NavDrawer: View {
     var onClose: () -> Void
 
     @State private var showAccountMenu = false
-    @State private var showMore = false
     @State private var showAddAccount = false
 
     /// Home-indicator inset (the drawer ignores the bottom safe area, so we add
@@ -202,25 +201,29 @@ struct NavDrawer: View {
         .buttonStyle(.plain)
     }
 
+    /// "More" opens a popup menu (not an inline expand the user must scroll past).
     private var moreRow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            row(icon: "ellipsis", label: "More") {
-                withAnimation(.snappy(duration: 0.2)) { showMore.toggle() }
+        Menu {
+            ForEach(moreItems, id: \.label) { sub in
+                Button { onNavigate(sub.action) } label: { Text(sub.label) }
             }
-            if showMore {
-                ForEach(moreItems, id: \.label) { sub in
-                    Button { onNavigate(sub.action) } label: {
-                        Text(sub.label)
-                            .font(LokipsFont.sans(20, .medium))
-                            .foregroundStyle(.lokipsInk)
-                            .padding(.leading, 58)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+        } label: {
+            HStack(spacing: 16) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.lokipsInk)
+                    .frame(width: 26, alignment: .center)
+                Text("More")
+                    .font(LokipsFont.sans(20, .medium))
+                    .foregroundStyle(.lokipsInk)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.lokipsMuted)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
         }
     }
 }

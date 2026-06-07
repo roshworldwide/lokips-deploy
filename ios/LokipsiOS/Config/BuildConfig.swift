@@ -23,6 +23,16 @@ enum BuildConfig {
         return url
     }()
 
+    /// Web app URL, derived from the API host. Used for flows that only exist on
+    /// the web (e.g. publishing a tool to the Web Network).
+    static let webBaseURL: URL = {
+        let host = apiBaseURL.host ?? ""
+        if host.contains("localhost") || host.contains("127.0.0.1") {
+            return URL(string: "http://localhost:8080")!
+        }
+        return URL(string: "https://lokips.com")!
+    }()
+
     /// Bundle identifier (com.lokips.ios). Used as APNs topic.
     static let bundleID: String = {
         Bundle.main.bundleIdentifier ?? "com.lokips.ios"
