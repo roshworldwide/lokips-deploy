@@ -14,6 +14,7 @@ struct SearchView: View {
 
     /// Cancellation token for debouncing.
     @State private var searchTask: Task<Void, Never>?
+    @State private var recentSearches: [String] = RecentSearches.all
 
     @State private var path = NavigationPath()
 
@@ -53,6 +54,10 @@ struct SearchView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
             TextField("Search for people, topics, or AI", text: $query)
+                .onSubmit {
+                    let q = query.trimmingCharacters(in: .whitespaces)
+                    if q.count >= 2 { RecentSearches.add(q); recentSearches = RecentSearches.all }
+                }
                 .font(LokipsFont.sans(16))
                 .foregroundStyle(.lokipsInk)
                 .textInputAutocapitalization(.never)
@@ -106,12 +111,39 @@ struct SearchView: View {
     @ViewBuilder
     private var resultsList: some View {
         if query.trimmingCharacters(in: .whitespaces).isEmpty {
-            // Idle state: show a placeholder.
-            EmptyStateView(
-                systemImage: "magnifyingglass",
-                title: "Search Lokips",
-                message: "Find people, posts, hashtags, tools, clubs, and jobs."
-            )
+            if recentSearches.isEmpty {
+                EmptyStateView(
+                    systemImage: "magnifyingglass",
+                    title: "Search Lokips",
+                    message: "Find people, posts, hashtags, tools, clubs, and jobs."
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text("Recent").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
+                            Spacer()
+                            Button("Clear") { RecentSearches.clear(); recentSearches = [] }
+                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        ForEach(recentSearches, id: \.self) { term in
+                            Button { query = term } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(.lokipsMuted)
+                                    Text(term).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
+                                    Spacer()
+                                    Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: {
+                                        Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                                    }.buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
         } else if isSearching && allResultsEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
         } else if allResultsEmpty {
@@ -358,4 +390,19 @@ struct SearchView: View {
 #Preview {
     SearchView()
         .environment(\.feedStore, FeedStore())
+}
+
+/// Recent search terms (UserDefaults). Most-recent first, capped at 10.
+enum RecentSearches {
+    private static let key = "lokips_recent_searches"
+    static var all: [String] { (UserDefaults.standard.array(forKey: key) as? [String]) ?? [] }
+    static func add(_ term: String) {
+        var list = all.filter { $0.caseInsensitiveCompare(term) != .orderedSame }
+        list.insert(term, at: 0)
+        UserDefaults.standard.set(Array(list.prefix(10)), forKey: key)
+    }
+    static func remove(_ term: String) {
+        UserDefaults.standard.set(all.filter { $0 != term }, forKey: key)
+    }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
 }
