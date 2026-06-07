@@ -29,6 +29,7 @@ struct PremiumView: View {
                         .font(.footnote).foregroundStyle(.lokipsMuted)
                         .padding(.top, 8)
                 }
+                comparison
             }
             .padding(20)
         }
@@ -60,6 +61,80 @@ struct PremiumView: View {
     // MARK: - Tier cards
 
     @State private var yearly = false
+    @State private var compareKind = "individual"
+
+    // MARK: - Comparison table (web `COMPARE_ROWS`)
+
+    private struct CompareRow: Identifiable { let id = UUID(); let feature, free, portfolio, bureaucrat: String }
+
+    private let compareIndividual: [CompareRow] = [
+        .init(feature: "Web Network uploads", free: "3", portfolio: "6", bureaucrat: "10"),
+        .init(feature: "Private uploads", free: "6", portfolio: "15", bureaucrat: "Unlimited"),
+        .init(feature: "Per-project size", free: "200 MB", portfolio: "4 GB", bureaucrat: "5 GB"),
+        .init(feature: "Collaboration limit", free: "10", portfolio: "20", bureaucrat: "Unlimited"),
+        .init(feature: "Dev consultation", free: "—", portfolio: "1 call", bureaucrat: "3 calls"),
+        .init(feature: "RPM boost", free: "—", portfolio: "+30%", bureaucrat: "+50%"),
+        .init(feature: "Visibility", free: "Standard", portfolio: "Increased", bureaucrat: "Highest"),
+        .init(feature: "Ads on social page", free: "Shown", portfolio: "Hidden", bureaucrat: "Hidden"),
+        .init(feature: "Advertisement access", free: "—", portfolio: "✓", bureaucrat: "✓"),
+        .init(feature: "Club ownerships", free: "0", portfolio: "2", bureaucrat: "Unlimited"),
+        .init(feature: "Ad credits", free: "—", portfolio: "—", bureaucrat: "₹1,000"),
+        .init(feature: "Free Hot Job Post", free: "—", portfolio: "—", bureaucrat: "1"),
+        .init(feature: "Free Hot Application", free: "—", portfolio: "—", bureaucrat: "1"),
+        .init(feature: "Dashboard analytics", free: "—", portfolio: "✓", bureaucrat: "✓"),
+        .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
+        .init(feature: "Support", free: "Standard", portfolio: "Quick", bureaucrat: "Quick + Call back"),
+    ]
+    private let compareCompany: [CompareRow] = [
+        .init(feature: "Visibility", free: "Standard", portfolio: "Increased", bureaucrat: "Highest"),
+        .init(feature: "Job postings", free: "10 free", portfolio: "Unlimited", bureaucrat: "Unlimited"),
+        .init(feature: "Hot Job Postings", free: "—", portfolio: "5", bureaucrat: "10"),
+        .init(feature: "RPM", free: "Standard", portfolio: "+15%", bureaucrat: "+30%"),
+        .init(feature: "Ad credits", free: "—", portfolio: "₹10,000", bureaucrat: "₹25,000"),
+        .init(feature: "Club ownerships", free: "2", portfolio: "20", bureaucrat: "Unlimited"),
+        .init(feature: "Ads on feed", free: "Shown", portfolio: "Hidden", bureaucrat: "Ad-free"),
+        .init(feature: "Ask AI", free: "—", portfolio: "✓", bureaucrat: "✓"),
+        .init(feature: "Startup consultation", free: "—", portfolio: "—", bureaucrat: "Free"),
+        .init(feature: "Recruitment support", free: "—", portfolio: "—", bureaucrat: "✓"),
+        .init(feature: "Analytics", free: "Basic", portfolio: "Advanced", bureaucrat: "Advanced"),
+        .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
+        .init(feature: "Support", free: "Standard", portfolio: "Quick + Call", bureaucrat: "Quick + Call"),
+    ]
+
+    @ViewBuilder
+    private var comparison: some View {
+        let rows = compareKind == "company" ? compareCompany : compareIndividual
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Compare plans").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk).padding(.top, 12)
+            Picker("Kind", selection: $compareKind) {
+                Text("Individual").tag("individual")
+                Text("Company").tag("company")
+            }.pickerStyle(.segmented)
+
+            // Header
+            compareRowView(.init(feature: "", free: "Free", portfolio: "Portfolio", bureaucrat: "Bureaucrat"), header: true)
+            Divider().overlay(Color.lokipsBorder)
+            ForEach(rows) { row in
+                compareRowView(row, header: false)
+                Divider().overlay(Color.lokipsBorder.opacity(0.5))
+            }
+        }
+    }
+
+    private func compareRowView(_ row: CompareRow, header: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(row.feature).font(LokipsFont.sans(11, header ? .bold : .medium))
+                .foregroundStyle(header ? .lokipsMuted : .lokipsInk)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach([row.free, row.portfolio, row.bureaucrat], id: \.self) { v in
+                Text(v).font(LokipsFont.sans(11, header ? .bold : .regular))
+                    .foregroundStyle(header ? .lokipsInk : .lokipsMuted)
+                    .frame(width: 62, alignment: .center)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.vertical, 6)
+    }
 
     private struct TierCard {
         let tier: SubscriptionTier
