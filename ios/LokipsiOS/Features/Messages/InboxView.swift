@@ -9,6 +9,7 @@ struct InboxView: View {
 
     @State private var path = NavigationPath()
     @State private var showNewMessage = false
+    @State private var searchText = ""
 
     /// Route values for the inbox NavigationStack. Kept private so other
     /// tabs don't accidentally push these into the Messages stack.
@@ -20,6 +21,7 @@ struct InboxView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search messages")
                 .navigationTitle("Messages")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -66,7 +68,12 @@ struct InboxView: View {
 
     @ViewBuilder
     private var content: some View {
-        let conversations = inboxStore.conversations
+        let viewerId = authStore.user?.id ?? ""
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        let conversations = q.isEmpty ? inboxStore.conversations : inboxStore.conversations.filter { conv in
+            let other = conv.other(currentUserId: viewerId)
+            return (other?.name.lowercased().contains(q) ?? false) || (other?.username.lowercased().contains(q) ?? false)
+        }
         if inboxStore.isLoading && conversations.isEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
         } else if conversations.isEmpty {

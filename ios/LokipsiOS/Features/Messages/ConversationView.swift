@@ -56,6 +56,27 @@ struct ConversationView: View {
 
     // MARK: - Messages list
 
+    private func shouldShowDate(message: Message, previous: Message?) -> Bool {
+        guard let previous else { return true }
+        let a = Date(timeIntervalSince1970: TimeInterval(message.createdAt) / 1000)
+        let b = Date(timeIntervalSince1970: TimeInterval(previous.createdAt) / 1000)
+        return !Calendar.current.isDate(a, inSameDayAs: b)
+    }
+
+    private func dateSeparator(_ ts: Int64) -> some View {
+        let date = Date(timeIntervalSince1970: TimeInterval(ts) / 1000)
+        let label: String = {
+            if Calendar.current.isDateInToday(date) { return "Today" }
+            if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+            let f = DateFormatter(); f.dateFormat = "MMM d, yyyy"; return f.string(from: date)
+        }()
+        return Text(label)
+            .font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsMuted)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .background(Color.lokipsHover).clipShape(Capsule())
+            .padding(.vertical, 6)
+    }
+
     private var messagesList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -70,6 +91,9 @@ struct ConversationView: View {
                     } else {
                         ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                             let previous = index > 0 ? messages[index - 1] : nil
+                            if shouldShowDate(message: message, previous: previous) {
+                                dateSeparator(message.createdAt)
+                            }
                             bubble(for: message, previous: previous)
                                 .id(message.id)
                         }
