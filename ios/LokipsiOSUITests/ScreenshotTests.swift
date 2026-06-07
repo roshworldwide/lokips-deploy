@@ -479,6 +479,29 @@ final class ScreenshotTests: XCTestCase {
         sleep(1); snap("T4-more-popup")
     }
 
+    /// Captures the tool-detail tab strip: Overview / Comments / Libraries /
+    /// Collaborators.
+    func test_captureToolTabs() {
+        loginQA()
+        dismissSystemDialogs()
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 15) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(3)
+            let firstTool = app.staticTexts["LegalLens"].firstMatch
+            if firstTool.waitForExistence(timeout: 4) { firstTool.tap() }
+            else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.42)).tap() }
+            sleep(3)
+            app.swipeUp(); app.swipeUp(); sleep(1)
+            if app.buttons["Overview"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Overview"].firstMatch.tap() }
+            sleep(1); snap("U0-tab-overview")
+            if app.buttons["Comments"].firstMatch.exists { app.buttons["Comments"].firstMatch.tap() }
+            sleep(1); snap("U1-tab-comments")
+            if app.buttons["Libraries"].firstMatch.exists { app.buttons["Libraries"].firstMatch.tap() }
+            sleep(1); snap("U2-tab-libraries")
+            if app.buttons["Collaborators"].firstMatch.exists { app.buttons["Collaborators"].firstMatch.tap() }
+            sleep(1); snap("U3-tab-collaborators")
+        }
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }

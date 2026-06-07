@@ -20,6 +20,15 @@ struct ToolDetailView: View {
     @State private var publisherToolCount = 0
     @State private var isOpeningConversation = false
 
+    // Web ToolDetail tabs.
+    @State private var selectedTab: ToolTab = .overview
+    @State private var versions: [ToolVersion] = []
+
+    enum ToolTab: String, CaseIterable {
+        case overview = "Overview", comments = "Comments"
+        case libraries = "Libraries", collaborators = "Collaborators"
+    }
+
     private let service = ToolService()
     private let userService = UserService()
     private let messageService = MessageService()
@@ -78,17 +87,123 @@ struct ToolDetailView: View {
             publisherCard(tool)
             statisticsCard(tool)
 
-            if !tool.description.isEmpty {
-                Divider()
-                Text("About").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsMuted)
-                    .padding(.horizontal, 16)
-                Text(tool.description).font(LokipsFont.sans(15)).padding(.horizontal, 16)
-            }
-
             Divider()
-            commentsSection(toolId: tool.id)
+            toolTabBar
+            tabContent(tool)
         }
         .padding(.bottom, 24)
+    }
+
+    /// Overview · Comments · Libraries · Collaborators — the web's tab strip.
+    private var toolTabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(ToolTab.allCases, id: \.self) { tab in
+                    let isSel = selectedTab == tab
+                    Button { withAnimation(.easeInOut(duration: 0.15)) { selectedTab = tab } } label: {
+                        VStack(spacing: 6) {
+                            Text(tab.rawValue)
+                                .font(LokipsFont.sans(14, isSel ? .bold : .regular))
+                                .foregroundStyle(isSel ? Color.lokipsInk : Color.lokipsMuted)
+                            Capsule().fill(isSel ? Color.lokipsBlue : Color.clear).frame(height: 3)
+                        }
+                        .padding(.horizontal, 18)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
+    @ViewBuilder
+    private func tabContent(_ tool: Tool) -> some View {
+        switch selectedTab {
+        case .overview:      overviewTab(tool)
+        case .comments:      commentsSection(toolId: tool.id)
+        case .libraries:     librariesTab
+        case .collaborators: collaboratorsTab(tool)
+        }
+    }
+
+    @ViewBuilder
+    private func overviewTab(_ tool: Tool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Description").font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk)
+            Text(tool.description.isEmpty ? tool.tagline : tool.description)
+                .font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 16).padding(.top, 12)
+    }
+
+    /// Backend tools don't carry code-library metadata (web-only field), so this
+    /// mirrors the web's empty state rather than inventing libraries.
+    private var librariesTab: some View {
+        tabEmptyState(icon: "chevron.left.forwardslash.chevron.right",
+                      title: "No code libraries",
+                      message: "This tool hasn’t listed any code libraries or resources yet.")
+    }
+
+    @ViewBuilder
+    private func collaboratorsTab(_ tool: Tool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if versions.isEmpty {
+                tabEmptyState(icon: "person.2",
+                              title: "No collaborators yet",
+                              message: tool.ownerId == authStore.user?.id
+                                ? "Approved contributors and their version uploads will appear here."
+                                : "Be the first to contribute — request to collaborate on this tool.")
+                if tool.ownerId != authStore.user?.id {
+                    Button { showCollabSheet = true } label: {
+                        Label("Request to Collaborate", systemImage: "person.2.fill")
+                            .font(LokipsFont.sans(15, .semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.horizontal, 16)
+                }
+            } else {
+                ForEach(versions) { v in
+                    HStack(alignment: .top, spacing: 10) {
+                        UserAvatar(name: v.uploaderName ?? "?", imageURL: v.uploaderAvatar, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(v.uploaderName ?? "Contributor").font(LokipsFont.sans(14, .semibold))
+                                Text("v\(v.version)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                                versionStatusBadge(v.status)
+                            }
+                            if let notes = v.notes, !notes.isEmpty {
+                                Text(notes).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                }
+            }
+        }
+        .padding(.top, 12)
+    }
+
+    private func versionStatusBadge(_ status: String) -> some View {
+        let color: Color = status == "approved" ? .lokipsSuccess : (status == "rejected" ? .lokipsError : .orange)
+        return Text(status.capitalized)
+            .font(LokipsFont.sans(10, .semibold)).foregroundStyle(color)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(color.opacity(0.12)).clipShape(Capsule())
+    }
+
+    private func tabEmptyState(icon: String, title: String, message: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 34)).foregroundStyle(.lokipsMuted)
+            Text(title).font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
+            Text(message).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 32).padding(.vertical, 32)
     }
 
     /// Banner on the left, title + tagline on the right (web header layout).
@@ -428,9 +543,11 @@ struct ToolDetailView: View {
         defer { isLoading = false }
         async let toolTask = try? service.fetch(toolId)
         async let commentsTask = (try? service.comments(for: toolId)) ?? []
-        let (t, c) = await (toolTask, commentsTask)
+        async let versionsTask = (try? service.versions(toolId: toolId)) ?? []
+        let (t, c, v) = await (toolTask, commentsTask, versionsTask)
         if let t { tool = t }
         comments = c
+        versions = v
         if let t { await loadPublisher(t) }
     }
 
