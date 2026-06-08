@@ -143,7 +143,7 @@ struct AuthLandingView: View {
     }
 
     private func footerLink(_ text: String) -> some View {
-        Text(text)
+        Link(text, destination: URL(string: "https://about.lokips.com")!)
             .font(LokipsFont.sans(13))
             .foregroundStyle(.lokipsMuted)
     }

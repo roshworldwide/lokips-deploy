@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Two-step password reset. Step 1 sends a code/token, step 2 uses it to
-/// set a new password. In dev the backend returns the reset token directly
-/// in the response so the user can paste it without an email.
+/// Password reset — a native rendering of the web `ForgotPassword` flow
+/// (src/components/ForgotPassword.tsx). Four centered steps: find → code →
+/// new password → done, with emoji headers, six code boxes and the web's
+/// black primary button.
 struct ForgotPasswordView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -11,147 +12,144 @@ struct ForgotPasswordView: View {
     @State private var identifier: String = ""
     @State private var code: String = ""
     @State private var newPassword: String = ""
-    @State private var step: Step = .request
+    @State private var confirmPassword: String = ""
+    @State private var step: Step = .find
     @State private var isLoading: Bool = false
-    @State private var error: APIError?
-    @State private var successMessage: String?
+    @State private var error: String?
 
-    enum Step { case request, confirm, done }
+    enum Step { case find, code, newpass, done }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(stepTitle)
-                .font(.title.bold())
-                .padding(.bottom, 8)
-
+        VStack(spacing: 0) {
+            Spacer().frame(height: 20)
             switch step {
-            case .request:
-                Text("Enter your email or username and we'll send a reset code.")
-                    .foregroundStyle(.lokipsMuted)
-
-                TextField("Email or username", text: $identifier)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textFieldStyle(LokipsTextFieldStyle())
-
-                if let error {
-                    Text(error.errorDescription ?? "Failed")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-
-                Spacer()
-
-                primaryButton("Send reset code") {
-                    Task { await requestReset() }
-                }
-
-            case .confirm:
-                Text("Enter the code we emailed you and choose a new password.")
-                    .foregroundStyle(.lokipsMuted)
-
-                TextField("6-digit code", text: $code)
-                    .keyboardType(.numberPad)
-                    .textFieldStyle(LokipsTextFieldStyle())
-                    .onChange(of: code) { _, v in code = String(v.filter(\.isNumber).prefix(6)) }
-
-                SecureField("New password (min 8 chars)", text: $newPassword)
-                    .textContentType(.newPassword)
-                    .textFieldStyle(LokipsTextFieldStyle())
-
-                #if DEBUG
-                Text("Dev: the code is 000000.").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                #endif
-
-                if let error {
-                    Text(error.errorDescription ?? "Failed")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
-
-                Spacer()
-
-                primaryButton("Reset password") {
-                    Task { await confirmReset() }
-                }
-
-            case .done:
-                VStack(spacing: 12) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(LokipsFont.sans(56))
-                        .foregroundStyle(.green)
-                    Text(successMessage ?? "Password updated.")
-                        .font(.headline)
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 24)
-
-                Spacer()
-
-                primaryButton("Back to sign in") { dismiss() }
+            case .find:    findStep
+            case .code:    codeStep
+            case .newpass: newpassStep
+            case .done:    doneStep
             }
+            Spacer()
         }
-        .padding(24)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .background(Color.lokipsBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
+        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+    }
+
+    // MARK: - Steps
+
+    private var findStep: some View {
+        VStack(spacing: 0) {
+            EmojiCircle(emoji: "🔑").padding(.bottom, 16)
+            heading("Find your account")
+            subtitle("Enter your email or phone number")
+            TextField("Email or phone number", text: $identifier)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textFieldStyle(LokipsTextFieldStyle())
+                .padding(.bottom, 8)
+            errorText
+            blackButton("Find Account", enabled: !identifier.trimmingCharacters(in: .whitespaces).isEmpty) {
+                Task { await find() }
+            }
+            Button { dismiss() } label: {
+                Text("← Back to login").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+            }
+            .padding(.top, 16)
+        }
+    }
+
+    private var codeStep: some View {
+        VStack(spacing: 0) {
+            EmojiCircle(emoji: "📬").padding(.bottom, 16)
+            heading("Enter reset code")
+            subtitle("We sent a code to your email and phone number")
+            OTPBoxesField(code: $code, hasError: error != nil).padding(.bottom, 16)
+            errorText
+            blackButton("Verify Code", enabled: true) {
+                guard code.count == 6 else { error = "Enter the 6-digit code."; return }
+                error = nil; step = .newpass
             }
         }
     }
 
-    private var stepTitle: String {
-        switch step {
-        case .request: return "Find your account"
-        case .confirm: return "Set a new password"
-        case .done: return "Done"
+    private var newpassStep: some View {
+        VStack(spacing: 0) {
+            EmojiCircle(emoji: "🔒").padding(.bottom, 16)
+            heading("Create new password")
+            subtitle("Must be at least 6 characters")
+            SecureField("New password", text: $newPassword)
+                .textContentType(.newPassword).textFieldStyle(LokipsTextFieldStyle())
+                .padding(.bottom, 8)
+            SecureField("Confirm new password", text: $confirmPassword)
+                .textContentType(.newPassword).textFieldStyle(LokipsTextFieldStyle())
+                .padding(.bottom, 8)
+            errorText
+            blackButton("Reset Password", enabled: true) { Task { await reset() } }
         }
     }
 
-    @ViewBuilder
-    private func primaryButton(_ label: String, action: @escaping () -> Void) -> some View {
+    private var doneStep: some View {
+        VStack(spacing: 0) {
+            EmojiCircle(emoji: "✅").padding(.bottom, 16)
+            heading("Password Reset!")
+            subtitle("Redirecting to login...")
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            dismiss()
+        }
+    }
+
+    // MARK: - Pieces
+
+    private func heading(_ t: String) -> some View {
+        Text(t).font(LokipsFont.sans(22, .heavy)).foregroundStyle(.lokipsInk).padding(.bottom, 4)
+    }
+    private func subtitle(_ t: String) -> some View {
+        Text(t).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+            .multilineTextAlignment(.center).padding(.bottom, 24)
+    }
+    @ViewBuilder private var errorText: some View {
+        if let error { Text(error).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError).padding(.bottom, 12) }
+    }
+
+    /// Web ForgotPassword uses a black primary button (#0F1419 enabled, #CFD9DE
+    /// disabled); rendered adaptively so it stays legible in dark mode.
+    private func blackButton(_ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
-                if isLoading { ProgressView().tint(Color(.systemBackground)) }
-                Text(label)
-                    .font(LokipsFont.sans(16, .bold))
+            HStack(spacing: 8) {
+                if isLoading { ProgressView().tint(Color.lokipsBackground) }
+                Text(label).font(LokipsFont.sans(16, .bold))
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(Color.lokipsBlue)
-            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity).frame(height: 52)
+            .background(enabled ? Color.lokipsInk : Color.lokipsBorder)
+            .foregroundStyle(enabled ? Color.lokipsBackground : Color.lokipsMuted)
             .clipShape(Capsule())
         }
-        .disabled(isLoading)
+        .disabled(!enabled || isLoading)
     }
 
-    private func requestReset() async {
-        error = nil
-        isLoading = true
+    // MARK: - Actions
+
+    private func find() async {
+        error = nil; isLoading = true
         defer { isLoading = false }
-        do {
-            try await service.requestPasswordReset(identifier: identifier)
-            step = .confirm
-        } catch let e as APIError {
-            error = e
-        } catch {
-            // Always succeeds on backend; we only fail on network.
-            self.error = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
-        }
+        do { try await service.requestPasswordReset(identifier: identifier); step = .code }
+        catch { self.error = "Something went wrong. Try again." }
     }
 
-    private func confirmReset() async {
+    private func reset() async {
         error = nil
+        guard newPassword.count >= 8 else { error = "Password must be at least 8 characters"; return }
+        guard newPassword == confirmPassword else { error = "Passwords do not match"; return }
         isLoading = true
         defer { isLoading = false }
         do {
             try await service.confirmPasswordReset(identifier: identifier, code: code, newPassword: newPassword)
-            successMessage = "You can now sign in with your new password."
             step = .done
-        } catch let e as APIError {
-            error = e
         } catch {
-            self.error = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
+            self.error = "Invalid or expired code."
         }
     }
 }

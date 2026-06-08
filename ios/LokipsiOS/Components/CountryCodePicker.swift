@@ -46,7 +46,7 @@ struct CountryCodeListView: View {
         }
         let q = query.lowercased()
         return PhoneCountry.all.filter {
-            $0.name.lowercased().contains(q) || $0.dialCode.contains(q)
+            $0.name.lowercased().contains(q) || $0.dialCode.contains(q) || $0.code.lowercased().contains(q)
         }
     }
 

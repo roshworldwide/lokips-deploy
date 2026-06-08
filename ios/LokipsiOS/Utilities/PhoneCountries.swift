@@ -23,6 +23,12 @@ struct PhoneCountry: Identifiable, Hashable, Sendable {
         }
         return "Enter a valid \(name) number (\(length.lowerBound)–\(length.upperBound) digits)."
     }
+
+    /// Short form for placeholders — web `lengthHint(country)` → "10 digits".
+    var digitsHint: String {
+        length.count == 1 ? "\(length.lowerBound) digits"
+                          : "\(length.lowerBound)–\(length.upperBound) digits"
+    }
 }
 
 extension PhoneCountry {

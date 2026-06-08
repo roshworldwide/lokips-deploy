@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// Post-signup email-verification gate — a native rendering of the web
-/// `EmailVerification` step. Shown by RootView when the signed-in user's email
-/// is not yet verified (the backend creates accounts unverified). Sends a code
-/// to the account email and confirms it; on success RootView advances.
+/// `EmailVerification` step (src/components/EmailVerification.tsx). Centered
+/// layout: 📧 circle, masked email, six auto-advancing code boxes that
+/// auto-submit on the sixth digit, a 30s resend timer, and "← Go back".
 struct EmailVerificationView: View {
     @Environment(\.authStore) private var authStore
 
@@ -11,83 +11,87 @@ struct EmailVerificationView: View {
     @State private var error: String?
     @State private var isSubmitting = false
     @State private var didRequest = false
-    @State private var resendCooldown = 0
+    @State private var resendCooldown = 30
 
     private var email: String { authStore.user?.email ?? "" }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image("LokipsLogo").resizable().scaledToFill()
-                    .frame(width: 56, height: 56).clipShape(Circle())
-                    .padding(.bottom, 8)
-                Text("Verify your email")
-                    .font(LokipsFont.sans(28, .bold))
-                    .foregroundStyle(.lokipsInk)
-                (Text("We sent a 6-digit code to ").foregroundStyle(Color.lokipsMuted)
-                 + Text(email).foregroundStyle(Color.lokipsInk))
-                    .font(LokipsFont.sans(15))
-            }
-            .padding(.top, 24)
+    /// Web: `email.replace(/(.{2})(.*)(@.*)/, (a,b,c) => a + '*'×min(b,5) + c)`.
+    private var maskedEmail: String {
+        guard let at = email.firstIndex(of: "@") else { return email }
+        let local = String(email[email.startIndex..<at])
+        guard local.count > 2 else { return email }
+        let domain = String(email[at...])
+        let stars = String(repeating: "*", count: min(local.count - 2, 5))
+        return String(local.prefix(2)) + stars + domain
+    }
 
-            LokipsFloatingField(label: "Verification code", text: $code, keyboard: .numberPad)
-                .onChange(of: code) { _, v in
-                    code = String(v.filter(\.isNumber).prefix(6))
-                    error = nil
-                }
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer().frame(height: 20)
+            EmojiCircle(emoji: "📧").padding(.bottom, 16)
+
+            Text("Verify your email")
+                .font(LokipsFont.sans(22, .heavy)).foregroundStyle(.lokipsInk)
+                .padding(.bottom, 4)
+
+            (Text("We sent a 6-digit code to ").foregroundStyle(Color.lokipsMuted)
+             + Text(maskedEmail).foregroundStyle(Color.lokipsInk).bold())
+                .font(LokipsFont.sans(14))
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 24)
+
+            OTPBoxesField(code: $code, hasError: error != nil) {
+                Task { await verify() }
+            }
+            .padding(.bottom, 16)
 
             if let error {
                 Text(error).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+                    .padding(.bottom, 12)
+            }
+            if isSubmitting {
+                Text("Verifying...").font(LokipsFont.sans(14)).foregroundStyle(.lokipsBlue)
+                    .padding(.bottom, 12)
             }
 
-            Button { Task { await resend() } } label: {
-                Text(resendCooldown > 0 ? "Resend code (\(resendCooldown)s)" : "Resend code")
-                    .font(LokipsFont.sans(15, .semibold))
-                    .foregroundStyle(resendCooldown > 0 ? .lokipsMuted : .lokipsBlue)
-            }
-            .disabled(resendCooldown > 0)
-
-            #if DEBUG
-            Text("Dev: the code is 000000.").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-            #endif
-
-            Spacer()
-
-            Button { Task { await verify() } } label: {
-                HStack(spacing: 8) {
-                    if isSubmitting { ProgressView().tint(.white) }
-                    Text("Verify")
+            HStack(spacing: 4) {
+                Text("Didn't receive the code?").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                if resendCooldown > 0 {
+                    Text("Resend in \(resendCooldown)s").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+                } else {
+                    Button { Task { await resend() } } label: {
+                        Text("Resend code").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                    }
                 }
             }
-            .buttonStyle(LokipsPillButtonStyle(kind: .filled, isEnabled: code.count == 6))
-            .disabled(code.count != 6 || isSubmitting)
+            .padding(.bottom, 24)
 
             Button { Task { await authStore.signOut() } } label: {
-                Text("Sign out")
-                    .font(LokipsFont.sans(15, .semibold))
-                    .foregroundStyle(.lokipsMuted)
-                    .frame(maxWidth: .infinity)
+                Text("← Go back").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
             }
-            .padding(.bottom, 8)
+
+            Spacer()
         }
-        .padding(24)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
         .background(Color.lokipsBackground.ignoresSafeArea())
         .task {
             guard !didRequest else { return }
             didRequest = true
-            try? await authStore.requestEmailOTP()
-            startCooldown()
+            do { try await authStore.requestEmailOTP(); startCooldown() }
+            catch { self.error = "Could not send a code. Tap “Resend code” to try again." }
         }
     }
 
     private func verify() async {
+        guard !isSubmitting else { return }
         isSubmitting = true
         defer { isSubmitting = false }
         do {
             try await authStore.confirmEmailOTP(code: code)
-            // On success RootView re-evaluates (emailVerified == true) and advances.
         } catch {
-            self.error = "That code didn't work. Check it and try again."
+            self.error = "Invalid code. Please try again."
+            code = ""
         }
     }
 
@@ -96,7 +100,7 @@ struct EmailVerificationView: View {
             try await authStore.requestEmailOTP()
             startCooldown()
         } catch {
-            self.error = "Couldn't resend the code. Try again in a moment."
+            self.error = "Could not resend the code."
         }
     }
 
