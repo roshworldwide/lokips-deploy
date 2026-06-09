@@ -17,7 +17,12 @@ struct SocialDiscoverSection: View {
 
     private var trending: [(tag: String, count: Int)] {
         var counts: [String: Int] = [:]
-        for p in posts { for t in p.hashtags { counts[t, default: 0] += 1 } }
+        for p in posts {
+            for raw in p.hashtags {
+                let tag = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+                if !tag.isEmpty { counts[tag, default: 0] += 1 }
+            }
+        }
         return counts.sorted { $0.value > $1.value }.prefix(5).map { ($0.key, $0.value) }
     }
 

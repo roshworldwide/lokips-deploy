@@ -531,6 +531,22 @@ final class ScreenshotTests: XCTestCase {
         sleep(1); snap("AUTH-04-company-step1")
     }
 
+    /// Captures the batch fixes: social discover, composer toolbar, web network.
+    func test_captureBatchFixes() {
+        loginQA()
+        sleep(1); snap("FIX-0-social-discover")
+        // Composer toolbar
+        let add = app.buttons["Add"].firstMatch
+        if add.waitForExistence(timeout: 4) { add.tap() }
+        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.92)).tap() }
+        sleep(2); snap("FIX-1-composer")
+        app.swipeDown(velocity: .fast); sleep(1)
+        // Web Network (search row + tool cards)
+        if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
+            app.buttons["Web Network"].firstMatch.tap(); sleep(3); snap("FIX-2-webnetwork")
+        }
+    }
+
     private func attemptSignIn() {
         let landingSignIn = app.buttons["Sign in"].firstMatch
         if landingSignIn.waitForExistence(timeout: 5) { landingSignIn.tap() }
