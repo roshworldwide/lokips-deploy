@@ -135,30 +135,80 @@ struct PostCardView: View {
         }
     }
 
+    @ViewBuilder
     private func bodyText(_ post: Post) -> some View {
-        // Web truncates the feed-card body at 140 chars with a blue "Show more".
-        let isLong = post.content.count > 140
-        let shown = (isLong && !showFullText) ? String(post.content.prefix(140)) + "…" : post.content
-        return VStack(alignment: .leading, spacing: 2) {
-            HashtagText(
-                content: shown,
-                onHashtag: onOpenHashtag,
-                onMention: onOpenProfile
-            )
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .lineSpacing(3)
-
-            if isLong && !showFullText {
-                Button { showFullText = true } label: {
-                    Text("Show more")
-                        .font(LokipsFont.sans(15, .medium))
-                        .foregroundStyle(.lokipsBlue)
+        let segments = parseContentSegments(post.content)
+        if segments.contains(where: { $0.isCode }) {
+            // Posts with a ```fenced``` code block render text + styled code blocks.
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(segments.indices, id: \.self) { i in
+                    let seg = segments[i]
+                    if seg.isCode {
+                        codeBlock(seg)
+                    } else if !seg.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        HashtagText(content: seg.text, onHashtag: onOpenHashtag, onMention: onOpenProfile)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .lineSpacing(3)
+                    }
                 }
-                .buttonStyle(.plain)
+            }
+        } else {
+            // Web truncates the feed-card body at 140 chars with a blue "Show more".
+            let isLong = post.content.count > 140
+            let shown = (isLong && !showFullText) ? String(post.content.prefix(140)) + "…" : post.content
+            VStack(alignment: .leading, spacing: 2) {
+                HashtagText(content: shown, onHashtag: onOpenHashtag, onMention: onOpenProfile)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(3)
+                if isLong && !showFullText {
+                    Button { showFullText = true } label: {
+                        Text("Show more").font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsBlue)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
+    }
+
+    private struct ContentSegment { let text: String; let isCode: Bool; let language: String }
+
+    private func parseContentSegments(_ content: String) -> [ContentSegment] {
+        guard content.contains("```") else { return [.init(text: content, isCode: false, language: "")] }
+        var segments: [ContentSegment] = []
+        for (i, part) in content.components(separatedBy: "```").enumerated() {
+            if i % 2 == 0 {
+                segments.append(.init(text: part, isCode: false, language: ""))
+            } else {
+                var code = part, lang = ""
+                if let nl = part.firstIndex(of: "\n") {
+                    let first = String(part[..<nl]).trimmingCharacters(in: .whitespaces)
+                    if first.count <= 16 && !first.contains(" ") { lang = first; code = String(part[part.index(after: nl)...]) }
+                }
+                segments.append(.init(text: code.trimmingCharacters(in: .newlines), isCode: true, language: lang))
+            }
+        }
+        return segments
+    }
+
+    private func codeBlock(_ seg: ContentSegment) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !seg.language.isEmpty {
+                Text(seg.language.uppercased()).font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsMuted)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(seg.text).font(.system(.footnote, design: .monospaced)).foregroundStyle(.lokipsInk)
+                    .textSelection(.enabled)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.lokipsHover)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
     }
 
     @ViewBuilder

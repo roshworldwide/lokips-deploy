@@ -28,11 +28,15 @@ struct ComposePostView: View {
     @State private var uploadingVideo: Bool = false
     @State private var error: String?
     @State private var replyPermission: ReplyPermission = .everyone
+    @State private var showCodeEditor = false
+    @State private var codeText = ""
+    @State private var codeLang = "swift"
 
     private let postService = PostService()
     private let uploadService = UploadService()
 
     private let charLimit: Int = 5000
+    private let commonEmojis = ["😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍"]
 
     var body: some View {
         ScrollView {
@@ -96,23 +100,32 @@ struct ComposePostView: View {
 
                 Divider().overlay(Color.lokipsBorder).padding(.vertical, 4)
 
-                HStack(spacing: 18) {
+                // Composer toolbar (web InlinePostCreator): media · poll · emoji ·
+                // schedule · location · code.
+                HStack(spacing: 16) {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
-                        Image(systemName: "photo")
-                            .font(.system(size: 18))
-                            .foregroundStyle(.lokipsBlue)
+                        Image(systemName: "photo").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
                     }
-
                     PhotosPicker(selection: $videoPickerItem, matching: .videos, photoLibrary: .shared()) {
-                        if uploadingVideo {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
+                        if uploadingVideo { ProgressView().scaleEffect(0.8) }
+                        else {
                             Image(systemName: uploadedVideoURL != nil ? "video.fill" : "video")
-                                .font(.system(size: 18))
-                                .foregroundStyle(.lokipsBlue)
+                                .font(.system(size: 18)).foregroundStyle(.lokipsBlue)
                         }
                     }
+                    toolbarIcon("chart.bar.xaxis") { comingSoon("Polls") }
+                    Menu {
+                        ForEach(commonEmojis, id: \.self) { e in Button(e) { text += e } }
+                    } label: {
+                        Image(systemName: "face.smiling").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
+                    }
+                    toolbarIcon("calendar") { comingSoon("Scheduling") }
+                    toolbarIcon("mappin.and.ellipse") { comingSoon("Location") }
+                    toolbarIcon("chevron.left.forwardslash.chevron.right") { showCodeEditor = true }
+                    Spacer()
+                }
 
+                HStack {
                     Menu {
                         Picker("Who can reply?", selection: $replyPermission) {
                             Label("Everyone", systemImage: "globe").tag(ReplyPermission.everyone)
@@ -123,14 +136,11 @@ struct ComposePostView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: replyPermissionIcon)
-                            Text(replyPermissionLabel)
-                                .font(LokipsFont.sans(13, .semibold))
+                            Text(replyPermissionLabel).font(LokipsFont.sans(13, .semibold))
                         }
                         .foregroundStyle(.lokipsBlue)
                     }
-
                     Spacer()
-
                     Text("\(text.count)/\(charLimit)")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(text.count > charLimit ? .lokipsError : .lokipsMuted)
@@ -175,6 +185,22 @@ struct ComposePostView: View {
         .onChange(of: videoPickerItem) { _, newValue in
             Task { await loadPickedVideo(newValue) }
         }
+        .sheet(isPresented: $showCodeEditor) {
+            CodeEditorSheet(language: $codeLang, code: $codeText) {
+                text += "\n```\(codeLang)\n\(codeText)\n```\n"
+                codeText = ""
+            }
+        }
+    }
+
+    private func toolbarIcon(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 18)).foregroundStyle(.lokipsBlue)
+        }
+    }
+
+    private func comingSoon(_ feature: String) {
+        ToastCenter.shared.show("\(feature) coming soon", systemImage: "sparkles", tint: .lokipsBlue)
     }
 
     // MARK: - Computed
@@ -278,6 +304,55 @@ struct ComposePostView: View {
             error = err.errorDescription
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Code-snippet editor — web `CodeEditorModal`. Pick a language, type code, and
+/// "Add" inserts a fenced ```code block``` into the post (rendered as a styled
+/// block by PostCardView).
+private struct CodeEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var language: String
+    @Binding var code: String
+    var onAdd: () -> Void
+
+    private let languages = ["swift", "javascript", "typescript", "python", "java",
+        "kotlin", "go", "rust", "cpp", "c", "html", "css", "sql", "bash", "json", "ruby", "php"]
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Menu {
+                    ForEach(languages, id: \.self) { l in Button(l) { language = l } }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(language).font(LokipsFont.sans(14, .semibold))
+                        Image(systemName: "chevron.down").font(.system(size: 11))
+                    }.foregroundStyle(.lokipsBlue)
+                }
+                TextEditor(text: $code)
+                    .font(.system(.callout, design: .monospaced))
+                    .foregroundStyle(.lokipsInk)
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, minHeight: 220, maxHeight: .infinity, alignment: .topLeading)
+                    .background(Color.lokipsHover)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                Spacer()
+            }
+            .padding(16)
+            .background(Color.lokipsBackground.ignoresSafeArea())
+            .navigationTitle("Code Snippet")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add") { onAdd(); dismiss() }
+                        .bold()
+                        .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 }
