@@ -73,15 +73,15 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(user.waitForExistence(timeout: 5), "login form should appear")
         user.tap(); user.typeText("qa_reviewer")
 
-        app.buttons["revealPassword"].tap()   // SecureField → TextField
+        app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()   // SecureField → TextField
         let pwd = app.textFields.allElementsBoundByIndex.last
         pwd?.tap(); pwd?.typeText("Lokips@2026")
 
-        let submits = app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex
-        (submits.last ?? app.buttons["Sign in"].firstMatch).tap()
+        app.buttons["Log in"].firstMatch.tap()
 
-        // Success → reaches the main tab bar (only possible if the token persisted).
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 25),
+        // Success → reaches the feed (the app hides the tab bar, so the drawer
+        // hamburger is the "logged-in" signal). Only possible if the token persisted.
+        XCTAssertTrue(app.buttons["line.3.horizontal"].waitForExistence(timeout: 25),
                       "login should reach the feed — token must persist after sign-in")
         sleep(2)
         snap("12-logged-in")
@@ -95,10 +95,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         guard app.tabBars.firstMatch.waitForExistence(timeout: 25) else { return }
         sleep(4)                       // let the feed load
@@ -127,10 +127,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         sleep(5); dismissSystemDialogs()
         snap("31-home-shell")
@@ -151,10 +151,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         sleep(5); dismissSystemDialogs()
 
@@ -190,10 +190,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         sleep(5); dismissSystemDialogs()
 
@@ -230,10 +230,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         // Tab bar is hidden in this app — wait for a feed element instead.
         _ = app.buttons["Web Network"].waitForExistence(timeout: 25)
@@ -291,10 +291,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         _ = app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 25)
         sleep(3); dismissSystemDialogs()
@@ -330,10 +330,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
         sleep(3); dismissSystemDialogs()
@@ -360,10 +360,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
         sleep(3); dismissSystemDialogs()
@@ -409,10 +409,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
         sleep(3); dismissSystemDialogs()
@@ -441,10 +441,10 @@ final class ScreenshotTests: XCTestCase {
             let user = app.textFields["Email, or username"]
             guard user.waitForExistence(timeout: 5) else { return }
             user.tap(); user.typeText("qa_reviewer")
-            app.buttons["revealPassword"].tap()
+            app.buttons["Next"].firstMatch.tap(); _ = app.buttons["revealPassword"].waitForExistence(timeout: 4); app.buttons["revealPassword"].tap()
             let pwd = app.textFields.allElementsBoundByIndex.last
             pwd?.tap(); pwd?.typeText("Lokips@2026")
-            app.buttons.matching(NSPredicate(format: "label == %@", "Sign in")).allElementsBoundByIndex.last?.tap()
+            app.buttons["Log in"].firstMatch.tap()
         }
         _ = app.buttons["line.3.horizontal"].waitForExistence(timeout: 25)
         sleep(3); dismissSystemDialogs()
@@ -500,6 +500,35 @@ final class ScreenshotTests: XCTestCase {
             if app.buttons["Collaborators"].firstMatch.exists { app.buttons["Collaborators"].firstMatch.tap() }
             sleep(1); snap("U3-tab-collaborators")
         }
+    }
+
+    /// Captures the rebuilt auth flows from the logged-out landing:
+    /// Login 2-step, Signup wizard step 1, CreateCompany wizard step 1.
+    func test_captureAuthFlows() {
+        dismissSystemDialogs()
+        guard app.staticTexts["It Starts Here"].waitForExistence(timeout: 10) else { return }
+        snap("AUTH-00-landing")
+
+        // Login: step 1 (identifier) → Next → step 2 (password)
+        app.buttons["Sign in"].firstMatch.tap(); sleep(1); snap("AUTH-01-login-step1")
+        let lid = app.textFields["Email, or username"]
+        if lid.waitForExistence(timeout: 4) { lid.tap(); lid.typeText("qa_reviewer") }
+        if app.buttons["Next"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Next"].firstMatch.tap() }
+        sleep(1); snap("AUTH-02-login-step2")
+        app.swipeDown(velocity: .fast); sleep(1)
+
+        // Signup wizard — step 1 (name, email, DOB)
+        if app.buttons["Create account"].firstMatch.waitForExistence(timeout: 3) {
+            app.buttons["Create account"].firstMatch.tap()
+        }
+        sleep(1); snap("AUTH-03-signup-step1")
+        app.swipeDown(velocity: .fast); sleep(1)
+
+        // CreateCompany wizard — step 1 (basic information)
+        if app.buttons["Company"].firstMatch.waitForExistence(timeout: 3) {
+            app.buttons["Company"].firstMatch.tap()
+        }
+        sleep(1); snap("AUTH-04-company-step1")
     }
 
     private func attemptSignIn() {

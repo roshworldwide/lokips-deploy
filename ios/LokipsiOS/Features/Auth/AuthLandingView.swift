@@ -7,6 +7,7 @@ import SwiftUI
 struct AuthLandingView: View {
     @State private var showLogin = false
     @State private var showSignup = false
+    @State private var showCreateCompany = false
     @State private var showSocialMessage = false
     @State private var socialProvider = ""
 
@@ -16,7 +17,7 @@ struct AuthLandingView: View {
                 // Company Account — top-right outline pill (web mobile label: "Company")
                 HStack {
                     Spacer()
-                    Button { showSignup = true } label: {
+                    Button { showCreateCompany = true } label: {
                         Text("Company")
                             .font(LokipsFont.sans(15, .medium))
                             .foregroundStyle(.lokipsInk)
@@ -118,6 +119,9 @@ struct AuthLandingView: View {
         }
         .sheet(isPresented: $showSignup) {
             NavigationStack { SignupView() }
+        }
+        .fullScreenCover(isPresented: $showCreateCompany) {
+            NavigationStack { CreateCompanyView() }
         }
         .alert("\(socialProvider) Sign-In", isPresented: $showSocialMessage) {
             Button("Create account") { showSignup = true }
