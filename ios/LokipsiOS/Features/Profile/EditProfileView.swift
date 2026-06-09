@@ -43,62 +43,47 @@ struct EditProfileView: View {
     }()
 
     var body: some View {
-        Form {
-            Section {
-                HStack {
-                    Text("Photos")
-                    Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                // Banner with overlapping avatar (web EditProfile header).
+                ZStack(alignment: .bottomLeading) {
+                    bannerView.frame(height: 150).frame(maxWidth: .infinity).clipped()
+                    avatarView.padding(.leading, 16).offset(y: 48)
                 }
-                avatarPickerRow
-                bannerPickerRow
-            }
+                .padding(.bottom, 52)
 
-            Section("About you") {
-                TextField("Name", text: $name)
-                    .textInputAutocapitalization(.words)
-                    .onChange(of: name) { _, newValue in
-                        let stripped = strip(newValue)
-                        if stripped != newValue { name = stripped }
+                VStack(alignment: .leading, spacing: 18) {
+                    nameField
+                    bioField
+                    labeledField("Location", text: $location, placeholder: "Where are you based?")
+                    labeledField("Website", text: $website, placeholder: "https://yourwebsite.com", url: true)
+
+                    Text("Professional")
+                        .font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
+                        .padding(.top, 4)
+                    labeledField("Tagline", text: $tagline, placeholder: "A short headline")
+                    labeledField("Current role", text: $currentRole, placeholder: "e.g. iOS Engineer")
+                    labeledField("Company", text: $professionalCompany, placeholder: "Where you work")
+                    labeledField("Industry", text: $industry, placeholder: "e.g. Technology")
+                    Toggle("Open to work", isOn: $openToWork).tint(.lokipsBlue)
+                    Toggle("Hiring", isOn: $isHiring).tint(.lokipsBlue)
+
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.lokipsError).font(LokipsFont.sans(13))
                     }
-                TextField("Bio", text: $bio, axis: .vertical)
-                    .lineLimit(3...6)
-                TextField("Location", text: $location)
-                TextField("Website", text: $website)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-            }
-
-            Section("Professional") {
-                TextField("Tagline", text: $tagline)
-                TextField("Current role", text: $currentRole)
-                TextField("Company", text: $professionalCompany)
-                TextField("Industry", text: $industry)
-                Toggle("Open to work", isOn: $openToWork)
-                Toggle("Hiring", isOn: $isHiring)
-            }
-
-            if let errorMessage {
-                Section {
-                    Text(errorMessage).foregroundStyle(.red).font(.footnote)
                 }
+                .padding(.horizontal, 20)
             }
+            .padding(.bottom, 32)
         }
+        .background(Color.lokipsBackground.ignoresSafeArea())
         .navigationTitle("Edit profile")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Cancel") { dismiss() }
-            }
+            ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await save() }
-                } label: {
-                    if isSubmitting {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text("Save").bold()
-                    }
+                Button { Task { await save() } } label: {
+                    if isSubmitting { ProgressView() } else { Text("Save").bold() }
                 }
                 .disabled(isSubmitting || uploadInProgress)
             }
@@ -108,43 +93,91 @@ struct EditProfileView: View {
         .onChange(of: bannerPicker) { _, item in Task { let (img, url) = await loadImage(item); if let img { bannerImage = img }; if let url { bannerURL = url } } }
     }
 
-    private var avatarPickerRow: some View {
-        PhotosPicker(selection: $avatarPicker, matching: .images) {
-            HStack {
-                Text("Avatar")
-                Spacer()
-                if let image = avatarImage {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: 40, height: 40).clipShape(Circle())
-                } else {
-                    UserAvatar(name: name, imageURL: authStore.user?.avatar)
+    // MARK: - Header (banner + avatar)
+
+    private var bannerView: some View {
+        PhotosPicker(selection: $bannerPicker, matching: .images) {
+            ZStack {
+                Group {
+                    if let image = bannerImage {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else if let banner = bannerURL ?? authStore.user?.banner, !banner.isEmpty, let url = URL(string: banner) {
+                        AsyncImage(url: url) { phase in
+                            if case .success(let img) = phase { img.resizable().scaledToFill() } else { bannerGradient }
+                        }
+                    } else { bannerGradient }
                 }
-                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                Color.black.opacity(0.18)
+                Image(systemName: "camera.fill").font(.system(size: 22)).foregroundStyle(.white)
             }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var bannerGradient: some View {
+        LinearGradient(colors: [Color.lokipsBlue.opacity(0.25), Color.lokipsBlue.opacity(0.08)],
+                       startPoint: .leading, endPoint: .trailing)
+    }
+
+    private var avatarView: some View {
+        PhotosPicker(selection: $avatarPicker, matching: .images) {
+            ZStack {
+                Group {
+                    if let image = avatarImage {
+                        Image(uiImage: image).resizable().scaledToFill().frame(width: 96, height: 96).clipShape(Circle())
+                    } else {
+                        UserAvatar(name: name, imageURL: avatarURL ?? authStore.user?.avatar, size: 96)
+                    }
+                }
+                .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
+                Circle().fill(Color.black.opacity(0.3)).frame(width: 96, height: 96)
+                Image(systemName: "camera.fill").font(.system(size: 18)).foregroundStyle(.white)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Fields
+
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Name").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+            TextField("Your name", text: $name)
+                .textInputAutocapitalization(.words)
+                .textFieldStyle(LokipsTextFieldStyle())
+                .onChange(of: name) { _, v in
+                    var s = strip(v); if s.count > 50 { s = String(s.prefix(50)) }; if s != v { name = s }
+                }
+            counterText(name.count, 50)
         }
     }
 
-    private var bannerPickerRow: some View {
-        PhotosPicker(selection: $bannerPicker, matching: .images) {
-            HStack {
-                Text("Banner")
-                Spacer()
-                if let image = bannerImage {
-                    Image(uiImage: image).resizable().scaledToFill()
-                        .frame(width: 48, height: 32).clipShape(RoundedRectangle(cornerRadius: 6))
-                } else if let banner = authStore.user?.banner, let url = URL(string: banner) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase { img.resizable().scaledToFill() }
-                        else { Color.lokipsHover }
-                    }
-                    .frame(width: 48, height: 32).clipShape(RoundedRectangle(cornerRadius: 6))
-                } else {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.lokipsHover).frame(width: 48, height: 32)
-                }
-                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
-            }
+    private var bioField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Bio").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+            TextField("Tell us about yourself", text: $bio, axis: .vertical)
+                .lineLimit(3...6)
+                .textFieldStyle(LokipsTextFieldStyle())
+                .onChange(of: bio) { _, v in if v.count > 160 { bio = String(v.prefix(160)) } }
+            counterText(bio.count, 160)
         }
+    }
+
+    private func labeledField(_ label: String, text: Binding<String>, placeholder: String = "", url: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+            TextField(placeholder, text: text)
+                .textInputAutocapitalization(url ? .never : .sentences)
+                .autocorrectionDisabled(url)
+                .keyboardType(url ? .URL : .default)
+                .textFieldStyle(LokipsTextFieldStyle())
+        }
+    }
+
+    private func counterText(_ n: Int, _ max: Int) -> some View {
+        Text("\(n)/\(max)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private func hydrate() {

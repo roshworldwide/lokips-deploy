@@ -172,6 +172,9 @@ struct FeedTabView: View {
 
         return ScrollView {
             LazyVStack(spacing: 0) {
+                if !(state.isRefreshing && posts.isEmpty) {
+                    SocialDiscoverSection(posts: posts, path: $path)
+                }
                 if state.isRefreshing && posts.isEmpty {
                     ForEach(0..<5, id: \.self) { _ in
                         PostCardSkeleton()

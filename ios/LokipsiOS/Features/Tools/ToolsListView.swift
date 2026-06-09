@@ -65,32 +65,63 @@ struct ToolsListView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
-            ZStack(alignment: .leading) {
-                // Animated typewriter placeholder (only while empty + unfocused).
-                if query.isEmpty && !searchFocused {
-                    Text(animatedPlaceholder.isEmpty ? "Search tools & services" : animatedPlaceholder)
-                        .foregroundStyle(.lokipsMuted)
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
+        HStack(spacing: 6) {
+            // Search capsule (search icon · field · + upload · mic)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
+                ZStack(alignment: .leading) {
+                    if query.isEmpty && !searchFocused {
+                        Text(animatedPlaceholder.isEmpty ? "Search Web Network..." : animatedPlaceholder)
+                            .foregroundStyle(.lokipsMuted).lineLimit(1).allowsHitTesting(false)
+                    }
+                    TextField("", text: $query).focused($searchFocused).textInputAutocapitalization(.never)
                 }
-                TextField("", text: $query)
-                    .focused($searchFocused)
-                    .textInputAutocapitalization(.never)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
+                    }.buttonStyle(.plain)
+                }
+                Menu {
+                    Button { comingSoon("Image analysis") } label: { Label("Image", systemImage: "photo") }
+                    Button { comingSoon("File analysis") } label: { Label("File", systemImage: "doc") }
+                    Button { comingSoon("Video analysis") } label: { Label("Video", systemImage: "video") }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 17)).foregroundStyle(.lokipsInk)
+                }
+                Button { comingSoon("Voice search") } label: {
+                    Image(systemName: "mic").font(.system(size: 16)).foregroundStyle(.lokipsInk)
+                }.buttonStyle(.plain)
             }
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(Color.lokipsHover).clipShape(Capsule())
+
+            // Filter by category
+            Menu {
+                ForEach(categories, id: \.self) { c in
+                    Button { category = (c == "All" ? "" : c) } label: {
+                        if (category.isEmpty && c == "All") || category == c {
+                            Label(c, systemImage: "checkmark")
+                        } else { Text(c) }
+                    }
                 }
-                .buttonStyle(.plain)
+            } label: {
+                Image(systemName: "line.3.horizontal.decrease")
+                    .font(.system(size: 18)).foregroundStyle(.lokipsMuted)
+                    .frame(width: 40, height: 40)
+            }
+
+            // Manage (gear)
+            Button { path.append(MoreRoute.manageProjects) } label: {
+                Image(systemName: "gearshape.fill").font(.system(size: 16)).foregroundStyle(.white)
+                    .frame(width: 40, height: 40).background(Color.lokipsBlue).clipShape(Circle())
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(Color.lokipsHover)
-        .clipShape(Capsule())
         .padding(.horizontal, 16).padding(.vertical, 8)
         .task { await runPlaceholderAnimation() }
+    }
+
+    private func comingSoon(_ feature: String) {
+        ToastCenter.shared.show("\(feature) is coming soon", systemImage: "sparkles", tint: .lokipsBlue)
     }
 
     /// Typewriter effect: type a phrase, hold, delete, advance — like the web.
@@ -210,21 +241,27 @@ struct ToolsListView: View {
             .padding(.horizontal, 10).padding(.bottom, 8)
 
             Spacer(minLength: 4)
-            // Interaction bar (border-t) — comment / like / impressions
+            // Interaction bar (border-t) — comment · like · views · share,
+            // evenly spaced and individually tappable.
             Divider().overlay(Color.lokipsBorder)
-            HStack(spacing: 14) {
-                footerStat("bubble.left", tool.comments)
-                footerStat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
-                           tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
-                footerStat("chart.bar", tool.saves)
-                ShareLink(item: toolShareText(tool)) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 14)).foregroundStyle(.lokipsMuted)
-                        .padding(.vertical, 2)
-                }
-                .buttonStyle(.plain)
+            HStack(spacing: 0) {
+                Button { path.append(MoreRoute.tool(tool.id)) } label: {
+                    footerStat("bubble.left", tool.comments)
+                }.buttonStyle(.plain)
                 Spacer(minLength: 0)
+                Button { Task { await toggleLike(tool) } } label: {
+                    footerStat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
+                               tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
+                }.buttonStyle(.plain)
+                Spacer(minLength: 0)
+                footerStat("chart.bar", tool.saves)
+                Spacer(minLength: 0)
+                ShareLink(item: toolShareText(tool)) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 15)).foregroundStyle(.lokipsMuted)
+                        .padding(.vertical, 6).padding(.horizontal, 4)
+                }.buttonStyle(.plain)
             }
-            .padding(.horizontal, 10).padding(.vertical, 9)
+            .padding(.horizontal, 14).padding(.vertical, 6)
         }
         .frame(maxWidth: .infinity, minHeight: 264, alignment: .top)
         .background(Color.lokipsBackground)
@@ -262,9 +299,25 @@ struct ToolsListView: View {
     }
 
     private func footerStat(_ icon: String, _ count: Int, tint: Color = .lokipsMuted) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint)
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(tint)
             Text(CompactNumber.format(count)).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+        }
+        .padding(.vertical, 6).padding(.horizontal, 4)
+        .contentShape(Rectangle())
+    }
+
+    /// Optimistic like toggle for a tool card.
+    private func toggleLike(_ tool: Tool) async {
+        guard let idx = tools.firstIndex(where: { $0.id == tool.id }) else { return }
+        let next = !tools[idx].isLiked
+        tools[idx].isLiked = next
+        tools[idx].likes += next ? 1 : -1
+        do {
+            if next { try await service.like(tool.id) } else { try await service.unlike(tool.id) }
+        } catch {
+            tools[idx].isLiked = !next
+            tools[idx].likes += next ? -1 : 1
         }
     }
 

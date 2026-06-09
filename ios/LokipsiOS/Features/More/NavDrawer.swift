@@ -53,7 +53,6 @@ struct NavDrawer: View {
             ("Innovation",  .more(.innovation)),
             ("Dashboard",   .more(.revenueAnalytics)),
             ("Help Centre", .more(.support)),
-            ("Services",    .comingSoon("Services")),
         ]
     }
 

@@ -9,6 +9,7 @@ struct PremiumView: View {
     @State private var status: PremiumStatus?
     @State private var isLoading = false
     @State private var processingTier: SubscriptionTier?
+    @State private var activatedTier: SubscriptionTier?
 
     private let service = PremiumService()
 
@@ -37,6 +38,16 @@ struct PremiumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
+        .alert("Plan Activated", isPresented: Binding(
+            get: { activatedTier != nil },
+            set: { if !$0 { activatedTier = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            if let t = activatedTier {
+                Text("Your \(t.rawValue.capitalized) plan is now active.")
+            }
+        }
     }
 
     private var header: some View {
@@ -254,12 +265,15 @@ struct PremiumView: View {
                     .tint(card.color)
                     .disabled(processingTier != nil)
                 } else {
-                    // App Store 3.1.1 (Option B): no in-app purchase CTA for digital goods.
-                    Text("Not available in this version")
-                        .font(LokipsFont.sans(13))
-                        .foregroundStyle(.lokipsMuted)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                    // Activation popup (mock — mirrors the web's "plan activated").
+                    Button {
+                        activatedTier = card.tier
+                    } label: {
+                        Text("Upgrade").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .tint(card.color)
                 }
             }
         }
