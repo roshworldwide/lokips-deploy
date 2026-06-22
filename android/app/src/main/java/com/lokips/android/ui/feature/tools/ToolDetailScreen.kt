@@ -1,0 +1,874 @@
+package com.lokips.android.ui.feature.tools
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import coil3.compose.AsyncImage
+import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.data.model.Tool
+import com.lokips.android.data.model.ToolCollaborator
+import com.lokips.android.data.model.ToolComment
+import com.lokips.android.data.model.ToolVersion
+import com.lokips.android.data.repository.ToolRepository
+import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.theme.InterFamily
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Web ToolDetail tabs — Overview · Comments · Libraries · Collaborators. */
+enum class ToolDetailTab(val label: String) {
+    OVERVIEW("Overview"),
+    COMMENTS("Comments"),
+    LIBRARIES("Libraries"),
+    COLLABORATORS("Collaborators"),
+}
+
+/**
+ * Tool detail — port of iOS `ToolDetailView`. VM-bound shell that collects state
+ * and delegates to the stateless [ToolDetailContent] (which the screenshot test
+ * renders directly with mock data).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ToolDetailScreen(
+    idOrSlug: String,
+    onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    vm: ToolDetailViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val context = LocalContext.current
+    val toast = LocalToastController.current
+    LaunchedEffect(idOrSlug) { vm.load(idOrSlug) }
+    val ui by vm.ui.collectAsStateWithLifecycle()
+
+    var selectedTab by remember { mutableStateOf(ToolDetailTab.OVERVIEW) }
+    var newComment by remember { mutableStateOf("") }
+    var showMenu by remember { mutableStateOf(false) }
+    var showCollab by remember { mutableStateOf(false) }
+    var showReport by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        TopAppBar(
+            title = {
+                Text(
+                    ui.tool?.name ?: "Tool",
+                    style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+            },
+            actions = {
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, "More", tint = colors.ink)
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        if (!ui.isOwner) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Outlined.Flag, null, tint = colors.error) },
+                                text = { Text("Report tool", color = colors.error) },
+                                onClick = { showMenu = false; showReport = true },
+                            )
+                        }
+                        if (ui.isOwner) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Filled.Delete, null, tint = colors.error) },
+                                text = { Text("Delete tool", color = colors.error) },
+                                onClick = { showMenu = false; vm.deleteTool { toast.show("Tool deleted"); onBack() } },
+                            )
+                        }
+                    }
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+        )
+        HorizontalDivider(color = colors.border)
+
+        val tool = ui.tool
+        when {
+            tool != null -> ToolDetailContent(
+                tool = tool,
+                comments = ui.comments,
+                collaborators = ui.collaborators,
+                versions = ui.versions,
+                selectedTab = selectedTab,
+                isOwner = ui.isOwner,
+                newComment = newComment,
+                isPostingComment = ui.isPostingComment,
+                onSelectTab = { selectedTab = it },
+                onToggleLike = { vm.toggleLike() },
+                onToggleSave = { vm.toggleSave() },
+                onTryNow = {
+                    websiteUrl(tool)?.let {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)))
+                        }
+                    }
+                },
+                onShare = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "Check out ${tool.name} on Lokips")
+                    }
+                    context.startActivity(Intent.createChooser(send, null))
+                },
+                onOpenPublisher = { tool.publisherHandle?.let(onOpenProfile) },
+                onSendMessage = { toast.show("Messaging the publisher is on the web for now") },
+                onCollaborate = { showCollab = true },
+                onCommentChange = { newComment = it },
+                onPostComment = {
+                    vm.postComment(newComment) { newComment = "" }
+                },
+            )
+
+            ui.isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                CircularProgressIndicator(color = colors.blue)
+            }
+
+            else -> EmptyStateView(
+                icon = Icons.Filled.Settings,
+                title = "Couldn't load tool",
+                message = ui.error,
+            )
+        }
+    }
+
+    val detailTool = ui.tool
+    if (showCollab && detailTool != null) {
+        CollaborationRequestScreen(
+            tool = detailTool,
+            onDismiss = { showCollab = false },
+            onSent = {
+                showCollab = false
+                toast.show("Collaboration request sent")
+            },
+        )
+    }
+    if (showReport && detailTool != null) {
+        ReportToolSheet(
+            onDismiss = { showReport = false },
+            onSubmit = { reason -> vm.report(reason) { showReport = false; toast.show("Report submitted") } },
+        )
+    }
+}
+
+/**
+ * STATELESS tool-detail body — every datum and event arrives as a param so the
+ * screenshot test can render it directly. No VM / repo access.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ToolDetailContent(
+    tool: Tool,
+    comments: List<ToolComment>,
+    collaborators: List<ToolCollaborator>,
+    versions: List<ToolVersion>,
+    selectedTab: ToolDetailTab,
+    isOwner: Boolean,
+    newComment: String,
+    isPostingComment: Boolean,
+    onSelectTab: (ToolDetailTab) -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleSave: () -> Unit,
+    onTryNow: () -> Unit,
+    onShare: () -> Unit,
+    onOpenPublisher: () -> Unit,
+    onSendMessage: () -> Unit,
+    onCollaborate: () -> Unit,
+    onCommentChange: (String) -> Unit,
+    onPostComment: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        HeaderSection(tool)
+        StatsRow(tool, onToggleLike, onShare, Modifier.padding(horizontal = 16.dp))
+        TagsRow(tool)
+        ActionSection(tool, isOwner, onTryNow, onToggleLike, onToggleSave, onCollaborate)
+        PricingCard(tool)
+        PublisherCard(tool, isOwner, onOpenPublisher, onSendMessage)
+        StatisticsCard(tool)
+
+        HorizontalDivider(color = colors.border)
+        ToolTabBar(selectedTab, onSelectTab)
+        when (selectedTab) {
+            ToolDetailTab.OVERVIEW -> OverviewTab(tool)
+            ToolDetailTab.COMMENTS -> CommentsSection(comments, newComment, isPostingComment, onCommentChange, onPostComment)
+            ToolDetailTab.LIBRARIES -> LibrariesTab()
+            ToolDetailTab.COLLABORATORS -> CollaboratorsTab(tool, isOwner, versions, onCollaborate)
+        }
+    }
+}
+
+@Composable
+private fun ToolTabBar(selected: ToolDetailTab, onSelect: (ToolDetailTab) -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+    ) {
+        ToolDetailTab.entries.forEach { tab ->
+            val isSel = selected == tab
+            Column(
+                modifier = Modifier.clickable { onSelect(tab) }.padding(horizontal = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    tab.label,
+                    style = LokipsType.sans(14, if (isSel) FontWeight.Bold else FontWeight.Normal),
+                    color = if (isSel) colors.ink else colors.muted,
+                )
+                Box(
+                    Modifier
+                        .heightIn(min = 3.dp, max = 3.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isSel) colors.blue else Color.Transparent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewTab(tool: Tool) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Description", style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
+        Text(
+            tool.description.ifEmpty { tool.tagline },
+            style = LokipsType.sans(15), color = colors.ink,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Backend tools don't carry code-library metadata (web-only field), so this
+ * mirrors the web's empty state rather than inventing libraries.
+ */
+@Composable
+private fun LibrariesTab() {
+    TabEmptyState(
+        icon = Icons.Filled.Code,
+        title = "No code libraries",
+        message = "This tool hasn't listed any code libraries or resources yet.",
+    )
+}
+
+@Composable
+private fun CollaboratorsTab(tool: Tool, isOwner: Boolean, versions: List<ToolVersion>, onCollaborate: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (versions.isEmpty()) {
+            TabEmptyState(
+                icon = Icons.Filled.Group,
+                title = "No collaborators yet",
+                message = if (isOwner) {
+                    "Approved contributors and their version uploads will appear here."
+                } else {
+                    "Be the first to contribute — request to collaborate on this tool."
+                },
+            )
+            if (!isOwner) {
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    ActionButton("Request to Collaborate", Icons.Filled.Group, filled = true, onClick = onCollaborate)
+                }
+            }
+        } else {
+            versions.forEach { v ->
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    UserAvatar(v.uploaderName ?: "?", v.uploaderAvatar, size = 36.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(v.uploaderName ?: "Contributor", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+                            Text("v${v.version}", style = LokipsType.sans(12), color = colors.muted)
+                            VersionStatusBadge(v.status)
+                        }
+                        if (!v.notes.isNullOrEmpty()) {
+                            Text(v.notes!!, style = LokipsType.sans(13), color = colors.muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionStatusBadge(status: String) {
+    val colors = LokipsTheme.colors
+    val color = when (status) {
+        "approved" -> colors.success
+        "rejected" -> colors.error
+        else -> Color(0xFFFF7A00)
+    }
+    Text(
+        status.replaceFirstChar { it.uppercase() },
+        style = LokipsType.sans(10, FontWeight.SemiBold), color = color,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun TabEmptyState(icon: ImageVector, title: String, message: String) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, null, tint = colors.muted, modifier = Modifier.size(34.dp))
+        Text(title, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
+        Text(message, style = LokipsType.sans(14), color = colors.muted, textAlign = TextAlign.Center)
+    }
+}
+
+/** Banner on the left, title + tagline on the right (web header layout). */
+@Composable
+private fun HeaderSection(tool: Tool) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Banner(tool)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    tool.name, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    "TOOL", style = LokipsType.sans(9, FontWeight.Bold), color = colors.muted,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(colors.hover).padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            if (tool.tagline.isNotEmpty()) {
+                Text(tool.tagline, fontSize = 14.sp, fontFamily = InterFamily, color = colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Banner(tool: Tool) {
+    val colors = LokipsTheme.colors
+    Box(
+        modifier = Modifier
+            .size(96.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.hover)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(tool.name.take(1).uppercase(), style = LokipsType.sans(34, FontWeight.Bold), color = colors.blue)
+        if (!tool.image.isNullOrEmpty()) {
+            AsyncImage(model = tool.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** Engagement counts — comments · likes · saves · share (web stats row). */
+@Composable
+private fun StatsRow(tool: Tool, onToggleLike: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LokipsTheme.colors
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Stat(Icons.AutoMirrored.Outlined.Chat, tool.comments, colors.muted)
+        Stat(
+            if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            tool.likes, if (tool.isLiked) colors.like else colors.muted,
+            Modifier.clickable { onToggleLike() },
+        )
+        Stat(Icons.Outlined.BookmarkBorder, tool.saves, colors.muted)
+        Icon(Icons.Outlined.Share, "Share", tint = colors.muted, modifier = Modifier.size(15.dp).clickable { onShare() })
+    }
+}
+
+@Composable
+private fun Stat(icon: ImageVector, count: Int, tint: Color, modifier: Modifier = Modifier) {
+    val colors = LokipsTheme.colors
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
+        Text(CompactNumber.format(count), style = LokipsType.sans(13), color = colors.muted)
+    }
+}
+
+/** Category + tags + #hashtags (web's badge row). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagsRow(tool: Tool) {
+    val colors = LokipsTheme.colors
+    val tags = tool.tags.filter { it.isNotEmpty() }
+    if (!tool.category.isNullOrEmpty() || tags.isNotEmpty()) {
+        FlowRow(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            tool.category?.takeIf { it.isNotEmpty() }?.let { cat ->
+                Text(
+                    cat.replaceFirstChar { it.uppercase() },
+                    style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.blue,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.blue.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+            tags.forEach { tag ->
+                Text(
+                    "#$tag", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.blue,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.border, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Pricing card — price only ("Try Now" is the action). */
+@Composable
+private fun PricingCard(tool: Tool) {
+    val colors = LokipsTheme.colors
+    Card("Pricing") {
+        Text(
+            if (tool.priceInr > 0) "₹${tool.priceInr}" else "Free",
+            style = LokipsType.sans(26, FontWeight.Bold), color = colors.blue,
+        )
+    }
+}
+
+/**
+ * Publisher card — avatar, name, @handle, follower + tool counts, message.
+ *
+ * BACKEND-GAP: iOS fetches the publisher's follower count via UserService and the
+ * tool-published count via a second tools list, and starts a DM via MessageService.
+ * Those services are out of scope (only ToolRepository/UploadRepository allowed),
+ * so the stats columns + Send-Message rows are intentionally omitted here.
+ */
+@Composable
+private fun PublisherCard(tool: Tool, isOwner: Boolean, onOpenPublisher: () -> Unit, onSendMessage: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Card("Publisher") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onOpenPublisher() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                UserAvatar(tool.publisherName ?: "?", tool.publisherAvatar, size = 44.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(tool.publisherName ?: "Unknown", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                    tool.publisherHandle?.let { Text("@$it", style = LokipsType.sans(13), color = colors.muted) }
+                }
+            }
+            if (!isOwner) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.blue)
+                        .clickable { onSendMessage() },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Filled.Chat, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Send Message", style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
+                }
+            }
+        }
+    }
+}
+
+/** Statistics card — published date, version, category. */
+@Composable
+private fun StatisticsCard(tool: Tool) {
+    Card("Statistics") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatRow("Published", RelativeTime.absolute(tool.createdAt))
+            StatRow("Version", "1.0")
+            tool.category?.takeIf { it.isNotEmpty() }?.let {
+                StatRow("Category", it.replaceFirstChar { c -> c.uppercase() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatRow(label: String, value: String) {
+    val colors = LokipsTheme.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = LokipsType.sans(13), color = colors.muted)
+        Spacer(Modifier.weight(1f))
+        Text(value, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+    }
+}
+
+/** Card container with a title — matches the web sidebar cards. */
+@Composable
+private fun Card(title: String, content: @Composable () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
+        content()
+    }
+}
+
+/** Try Now (website) + Like/Save + Collaborate — uniform 46pt capsule buttons. */
+@Composable
+private fun ActionSection(
+    tool: Tool,
+    isOwner: Boolean,
+    onTryNow: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleSave: () -> Unit,
+    onCollaborate: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!tool.websiteUrl.isNullOrEmpty()) {
+            ActionButton("Try Now", Icons.AutoMirrored.Outlined.OpenInNew, filled = true, onClick = onTryNow)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(
+                "${tool.likes}",
+                if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                filled = false,
+                tint = if (tool.isLiked) colors.like else colors.ink,
+                modifier = Modifier.weight(1f),
+                onClick = onToggleLike,
+            )
+            ActionButton(
+                if (tool.isSaved) "Saved" else "Save",
+                if (tool.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                filled = false,
+                tint = if (tool.isSaved) colors.blue else colors.ink,
+                modifier = Modifier.weight(1f),
+                onClick = onToggleSave,
+            )
+        }
+        if (!isOwner) {
+            ActionButton("Collaborate", Icons.Filled.Group, filled = true, onClick = onCollaborate)
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    text: String,
+    icon: ImageVector,
+    filled: Boolean,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val fg = if (filled) Color.White else tint
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (filled) colors.blue else colors.hover)
+            .clickable { onClick() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, tint = fg, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.size(6.dp))
+        Text(text, style = LokipsType.sans(15, FontWeight.SemiBold), color = fg)
+    }
+}
+
+@Composable
+private fun CommentsSection(
+    comments: List<ToolComment>,
+    newComment: String,
+    isPosting: Boolean,
+    onCommentChange: (String) -> Unit,
+    onPost: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val canPost = newComment.trim().isNotEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Comments", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.muted)
+            Text("${comments.size}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
+        }
+
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.hover)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                if (newComment.isEmpty()) {
+                    Text("Add a comment…", style = LokipsType.sans(14), color = colors.muted)
+                }
+                BasicTextField(
+                    value = newComment,
+                    onValueChange = onCommentChange,
+                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = colors.ink),
+                    cursorBrush = SolidColor(colors.blue),
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(if (canPost && !isPosting) colors.blue else colors.muted.copy(alpha = 0.4f))
+                    .clickable(enabled = canPost && !isPosting) { onPost() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isPosting) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                } else {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Post", tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        comments.forEach { comment ->
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                UserAvatar(comment.author.name, comment.author.avatar, size = 32.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(comment.author.name, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+                        Text("@${comment.author.username}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
+                        Text("·", color = colors.muted)
+                        Text(RelativeTime.short(comment.createdAt), fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
+                    }
+                    Text(comment.content, style = LokipsType.sans(14), color = colors.ink)
+                }
+            }
+        }
+    }
+}
+
+private fun websiteUrl(tool: Tool): String? {
+    val site = tool.websiteUrl?.takeIf { it.isNotEmpty() } ?: return null
+    return if (site.startsWith("http")) site else "https://$site"
+}
+
+@HiltViewModel
+class ToolDetailViewModel @Inject constructor(
+    private val toolRepository: ToolRepository,
+    private val sessionManager: SessionManager,
+) : ViewModel() {
+
+    data class UiState(
+        val tool: Tool? = null,
+        val comments: List<ToolComment> = emptyList(),
+        val collaborators: List<ToolCollaborator> = emptyList(),
+        val versions: List<ToolVersion> = emptyList(),
+        val isOwner: Boolean = false,
+        val isLoading: Boolean = false,
+        val isPostingComment: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _ui = MutableStateFlow(UiState())
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    private var loaded = false
+
+    fun load(idOrSlug: String) {
+        if (loaded) return
+        loaded = true
+        viewModelScope.launch {
+            _ui.update { it.copy(isLoading = true) }
+            val toolDeferred = async { runCatching { toolRepository.fetch(idOrSlug) }.getOrNull() }
+            val commentsDeferred = async { runCatching { toolRepository.comments(idOrSlug) }.getOrNull() ?: emptyList() }
+            val versionsDeferred = async { runCatching { toolRepository.versions(idOrSlug) }.getOrNull() ?: emptyList() }
+            val tool = toolDeferred.await()
+            val owner = tool != null && tool.ownerId == sessionManager.user?.id
+            _ui.update {
+                it.copy(
+                    tool = tool,
+                    comments = commentsDeferred.await(),
+                    versions = versionsDeferred.await(),
+                    isOwner = owner,
+                    isLoading = false,
+                    error = if (tool == null) "Couldn't load tool" else null,
+                )
+            }
+        }
+    }
+
+    fun toggleLike() {
+        val tool = _ui.value.tool ?: return
+        val next = !tool.isLiked
+        _ui.update { it.copy(tool = tool.copy(isLiked = next, likes = tool.likes + if (next) 1 else -1)) }
+        viewModelScope.launch {
+            val ok = runCatching { if (next) toolRepository.like(tool.id) else toolRepository.unlike(tool.id) }.isSuccess
+            if (!ok) _ui.update { it.copy(tool = it.tool?.copy(isLiked = !next, likes = tool.likes)) }
+        }
+    }
+
+    fun toggleSave() {
+        val tool = _ui.value.tool ?: return
+        val next = !tool.isSaved
+        _ui.update { it.copy(tool = tool.copy(isSaved = next)) }
+        viewModelScope.launch {
+            val ok = runCatching { if (next) toolRepository.save(tool.id) else toolRepository.unsave(tool.id) }.isSuccess
+            if (!ok) _ui.update { it.copy(tool = it.tool?.copy(isSaved = !next)) }
+        }
+    }
+
+    fun postComment(text: String, onPosted: () -> Unit) {
+        val trimmed = text.trim()
+        val toolId = _ui.value.tool?.id ?: return
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            _ui.update { it.copy(isPostingComment = true) }
+            val ok = runCatching { toolRepository.postComment(toolId, trimmed) }.isSuccess
+            if (ok) {
+                onPosted()
+                val refreshed = runCatching { toolRepository.comments(toolId) }.getOrNull()
+                _ui.update { it.copy(isPostingComment = false, comments = refreshed ?: it.comments) }
+            } else {
+                _ui.update { it.copy(isPostingComment = false) }
+            }
+        }
+    }
+
+    fun report(reason: String, onDone: () -> Unit) {
+        val toolId = _ui.value.tool?.id ?: return
+        viewModelScope.launch {
+            runCatching { toolRepository.report(toolId, reason) }
+            onDone()
+        }
+    }
+
+    fun deleteTool(onDeleted: () -> Unit) {
+        val toolId = _ui.value.tool?.id ?: return
+        viewModelScope.launch {
+            val ok = runCatching { toolRepository.delete(toolId) }.isSuccess
+            if (ok) onDeleted()
+        }
+    }
+}
