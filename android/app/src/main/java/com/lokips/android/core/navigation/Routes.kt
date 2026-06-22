@@ -30,6 +30,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object PostJobRoute
 @Serializable data class JobApplicationsRoute(val jobId: String)
 @Serializable data object JobCreditsRoute
+@Serializable data class ClubDetailRoute(val idOrSlug: String)
+@Serializable data object CreateClubRoute
+@Serializable data class ClubAdminRoute(val clubId: String)
 
 // Phase 2 — People & comms
 @Serializable data object EditProfileRoute

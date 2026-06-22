@@ -15,8 +15,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
+import com.lokips.android.core.navigation.ClubAdminRoute
+import com.lokips.android.core.navigation.ClubDetailRoute
 import com.lokips.android.core.navigation.ClubsRoute
 import com.lokips.android.core.navigation.CompaniesRoute
+import com.lokips.android.core.navigation.CreateClubRoute
 import com.lokips.android.core.navigation.ComposeRoute
 import com.lokips.android.core.navigation.ConversationRoute
 import com.lokips.android.core.navigation.EditProfileRoute
@@ -60,6 +63,10 @@ import com.lokips.android.ui.feature.profile.FollowTab
 import com.lokips.android.ui.feature.profile.FollowersFollowingScreen
 import com.lokips.android.ui.feature.profile.ProfileScreen
 import com.lokips.android.ui.feature.profile.ProfileViewsScreen
+import com.lokips.android.ui.feature.clubs.ClubAdminScreen
+import com.lokips.android.ui.feature.clubs.ClubDetailScreen
+import com.lokips.android.ui.feature.clubs.ClubsListScreen
+import com.lokips.android.ui.feature.clubs.CreateClubScreen
 import com.lokips.android.ui.feature.jobs.JobApplicationsScreen
 import com.lokips.android.ui.feature.jobs.JobCreditsScreen
 import com.lokips.android.ui.feature.jobs.JobDetailScreen
@@ -251,8 +258,41 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             }
             composable<JobCreditsRoute> { JobCreditsScreen(onBack = { nav.popBackStack() }) }
 
+            // ── Clubs (Phase 3) ──
+            composable<ClubsRoute> {
+                ClubsListScreen(
+                    onOpenClub = { nav.navigate(ClubDetailRoute(it)) },
+                    onCreateClub = { nav.navigate(CreateClubRoute) },
+                    onOpenDrawer = { openDrawer() },
+                )
+            }
+            composable<ClubDetailRoute> { e ->
+                ClubDetailScreen(
+                    idOrSlug = e.toRoute<ClubDetailRoute>().idOrSlug,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenAdmin = { nav.navigate(ClubAdminRoute(it)) },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                )
+            }
+            composable<CreateClubRoute> {
+                CreateClubScreen(
+                    onBack = { nav.popBackStack() },
+                    onCreated = { club ->
+                        nav.popBackStack()
+                        nav.navigate(ClubDetailRoute(club.id))
+                    },
+                )
+            }
+            composable<ClubAdminRoute> { e ->
+                ClubAdminScreen(
+                    clubId = e.toRoute<ClubAdminRoute>().clubId,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
+
             // ── Drawer "more" destinations — Phases 3–4 stubs ──
-            composable<ClubsRoute> { SectionStub("Clubs", "Phase 3", ::openDrawer) }
             composable<InnovationRoute> { SectionStub("Innovation", "Phase 4", ::openDrawer) }
             composable<CompaniesRoute> { SectionStub("My companies", "Phase 3", ::openDrawer) }
             composable<AdsRoute> { SectionStub("Ads Office", "Phase 4", ::openDrawer) }
