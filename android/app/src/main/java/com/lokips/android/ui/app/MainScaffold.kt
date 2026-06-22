@@ -23,13 +23,19 @@ import com.lokips.android.core.navigation.EditProfileRoute
 import com.lokips.android.core.navigation.FollowersRoute
 import com.lokips.android.core.navigation.HashtagRoute
 import com.lokips.android.core.navigation.InnovationRoute
+import com.lokips.android.core.navigation.JobApplicationsRoute
+import com.lokips.android.core.navigation.JobCreditsRoute
+import com.lokips.android.core.navigation.JobDetailRoute
 import com.lokips.android.core.navigation.JobsRoute
+import com.lokips.android.core.navigation.PostJobRoute
 import com.lokips.android.core.navigation.ManageProjectsRoute
 import com.lokips.android.core.navigation.MessagesRoute
 import com.lokips.android.core.navigation.NewMessageRoute
 import com.lokips.android.core.navigation.PayoutsRoute
 import com.lokips.android.core.navigation.PostDetailRoute
 import com.lokips.android.core.navigation.PremiumRoute
+import com.lokips.android.core.navigation.PublishToolRoute
+import com.lokips.android.core.navigation.ToolDetailRoute
 import com.lokips.android.core.navigation.ProfileRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
 import com.lokips.android.core.navigation.ProfileViewsRoute
@@ -54,7 +60,16 @@ import com.lokips.android.ui.feature.profile.FollowTab
 import com.lokips.android.ui.feature.profile.FollowersFollowingScreen
 import com.lokips.android.ui.feature.profile.ProfileScreen
 import com.lokips.android.ui.feature.profile.ProfileViewsScreen
+import com.lokips.android.ui.feature.jobs.JobApplicationsScreen
+import com.lokips.android.ui.feature.jobs.JobCreditsScreen
+import com.lokips.android.ui.feature.jobs.JobDetailScreen
+import com.lokips.android.ui.feature.jobs.JobsListScreen
+import com.lokips.android.ui.feature.jobs.PostJobScreen
 import com.lokips.android.ui.feature.search.SearchScreen
+import com.lokips.android.ui.feature.tools.ManageProjectsScreen
+import com.lokips.android.ui.feature.tools.PublishToolScreen
+import com.lokips.android.ui.feature.tools.ToolDetailScreen
+import com.lokips.android.ui.feature.tools.ToolsListScreen
 import com.lokips.android.ui.theme.LokipsTheme
 import kotlinx.coroutines.launch
 
@@ -184,12 +199,61 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 )
             }
 
+            // ── Tools / Web Network (Phase 3) ──
+            composable<ToolsRoute> {
+                ToolsListScreen(
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
+                    onPublish = { nav.navigate(PublishToolRoute) },
+                    onOpenDrawer = { openDrawer() },
+                    onOpenManage = { nav.navigate(ManageProjectsRoute) },
+                )
+            }
+            composable<ToolDetailRoute> { e ->
+                ToolDetailScreen(
+                    idOrSlug = e.toRoute<ToolDetailRoute>().idOrSlug,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
+            composable<PublishToolRoute> { PublishToolScreen(onBack = { nav.popBackStack() }) }
+            composable<ManageProjectsRoute> {
+                ManageProjectsScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
+                    onPublish = { nav.navigate(PublishToolRoute) },
+                )
+            }
+
+            // ── Jobs / Work (Phase 3) ──
+            composable<JobsRoute> {
+                JobsListScreen(
+                    onOpenJob = { nav.navigate(JobDetailRoute(it)) },
+                    onPostJob = { nav.navigate(PostJobRoute) },
+                    onOpenDrawer = { openDrawer() },
+                    onOpenCredits = { nav.navigate(JobCreditsRoute) },
+                )
+            }
+            composable<JobDetailRoute> { e ->
+                JobDetailScreen(
+                    jobId = e.toRoute<JobDetailRoute>().jobId,
+                    onBack = { nav.popBackStack() },
+                    onOpenApplications = { nav.navigate(JobApplicationsRoute(it)) },
+                    onOpenCredits = { nav.navigate(JobCreditsRoute) },
+                )
+            }
+            composable<PostJobRoute> { PostJobScreen(onBack = { nav.popBackStack() }) }
+            composable<JobApplicationsRoute> { e ->
+                JobApplicationsScreen(
+                    jobId = e.toRoute<JobApplicationsRoute>().jobId,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
+            composable<JobCreditsRoute> { JobCreditsScreen(onBack = { nav.popBackStack() }) }
+
             // ── Drawer "more" destinations — Phases 3–4 stubs ──
             composable<ClubsRoute> { SectionStub("Clubs", "Phase 3", ::openDrawer) }
-            composable<JobsRoute> { SectionStub("Work", "Phase 3", ::openDrawer) }
-            composable<ToolsRoute> { SectionStub("Services", "Phase 3", ::openDrawer) }
             composable<InnovationRoute> { SectionStub("Innovation", "Phase 4", ::openDrawer) }
-            composable<ManageProjectsRoute> { SectionStub("Manage projects", "Phase 3", ::openDrawer) }
             composable<CompaniesRoute> { SectionStub("My companies", "Phase 3", ::openDrawer) }
             composable<AdsRoute> { SectionStub("Ads Office", "Phase 4", ::openDrawer) }
             composable<RevenueAnalyticsRoute> { SectionStub("Revenue & Analytics", "Phase 4", ::openDrawer) }
