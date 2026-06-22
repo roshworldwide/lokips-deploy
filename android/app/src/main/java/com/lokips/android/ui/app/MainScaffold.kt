@@ -8,6 +8,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -17,16 +18,21 @@ import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.ClubsRoute
 import com.lokips.android.core.navigation.CompaniesRoute
 import com.lokips.android.core.navigation.ComposeRoute
+import com.lokips.android.core.navigation.ConversationRoute
+import com.lokips.android.core.navigation.EditProfileRoute
+import com.lokips.android.core.navigation.FollowersRoute
 import com.lokips.android.core.navigation.HashtagRoute
 import com.lokips.android.core.navigation.InnovationRoute
 import com.lokips.android.core.navigation.JobsRoute
 import com.lokips.android.core.navigation.ManageProjectsRoute
 import com.lokips.android.core.navigation.MessagesRoute
+import com.lokips.android.core.navigation.NewMessageRoute
 import com.lokips.android.core.navigation.PayoutsRoute
 import com.lokips.android.core.navigation.PostDetailRoute
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.ProfileRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
+import com.lokips.android.core.navigation.ProfileViewsRoute
 import com.lokips.android.core.navigation.RevenueAnalyticsRoute
 import com.lokips.android.core.navigation.SavedRoute
 import com.lokips.android.core.navigation.SearchRoute
@@ -39,14 +45,23 @@ import com.lokips.android.ui.feature.feed.ComposePostScreen
 import com.lokips.android.ui.feature.feed.FeedScreen
 import com.lokips.android.ui.feature.feed.HashtagFeedScreen
 import com.lokips.android.ui.feature.feed.PostDetailScreen
+import com.lokips.android.ui.feature.messages.ConversationScreen
+import com.lokips.android.ui.feature.messages.InboxScreen
+import com.lokips.android.ui.feature.messages.NewMessageScreen
+import com.lokips.android.ui.feature.notifications.NotificationsScreen
+import com.lokips.android.ui.feature.profile.EditProfileScreen
+import com.lokips.android.ui.feature.profile.FollowTab
+import com.lokips.android.ui.feature.profile.FollowersFollowingScreen
+import com.lokips.android.ui.feature.profile.ProfileScreen
+import com.lokips.android.ui.feature.profile.ProfileViewsScreen
+import com.lokips.android.ui.feature.search.SearchScreen
 import com.lokips.android.ui.theme.LokipsTheme
 import kotlinx.coroutines.launch
 
 /**
- * Signed-in app shell — port of iOS `MainTabView`: a left ModalNavigationDrawer +
- * one NavHost, and crucially NO bottom tab bar. Each screen owns its own top bar
- * (the feed's hamburger/logo/bell). Phase 1 wires Feed + PostDetail + Hashtag +
- * Compose; the rest are stubs reached from the drawer (Phases 2–4).
+ * Signed-in app shell — port of iOS `MainTabView`: left ModalNavigationDrawer +
+ * one NavHost, no bottom tab bar. Phase 1 (feed) + Phase 2 (people & comms) are
+ * live; the rest are drawer-reached stubs (Phases 3–4).
  */
 @Composable
 fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
@@ -64,9 +79,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         drawerState = drawer,
         drawerContent = {
             NavDrawer(
-                userName = user.name,
-                userHandle = user.username,
-                userAvatar = user.avatar,
+                userName = user.name, userHandle = user.username, userAvatar = user.avatar,
                 onNavigate = ::fromDrawer,
                 onSignOut = { scope.launch { drawer.close() }; onSignOut() },
             )
@@ -77,6 +90,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             startDestination = SocialRoute,
             modifier = Modifier.fillMaxSize().background(LokipsTheme.colors.background),
         ) {
+            // ── Feed (Phase 1) ──
             composable<SocialRoute> {
                 FeedScreen(
                     onOpenDrawer = { openDrawer() },
@@ -90,17 +104,17 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
                 )
             }
-            composable<PostDetailRoute> { entry ->
+            composable<PostDetailRoute> { e ->
                 PostDetailScreen(
-                    postId = entry.toRoute<PostDetailRoute>().postId,
+                    postId = e.toRoute<PostDetailRoute>().postId,
                     onBack = { nav.popBackStack() },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
                 )
             }
-            composable<HashtagRoute> { entry ->
+            composable<HashtagRoute> { e ->
                 HashtagFeedScreen(
-                    tag = entry.toRoute<HashtagRoute>().tag,
+                    tag = e.toRoute<HashtagRoute>().tag,
                     onBack = { nav.popBackStack() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
@@ -109,14 +123,68 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             }
             composable<ComposeRoute> { ComposePostScreen(onClose = { nav.popBackStack() }) }
 
-            // Pushed (back) — feature screens land in later phases.
-            composable<ProfileRoute> { PushedStub("Profile", "Phase 2") { nav.popBackStack() } }
+            // ── Profile (Phase 2) ──
+            composable<ProfileSelfRoute> { profileDestination(user.username, nav, onBack = null, onOpenDrawer = { openDrawer() }) }
+            composable<ProfileRoute> { e -> profileDestination(e.toRoute<ProfileRoute>().username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = null) }
+            composable<EditProfileRoute> { EditProfileScreen(onClose = { nav.popBackStack() }) }
+            composable<FollowersRoute> { e ->
+                val r = e.toRoute<FollowersRoute>()
+                FollowersFollowingScreen(
+                    userId = r.userId,
+                    initialTab = if (r.followers) FollowTab.FOLLOWERS else FollowTab.FOLLOWING,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
+            composable<ProfileViewsRoute> { e ->
+                ProfileViewsScreen(
+                    userId = e.toRoute<ProfileViewsRoute>().userId,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
 
-            // Sections + "more" destinations reached from the drawer (hamburger).
-            composable<SearchRoute> { SectionStub("Search", "Phase 2", ::openDrawer) }
-            composable<MessagesRoute> { SectionStub("Messages", "Phase 2", ::openDrawer) }
-            composable<ActivityRoute> { SectionStub("Notifications", "Phase 2", ::openDrawer) }
-            composable<ProfileSelfRoute> { SectionStub("Profile", "Phase 2", ::openDrawer) }
+            // ── Messages / Notifications / Search (Phase 2) ──
+            composable<MessagesRoute> {
+                InboxScreen(
+                    onOpenConversation = { nav.navigate(ConversationRoute(it)) },
+                    onNewMessage = { nav.navigate(NewMessageRoute) },
+                    onOpenDrawer = { openDrawer() },
+                )
+            }
+            composable<ConversationRoute> { e ->
+                ConversationScreen(
+                    conversationId = e.toRoute<ConversationRoute>().conversationId,
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
+            composable<NewMessageRoute> {
+                NewMessageScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenConversation = { id ->
+                        nav.popBackStack()
+                        nav.navigate(ConversationRoute(id))
+                    },
+                )
+            }
+            composable<ActivityRoute> {
+                NotificationsScreen(
+                    onOpenDrawer = { openDrawer() },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                )
+            }
+            composable<SearchRoute> {
+                SearchScreen(
+                    onOpenDrawer = { openDrawer() },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                )
+            }
+
+            // ── Drawer "more" destinations — Phases 3–4 stubs ──
             composable<ClubsRoute> { SectionStub("Clubs", "Phase 3", ::openDrawer) }
             composable<JobsRoute> { SectionStub("Work", "Phase 3", ::openDrawer) }
             composable<ToolsRoute> { SectionStub("Services", "Phase 3", ::openDrawer) }
@@ -132,4 +200,26 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             composable<SupportRoute> { SectionStub("Help & Support", "Phase 4", ::openDrawer) }
         }
     }
+}
+
+@Composable
+private fun profileDestination(
+    username: String,
+    nav: NavHostController,
+    onBack: (() -> Unit)?,
+    onOpenDrawer: (() -> Unit)?,
+) {
+    ProfileScreen(
+        username = username,
+        onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+        onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+        onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+        onOpenFollowers = { nav.navigate(FollowersRoute(it, followers = true)) },
+        onOpenFollowing = { nav.navigate(FollowersRoute(it, followers = false)) },
+        onOpenProfileViews = { nav.navigate(ProfileViewsRoute(it)) },
+        onOpenEdit = { nav.navigate(EditProfileRoute) },
+        onOpenConversation = { nav.navigate(ConversationRoute(it)) },
+        onOpenDrawer = onOpenDrawer,
+        onBack = onBack,
+    )
 }

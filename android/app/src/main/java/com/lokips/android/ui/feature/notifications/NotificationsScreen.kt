@@ -1,0 +1,456 @@
+package com.lokips.android.ui.feature.notifications
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Cached
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.core.network.ApiError
+import com.lokips.android.data.model.LokipsNotification
+import com.lokips.android.data.model.NotificationFilter
+import com.lokips.android.data.model.NotificationType
+import com.lokips.android.data.model.User
+import com.lokips.android.data.repository.FollowRepository
+import com.lokips.android.data.repository.NotificationRepository
+import com.lokips.android.store.NotificationStore
+import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Notifications list with horizontal underline filter tabs — port of iOS
+ * `NotificationsView`. Tap → mark-read + route to the relevant post / profile.
+ * Section, so the top bar carries a hamburger.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NotificationsScreen(
+    onOpenDrawer: () -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    viewModel: NotificationsViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val ui by viewModel.ui.collectAsStateWithLifecycle()
+    var showMarkAllConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ui.filter) { viewModel.refresh() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        TopAppBar(
+            title = { Text("Notifications", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            navigationIcon = {
+                IconButton(onClick = onOpenDrawer) {
+                    Icon(Icons.Filled.Menu, "Open navigation", tint = colors.ink)
+                }
+            },
+            actions = {
+                Text(
+                    "Mark all read",
+                    style = LokipsType.sans(15, FontWeight.SemiBold),
+                    color = colors.blue,
+                    modifier = Modifier
+                        .clickable { showMarkAllConfirm = true }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+        )
+
+        FilterTabs(selected = ui.filter, onSelect = { viewModel.selectFilter(it) })
+        HorizontalDivider(color = colors.border)
+
+        when {
+            ui.isLoading && ui.items.isEmpty() && ui.pendingRequests.isEmpty() ->
+                Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = colors.blue)
+                }
+
+            ui.items.isEmpty() && !ui.showRequests ->
+                EmptyStateView(
+                    icon = Icons.Outlined.NotificationsOff,
+                    title = "No notifications yet",
+                    message = "Likes, replies, follows, and messages will show up here.",
+                )
+
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                if (ui.showRequests) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Follow requests", style = LokipsType.sans(15, FontWeight.Bold), color = colors.ink)
+                            Text("${ui.pendingRequests.size}", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.muted)
+                        }
+                    }
+                    items(ui.pendingRequests, key = { "req-${it.id}" }) { req ->
+                        PendingRequestRow(
+                            req = req,
+                            busy = req.id in ui.pendingBusy,
+                            onOpenProfile = onOpenProfile,
+                            onAccept = { viewModel.respond(req, accept = true) },
+                            onDecline = { viewModel.respond(req, accept = false) },
+                        )
+                    }
+                    item { HorizontalDivider(color = colors.border) }
+                }
+
+                items(ui.items, key = { it.id }) { note ->
+                    NotificationRow(
+                        note = note,
+                        onClick = { viewModel.handleTap(note, onOpenPost, onOpenProfile) },
+                    )
+                    if (note.id == ui.items.lastOrNull()?.id) {
+                        LaunchedEffect(note.id) { viewModel.loadMore() }
+                    }
+                }
+                if (ui.isLoadingMore) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
+                            CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showMarkAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showMarkAllConfirm = false },
+            title = { Text("Mark all notifications as read?", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMarkAllConfirm = false
+                    viewModel.markAllRead()
+                }) { Text("Mark all as read", color = colors.blue) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMarkAllConfirm = false }) { Text("Cancel", color = colors.muted) }
+            },
+            containerColor = colors.surface,
+        )
+    }
+}
+
+@Composable
+private fun FilterTabs(selected: NotificationFilter, onSelect: (NotificationFilter) -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier
+            .height(44.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        NotificationFilter.entries.forEach { f ->
+            val isSelected = selected == f
+            Column(
+                modifier = Modifier
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(f) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    f.label,
+                    style = LokipsType.sans(15, if (isSelected) FontWeight.Bold else FontWeight.Normal),
+                    color = if (isSelected) colors.ink else colors.muted,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Box(
+                    Modifier
+                        .height(3.dp)
+                        .fillMaxWidth()
+                        .background(if (isSelected) colors.blue else Color.Transparent, com.lokips.android.ui.theme.LokipsShapes.pill),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingRequestRow(
+    req: User,
+    busy: Boolean,
+    onOpenProfile: (String) -> Unit,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        UserAvatar(
+            name = req.name,
+            imageUrl = req.avatar,
+            size = 40.dp,
+            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onOpenProfile(req.username) },
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(req.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+            Text("@${req.username} · wants to follow you", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+        }
+        if (busy) {
+            CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(20.dp))
+        } else {
+            Icon(
+                Icons.Filled.Check, "Accept", tint = colors.blue,
+                modifier = Modifier.size(26.dp).clickable(remember { MutableInteractionSource() }, null) { onAccept() },
+            )
+            Icon(
+                Icons.Filled.Close, "Decline", tint = colors.muted,
+                modifier = Modifier.size(26.dp).clickable(remember { MutableInteractionSource() }, null) { onDecline() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationRow(note: LokipsNotification, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val tint = tintFor(note.type, colors)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .background(if (note.isRead) Color.Transparent else colors.blue.copy(alpha = 0.05f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(36.dp).background(tint.copy(alpha = 0.16f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(iconFor(note.type), null, tint = tint, modifier = Modifier.size(16.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val avatar = note.payload?.userAvatar
+                    val actorName = note.payload?.userName
+                    if (avatar != null && actorName != null) {
+                        UserAvatar(name = actorName, imageUrl = avatar, size = 22.dp)
+                    }
+                    Text(
+                        note.summary,
+                        style = LokipsType.sans(14, if (note.isRead) FontWeight.Normal else FontWeight.SemiBold),
+                        color = colors.ink,
+                        maxLines = 2,
+                    )
+                }
+                note.preview?.takeIf { it.isNotEmpty() }?.let { preview ->
+                    Text(preview, style = LokipsType.sans(13), color = colors.muted, maxLines = 2)
+                }
+                Text(RelativeTime.short(note.createdAt), style = LokipsType.sans(12), color = colors.muted)
+            }
+            if (!note.isRead) {
+                Box(Modifier.size(8.dp).background(colors.blue, CircleShape))
+            }
+        }
+        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 64.dp))
+    }
+}
+
+/** Maps the notification type to a Material icon (iOS uses SF Symbols via `iconName`). */
+private fun iconFor(type: NotificationType): ImageVector = when (type) {
+    NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> Icons.Filled.PersonAdd
+    NotificationType.FOLLOW_REQUEST -> Icons.Filled.PersonSearch
+    NotificationType.LIKE, NotificationType.TOOL_LIKE -> Icons.Filled.Favorite
+    NotificationType.REPOST -> Icons.Filled.Cached
+    NotificationType.REPLY -> Icons.AutoMirrored.Filled.Reply
+    NotificationType.MESSAGE -> Icons.Filled.Mail
+    NotificationType.COLLABORATION_REQUEST -> Icons.Filled.Group
+    NotificationType.UNKNOWN -> Icons.Filled.Notifications
+}
+
+private fun tintFor(type: NotificationType, colors: com.lokips.android.ui.theme.LokipsColors): Color = when (type) {
+    NotificationType.LIKE, NotificationType.TOOL_LIKE -> colors.like
+    NotificationType.REPOST -> colors.success
+    NotificationType.REPLY -> colors.blue
+    NotificationType.MESSAGE -> colors.blue
+    NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> colors.blue
+    NotificationType.FOLLOW_REQUEST -> colors.blue
+    NotificationType.COLLABORATION_REQUEST -> colors.success
+    NotificationType.UNKNOWN -> colors.muted
+}
+
+@HiltViewModel
+class NotificationsViewModel @Inject constructor(
+    private val notificationRepository: NotificationRepository,
+    private val notificationStore: NotificationStore,
+    private val followRepository: FollowRepository,
+) : ViewModel() {
+
+    data class UiState(
+        val filter: NotificationFilter = NotificationFilter.ALL,
+        val items: List<LokipsNotification> = emptyList(),
+        val nextCursor: String? = null,
+        val isLoading: Boolean = false,
+        val isLoadingMore: Boolean = false,
+        val pendingRequests: List<User> = emptyList(),
+        val pendingBusy: Set<String> = emptySet(),
+        val error: ApiError? = null,
+    ) {
+        /** Web parity: follow-request strip shows on All + Followers tabs only. */
+        val showRequests: Boolean
+            get() = (filter == NotificationFilter.ALL || filter == NotificationFilter.FOLLOWS) && pendingRequests.isNotEmpty()
+    }
+
+    private val _ui = MutableStateFlow(UiState())
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    fun selectFilter(filter: NotificationFilter) {
+        if (_ui.value.filter == filter) return
+        _ui.update { it.copy(filter = filter) }
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _ui.update { it.copy(isLoading = true) }
+            val filter = _ui.value.filter
+            try {
+                val page = notificationRepository.list(filter = filter, cursor = null, limit = 20)
+                _ui.update { it.copy(items = page.items, nextCursor = page.nextCursor, error = null) }
+            } catch (e: ApiError) {
+                _ui.update { it.copy(error = e) }
+            } finally {
+                _ui.update { it.copy(isLoading = false) }
+            }
+            val requests = runCatching { followRepository.pendingRequests() }.getOrDefault(emptyList())
+            _ui.update { it.copy(pendingRequests = requests) }
+        }
+    }
+
+    fun loadMore() {
+        val cursor = _ui.value.nextCursor ?: return
+        if (_ui.value.isLoadingMore) return
+        viewModelScope.launch {
+            _ui.update { it.copy(isLoadingMore = true) }
+            try {
+                val page = notificationRepository.list(filter = _ui.value.filter, cursor = cursor, limit = 20)
+                _ui.update { it.copy(items = it.items + page.items, nextCursor = page.nextCursor) }
+            } catch (_: ApiError) {
+                // best-effort
+            } finally {
+                _ui.update { it.copy(isLoadingMore = false) }
+            }
+        }
+    }
+
+    fun markAllRead() {
+        viewModelScope.launch {
+            notificationStore.markAllRead()
+            refresh()
+        }
+    }
+
+    fun handleTap(
+        note: LokipsNotification,
+        onOpenPost: (String) -> Unit,
+        onOpenProfile: (String) -> Unit,
+    ) {
+        if (!note.isRead) {
+            _ui.update { state ->
+                state.copy(items = state.items.map { if (it.id == note.id) it.copy(isRead = true) else it })
+            }
+            viewModelScope.launch { notificationStore.markRead(note.id) }
+        }
+        when (note.type) {
+            NotificationType.LIKE, NotificationType.REPOST, NotificationType.REPLY, NotificationType.TOOL_LIKE ->
+                note.postId?.let(onOpenPost)
+            NotificationType.FOLLOW, NotificationType.FOLLOW_REQUEST, NotificationType.FOLLOW_ACCEPTED ->
+                note.payload?.userHandle?.let(onOpenProfile)
+            NotificationType.MESSAGE -> Unit          // routed to Conversation in a later wiring pass
+            NotificationType.COLLABORATION_REQUEST -> Unit  // Tools (Phase 3)
+            NotificationType.UNKNOWN -> Unit
+        }
+    }
+
+    fun respond(req: User, accept: Boolean) {
+        viewModelScope.launch {
+            _ui.update { it.copy(pendingBusy = it.pendingBusy + req.id) }
+            try {
+                if (accept) followRepository.acceptRequest(req.id) else followRepository.declineRequest(req.id)
+                _ui.update { it.copy(pendingRequests = it.pendingRequests.filterNot { u -> u.id == req.id }) }
+            } catch (_: Exception) {
+                // best-effort — leave the row in place
+            } finally {
+                _ui.update { it.copy(pendingBusy = it.pendingBusy - req.id) }
+            }
+        }
+    }
+}

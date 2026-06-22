@@ -23,6 +23,13 @@ import kotlinx.serialization.Serializable
 @Serializable data class ProfileRoute(val username: String)
 @Serializable data class HashtagRoute(val tag: String)
 
+// Phase 2 — People & comms
+@Serializable data object EditProfileRoute
+@Serializable data class FollowersRoute(val userId: String, val followers: Boolean)
+@Serializable data class ProfileViewsRoute(val userId: String)
+@Serializable data object NewMessageRoute
+@Serializable data class ConversationRoute(val conversationId: String)
+
 // "More" destinations (iOS MoreRoute)
 @Serializable data object ClubsRoute
 @Serializable data object JobsRoute

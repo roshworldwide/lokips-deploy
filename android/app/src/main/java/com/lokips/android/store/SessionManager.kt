@@ -148,13 +148,16 @@ class SessionManager @Inject constructor(
 
     // MARK: - Profile / onboarding / verification
 
-    suspend fun updateProfile(updates: UpdateProfilePayload) {
-        try {
+    suspend fun updateProfile(updates: UpdateProfilePayload): Boolean {
+        _lastError.value = null
+        return try {
             val updated = authRepository.updateProfile(updates)
             _phase.value = AuthPhase.SignedIn(updated)
             saveCachedUser(updated)
+            true
         } catch (e: ApiError) {
             _lastError.value = e
+            false
         }
     }
 
