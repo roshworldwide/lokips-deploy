@@ -19,6 +19,9 @@ import com.lokips.android.core.navigation.ClubAdminRoute
 import com.lokips.android.core.navigation.ClubDetailRoute
 import com.lokips.android.core.navigation.ClubsRoute
 import com.lokips.android.core.navigation.CompaniesRoute
+import com.lokips.android.core.navigation.CompanyProfileRoute
+import com.lokips.android.core.navigation.CreateCompanyRoute
+import com.lokips.android.core.navigation.EditCompanyRoute
 import com.lokips.android.core.navigation.CreateClubRoute
 import com.lokips.android.core.navigation.ComposeRoute
 import com.lokips.android.core.navigation.ConversationRoute
@@ -64,6 +67,10 @@ import com.lokips.android.ui.feature.profile.FollowersFollowingScreen
 import com.lokips.android.ui.feature.profile.ProfileScreen
 import com.lokips.android.ui.feature.profile.ProfileViewsScreen
 import com.lokips.android.ui.feature.clubs.ClubAdminScreen
+import com.lokips.android.ui.feature.companies.CompaniesListScreen
+import com.lokips.android.ui.feature.companies.CompanyProfileScreen
+import com.lokips.android.ui.feature.companies.CreateCompanyScreen
+import com.lokips.android.ui.feature.companies.EditCompanyScreen
 import com.lokips.android.ui.feature.clubs.ClubDetailScreen
 import com.lokips.android.ui.feature.clubs.ClubsListScreen
 import com.lokips.android.ui.feature.clubs.CreateClubScreen
@@ -294,7 +301,34 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
 
             // ── Drawer "more" destinations — Phases 3–4 stubs ──
             composable<InnovationRoute> { SectionStub("Innovation", "Phase 4", ::openDrawer) }
-            composable<CompaniesRoute> { SectionStub("My companies", "Phase 3", ::openDrawer) }
+            // ── Companies (Phase 3) ──
+            composable<CompaniesRoute> {
+                CompaniesListScreen(
+                    onOpenCompany = { nav.navigate(CompanyProfileRoute(it)) },
+                    onCreateCompany = { nav.navigate(CreateCompanyRoute) },
+                    onOpenDrawer = { openDrawer() },
+                )
+            }
+            composable<CompanyProfileRoute> { e ->
+                CompanyProfileScreen(
+                    companyId = e.toRoute<CompanyProfileRoute>().companyId,
+                    onBack = { nav.popBackStack() },
+                    onEdit = { nav.navigate(EditCompanyRoute(it)) },
+                )
+            }
+            composable<CreateCompanyRoute> {
+                CreateCompanyScreen(
+                    onBack = { nav.popBackStack() },
+                    onCreated = { company ->
+                        nav.popBackStack()
+                        nav.navigate(CompanyProfileRoute(company.id))
+                    },
+                )
+            }
+            composable<EditCompanyRoute> { e ->
+                EditCompanyScreen(companyId = e.toRoute<EditCompanyRoute>().companyId, onBack = { nav.popBackStack() })
+            }
+
             composable<AdsRoute> { SectionStub("Ads Office", "Phase 4", ::openDrawer) }
             composable<RevenueAnalyticsRoute> { SectionStub("Revenue & Analytics", "Phase 4", ::openDrawer) }
             composable<PayoutsRoute> { SectionStub("Payouts", "Phase 4", ::openDrawer) }
