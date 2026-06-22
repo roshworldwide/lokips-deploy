@@ -14,13 +14,20 @@ import com.lokips.android.data.model.User
 import com.lokips.android.store.AuthPhase
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.ToastHost
+import com.lokips.android.ui.feature.auth.AuthFlow
+import com.lokips.android.ui.feature.auth.EmailVerificationScreen
+import com.lokips.android.ui.feature.auth.OnboardingScreen
+import com.lokips.android.ui.feature.auth.PhoneVerifyScreen
 import com.lokips.android.ui.theme.LokipsTheme
 
 /**
  * Root composable + auth gate — the Android parallel of iOS `RootView`.
  *   Bootstrapping → SplashScreen
- *   SignedOut     → AuthLanding (stub in Phase 0)
+ *   SignedOut     → AuthFlow (landing → login/signup/forgot)
  *   SignedIn      → emailVerified? → onboarded? → mustVerifyPhone? → MainScaffold
+ *
+ * When signed in, the feed's SSOT store + current user + block store are provided
+ * as CompositionLocals (the Android parallel of iOS `@Environment`).
  */
 @Composable
 fun LokipsApp() {
@@ -31,8 +38,14 @@ fun LokipsApp() {
         Box(Modifier.fillMaxSize().background(LokipsTheme.colors.background)) {
             when (val current = phase) {
                 AuthPhase.Bootstrapping -> SplashScreen()
-                AuthPhase.SignedOut -> AuthLandingStub()
-                is AuthPhase.SignedIn -> SignedInRoot(current.user, onSignOut = rootViewModel::signOut)
+                AuthPhase.SignedOut -> AuthFlow()
+                is AuthPhase.SignedIn -> CompositionLocalProvider(
+                    LocalFeedStore provides rootViewModel.feedStore,
+                    LocalCurrentUser provides current.user,
+                    LocalAccountBlockStore provides rootViewModel.accountBlockStore,
+                ) {
+                    SignedInRoot(current.user, rootViewModel, onSignOut = rootViewModel::signOut)
+                }
             }
             ToastHost(rootViewModel.toastController, Modifier.align(Alignment.TopCenter))
         }
@@ -40,16 +53,14 @@ fun LokipsApp() {
 }
 
 @Composable
-private fun SignedInRoot(user: User, onSignOut: () -> Unit) {
+private fun SignedInRoot(user: User, rootViewModel: RootViewModel, onSignOut: () -> Unit) {
     when {
-        !user.emailVerified -> EmailVerificationStub()
-        !user.isOnboarded -> OnboardingStub()
-        user.mustVerifyPhone -> PhoneVerifyStub()
-        else -> MainScaffold(
-            userName = user.name,
-            userHandle = user.username,
-            userAvatar = user.avatar,
-            onSignOut = onSignOut,
-        )
+        !user.emailVerified -> EmailVerificationScreen()
+        !user.isOnboarded -> OnboardingScreen()
+        user.mustVerifyPhone -> PhoneVerifyScreen()
+        else -> {
+            val unread by rootViewModel.unreadNotifications.collectAsStateWithLifecycle()
+            MainScaffold(user = user, unreadNotifications = unread, onSignOut = onSignOut)
+        }
     }
 }

@@ -11,4 +11,5 @@ plugins {
     // module applies it CONDITIONALLY (only when google-services.json exists),
     // so the app builds and runs without Firebase configured.
     alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.roborazzi) apply false
 }

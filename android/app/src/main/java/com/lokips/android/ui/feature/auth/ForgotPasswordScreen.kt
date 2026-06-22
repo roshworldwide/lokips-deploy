@@ -1,0 +1,304 @@
+package com.lokips.android.ui.feature.auth
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.lokips.android.data.repository.AuthRepository
+import com.lokips.android.ui.components.EmojiCircle
+import com.lokips.android.ui.components.LokipsTextField
+import com.lokips.android.ui.components.OtpBoxesField
+import com.lokips.android.ui.theme.LokipsShapes
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Reset flow steps — port of iOS `ForgotPasswordView.Step`. */
+enum class ResetStep { FIND, CODE, NEWPASS, DONE }
+
+data class ForgotPasswordUiState(
+    val step: ResetStep = ResetStep.FIND,
+    val isLoading: Boolean = false,
+    val error: String? = null,
+)
+
+@HiltViewModel
+class ForgotPasswordViewModel @Inject constructor(
+    private val authRepository: AuthRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(ForgotPasswordUiState())
+    val state: StateFlow<ForgotPasswordUiState> = _state.asStateFlow()
+
+    fun find(identifier: String) {
+        _state.value = _state.value.copy(isLoading = true, error = null)
+        viewModelScope.launch {
+            try {
+                authRepository.requestPasswordReset(identifier)
+                _state.value = _state.value.copy(isLoading = false, step = ResetStep.CODE)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isLoading = false, error = "Something went wrong. Try again.")
+            }
+        }
+    }
+
+    /** Step 2 is purely local validation in iOS — advance once 6 digits are present. */
+    fun submitCode(code: String) {
+        if (code.length != 6) {
+            _state.value = _state.value.copy(error = "Enter the 6-digit code.")
+        } else {
+            _state.value = _state.value.copy(error = null, step = ResetStep.NEWPASS)
+        }
+    }
+
+    fun reset(identifier: String, code: String, newPassword: String, confirmPassword: String) {
+        when {
+            newPassword.length < 8 -> {
+                _state.value = _state.value.copy(error = "Password must be at least 8 characters"); return
+            }
+            newPassword != confirmPassword -> {
+                _state.value = _state.value.copy(error = "Passwords do not match"); return
+            }
+        }
+        _state.value = _state.value.copy(isLoading = true, error = null)
+        viewModelScope.launch {
+            try {
+                authRepository.confirmPasswordReset(identifier, code, newPassword)
+                _state.value = _state.value.copy(isLoading = false, step = ResetStep.DONE)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isLoading = false, error = "Invalid or expired code.")
+            }
+        }
+    }
+
+    fun clearError() {
+        if (_state.value.error != null) _state.value = _state.value.copy(error = null)
+    }
+}
+
+/**
+ * Password reset — port of iOS `ForgotPasswordView`. Four centred steps: find →
+ * code → new password → done, with emoji headers, six code boxes, and the web's
+ * black primary button. Shown as a sheet over Login; [onClose] dismisses.
+ */
+@Composable
+fun ForgotPasswordScreen(
+    onClose: () -> Unit,
+    viewModel: ForgotPasswordViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    var identifier by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+
+    // "done" auto-dismisses after 2s, like the iOS .task sleep.
+    LaunchedEffect(state.step) {
+        if (state.step == ResetStep.DONE) {
+            kotlinx.coroutines.delay(2000)
+            onClose()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        // Toolbar: a leading "Cancel".
+        Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)) {
+            TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+                Text("Cancel", style = LokipsType.sans(15), color = colors.blue)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(20.dp))
+
+            when (state.step) {
+                ResetStep.FIND -> {
+                    EmojiCircle(emoji = "🔑")
+                    Spacer(Modifier.height(16.dp))
+                    Heading("Find your account")
+                    Subtitle("Enter your email or phone number")
+                    LokipsTextField(
+                        value = identifier,
+                        onValueChange = { identifier = it; viewModel.clearError() },
+                        placeholder = "Email or phone number",
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ErrorText(state.error)
+                    BlackButton(
+                        label = "Find Account",
+                        enabled = identifier.trim().isNotEmpty(),
+                        isLoading = state.isLoading,
+                    ) { viewModel.find(identifier) }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "← Back to login",
+                        style = LokipsType.sans(14),
+                        color = colors.muted,
+                        modifier = Modifier.clickable { onClose() },
+                    )
+                }
+
+                ResetStep.CODE -> {
+                    EmojiCircle(emoji = "📬")
+                    Spacer(Modifier.height(16.dp))
+                    Heading("Enter reset code")
+                    Subtitle("We sent a code to your email and phone number")
+                    OtpBoxesField(code = code, onCodeChange = { code = it; viewModel.clearError() }, hasError = state.error != null)
+                    Spacer(Modifier.height(16.dp))
+                    ErrorText(state.error)
+                    BlackButton(label = "Verify Code", enabled = true, isLoading = false) {
+                        viewModel.submitCode(code)
+                    }
+                }
+
+                ResetStep.NEWPASS -> {
+                    EmojiCircle(emoji = "🔒")
+                    Spacer(Modifier.height(16.dp))
+                    Heading("Create new password")
+                    Subtitle("Must be at least 6 characters")
+                    LokipsTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it; viewModel.clearError() },
+                        placeholder = "New password",
+                        isSecure = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LokipsTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it; viewModel.clearError() },
+                        placeholder = "Confirm new password",
+                        isSecure = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ErrorText(state.error)
+                    BlackButton(label = "Reset Password", enabled = true, isLoading = state.isLoading) {
+                        viewModel.reset(identifier, code, newPassword, confirmPassword)
+                    }
+                }
+
+                ResetStep.DONE -> {
+                    EmojiCircle(emoji = "✅")
+                    Spacer(Modifier.height(16.dp))
+                    Heading("Password Reset!")
+                    Subtitle("Redirecting to login...")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(
+        text,
+        style = LokipsType.sans(22, FontWeight.Black),
+        color = LokipsTheme.colors.ink,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun Subtitle(text: String) {
+    Text(
+        text,
+        style = LokipsType.sans(14),
+        color = LokipsTheme.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(bottom = 24.dp),
+    )
+}
+
+@Composable
+private fun ErrorText(error: String?) {
+    if (error != null) {
+        Text(
+            error,
+            style = LokipsType.sans(13),
+            color = LokipsTheme.colors.error,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+    }
+}
+
+/**
+ * Web ForgotPassword's black primary button (#0F1419 enabled / #CFD9DE disabled),
+ * rendered adaptively via ink/border so it stays legible in dark mode — port of
+ * iOS `blackButton`.
+ */
+@Composable
+private fun BlackButton(
+    label: String,
+    enabled: Boolean,
+    isLoading: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val active = enabled && !isLoading
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(LokipsShapes.pill)
+            .background(if (enabled) colors.ink else colors.border)
+            .let { if (active) it.clickable { onClick() } else it },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (isLoading) {
+                CircularProgressIndicator(color = colors.background, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            }
+            Text(
+                label,
+                style = LokipsType.sans(16, FontWeight.Bold),
+                color = if (enabled) colors.background else colors.muted,
+            )
+        }
+    }
+}

@@ -2,7 +2,9 @@ package com.lokips.android.ui.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.store.AccountBlockStore
 import com.lokips.android.store.AuthPhase
+import com.lokips.android.store.FeedStore
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.NotificationStore
 import com.lokips.android.store.PushTokenStore
@@ -27,9 +29,12 @@ class RootViewModel @Inject constructor(
     private val inboxStore: InboxStore,
     private val pushTokenStore: PushTokenStore,
     val toastController: ToastController,
+    val feedStore: FeedStore,
+    val accountBlockStore: AccountBlockStore,
 ) : ViewModel() {
 
     val phase: StateFlow<AuthPhase> = sessionManager.phase
+    val unreadNotifications: StateFlow<Int> get() = notificationStore.unreadCount
 
     init {
         viewModelScope.launch { sessionManager.bootstrap() }

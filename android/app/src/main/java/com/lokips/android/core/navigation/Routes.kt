@@ -16,6 +16,8 @@ import kotlinx.serialization.Serializable
 @Serializable data object ActivityRoute
 @Serializable data object ProfileSelfRoute
 
+@Serializable data object ComposeRoute
+
 // Parameterized
 @Serializable data class PostDetailRoute(val postId: String)
 @Serializable data class ProfileRoute(val username: String)

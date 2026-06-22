@@ -147,6 +147,25 @@ class FeedStore @Inject constructor(
         tabs.values.forEach { flow -> flow.update { it.copy(postIds = it.postIds.filter { x -> x != id }) } }
     }
 
+    /** Delete on the server, then remove locally. [onResult] reports success for a toast. */
+    fun deletePost(id: String, onResult: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val ok = try {
+                postRepository.delete(id); remove(id); true
+            } catch (_: ApiError) {
+                false
+            }
+            onResult(ok)
+        }
+    }
+
+    /**
+     * Seed posts into the single-source-of-truth cache without assigning them to
+     * a tab. Used by PostDetail / HashtagFeed / Profile so their cards read the
+     * same authoritative [postsById] (keeping engagement in sync everywhere).
+     */
+    fun cache(posts: List<Post>) = mergePosts(posts)
+
     /** Idempotent per session — logs one impression as a post scrolls into view. */
     fun recordImpression(id: String) {
         if (!loggedImpressions.add(id)) return

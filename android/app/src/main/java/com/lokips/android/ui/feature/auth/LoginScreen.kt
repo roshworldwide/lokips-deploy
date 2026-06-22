@@ -1,0 +1,262 @@
+package com.lokips.android.ui.feature.auth
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.lokips.android.store.AuthPhase
+import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.LokipsFloatingField
+import com.lokips.android.ui.components.LokipsPillButton
+import com.lokips.android.ui.components.PillKind
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** State the Login VM owns: the in-flight flag and the last server error message. */
+data class LoginUiState(
+    val isLoading: Boolean = false,
+    val serverError: String? = null,
+    val signedIn: Boolean = false,
+)
+
+@HiltViewModel
+class LoginViewModel @Inject constructor(
+    private val sessionManager: SessionManager,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(LoginUiState())
+    val state: StateFlow<LoginUiState> = _state.asStateFlow()
+
+    fun login(identifier: String, password: String) {
+        _state.value = _state.value.copy(isLoading = true, serverError = null)
+        viewModelScope.launch {
+            sessionManager.signIn(identifier, password)
+            val signedIn = sessionManager.phase.value is AuthPhase.SignedIn
+            val err = sessionManager.lastError.value
+            _state.value = LoginUiState(
+                isLoading = false,
+                serverError = if (signedIn) null else (err?.message ?: "Sign-in failed"),
+                signedIn = signedIn,
+            )
+        }
+    }
+}
+
+/**
+ * Sign-in screen — port of iOS `LoginView`. Two steps: identifier → "Next", then
+ * password → "Log in", with a back arrow on step 2 and an X (close) on step 1.
+ * Google/Apple buttons surface a "coming soon" message.
+ */
+@Composable
+fun LoginScreen(
+    onClose: () -> Unit,
+    onForgotPassword: () -> Unit,
+    onSignUp: () -> Unit,
+    viewModel: LoginViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    var identifier by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf(1) }
+    var localError by remember { mutableStateOf<String?>(null) }
+    var socialProvider by remember { mutableStateOf<String?>(null) }
+
+    // The gate (RootView parallel) routes away on sign-in; close the sheet too.
+    LaunchedEffect(state.signedIn) { if (state.signedIn) onClose() }
+
+    val identifierTrimmed = identifier.trim()
+    val displayError = localError ?: if (step == 2) state.serverError else null
+
+    fun back() {
+        if (step == 2) { step = 1; localError = null } else onClose()
+    }
+
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.fillMaxSize()) {
+            AuthTopBar(
+                leadingIsBack = step == 2,
+                onLeading = { back() },
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    "Sign in to Lokips",
+                    style = LokipsType.sans(30, FontWeight.Bold),
+                    color = colors.ink,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+
+                if (step == 1) {
+                    SocialButton(title = "Sign in with Google", icon = { GoogleGlyph() }, height = 44.dp) {
+                        socialProvider = "Google"
+                    }
+                    SocialButton(title = "Sign in with Apple", icon = { AppleGlyph() }, height = 44.dp) {
+                        socialProvider = "Apple"
+                    }
+
+                    OrDivider()
+
+                    LokipsFloatingField(
+                        label = "Email, or username",
+                        value = identifier,
+                        onValueChange = { identifier = it },
+                        keyboardType = KeyboardType.Email,
+                    )
+
+                    if (displayError != null) {
+                        Text(displayError, style = LokipsType.sans(13), color = colors.error)
+                    }
+
+                    LokipsPillButton(
+                        text = "Next",
+                        onClick = {
+                            if (identifierTrimmed.isEmpty()) {
+                                localError = "Enter email or username"
+                            } else {
+                                localError = null
+                                step = 2
+                            }
+                        },
+                        kind = PillKind.FILLED,
+                        enabled = identifierTrimmed.isNotEmpty(),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+
+                    LokipsPillButton(text = "Forgot password?", onClick = onForgotPassword, kind = PillKind.OUTLINE_BRAND)
+
+                    SignupFooter(onSignUp = onSignUp)
+                } else {
+                    LokipsFloatingField(
+                        label = "Password",
+                        value = password,
+                        onValueChange = { password = it },
+                        isSecure = !showPassword,
+                        imeAction = ImeAction.Done,
+                        trailing = {
+                            IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showPassword) "Hide password" else "Show password",
+                                    tint = colors.muted,
+                                )
+                            }
+                        },
+                    )
+
+                    if (displayError != null) {
+                        Text(displayError, style = LokipsType.sans(13), color = colors.error)
+                    }
+
+                    Box(modifier = Modifier.padding(top = 8.dp)) {
+                        LokipsPillButton(
+                            text = if (state.isLoading) "" else "Log in",
+                            onClick = {
+                                if (password.isEmpty()) {
+                                    localError = "Please enter your password"
+                                } else {
+                                    localError = null
+                                    viewModel.login(identifier, password)
+                                }
+                            },
+                            kind = PillKind.FILLED,
+                            enabled = password.isNotEmpty() && !state.isLoading,
+                        )
+                        if (state.isLoading) {
+                            CircularProgressIndicator(
+                                color = colors.onBrand,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.align(Alignment.Center).size(20.dp),
+                            )
+                        }
+                    }
+
+                    SignupFooter(onSignUp = onSignUp)
+                }
+            }
+        }
+    }
+
+    socialProvider?.let { provider ->
+        AlertDialog(
+            onDismissRequest = { socialProvider = null },
+            title = { Text("$provider Sign-In", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink) },
+            text = {
+                Text(
+                    "$provider authentication will be available soon. For now, sign in with your email and password.",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                )
+            },
+            confirmButton = { TextButton(onClick = { socialProvider = null }) { Text("OK", color = colors.blue) } },
+            containerColor = colors.surface,
+        )
+    }
+}
+
+@Composable
+private fun SignupFooter(onSignUp: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Don't have an account?", style = LokipsType.sans(15), color = colors.muted)
+        Spacer(Modifier.size(4.dp))
+        Text(
+            "Sign up",
+            style = LokipsType.sans(15, FontWeight.SemiBold),
+            color = colors.blue,
+            modifier = Modifier.clickable { onSignUp() },
+        )
+    }
+}

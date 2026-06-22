@@ -1,0 +1,306 @@
+package com.lokips.android.ui.feature.auth
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.lokips.android.data.model.User
+import com.lokips.android.data.repository.UserRepository
+import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.components.lokipsCard
+import com.lokips.android.ui.theme.LokipsShapes
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/** Onboarding steps — port of iOS `OnboardingView.Step`. */
+enum class OnboardingStep { INTERESTS, FOLLOW }
+
+data class OnboardingUiState(
+    val step: OnboardingStep = OnboardingStep.INTERESTS,
+    val selectedInterests: Set<String> = emptySet(),
+    val followedUserIds: Set<String> = emptySet(),
+    val suggestedUsers: List<User> = emptyList(),
+    val isSubmitting: Boolean = false,
+)
+
+@HiltViewModel
+class OnboardingViewModel @Inject constructor(
+    private val sessionManager: SessionManager,
+    private val userRepository: UserRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(OnboardingUiState())
+    val state: StateFlow<OnboardingUiState> = _state.asStateFlow()
+
+    private var loadedSuggestions = false
+
+    /** Mirrors iOS `userService.search("a", limit: 10)`, filtering out self. */
+    fun loadSuggestions() {
+        if (loadedSuggestions) return
+        loadedSuggestions = true
+        viewModelScope.launch {
+            val selfId = sessionManager.user?.id
+            val users = runCatching { userRepository.search("a", limit = 10) }.getOrNull().orEmpty()
+            _state.value = _state.value.copy(suggestedUsers = users.filter { it.id != selfId })
+        }
+    }
+
+    fun toggleInterest(topic: String) {
+        val cur = _state.value.selectedInterests
+        _state.value = _state.value.copy(
+            selectedInterests = if (topic in cur) cur - topic else cur + topic,
+        )
+    }
+
+    fun toggleFollow(userId: String) {
+        val cur = _state.value.followedUserIds
+        _state.value = _state.value.copy(
+            followedUserIds = if (userId in cur) cur - userId else cur + userId,
+        )
+    }
+
+    fun goToFollow() {
+        _state.value = _state.value.copy(step = OnboardingStep.FOLLOW)
+        loadSuggestions()
+    }
+
+    /** Completion POSTs onboarding; SessionManager updates the user → gate routes onward. */
+    fun complete() {
+        _state.value = _state.value.copy(isSubmitting = true)
+        viewModelScope.launch {
+            sessionManager.completeOnboarding(
+                interests = _state.value.selectedInterests.toList(),
+                follow = _state.value.followedUserIds.toList(),
+            )
+            _state.value = _state.value.copy(isSubmitting = false)
+        }
+    }
+}
+
+// Mirrors the web's TOPICS list (src/pages/Auth.tsx).
+private val TOPICS = listOf(
+    "AI & ML", "Web Dev", "Mobile Dev", "Blockchain", "Data Science",
+    "Design", "DevOps", "Security", "Open Source", "Startups",
+    "Gaming", "Finance", "Science", "Education", "Photography",
+    "Technology", "Business", "News", "Creative", "Lifestyle",
+)
+
+/**
+ * Two-step onboarding after signup — port of iOS `OnboardingView`. Step 1: pick
+ * ≥3 interest topics (chips). Step 2: follow ≥3 suggested accounts. The primary
+ * button stays disabled (blueDisabled) until the gate is met. Completion updates
+ * the user and the root gate routes onward.
+ */
+@Composable
+fun OnboardingScreen(
+    onDone: () -> Unit = {},
+    viewModel: OnboardingViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 500.dp)
+                .fillMaxWidth()
+                .lokipsCard(padding = 24.dp),
+        ) {
+            when (state.step) {
+                OnboardingStep.INTERESTS -> InterestsBody(state, viewModel::toggleInterest)
+                OnboardingStep.FOLLOW -> FollowBody(state, viewModel::toggleFollow)
+            }
+            Footer(state, viewModel)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InterestsBody(state: OnboardingUiState, onToggle: (String) -> Unit) {
+    val colors = LokipsTheme.colors
+    Column {
+        Text("What are you interested in?", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Select topics to personalize your feed", style = LokipsType.sans(15), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
+
+        Column(
+            modifier = Modifier
+                .heightIn(max = 320.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TOPICS.forEach { topic ->
+                    val selected = topic in state.selectedInterests
+                    Text(
+                        text = topic,
+                        style = LokipsType.sans(14, FontWeight.Medium),
+                        color = if (selected) colors.onBrand else colors.ink,
+                        modifier = Modifier
+                            .clip(LokipsShapes.pill)
+                            .background(if (selected) colors.blue else Color.Transparent)
+                            .border(1.dp, if (selected) colors.blue else colors.border, LokipsShapes.pill)
+                            .clickable { onToggle(topic) }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FollowBody(state: OnboardingUiState, onToggle: (String) -> Unit) {
+    val colors = LokipsTheme.colors
+    Column {
+        Text("Suggested accounts to follow", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Follow at least 3 accounts", style = LokipsType.sans(15), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
+
+        Column(
+            modifier = Modifier
+                .heightIn(max = 360.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (state.suggestedUsers.isEmpty()) {
+                Text(
+                    "Loading suggestions…",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                )
+            }
+            state.suggestedUsers.forEach { user ->
+                SuggestionRow(user, user.id in state.followedUserIds) { onToggle(user.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionRow(user: User, isFollowing: Boolean, onToggle: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        UserAvatar(name = user.name, imageUrl = user.avatar, size = 48.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+            Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+            if (user.bio.isNotEmpty()) {
+                Text(user.bio, style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(LokipsShapes.pill)
+                .background(if (isFollowing) Color.Transparent else colors.blue)
+                .let { if (isFollowing) it.border(1.dp, colors.border, LokipsShapes.pill) else it }
+                .clickable { onToggle() }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            Text(
+                if (isFollowing) "Following" else "Follow",
+                style = LokipsType.sans(14, FontWeight.Bold),
+                color = if (isFollowing) colors.ink else colors.onBrand,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Footer(state: OnboardingUiState, viewModel: OnboardingViewModel) {
+    val colors = LokipsTheme.colors
+    val canAdvance = when (state.step) {
+        OnboardingStep.INTERESTS -> state.selectedInterests.size >= 3
+        OnboardingStep.FOLLOW -> state.followedUserIds.size >= 3
+    }
+    val counterText = when (state.step) {
+        OnboardingStep.INTERESTS ->
+            if (state.selectedInterests.size < 3) "Select ${3 - state.selectedInterests.size} more"
+            else "${state.selectedInterests.size} selected ✓"
+        OnboardingStep.FOLLOW ->
+            if (state.followedUserIds.size < 3) "Follow ${3 - state.followedUserIds.size} more"
+            else "${state.followedUserIds.size} followed ✓"
+    }
+    val primaryTitle = if (state.step == OnboardingStep.INTERESTS) "Next →" else "Finish →"
+    val enabled = canAdvance && !state.isSubmitting
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(counterText, style = LokipsType.sans(14), color = colors.muted)
+        Spacer(Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .clip(LokipsShapes.pill)
+                .background(if (canAdvance) colors.blue else colors.blueDisabled)
+                .let {
+                    if (enabled) {
+                        it.clickable {
+                            if (state.step == OnboardingStep.INTERESTS) viewModel.goToFollow() else viewModel.complete()
+                        }
+                    } else it
+                }
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (state.isSubmitting) {
+                    CircularProgressIndicator(color = colors.onBrand, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                }
+                Text(primaryTitle, style = LokipsType.sans(15, FontWeight.Bold), color = colors.onBrand)
+            }
+        }
+    }
+}
