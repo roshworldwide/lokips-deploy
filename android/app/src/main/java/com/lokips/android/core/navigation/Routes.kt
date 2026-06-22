@@ -1,0 +1,37 @@
+package com.lokips.android.core.navigation
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Type-safe Navigation-Compose routes — the Android parallel of iOS
+ * `FeedTabView.Route` + `MoreRoute`. The five "sections" are drawer-selected
+ * top-level destinations (NO bottom tab bar, matching iOS `showBottomTabBar =
+ * false`); "more" destinations push onto the back stack.
+ */
+
+// Primary sections
+@Serializable data object SocialRoute
+@Serializable data object SearchRoute
+@Serializable data object MessagesRoute
+@Serializable data object ActivityRoute
+@Serializable data object ProfileSelfRoute
+
+// Parameterized
+@Serializable data class PostDetailRoute(val postId: String)
+@Serializable data class ProfileRoute(val username: String)
+@Serializable data class HashtagRoute(val tag: String)
+
+// "More" destinations (iOS MoreRoute)
+@Serializable data object ClubsRoute
+@Serializable data object JobsRoute
+@Serializable data object ToolsRoute
+@Serializable data object InnovationRoute
+@Serializable data object ManageProjectsRoute
+@Serializable data object CompaniesRoute
+@Serializable data object AdsRoute
+@Serializable data object RevenueAnalyticsRoute
+@Serializable data object PayoutsRoute
+@Serializable data object PremiumRoute
+@Serializable data object SavedRoute
+@Serializable data object SettingsRoute
+@Serializable data object SupportRoute

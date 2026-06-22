@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lokips</string>
+    <string name="default_notification_channel_id">lokips_default</string>
+    <string name="default_notification_channel_name">General</string>
+</resources>

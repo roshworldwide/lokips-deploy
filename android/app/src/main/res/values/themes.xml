@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base app theme: a no-action-bar window. All real UI + colors are drawn by
+         Compose (LokipsTheme); this only governs the window background, which
+         adapts light/dark via @color/lokips_background. -->
+    <style name="Theme.Lokips" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/lokips_background</item>
+    </style>
+
+    <!-- Android 12 SplashScreen API (+ compat back to 24 via core-splashscreen). -->
+    <style name="Theme.Lokips.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/lokips_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/lokips_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Lokips</item>
+    </style>
+</resources>

@@ -1,0 +1,181 @@
+package com.lokips.android.store
+
+import com.lokips.android.core.common.Haptics
+import com.lokips.android.core.di.ApplicationScope
+import com.lokips.android.core.network.ApiError
+import com.lokips.android.data.model.Post
+import com.lokips.android.data.repository.PostRepository
+import com.lokips.android.data.repository.PostRepository.FeedKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Shared feed cache + engagement state — the Android parallel of iOS `FeedStore`.
+ *
+ * THE single source of truth for any post: [postsById]. An optimistic like in the
+ * feed updates this map so Profile, PostDetail, Saved, and HashtagFeed all reflect
+ * it. Per-tab order lives in separate [TabState] flows; counts are authoritative
+ * from the server on merge while viewer-state (liked/reposted/saved) is preserved.
+ */
+@Singleton
+class FeedStore @Inject constructor(
+    private val postRepository: PostRepository,
+    private val haptics: Haptics,
+    @ApplicationScope private val scope: CoroutineScope,
+) {
+    data class TabState(
+        val postIds: List<String> = emptyList(),
+        val nextCursor: String? = null,
+        val isLoading: Boolean = false,
+        val isRefreshing: Boolean = false,
+        val error: ApiError? = null,
+        val hasMore: Boolean = true,
+    )
+
+    private val _postsById = MutableStateFlow<Map<String, Post>>(emptyMap())
+    val postsById: StateFlow<Map<String, Post>> = _postsById.asStateFlow()
+
+    private val tabs: Map<FeedKind, MutableStateFlow<TabState>> =
+        FeedKind.entries.associateWith { MutableStateFlow(TabState()) }
+
+    private val loggedImpressions = mutableSetOf<String>()
+
+    fun tab(kind: FeedKind): StateFlow<TabState> = tabs.getValue(kind)
+    fun post(id: String): Post? = _postsById.value[id]
+    fun posts(kind: FeedKind): List<Post> =
+        tabs.getValue(kind).value.postIds.mapNotNull { _postsById.value[it] }
+
+    // MARK: - Fetching
+
+    suspend fun refresh(kind: FeedKind) {
+        updateTab(kind) { it.copy(isRefreshing = true, error = null) }
+        try {
+            val page = postRepository.feed(kind, cursor = null, limit = 20)
+            mergePosts(page.items)
+            updateTab(kind) {
+                it.copy(
+                    postIds = page.items.map(Post::id),
+                    nextCursor = page.nextCursor,
+                    hasMore = page.nextCursor != null,
+                    isRefreshing = false,
+                )
+            }
+        } catch (e: ApiError) {
+            updateTab(kind) { it.copy(error = e, isRefreshing = false) }
+        }
+    }
+
+    suspend fun loadMore(kind: FeedKind) {
+        val s = tabs.getValue(kind).value
+        if (!s.hasMore || s.isLoading || s.isRefreshing || s.nextCursor == null) return
+        updateTab(kind) { it.copy(isLoading = true) }
+        try {
+            val page = postRepository.feed(kind, cursor = s.nextCursor, limit = 20)
+            mergePosts(page.items)
+            updateTab(kind) { state ->
+                val existing = state.postIds.toSet()
+                state.copy(
+                    postIds = state.postIds + page.items.map(Post::id).filter { it !in existing },
+                    nextCursor = page.nextCursor,
+                    hasMore = page.nextCursor != null,
+                    isLoading = false,
+                )
+            }
+        } catch (e: ApiError) {
+            updateTab(kind) { it.copy(error = e, isLoading = false) }
+        }
+    }
+
+    // MARK: - Optimistic mutations
+
+    fun toggleLike(id: String) {
+        val current = _postsById.value[id] ?: return
+        val next = !current.isLiked
+        putPost(current.adjustingLikes(if (next) 1 else -1))
+        if (next) haptics.lightTap()
+        scope.launch {
+            try {
+                if (next) postRepository.like(id) else postRepository.unlike(id)
+            } catch (_: ApiError) {
+                putPost(current) // rollback
+            }
+        }
+    }
+
+    fun toggleRepost(id: String) {
+        val current = _postsById.value[id] ?: return
+        val next = !current.isReposted
+        putPost(current.adjustingReposts(if (next) 1 else -1))
+        if (next) haptics.lightTap()
+        scope.launch {
+            try {
+                if (next) postRepository.repost(id) else postRepository.unrepost(id)
+            } catch (_: ApiError) {
+                putPost(current)
+            }
+        }
+    }
+
+    fun toggleSave(id: String) {
+        val current = _postsById.value[id] ?: return
+        val next = !current.isSaved
+        putPost(current.togglingSaved())
+        scope.launch {
+            try {
+                if (next) postRepository.save(id) else postRepository.unsave(id)
+            } catch (_: ApiError) {
+                putPost(current)
+            }
+        }
+    }
+
+    /** Insert a freshly created post at the top of a tab (after ComposePost). */
+    fun prepend(post: Post, kind: FeedKind = FeedKind.FOR_YOU) {
+        putPost(post)
+        updateTab(kind) { it.copy(postIds = listOf(post.id) + it.postIds.filter { id -> id != post.id }) }
+    }
+
+    /** Remove a post from every tab (after a successful delete). */
+    fun remove(id: String) {
+        _postsById.update { it - id }
+        tabs.values.forEach { flow -> flow.update { it.copy(postIds = it.postIds.filter { x -> x != id }) } }
+    }
+
+    /** Idempotent per session — logs one impression as a post scrolls into view. */
+    fun recordImpression(id: String) {
+        if (!loggedImpressions.add(id)) return
+        scope.launch { postRepository.logImpression(id) }
+    }
+
+    // MARK: - Internals
+
+    private fun mergePosts(posts: List<Post>) {
+        _postsById.update { map ->
+            val merged = map.toMutableMap()
+            for (p in posts) {
+                val existing = merged[p.id]
+                merged[p.id] = if (existing != null) {
+                    // Server is authoritative on counts; keep local viewer-state.
+                    p.copy(isLiked = existing.isLiked, isReposted = existing.isReposted, isSaved = existing.isSaved)
+                } else {
+                    p
+                }
+            }
+            merged
+        }
+    }
+
+    private fun putPost(post: Post) {
+        _postsById.update { it + (post.id to post) }
+    }
+
+    private inline fun updateTab(kind: FeedKind, transform: (TabState) -> TabState) {
+        tabs.getValue(kind).update(transform)
+    }
+}
