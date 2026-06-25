@@ -13,6 +13,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.core.push.NotificationPermissionEffect
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.BankingDetailsRoute
@@ -126,6 +131,25 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
     fun fromDrawer(route: Any) {
         scope.launch { drawer.close() }
         nav.navigate(route) { launchSingleTop = true }
+    }
+
+    // Ask for POST_NOTIFICATIONS (33+) once we're on a signed-in surface.
+    NotificationPermissionEffect()
+
+    // Route a notification tap (carried via DeepLinkBus) — mirrors iOS routeFromPush:
+    // a DM opens Messages + the conversation; everything else opens Activity.
+    val deepLink: DeepLinkViewModel = hiltViewModel()
+    val pendingLink by deepLink.bus.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingLink) {
+        val p = pendingLink ?: return@LaunchedEffect
+        when (p.type) {
+            "message" -> {
+                nav.navigate(MessagesRoute) { launchSingleTop = true }
+                p.conversationId?.let { nav.navigate(ConversationRoute(it)) }
+            }
+            else -> nav.navigate(ActivityRoute) { launchSingleTop = true }
+        }
+        deepLink.bus.consume()
     }
 
     ModalNavigationDrawer(
