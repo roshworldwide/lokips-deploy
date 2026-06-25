@@ -29,6 +29,7 @@ kotlinxDatetime = "0.6.1"
 
 # Images
 coil = "3.0.4"
+media3 = "1.4.1"
 
 # Push (guarded)
 firebaseBom = "33.5.1"
@@ -85,6 +86,10 @@ kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.
 # Images
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+
+# Video (Videos screen)
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 
 # Push (guarded — applied only when google-services.json is present)
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }

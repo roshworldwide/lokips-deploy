@@ -1,0 +1,223 @@
+package com.lokips.android.ui.feature.innovation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.data.model.InnovationIdea
+import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.theme.InterFamily
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+
+/**
+ * Innovation ideas marketplace — port of iOS `InnovationView`. Search capsule +
+ * list with inline save toggle; the toolbar lightbulb opens the create sheet.
+ * PUSHED from the drawer → back arrow.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InnovationScreen(
+    onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    vm: InnovationViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var showCreate by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        TopAppBar(
+            title = { Text("Innovation", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+            },
+            actions = {
+                IconButton(onClick = { showCreate = true }) {
+                    Icon(Icons.Filled.Lightbulb, "Share an idea", tint = colors.blue)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+        )
+
+        SearchField(query = ui.query, onQueryChange = vm::onQueryChange)
+        HorizontalDivider(color = colors.border)
+
+        when {
+            ui.isLoading && ui.ideas.isEmpty() -> Box(
+                Modifier.fillMaxWidth().padding(40.dp),
+                Alignment.Center,
+            ) { CircularProgressIndicator(color = colors.blue) }
+
+            ui.ideas.isEmpty() -> com.lokips.android.ui.components.EmptyStateView(
+                icon = Icons.Outlined.Lightbulb,
+                title = "No ideas yet",
+                message = "Drop the first one.",
+                actionLabel = "Share an idea",
+                onAction = { showCreate = true },
+            )
+
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                items(ui.ideas, key = { it.id }) { idea ->
+                    IdeaRow(
+                        idea = idea,
+                        onToggleSave = { vm.toggleSave(idea) },
+                        onOpenProfile = { onOpenProfile(idea.authorHandle) },
+                    )
+                    HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 60.dp))
+                }
+            }
+        }
+    }
+
+    if (showCreate) {
+        CreateInnovationIdeaSheet(
+            vm = vm,
+            onDismiss = { showCreate = false },
+            onCreated = { showCreate = false; toast.show("Idea shared") },
+        )
+    }
+}
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(50))
+            .background(colors.hover)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Search, null, tint = colors.muted, modifier = Modifier.size(18.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text("Search ideas", style = LokipsType.sans(15), color = colors.muted)
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
+                cursorBrush = SolidColor(colors.blue),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                Icons.Filled.Cancel, "Clear", tint = colors.muted,
+                modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
+            )
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun IdeaRow(
+    idea: InnovationIdea,
+    onToggleSave: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val noRipple = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        UserAvatar(
+            name = idea.authorName,
+            imageUrl = idea.authorAvatar,
+            size = 40.dp,
+            modifier = Modifier.clickable(noRipple, null) { onOpenProfile() },
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(idea.authorName, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text("@${idea.authorHandle}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("·", color = colors.muted)
+                Text(RelativeTime.short(idea.createdAt), fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
+            }
+            Text(idea.title, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
+            if (idea.body.isNotEmpty()) {
+                Text(idea.body, style = LokipsType.sans(14), color = colors.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            if (idea.tags.isNotEmpty()) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    idea.tags.forEach { tag ->
+                        Text(
+                            "#$tag",
+                            style = LokipsType.sans(11, FontWeight.Medium),
+                            color = colors.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.hover)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.size(8.dp))
+        Icon(
+            if (idea.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+            if (idea.isSaved) "Saved" else "Save",
+            tint = if (idea.isSaved) colors.blue else colors.muted,
+            modifier = Modifier.size(34.dp).clickable { onToggleSave() }.padding(8.dp),
+        )
+    }
+}

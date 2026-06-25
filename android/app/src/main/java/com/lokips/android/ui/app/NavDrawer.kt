@@ -1,6 +1,5 @@
 package com.lokips.android.ui.app
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,65 +8,67 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Business
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Work
-import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartDisplay
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.ClubsRoute
-import com.lokips.android.core.navigation.CompaniesRoute
 import com.lokips.android.core.navigation.InnovationRoute
 import com.lokips.android.core.navigation.JobsRoute
-import com.lokips.android.core.navigation.ManageProjectsRoute
 import com.lokips.android.core.navigation.MessagesRoute
-import com.lokips.android.core.navigation.PayoutsRoute
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
 import com.lokips.android.core.navigation.RevenueAnalyticsRoute
 import com.lokips.android.core.navigation.SavedRoute
-import com.lokips.android.core.navigation.SearchRoute
+import com.lokips.android.core.navigation.ServicesListRoute
 import com.lokips.android.core.navigation.SettingsRoute
 import com.lokips.android.core.navigation.SocialRoute
 import com.lokips.android.core.navigation.SupportRoute
 import com.lokips.android.core.navigation.ToolsRoute
+import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
- * Left navigation drawer — the Android parallel of iOS `NavDrawer` + the profile
- * overflow menu. Groups: sections, Explore, You, Library, App, + Sign out. This
- * is the app's primary navigation (there is no bottom tab bar).
+ * Left navigation drawer — port of iOS `NavDrawer` (web `LogoDropdownMenu`): logo
+ * + close header, a profile row, the 10 nav items in web order, a "More" submenu
+ * popup (Clubs/Ads/Innovation/Dashboard/Help Centre), Settings & Privacy, and Log
+ * out. This is the app's primary navigation (no bottom tab bar).
  */
 @Composable
 fun NavDrawer(
@@ -76,86 +77,105 @@ fun NavDrawer(
     userAvatar: String?,
     onNavigate: (Any) -> Unit,
     onSignOut: () -> Unit,
-    modifier: Modifier = Modifier,
+    onClose: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    Surface(color = colors.background, modifier = modifier.fillMaxHeight().fillMaxWidth(0.85f)) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            // Header
+    Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(300.dp)) {
+        Column(Modifier.fillMaxHeight()) {
+            // Header: logo + close
             Row(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                UserAvatar(name = userName, imageUrl = userAvatar, size = 48.dp)
-                Column {
-                    Text(userName, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
-                    Text("@$userHandle", style = LokipsType.sans(14), color = colors.muted)
+                Text("Lokips", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Icon(Icons.Filled.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp).clickable { onClose() })
                 }
             }
             HorizontalDivider(color = colors.border)
 
-            DrawerRow(Icons.Filled.Home, "Home") { onNavigate(SocialRoute) }
-            DrawerRow(Icons.Filled.Search, "Search") { onNavigate(SearchRoute) }
-            DrawerRow(Icons.Filled.Email, "Messages") { onNavigate(MessagesRoute) }
-            DrawerRow(Icons.Filled.Notifications, "Activity") { onNavigate(ActivityRoute) }
-            DrawerRow(Icons.Filled.Person, "Profile") { onNavigate(ProfileSelfRoute) }
+            // Profile row
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onNavigate(ProfileSelfRoute) }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                UserAvatar(userName, userAvatar, size = 44.dp)
+                Column {
+                    Text(userName, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                    Text("@$userHandle", style = LokipsType.sans(14), color = colors.muted, maxLines = 1)
+                }
+            }
+            HorizontalDivider(color = colors.border)
 
-            SectionLabel("Explore")
-            DrawerRow(Icons.Filled.Groups, "Clubs") { onNavigate(ClubsRoute) }
-            DrawerRow(Icons.Filled.Work, "Work") { onNavigate(JobsRoute) }
-            DrawerRow(Icons.Filled.Build, "Services") { onNavigate(ToolsRoute) }
-            DrawerRow(Icons.Filled.Lightbulb, "Innovation") { onNavigate(InnovationRoute) }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                DrawerRow(Icons.Outlined.People, "Social") { onNavigate(SocialRoute) }
+                DrawerRow(Icons.Outlined.SmartDisplay, "Videos") { onNavigate(VideosRoute) }
+                DrawerRow(Icons.Outlined.Public, "Web Network") { onNavigate(ToolsRoute) }
+                DrawerRow(Icons.Outlined.ChatBubbleOutline, "Messages") { onNavigate(MessagesRoute) }
+                DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
+                DrawerRow(Icons.Outlined.Bookmark, "Saved") { onNavigate(SavedRoute) }
+                DrawerRow(Icons.Outlined.Notifications, "Notifications") { onNavigate(ActivityRoute) }
+                DrawerRow(Icons.Outlined.WorkOutline, "Work") { onNavigate(JobsRoute) }
+                DrawerRow(Icons.Outlined.WorkspacePremium, "Executive Room") { onNavigate(PremiumRoute) }
+                DrawerRow(Icons.Outlined.Build, "Services") { onNavigate(ServicesListRoute) }
+                MoreRow(onNavigate)
+            }
 
-            SectionLabel("You")
-            DrawerRow(Icons.Filled.GridView, "Manage projects") { onNavigate(ManageProjectsRoute) }
-            DrawerRow(Icons.Filled.Business, "My companies") { onNavigate(CompaniesRoute) }
-            DrawerRow(Icons.Filled.Campaign, "Ads Office") { onNavigate(AdsRoute) }
-            DrawerRow(Icons.Filled.BarChart, "Revenue & Analytics") { onNavigate(RevenueAnalyticsRoute) }
-            DrawerRow(Icons.Filled.AccountBalance, "Payouts") { onNavigate(PayoutsRoute) }
-            DrawerRow(Icons.Filled.WorkspacePremium, "Premium") { onNavigate(PremiumRoute) }
-
-            SectionLabel("Library")
-            DrawerRow(Icons.Filled.Bookmark, "Saved") { onNavigate(SavedRoute) }
-
-            SectionLabel("App")
-            DrawerRow(Icons.Filled.Settings, "Settings") { onNavigate(SettingsRoute) }
-            DrawerRow(Icons.AutoMirrored.Filled.HelpOutline, "Help & Support") { onNavigate(SupportRoute) }
-
-            HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 8.dp))
-            DrawerRow(Icons.AutoMirrored.Filled.Logout, "Sign out", tint = colors.error, onClick = onSignOut)
+            HorizontalDivider(color = colors.border)
+            DrawerRow(Icons.Outlined.Settings, "Settings & Privacy", labelSize = 16) { onNavigate(SettingsRoute) }
+            HorizontalDivider(color = colors.border)
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { onSignOut() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Logout, null, tint = colors.error, modifier = Modifier.size(22.dp))
+                Text("Log out @$userHandle", style = LokipsType.sans(15, FontWeight.Medium), color = colors.error)
+            }
         }
     }
 }
 
 @Composable
-private fun DrawerRow(
-    icon: ImageVector,
-    label: String,
-    tint: Color? = null,
-    onClick: () -> Unit,
-) {
+private fun DrawerRow(icon: ImageVector, label: String, labelSize: Int = 20, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
-    val color = tint ?: colors.ink
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-        Text(label, style = LokipsType.sans(16, FontWeight.Medium), color = color)
+        Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp))
+        Text(label, style = LokipsType.sans(labelSize, FontWeight.Medium), color = colors.ink)
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = LokipsType.sans(12, FontWeight.SemiBold),
-        color = LokipsTheme.colors.muted,
-        modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+private fun MoreRow(onNavigate: (Any) -> Unit) {
+    val colors = LokipsTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp))
+        Text("More", style = LokipsType.sans(20, FontWeight.Medium), color = colors.ink)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MoreItem(Icons.Outlined.Groups, "Clubs") { open = false; onNavigate(ClubsRoute) }
+            MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
+            MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) }
+            MoreItem(Icons.Outlined.WorkOutline, "Dashboard") { open = false; onNavigate(RevenueAnalyticsRoute) }
+            MoreItem(Icons.AutoMirrored.Outlined.HelpOutline, "Help Centre") { open = false; onNavigate(SupportRoute) }
+        }
+    }
+}
+
+@Composable
+private fun MoreItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    DropdownMenuItem(
+        leadingIcon = { Icon(icon, null, tint = LokipsTheme.colors.ink) },
+        text = { Text(label, color = LokipsTheme.colors.ink) },
+        onClick = onClick,
     )
 }

@@ -116,6 +116,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    // Video playback (Videos screen)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+
     // Push (guarded — works only when google-services.json is present)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)

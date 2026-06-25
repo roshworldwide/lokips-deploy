@@ -36,6 +36,11 @@ import kotlinx.serialization.Serializable
 @Serializable data object CampaignWizardRoute
 @Serializable data class CampaignAnalyticsRoute(val campaignId: String)
 @Serializable data object BankingDetailsRoute
+@Serializable data object ServicesListRoute
+@Serializable data class ServiceDetailRoute(val serviceId: String)
+@Serializable data object VideosRoute
+@Serializable data object FileTicketRoute
+@Serializable data object RequestCallbackRoute
 @Serializable data class CompanyProfileRoute(val companyId: String)
 @Serializable data object CreateCompanyRoute
 @Serializable data class EditCompanyRoute(val companyId: String)

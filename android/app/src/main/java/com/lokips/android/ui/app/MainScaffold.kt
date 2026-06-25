@@ -16,6 +16,11 @@ import androidx.navigation.toRoute
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.BankingDetailsRoute
+import com.lokips.android.core.navigation.FileTicketRoute
+import com.lokips.android.core.navigation.RequestCallbackRoute
+import com.lokips.android.core.navigation.ServiceDetailRoute
+import com.lokips.android.core.navigation.ServicesListRoute
+import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.core.navigation.CampaignAnalyticsRoute
 import com.lokips.android.core.navigation.CampaignWizardRoute
 import com.lokips.android.core.navigation.ClubAdminRoute
@@ -75,6 +80,14 @@ import com.lokips.android.ui.feature.ads.CampaignAnalyticsScreen
 import com.lokips.android.ui.feature.ads.CampaignWizardScreen
 import com.lokips.android.ui.feature.analytics.RevenueAnalyticsScreen
 import com.lokips.android.ui.feature.companies.CompaniesListScreen
+import com.lokips.android.ui.feature.innovation.InnovationScreen
+import com.lokips.android.ui.feature.saved.SavedScreen
+import com.lokips.android.ui.feature.services.ServiceDetailScreen
+import com.lokips.android.ui.feature.services.ServicesListScreen
+import com.lokips.android.ui.feature.support.FileTicketScreen
+import com.lokips.android.ui.feature.support.RequestCallbackScreen
+import com.lokips.android.ui.feature.support.SupportScreen
+import com.lokips.android.ui.feature.videos.VideosScreen
 import com.lokips.android.ui.feature.payouts.BankingDetailsScreen
 import com.lokips.android.ui.feature.payouts.PayoutsScreen
 import com.lokips.android.ui.feature.premium.PremiumScreen
@@ -121,6 +134,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 userName = user.name, userHandle = user.username, userAvatar = user.avatar,
                 onNavigate = ::fromDrawer,
                 onSignOut = { scope.launch { drawer.close() }; onSignOut() },
+                onClose = { scope.launch { drawer.close() } },
             )
         },
     ) {
@@ -312,8 +326,23 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 )
             }
 
-            // ── Drawer "more" destinations — Phases 3–4 stubs ──
-            composable<InnovationRoute> { SectionStub("Innovation", "Phase 4", ::openDrawer) }
+            // ── Misc (Phase 4) ──
+            composable<InnovationRoute> {
+                InnovationScreen(onBack = { nav.popBackStack() }, onOpenProfile = { nav.navigate(ProfileRoute(it)) })
+            }
+            composable<VideosRoute> {
+                VideosScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                )
+            }
+            composable<ServicesListRoute> {
+                ServicesListScreen(onBack = { nav.popBackStack() }, onOpenService = { nav.navigate(ServiceDetailRoute(it)) })
+            }
+            composable<ServiceDetailRoute> { e ->
+                ServiceDetailScreen(serviceId = e.toRoute<ServiceDetailRoute>().serviceId, onBack = { nav.popBackStack() })
+            }
             // ── Companies (Phase 3) ──
             composable<CompaniesRoute> {
                 CompaniesListScreen(
@@ -366,9 +395,25 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 PayoutsScreen(onBack = { nav.popBackStack() }, onOpenBanking = { nav.navigate(BankingDetailsRoute) })
             }
             composable<BankingDetailsRoute> { BankingDetailsScreen(onBack = { nav.popBackStack() }) }
-            composable<SavedRoute> { SectionStub("Saved", "Phase 4", ::openDrawer) }
+            composable<SavedRoute> {
+                SavedScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                )
+            }
             composable<SettingsRoute> { SectionStub("Settings", "Phase 4", ::openDrawer) }
-            composable<SupportRoute> { SectionStub("Help & Support", "Phase 4", ::openDrawer) }
+            composable<SupportRoute> {
+                SupportScreen(
+                    onBack = { nav.popBackStack() },
+                    onFileTicket = { nav.navigate(FileTicketRoute) },
+                    onRequestCallback = { nav.navigate(RequestCallbackRoute) },
+                )
+            }
+            composable<FileTicketRoute> { FileTicketScreen(onBack = { nav.popBackStack() }) }
+            composable<RequestCallbackRoute> { RequestCallbackScreen(onBack = { nav.popBackStack() }) }
         }
     }
 }
