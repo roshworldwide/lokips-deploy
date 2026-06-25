@@ -142,32 +142,41 @@ private fun Content(
             BalanceRow("Hot apply credits", "${credits.hotApps}")
         }
 
-        // Buy more
+        // Buy more — gated behind PURCHASES_ENABLED (App/Play 3.1.1: job credits are
+        // a digital good, bought on the web for v1; balances above still display + work).
         Section(header = "Buy more") {
-            // Quantity stepper
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Quantity: $quantity", style = LokipsType.sans(15), color = colors.ink)
-                Spacer(Modifier.weight(1f))
-                StepperButton(Icons.Filled.Remove, "Decrease", enabled = quantity > 1) { onQuantityChange(quantity - 1) }
-                Spacer(Modifier.size(12.dp))
-                StepperButton(Icons.Filled.Add, "Increase", enabled = quantity < 10) { onQuantityChange(quantity + 1) }
+            if (com.lokips.android.BuildConfig.PURCHASES_ENABLED) {
+                // Quantity stepper
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Quantity: $quantity", style = LokipsType.sans(15), color = colors.ink)
+                    Spacer(Modifier.weight(1f))
+                    StepperButton(Icons.Filled.Remove, "Decrease", enabled = quantity > 1) { onQuantityChange(quantity - 1) }
+                    Spacer(Modifier.size(12.dp))
+                    StepperButton(Icons.Filled.Add, "Increase", enabled = quantity < 10) { onQuantityChange(quantity + 1) }
+                }
+                HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 12.dp))
+                PurchaseRow(
+                    title = "Hot job × $quantity",
+                    price = credits.prices.hotJob * quantity,
+                    isPurchasing = purchasingKind == JobCreditKind.HOT_JOB,
+                    disabled = purchasingKind != null,
+                    onBuy = { onBuy(JobCreditKind.HOT_JOB) },
+                )
+                HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 12.dp))
+                PurchaseRow(
+                    title = "Hot apply × $quantity",
+                    price = credits.prices.hotApp * quantity,
+                    isPurchasing = purchasingKind == JobCreditKind.HOT_APP,
+                    disabled = purchasingKind != null,
+                    onBuy = { onBuy(JobCreditKind.HOT_APP) },
+                )
+            } else {
+                Text(
+                    "Credits are purchased on lokips.com — your balance here stays in sync.",
+                    style = LokipsType.sans(14),
+                    color = colors.muted,
+                )
             }
-            HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 12.dp))
-            PurchaseRow(
-                title = "Hot job × $quantity",
-                price = credits.prices.hotJob * quantity,
-                isPurchasing = purchasingKind == JobCreditKind.HOT_JOB,
-                disabled = purchasingKind != null,
-                onBuy = { onBuy(JobCreditKind.HOT_JOB) },
-            )
-            HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 12.dp))
-            PurchaseRow(
-                title = "Hot apply × $quantity",
-                price = credits.prices.hotApp * quantity,
-                isPurchasing = purchasingKind == JobCreditKind.HOT_APP,
-                disabled = purchasingKind != null,
-                onBuy = { onBuy(JobCreditKind.HOT_APP) },
-            )
         }
     }
 }

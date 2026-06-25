@@ -15,6 +15,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
+import com.lokips.android.core.navigation.BankingDetailsRoute
+import com.lokips.android.core.navigation.CampaignAnalyticsRoute
+import com.lokips.android.core.navigation.CampaignWizardRoute
 import com.lokips.android.core.navigation.ClubAdminRoute
 import com.lokips.android.core.navigation.ClubDetailRoute
 import com.lokips.android.core.navigation.ClubsRoute
@@ -67,7 +70,14 @@ import com.lokips.android.ui.feature.profile.FollowersFollowingScreen
 import com.lokips.android.ui.feature.profile.ProfileScreen
 import com.lokips.android.ui.feature.profile.ProfileViewsScreen
 import com.lokips.android.ui.feature.clubs.ClubAdminScreen
+import com.lokips.android.ui.feature.ads.AdsOfficeScreen
+import com.lokips.android.ui.feature.ads.CampaignAnalyticsScreen
+import com.lokips.android.ui.feature.ads.CampaignWizardScreen
+import com.lokips.android.ui.feature.analytics.RevenueAnalyticsScreen
 import com.lokips.android.ui.feature.companies.CompaniesListScreen
+import com.lokips.android.ui.feature.payouts.BankingDetailsScreen
+import com.lokips.android.ui.feature.payouts.PayoutsScreen
+import com.lokips.android.ui.feature.premium.PremiumScreen
 import com.lokips.android.ui.feature.companies.CompanyProfileScreen
 import com.lokips.android.ui.feature.companies.CreateCompanyScreen
 import com.lokips.android.ui.feature.companies.EditCompanyScreen
@@ -332,10 +342,30 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 EditCompanyScreen(companyId = e.toRoute<EditCompanyRoute>().companyId, onBack = { nav.popBackStack() })
             }
 
-            composable<AdsRoute> { SectionStub("Ads Office", "Phase 4", ::openDrawer) }
-            composable<RevenueAnalyticsRoute> { SectionStub("Revenue & Analytics", "Phase 4", ::openDrawer) }
-            composable<PayoutsRoute> { SectionStub("Payouts", "Phase 4", ::openDrawer) }
-            composable<PremiumRoute> { SectionStub("Premium", "Phase 4", ::openDrawer) }
+            // ── Money (Phase 4) ──
+            composable<PremiumRoute> { PremiumScreen(onBack = { nav.popBackStack() }) }
+            composable<AdsRoute> {
+                AdsOfficeScreen(
+                    onBack = { nav.popBackStack() },
+                    onCreateCampaign = { nav.navigate(CampaignWizardRoute) },
+                    onOpenCampaignAnalytics = { nav.navigate(CampaignAnalyticsRoute(it)) },
+                )
+            }
+            composable<CampaignWizardRoute> { CampaignWizardScreen(onBack = { nav.popBackStack() }) }
+            composable<CampaignAnalyticsRoute> { e ->
+                CampaignAnalyticsScreen(campaignId = e.toRoute<CampaignAnalyticsRoute>().campaignId, onBack = { nav.popBackStack() })
+            }
+            composable<RevenueAnalyticsRoute> {
+                RevenueAnalyticsScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenPayouts = { nav.navigate(PayoutsRoute) },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                )
+            }
+            composable<PayoutsRoute> {
+                PayoutsScreen(onBack = { nav.popBackStack() }, onOpenBanking = { nav.navigate(BankingDetailsRoute) })
+            }
+            composable<BankingDetailsRoute> { BankingDetailsScreen(onBack = { nav.popBackStack() }) }
             composable<SavedRoute> { SectionStub("Saved", "Phase 4", ::openDrawer) }
             composable<SettingsRoute> { SectionStub("Settings", "Phase 4", ::openDrawer) }
             composable<SupportRoute> { SectionStub("Help & Support", "Phase 4", ::openDrawer) }
