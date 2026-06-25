@@ -84,6 +84,7 @@ import com.lokips.android.ui.feature.innovation.InnovationScreen
 import com.lokips.android.ui.feature.saved.SavedScreen
 import com.lokips.android.ui.feature.services.ServiceDetailScreen
 import com.lokips.android.ui.feature.services.ServicesListScreen
+import com.lokips.android.ui.feature.settings.SettingsScreen
 import com.lokips.android.ui.feature.support.FileTicketScreen
 import com.lokips.android.ui.feature.support.RequestCallbackScreen
 import com.lokips.android.ui.feature.support.SupportScreen
@@ -404,7 +405,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
                 )
             }
-            composable<SettingsRoute> { SectionStub("Settings", "Phase 4", ::openDrawer) }
+            composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }, onSignOut = onSignOut) }
             composable<SupportRoute> {
                 SupportScreen(
                     onBack = { nav.popBackStack() },
