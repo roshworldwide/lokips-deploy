@@ -73,6 +73,7 @@ private val COMMON_EMOJIS = listOf("😀","😂","🥰","😎","🤔","👍","�
 @Composable
 fun ComposePostScreen(
     onClose: () -> Unit,
+    clubId: String? = null,
     viewModel: ComposePostViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
@@ -106,7 +107,7 @@ fun ComposePostScreen(
                         .padding(end = 12.dp)
                         .clip(RoundedCornerShape(50))
                         .background(if (canSubmit) colors.blue else colors.blueDisabled)
-                        .clickable(enabled = canSubmit) { viewModel.submit(onDone = onClose) }
+                        .clickable(enabled = canSubmit) { viewModel.submit(clubId = clubId, onDone = onClose) }
                         .padding(horizontal = 18.dp, vertical = 7.dp),
                 ) {
                     if (ui.isSubmitting) {

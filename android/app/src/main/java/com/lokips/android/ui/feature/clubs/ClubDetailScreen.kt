@@ -93,6 +93,7 @@ fun ClubDetailScreen(
     onOpenProfile: (String) -> Unit,
     onOpenAdmin: (String) -> Unit,
     onOpenPost: (String) -> Unit,
+    onComposeInClub: (String) -> Unit,
     vm: ClubDetailViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
@@ -140,6 +141,7 @@ fun ClubDetailScreen(
                 onOpenAdmin = { onOpenAdmin(club.id) },
                 onOpenProfile = onOpenProfile,
                 onOpenPost = onOpenPost,
+                onComposeInClub = { onComposeInClub(club.id) },
             )
 
             ui.isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -177,6 +179,7 @@ internal fun ClubDetailContent(
     onOpenAdmin: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenPost: (String) -> Unit,
+    onComposeInClub: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
 
@@ -205,6 +208,7 @@ internal fun ClubDetailContent(
                 isMember = isMember,
                 onOpenPost = onOpenPost,
                 onOpenProfile = onOpenProfile,
+                onComposeInClub = onComposeInClub,
             )
             ClubDetailTab.MEMBERS -> MembersTab(members = members, onOpenProfile = onOpenProfile)
             ClubDetailTab.ABOUT -> AboutTab(club = club)
@@ -440,15 +444,27 @@ private fun PostsTab(
     isMember: Boolean,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    onComposeInClub: () -> Unit,
 ) {
-    if (posts.isEmpty()) {
-        EmptyStateView(
-            icon = Icons.AutoMirrored.Outlined.Chat,
-            title = "No posts yet",
-            message = if (isMember) "Be the first to post in this club." else null,
-        )
-    } else {
-        Column(Modifier.fillMaxWidth()) {
+    val colors = LokipsTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        // Active members can post in the club (reuses ComposePost with clubId).
+        if (isMember) {
+            Text(
+                "+ Post in this club",
+                style = LokipsType.sans(15, FontWeight.SemiBold),
+                color = colors.blue,
+                modifier = Modifier.fillMaxWidth().clickable { onComposeInClub() }.padding(16.dp),
+            )
+            HorizontalDivider(color = colors.border)
+        }
+        if (posts.isEmpty()) {
+            EmptyStateView(
+                icon = Icons.AutoMirrored.Outlined.Chat,
+                title = "No posts yet",
+                message = if (isMember) "Be the first to post in this club." else null,
+            )
+        } else {
             posts.forEach { post ->
                 PostCardView(
                     post = post,

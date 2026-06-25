@@ -70,7 +70,7 @@ class ClubDetailScreenshotTest {
                         members = emptyList(), posts = emptyList(),
                         selectedTab = ClubDetailTab.ABOUT, isMutating = false, isOwnerSelf = false,
                         onSelectTab = {}, onJoin = {}, onLeave = {}, onOpenAdmin = {},
-                        onOpenProfile = {}, onOpenPost = {},
+                        onOpenProfile = {}, onOpenPost = {}, onComposeInClub = {},
                     )
                 }
             }

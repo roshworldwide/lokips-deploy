@@ -93,7 +93,7 @@ class ComposePostViewModel @Inject constructor(
         }
     }
 
-    fun submit(onDone: () -> Unit) {
+    fun submit(clubId: String? = null, onDone: () -> Unit) {
         if (!canSubmit()) return
         val s = _ui.value
         viewModelScope.launch {
@@ -110,12 +110,14 @@ class ComposePostViewModel @Inject constructor(
                         content = s.text.trim(),
                         media = media,
                         mediaType = mediaType,
+                        clubId = clubId,
                         replyPermission = s.replyPermission,
                     ),
                 )
             }.getOrNull()
             if (post != null) {
-                feedStore.prepend(post)
+                // Club posts are filtered out of the main feeds (web/iOS parity) — don't prepend.
+                if (clubId == null) feedStore.prepend(post)
                 onDone()
             } else {
                 _ui.update { it.copy(isSubmitting = false, error = "Couldn't post") }

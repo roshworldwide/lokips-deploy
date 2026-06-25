@@ -126,7 +126,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     unreadNotifications = unreadNotifications,
                     onOpenNotifications = { nav.navigate(ActivityRoute) { launchSingleTop = true } },
                     onOpenSearch = { nav.navigate(SearchRoute) { launchSingleTop = true } },
-                    onOpenCompose = { nav.navigate(ComposeRoute) },
+                    onOpenCompose = { nav.navigate(ComposeRoute()) },
                     onOpenWebNetwork = { nav.navigate(ToolsRoute) },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
@@ -150,7 +150,9 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
                 )
             }
-            composable<ComposeRoute> { ComposePostScreen(onClose = { nav.popBackStack() }) }
+            composable<ComposeRoute> { e ->
+                ComposePostScreen(onClose = { nav.popBackStack() }, clubId = e.toRoute<ComposeRoute>().clubId)
+            }
 
             // ── Profile (Phase 2) ──
             composable<ProfileSelfRoute> { profileDestination(user.username, nav, onBack = null, onOpenDrawer = { openDrawer() }) }
@@ -280,6 +282,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
                     onOpenAdmin = { nav.navigate(ClubAdminRoute(it)) },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onComposeInClub = { clubId -> nav.navigate(ComposeRoute(clubId)) },
                 )
             }
             composable<CreateClubRoute> {
