@@ -32,6 +32,7 @@ class SavedViewModel @Inject constructor(
         val tools: List<Tool> = emptyList(),
         val ideas: List<InnovationIdea> = emptyList(),
         val isLoading: Boolean = false,
+        val error: String? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -53,27 +54,30 @@ class SavedViewModel @Inject constructor(
 
     private fun loadPosts() {
         viewModelScope.launch {
-            _ui.update { it.copy(isLoading = it.posts.isEmpty()) }
-            val saved = runCatching { postRepository.savedPosts(cursor = null) }.getOrNull()?.items
-            _ui.update { it.copy(posts = saved ?: it.posts, isLoading = false) }
+            _ui.update { it.copy(isLoading = it.posts.isEmpty(), error = null) }
+            runCatching { postRepository.savedPosts(cursor = null) }
+                .onSuccess { page -> _ui.update { it.copy(posts = page.items, isLoading = false, error = null) } }
+                .onFailure { e -> _ui.update { it.copy(isLoading = false, error = e.message ?: "Failed to load saved posts") } }
         }
     }
 
     private fun loadTools() {
         viewModelScope.launch {
-            _ui.update { it.copy(isLoading = it.tools.isEmpty()) }
-            val tools = runCatching { toolRepository.savedByMe() }.getOrNull()
-            _ui.update { it.copy(tools = tools ?: it.tools, isLoading = false) }
+            _ui.update { it.copy(isLoading = it.tools.isEmpty(), error = null) }
+            runCatching { toolRepository.savedByMe() }
+                .onSuccess { tools -> _ui.update { it.copy(tools = tools, isLoading = false, error = null) } }
+                .onFailure { e -> _ui.update { it.copy(isLoading = false, error = e.message ?: "Failed to load saved tools") } }
         }
     }
 
     private fun loadIdeas() {
         viewModelScope.launch {
-            _ui.update { it.copy(isLoading = it.ideas.isEmpty()) }
+            _ui.update { it.copy(isLoading = it.ideas.isEmpty(), error = null) }
             // No /innovation/ideas/saved endpoint — client-side filter on isSaved
             // (the idea set is small), mirroring iOS `loadIdeas`.
-            val all = runCatching { innovationRepository.list(limit = 200) }.getOrNull().orEmpty()
-            _ui.update { it.copy(ideas = all.filter { idea -> idea.isSaved }, isLoading = false) }
+            runCatching { innovationRepository.list(limit = 200) }
+                .onSuccess { all -> _ui.update { it.copy(ideas = all.filter { idea -> idea.isSaved }, isLoading = false, error = null) } }
+                .onFailure { e -> _ui.update { it.copy(isLoading = false, error = e.message ?: "Failed to load saved ideas") } }
         }
     }
 }

@@ -85,6 +85,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onSignOut: () -> Unit,
     onChangePassword: () -> Unit = {},
+    onOpenHelpCentre: () -> Unit = {},
+    onOpenContactSupport: () -> Unit = {},
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
@@ -188,6 +190,8 @@ fun SettingsScreen(
                 SettingsCategory.ABOUT -> AboutTab(
                     username = user?.username ?: "",
                     onOpenLink = { uriHandler.openUri(INFO_URL) },
+                    onOpenHelpCentre = onOpenHelpCentre,
+                    onOpenContactSupport = onOpenContactSupport,
                     onSignOut = onSignOut,
                 )
             }
@@ -440,7 +444,6 @@ private fun ContentTab(
     store: LocalSettingsStore,
 ) {
     var showSensitive by remember { mutableStateOf(store.showSensitive) }
-    var theme by remember { mutableStateOf(store.theme) }
 
     Column {
         SettingsHeading("Content Preferences")
@@ -451,14 +454,8 @@ private fun ContentTab(
             checked = showSensitive,
             onCheckedChange = { showSensitive = it; store.showSensitive = it },
         )
-        // THEME-NOTE: stored for parity with iOS `lokips_theme`; the Android app
-        // currently follows the system theme, so this selection isn't applied yet.
-        SelectRow(
-            "Theme",
-            selection = theme,
-            options = listOf("light" to "Light", "dark" to "Dark", "system" to "System"),
-            onSelect = { theme = it; store.theme = it },
-        )
+        // Web Settings exposes no theme control (theme is applied silently); the
+        // Android app follows the system theme, so no selector is shown here.
         MutedWordsSection(words = mutedWords, onAdd = onAddMutedWord, onRemove = onRemoveMutedWord)
     }
 }
@@ -500,6 +497,8 @@ private fun BlockedTab(
 private fun AboutTab(
     username: String,
     onOpenLink: () -> Unit,
+    onOpenHelpCentre: () -> Unit,
+    onOpenContactSupport: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
@@ -520,8 +519,8 @@ private fun AboutTab(
         AboutLink("Terms of Service", onOpenLink)
         AboutLink("Privacy Policy", onOpenLink)
         AboutLink("Community Guidelines", onOpenLink)
-        AboutLink("Help Centre", onOpenLink)
-        AboutLink("Contact Support", onOpenLink)
+        AboutLink("Help Centre", onOpenHelpCentre)
+        AboutLink("Contact Support", onOpenContactSupport)
 
         Box(
             modifier = Modifier

@@ -231,12 +231,20 @@ fun LoginScreen(
             title = { Text("$provider Sign-In", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink) },
             text = {
                 Text(
-                    "$provider authentication will be available soon. For now, sign in with your email and password.",
+                    "$provider authentication will be available soon. For now, please create an account using email and password.",
                     style = LokipsType.sans(15),
                     color = colors.muted,
                 )
             },
-            confirmButton = { TextButton(onClick = { socialProvider = null }) { Text("OK", color = colors.blue) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    socialProvider = null
+                    onSignUp()
+                }) { Text("Create account", color = colors.blue) }
+            },
+            dismissButton = {
+                TextButton(onClick = { socialProvider = null }) { Text("Close", color = colors.muted) }
+            },
             containerColor = colors.surface,
         )
     }

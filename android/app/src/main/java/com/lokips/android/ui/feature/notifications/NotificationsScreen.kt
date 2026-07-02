@@ -30,22 +30,18 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -88,11 +84,12 @@ fun NotificationsScreen(
     onOpenDrawer: () -> Unit,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    onOpenMessages: () -> Unit,
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    var showMarkAllConfirm by remember { mutableStateOf(false) }
+    val unreadCount = ui.items.count { !it.isRead }
 
     LaunchedEffect(ui.filter) { viewModel.refresh() }
 
@@ -102,21 +99,41 @@ fun NotificationsScreen(
             .background(colors.background),
     ) {
         TopAppBar(
-            title = { Text("Notifications", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Notifications", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
+                    if (unreadCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .background(colors.blue, com.lokips.android.ui.theme.LokipsShapes.pill)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "$unreadCount",
+                                style = LokipsType.sans(12, FontWeight.Bold),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            },
             navigationIcon = {
                 IconButton(onClick = onOpenDrawer) {
                     Icon(Icons.Filled.Menu, "Open navigation", tint = colors.ink)
                 }
             },
             actions = {
-                Text(
-                    "Mark all read",
-                    style = LokipsType.sans(15, FontWeight.SemiBold),
-                    color = colors.blue,
-                    modifier = Modifier
-                        .clickable { showMarkAllConfirm = true }
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                if (unreadCount > 0) {
+                    Text(
+                        "Mark all read",
+                        style = LokipsType.sans(15, FontWeight.SemiBold),
+                        color = colors.blue,
+                        modifier = Modifier
+                            .clickable { viewModel.markAllRead() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
@@ -124,17 +141,33 @@ fun NotificationsScreen(
         FilterTabs(selected = ui.filter, onSelect = { viewModel.selectFilter(it) })
         HorizontalDivider(color = colors.border)
 
+        ui.error?.let { err ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(colors.like.copy(alpha = 0.08f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    err.message ?: "Failed to load notifications",
+                    style = LokipsType.sans(13, FontWeight.Medium),
+                    color = colors.like,
+                )
+            }
+            HorizontalDivider(color = colors.border)
+        }
+
         when {
             ui.isLoading && ui.items.isEmpty() && ui.pendingRequests.isEmpty() ->
                 Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
                     CircularProgressIndicator(color = colors.blue)
                 }
 
-            ui.items.isEmpty() && !ui.showRequests ->
+            ui.items.isEmpty() && !ui.showRequests && ui.error == null ->
                 EmptyStateView(
                     icon = Icons.Outlined.NotificationsOff,
                     title = "No notifications yet",
-                    message = "Likes, replies, follows, and messages will show up here.",
+                    message = "When someone interacts with your posts or profile, you'll see it here.",
                 )
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
@@ -166,7 +199,7 @@ fun NotificationsScreen(
                 items(ui.items, key = { it.id }) { note ->
                     NotificationRow(
                         note = note,
-                        onClick = { viewModel.handleTap(note, onOpenPost, onOpenProfile) },
+                        onClick = { viewModel.handleTap(note, onOpenPost, onOpenProfile, onOpenMessages) },
                     )
                     if (note.id == ui.items.lastOrNull()?.id) {
                         LaunchedEffect(note.id) { viewModel.loadMore() }
@@ -178,26 +211,19 @@ fun NotificationsScreen(
                             CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(24.dp))
                         }
                     }
+                } else if (ui.nextCursor == null && ui.items.isNotEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) {
+                            Text(
+                                "You're all caught up",
+                                style = LokipsType.sans(12),
+                                color = colors.muted,
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
-
-    if (showMarkAllConfirm) {
-        AlertDialog(
-            onDismissRequest = { showMarkAllConfirm = false },
-            title = { Text("Mark all notifications as read?", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showMarkAllConfirm = false
-                    viewModel.markAllRead()
-                }) { Text("Mark all as read", color = colors.blue) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showMarkAllConfirm = false }) { Text("Cancel", color = colors.muted) }
-            },
-            containerColor = colors.surface,
-        )
     }
 }
 
@@ -422,6 +448,7 @@ class NotificationsViewModel @Inject constructor(
         note: LokipsNotification,
         onOpenPost: (String) -> Unit,
         onOpenProfile: (String) -> Unit,
+        onOpenMessages: () -> Unit,
     ) {
         if (!note.isRead) {
             _ui.update { state ->
@@ -434,7 +461,7 @@ class NotificationsViewModel @Inject constructor(
                 note.postId?.let(onOpenPost)
             NotificationType.FOLLOW, NotificationType.FOLLOW_REQUEST, NotificationType.FOLLOW_ACCEPTED ->
                 note.payload?.userHandle?.let(onOpenProfile)
-            NotificationType.MESSAGE -> Unit          // routed to Conversation in a later wiring pass
+            NotificationType.MESSAGE -> onOpenMessages()
             NotificationType.COLLABORATION_REQUEST -> Unit  // Tools (Phase 3)
             NotificationType.UNKNOWN -> Unit
         }

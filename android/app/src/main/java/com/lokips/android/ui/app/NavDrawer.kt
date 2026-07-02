@@ -14,11 +14,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
@@ -62,6 +64,8 @@ import com.lokips.android.core.navigation.SettingsRoute
 import com.lokips.android.core.navigation.SocialRoute
 import com.lokips.android.core.navigation.ToolsRoute
 import com.lokips.android.core.navigation.VideosRoute
+import com.lokips.android.store.SavedAccount
+import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -80,6 +84,10 @@ fun NavDrawer(
     onNavigate: (Any) -> Unit,
     onSignOut: () -> Unit,
     onClose: () -> Unit,
+    otherAccounts: List<SavedAccount> = emptyList(),
+    onSwitchAccount: (String) -> Unit = {},
+    onAddAccount: (() -> Unit)? = null,
+    onCreateAccount: (() -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(300.dp)) {
@@ -96,18 +104,18 @@ fun NavDrawer(
             }
             HorizontalDivider(color = colors.border)
 
-            // Profile row
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { onNavigate(ProfileSelfRoute) }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                UserAvatar(userName, userAvatar, size = 44.dp)
-                Column {
-                    Text(userName, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                    Text("@$userHandle", style = LokipsType.sans(14), color = colors.muted, maxLines = 1)
-                }
-            }
+            // Profile row + account-management menu (web: LogoDropdownMenu profile section)
+            ProfileSection(
+                userName = userName,
+                userHandle = userHandle,
+                userAvatar = userAvatar,
+                otherAccounts = otherAccounts,
+                onOpenProfile = { onNavigate(ProfileSelfRoute) },
+                onSwitchAccount = onSwitchAccount,
+                onAddAccount = onAddAccount,
+                onCreateAccount = onCreateAccount,
+                onClose = onClose,
+            )
             HorizontalDivider(color = colors.border)
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -136,6 +144,97 @@ fun NavDrawer(
                 Text("Log out @$userHandle", style = LokipsType.sans(15, FontWeight.Medium), color = colors.error)
             }
         }
+    }
+}
+
+/**
+ * Profile row with a trailing MoreHoriz toggle that expands an account-management
+ * menu — mirrors web `LogoDropdownMenu` (mobile drawer): other signed-in accounts
+ * (tap to switch), 'Add an existing account', and 'Create a new account'.
+ */
+@Composable
+private fun ProfileSection(
+    userName: String,
+    userHandle: String,
+    userAvatar: String?,
+    otherAccounts: List<SavedAccount>,
+    onOpenProfile: () -> Unit,
+    onSwitchAccount: (String) -> Unit,
+    onAddAccount: (() -> Unit)?,
+    onCreateAccount: (() -> Unit)?,
+    onClose: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
+    var showAccountMenu by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f).clickable { onOpenProfile() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                UserAvatar(userName, userAvatar, size = 44.dp)
+                Column {
+                    Text(userName, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                    Text("@$userHandle", style = LokipsType.sans(14), color = colors.muted, maxLines = 1)
+                }
+            }
+            Icon(
+                Icons.Outlined.MoreHoriz,
+                contentDescription = "Account options",
+                tint = colors.muted,
+                modifier = Modifier.size(20.dp).clickable { showAccountMenu = !showAccountMenu },
+            )
+        }
+
+        if (showAccountMenu) {
+            HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 12.dp))
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Other signed-in accounts — tap to switch (SessionManager.switchAccount)
+                otherAccounts.forEach { account ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAccountMenu = false; onClose(); onSwitchAccount(account.id) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        UserAvatar(account.name, account.avatar, size = 32.dp)
+                        Column {
+                            Text(account.name, style = LokipsType.sans(14, FontWeight.Medium), color = colors.ink, maxLines = 1)
+                            Text("@${account.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                        }
+                    }
+                }
+                if (otherAccounts.isNotEmpty()) HorizontalDivider(color = colors.border)
+                AccountActionRow(Icons.Filled.Add, "Add an existing account") {
+                    showAccountMenu = false
+                    onClose()
+                    onAddAccount?.invoke() ?: toast.show("Log out to add another account")
+                }
+                AccountActionRow(Icons.Outlined.Group, "Create a new account") {
+                    showAccountMenu = false
+                    onClose()
+                    onCreateAccount?.invoke() ?: toast.show("Log out to create a new account")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(20.dp))
+        Text(label, style = LokipsType.sans(14, FontWeight.Medium), color = colors.ink)
     }
 }
 

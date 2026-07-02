@@ -146,6 +146,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
     // Ask for POST_NOTIFICATIONS (33+) once we're on a signed-in surface.
     NotificationPermissionEffect()
 
+    val drawerAccounts: DrawerAccountsViewModel = hiltViewModel()
+
     // Route a notification tap (carried via DeepLinkBus) — mirrors iOS routeFromPush:
     // a DM opens Messages + the conversation; everything else opens Activity.
     val deepLink: DeepLinkViewModel = hiltViewModel()
@@ -170,6 +172,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 onNavigate = ::fromDrawer,
                 onSignOut = { scope.launch { drawer.close() }; onSignOut() },
                 onClose = { scope.launch { drawer.close() } },
+                otherAccounts = drawerAccounts.otherAccounts(user.id),
+                onSwitchAccount = drawerAccounts::switchAccount,
             )
         },
     ) {
@@ -264,6 +268,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenDrawer = { openDrawer() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenMessages = { nav.navigate(MessagesRoute) },
                 )
             }
             composable<SearchRoute> {
@@ -392,6 +397,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onBack = { nav.popBackStack() },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onOpenPostComments = { nav.navigate(PostDetailRoute(it)) },
                 )
             }
             composable<ServicesListRoute> {
@@ -475,7 +481,14 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
                 )
             }
-            composable<SettingsRoute> { SettingsScreen(onBack = { nav.popBackStack() }, onSignOut = onSignOut) }
+            composable<SettingsRoute> {
+                SettingsScreen(
+                    onBack = { nav.popBackStack() },
+                    onSignOut = onSignOut,
+                    onOpenHelpCentre = { nav.navigate(HelpCentreRoute) },
+                    onOpenContactSupport = { nav.navigate(SupportRoute) },
+                )
+            }
             composable<SupportRoute> {
                 SupportScreen(
                     onBack = { nav.popBackStack() },

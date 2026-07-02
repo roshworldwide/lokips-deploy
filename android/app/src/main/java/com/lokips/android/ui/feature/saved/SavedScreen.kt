@@ -76,7 +76,20 @@ fun SavedScreen(
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
-            title = { Text("Saved", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            title = {
+                Column {
+                    Text(
+                        "Saved (${ui.posts.size})",
+                        style = LokipsType.sans(17, FontWeight.SemiBold),
+                        color = colors.ink,
+                    )
+                    Text(
+                        "Posts you've saved for later",
+                        style = LokipsType.sans(12),
+                        color = colors.muted,
+                    )
+                }
+            },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
@@ -129,10 +142,11 @@ private fun PostsList(
 ) {
     when {
         ui.isLoading && ui.posts.isEmpty() -> Loading()
+        ui.error != null && ui.posts.isEmpty() -> ErrorState(ui.error)
         ui.posts.isEmpty() -> EmptyStateView(
             icon = Icons.Outlined.BookmarkBorder,
-            title = "No saved posts",
-            message = "Tap the bookmark on any post to save it for later.",
+            title = "No saved items yet",
+            message = "When you save posts, they'll appear here. Save items by clicking the bookmark icon.",
         )
         else -> {
             val store = LocalFeedStore.current
@@ -158,6 +172,7 @@ private fun ToolsList(ui: SavedViewModel.UiState, onOpenTool: (String) -> Unit) 
     val colors = LokipsTheme.colors
     when {
         ui.isLoading && ui.tools.isEmpty() -> Loading()
+        ui.error != null && ui.tools.isEmpty() -> ErrorState(ui.error)
         ui.tools.isEmpty() -> EmptyStateView(
             icon = Icons.Filled.Build,
             title = "No saved tools",
@@ -208,6 +223,7 @@ private fun IdeasList(ui: SavedViewModel.UiState) {
     val colors = LokipsTheme.colors
     when {
         ui.isLoading && ui.ideas.isEmpty() -> Loading()
+        ui.error != null && ui.ideas.isEmpty() -> ErrorState(ui.error)
         ui.ideas.isEmpty() -> EmptyStateView(
             icon = Icons.Outlined.Lightbulb,
             title = "No saved ideas",
@@ -245,5 +261,17 @@ private fun Loading() {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
         CircularProgressIndicator(color = colors.blue)
+    }
+}
+
+@Composable
+private fun ErrorState(message: String?) {
+    val colors = LokipsTheme.colors
+    Box(Modifier.fillMaxSize().padding(40.dp), Alignment.Center) {
+        Text(
+            message ?: "Failed to load saved posts",
+            style = LokipsType.sans(14),
+            color = colors.error,
+        )
     }
 }

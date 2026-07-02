@@ -68,6 +68,7 @@ import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.UploadRepository
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -107,6 +108,7 @@ fun ConversationScreen(
 ) {
     val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val toast = LocalToastController.current
 
     LaunchedEffect(conversationId) { viewModel.start(conversationId) }
 
@@ -121,14 +123,26 @@ fun ConversationScreen(
     ) {
         TopAppBar(
             title = {
-                Text(
-                    ui.otherName ?: "Conversation",
-                    style = LokipsType.sans(17, FontWeight.SemiBold),
-                    color = colors.ink,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.clickable(enabled = ui.otherHandle != null, interactionSource = remember { MutableInteractionSource() }, indication = null) {
                         ui.otherHandle?.let(onOpenProfile)
                     },
-                )
+                ) {
+                    UserAvatar(name = ui.otherName ?: "?", imageUrl = ui.otherAvatar, size = 34.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Text(
+                            ui.otherName ?: "Conversation",
+                            style = LokipsType.sans(16, FontWeight.SemiBold),
+                            color = colors.ink,
+                            maxLines = 1,
+                        )
+                        ui.otherHandle?.let {
+                            Text("@$it", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                        }
+                    }
+                }
             },
             navigationIcon = {
                 IconButton(onClick = onBack) {
@@ -143,6 +157,7 @@ fun ConversationScreen(
             ui = ui,
             viewerId = viewModel.viewerId,
             onReply = { viewModel.setReplyTarget(it) },
+            onLoadOlder = { viewModel.loadOlder() },
             modifier = Modifier.weight(1f),
         )
 
@@ -153,7 +168,7 @@ fun ConversationScreen(
             onDraftChange = { viewModel.onDraftChange(it) },
             onPickImage = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onRemoveImage = { viewModel.removeAttachment() },
-            onSend = { viewModel.send() },
+            onSend = { viewModel.send { toast.show("Send failed", Icons.Filled.Cancel, colors.error) } },
         )
     }
 }
@@ -163,6 +178,7 @@ private fun MessagesList(
     ui: ConversationViewModel.UiState,
     viewerId: String,
     onReply: (Message) -> Unit,
+    onLoadOlder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
@@ -179,8 +195,22 @@ private fun MessagesList(
             }
 
         ui.messages.isEmpty() ->
-            Box(modifier.fillMaxWidth(), Alignment.TopCenter) {
-                Text("Say hi.", style = LokipsType.sans(14), color = colors.muted, modifier = Modifier.padding(top = 80.dp))
+            Column(
+                modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 60.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("✉️", style = LokipsType.sans(40))
+                Text(
+                    "Start a conversation with ${ui.otherName ?: "them"}",
+                    style = LokipsType.sans(16, FontWeight.SemiBold),
+                    color = colors.ink,
+                )
+                Text(
+                    "Messages are private between you two.",
+                    style = LokipsType.sans(14),
+                    color = colors.muted,
+                )
             }
 
         else -> LazyColumn(
@@ -189,6 +219,11 @@ private fun MessagesList(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (ui.hasOlder) {
+                item(key = "load-older") {
+                    LoadOlderButton(loading = ui.loadingOlder, onClick = onLoadOlder)
+                }
+            }
             ui.messages.forEachIndexed { index, message ->
                 val previous = if (index > 0) ui.messages[index - 1] else null
                 if (shouldShowDate(message, previous)) {
@@ -205,6 +240,27 @@ private fun MessagesList(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LoadOlderButton(loading: Boolean, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .clip(com.lokips.android.ui.theme.LokipsShapes.pill)
+                .background(colors.hover)
+                .clickable(enabled = !loading) { onClick() }
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (loading) {
+                CircularProgressIndicator(color = colors.muted, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            }
+            Text("Load older messages", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.muted)
         }
     }
 }
@@ -482,7 +538,10 @@ class ConversationViewModel @Inject constructor(
         val messages: List<Message> = emptyList(),
         val otherName: String? = null,
         val otherHandle: String? = null,
+        val otherAvatar: String? = null,
         val isLoading: Boolean = false,
+        val hasOlder: Boolean = false,
+        val loadingOlder: Boolean = false,
         val draft: String = "",
         val isSending: Boolean = false,
         val replyingTo: Message? = null,
@@ -503,6 +562,8 @@ class ConversationViewModel @Inject constructor(
     private var conversationId: String = ""
     private var hasInitialized = false
     private var pollJob: Job? = null
+    /** Cursor to the next (older) page; captured from the first load, advanced by loadOlder(). */
+    private var olderCursor: String? = null
 
     fun start(conversationId: String) {
         if (hasInitialized) return
@@ -512,10 +573,10 @@ class ConversationViewModel @Inject constructor(
         // Resolve the other participant's name/handle from the inbox cache for the title/avatars.
         inboxStore.conversations.value.firstOrNull { it.id == conversationId }
             ?.other(viewerId)
-            ?.let { other -> _ui.update { it.copy(otherName = other.name, otherHandle = other.username) } }
+            ?.let { other -> _ui.update { it.copy(otherName = other.name, otherHandle = other.username, otherAvatar = other.avatar) } }
 
         viewModelScope.launch {
-            load()
+            load(initial = true)
             inboxStore.optimisticallyMarkRead(conversationId)
             runCatching { messageRepository.markRead(conversationId) }
         }
@@ -532,20 +593,48 @@ class ConversationViewModel @Inject constructor(
         super.onCleared()
     }
 
-    private suspend fun load() {
+    private suspend fun load(initial: Boolean = false) {
         _ui.update { it.copy(isLoading = it.messages.isEmpty()) }
         try {
+            // No cursor = newest page; the initial load captures the older-cursor for pagination.
             val page = messageRepository.messages(conversationId, cursor = null, limit = 50)
             // Merge by id, keep ascending (oldest-first) order.
             val byId = LinkedHashMap<String, Message>()
             _ui.value.messages.forEach { byId[it.id] = it }
             page.items.forEach { byId[it.id] = it }
             val merged = byId.values.sortedBy { it.createdAt }
-            _ui.update { it.copy(messages = merged, error = null) }
+            if (initial) olderCursor = page.nextCursor
+            _ui.update {
+                it.copy(
+                    messages = merged,
+                    error = null,
+                    hasOlder = if (initial) page.nextCursor != null else it.hasOlder,
+                )
+            }
         } catch (e: ApiError) {
             _ui.update { it.copy(error = e) }
         } finally {
             _ui.update { it.copy(isLoading = false) }
+        }
+    }
+
+    /** Fetch the next older page (cursor-based) and prepend it — mirrors web loadOlderMessages. */
+    fun loadOlder() {
+        val cursor = olderCursor ?: return
+        if (_ui.value.loadingOlder) return
+        _ui.update { it.copy(loadingOlder = true) }
+        viewModelScope.launch {
+            try {
+                val page = messageRepository.messages(conversationId, cursor = cursor, limit = 50)
+                val byId = LinkedHashMap<String, Message>()
+                page.items.forEach { byId[it.id] = it }
+                _ui.value.messages.forEach { byId[it.id] = it }
+                val merged = byId.values.sortedBy { it.createdAt }
+                olderCursor = page.nextCursor
+                _ui.update { it.copy(messages = merged, hasOlder = page.nextCursor != null, loadingOlder = false) }
+            } catch (_: ApiError) {
+                _ui.update { it.copy(loadingOlder = false) }
+            }
         }
     }
 
@@ -571,7 +660,7 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    fun send() {
+    fun send(onError: (String) -> Unit = {}) {
         val state = _ui.value
         if (!state.canSend || state.isSending) return
         val text = state.draft.trim()
@@ -609,7 +698,7 @@ class ConversationViewModel @Inject constructor(
                 }
                 // Bump this thread in the inbox (store has no bumpToTop — a refresh re-sorts server-side).
                 inboxStore.refresh()
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // Rollback the optimistic append + restore the draft/attachment.
                 _ui.update { state2 ->
                     state2.copy(
@@ -620,6 +709,7 @@ class ConversationViewModel @Inject constructor(
                         isSending = false,
                     )
                 }
+                onError((e as? ApiError)?.message ?: "Send failed")
             }
         }
     }

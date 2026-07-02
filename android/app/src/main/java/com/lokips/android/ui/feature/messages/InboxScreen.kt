@@ -117,9 +117,9 @@ fun InboxScreen(
             filtered.isEmpty() ->
                 EmptyStateView(
                     icon = Icons.Outlined.Mail,
-                    title = "No conversations yet",
-                    message = "Start a thread from someone's profile or with the compose button above.",
-                    actionLabel = "New message",
+                    title = "No messages yet",
+                    message = "Start a conversation!",
+                    actionLabel = "New Message",
                     onAction = onNewMessage,
                 )
 
@@ -263,7 +263,7 @@ private fun ConversationRow(conv: Conversation, viewerId: String, onClick: () ->
 }
 
 private fun previewText(conv: Conversation, viewerId: String): String {
-    val preview = conv.lastMessage ?: return "Start the conversation…"
+    val preview = conv.lastMessage ?: return "Start chatting..."
     val prefix = if (preview.senderId == viewerId) "You: " else ""
     val body = preview.body.ifEmpty { "📷 Photo" }
     return prefix + body

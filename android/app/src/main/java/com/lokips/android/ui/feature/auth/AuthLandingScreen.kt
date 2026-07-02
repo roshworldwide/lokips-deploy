@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -194,10 +195,11 @@ fun AuthLandingScreen(
 @Composable
 private fun FooterLink(text: String) {
     val colors = LokipsTheme.colors
+    val uriHandler = LocalUriHandler.current
     Text(
         text = text,
         style = LokipsType.sans(13),
         color = colors.muted,
-        modifier = Modifier.clickable { },
+        modifier = Modifier.clickable { uriHandler.openUri("https://about.lokips.com") },
     )
 }

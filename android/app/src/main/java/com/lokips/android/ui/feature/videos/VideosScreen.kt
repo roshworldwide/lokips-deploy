@@ -44,7 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,6 +78,8 @@ fun VideosScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenPost: (String) -> Unit = {},
+    // Opens the post scrolled to its comments section (comment rail button).
+    onOpenPostComments: (String) -> Unit = {},
     vm: VideosViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -86,8 +88,26 @@ fun VideosScreen(
     val reels = ui.reels
 
     if (reels.isEmpty()) {
-        Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-            Icon(Icons.Filled.PlayArrow, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(56.dp))
+        Column(
+            modifier = Modifier.fillMaxSize().background(Color.Black).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("🎬", style = LokipsType.sans(64), color = Color.White)
+            Spacer(Modifier.size(16.dp))
+            Text(
+                "No Videos Yet",
+                style = LokipsType.sans(24, FontWeight.Bold),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(
+                "When users post videos on the Social feed, they'll appear here as reels.",
+                style = LokipsType.sans(15),
+                color = Color.White.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
         }
         return
     }
@@ -108,13 +128,17 @@ fun VideosScreen(
             onToggleMute = vm::toggleMute,
             onToggleLike = { vm.toggleLike(reel) { store.toggleLike(it) } },
             onToggleRepost = { vm.toggleRepost(reel) { store.toggleRepost(it) } },
-            onComments = { reel.postId?.let(onOpenPost) },
+            onViewPost = { reel.postId?.let(onOpenPost) },
+            onComments = { reel.postId?.let(onOpenPostComments) },
             onFollow = { vm.toggleFollow(reel) },
             onOpenProfile = { onOpenProfile(reel.authorHandle) },
             onShare = {
+                // Deep link back to the post, mirroring web's origin/#/social?post=ID.
+                val shareUrl = "https://lokips.com/#/social?post=${reel.id}"
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "Watch ${reel.authorName}'s video on Lokips")
+                    putExtra(Intent.EXTRA_TEXT, shareUrl)
+                    putExtra(Intent.EXTRA_SUBJECT, reel.caption.ifEmpty { "Check this video" })
                 }
                 context.startActivity(Intent.createChooser(send, null))
             },
@@ -135,6 +159,7 @@ private fun ReelPage(
     onToggleMute: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleRepost: () -> Unit,
+    onViewPost: () -> Unit,
     onComments: () -> Unit,
     onFollow: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -236,25 +261,12 @@ private fun ReelPage(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UserAvatar(reel.authorName, reel.authorAvatar, size = 40.dp, modifier = Modifier.clickable { onOpenProfile() })
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
-                    Text("@${reel.authorHandle}", style = LokipsType.sans(13), color = Color.White.copy(alpha = 0.85f))
-                }
+                // Author name only — web deliberately omits the @handle here.
+                Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
                 if (!isCurrentUser) {
                     Spacer(Modifier.size(2.dp))
                     FollowPill(isFollowing, onFollow)
                 }
-            }
-
-            if (reel.caption.isNotEmpty()) {
-                Text(
-                    reel.caption,
-                    style = LokipsType.sans(14),
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().padding(end = 56.dp),
-                )
             }
 
             if (reel.postId != null) {
@@ -263,7 +275,7 @@ private fun ReelPage(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
-                        .clickable { onComments() }
+                        .clickable { onViewPost() }
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) {
@@ -286,13 +298,19 @@ private fun VideoSurface(url: String, isActive: Boolean, muted: Boolean, paused:
         }
     }
     var ready by remember { mutableStateOf(false) }
+    var errored by remember { mutableStateOf(false) }
 
     DisposableEffect(url) {
+        ready = false
+        errored = false
         exo.setMediaItem(MediaItem.fromUri(url))
         exo.prepare()
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) ready = true
+                if (state == Player.STATE_READY) { ready = true; errored = false }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                errored = true
             }
         }
         exo.addListener(listener)
@@ -314,8 +332,19 @@ private fun VideoSurface(url: String, isActive: Boolean, muted: Boolean, paused:
             },
             modifier = Modifier.fillMaxSize(),
         )
-        if (!ready && !poster.isNullOrEmpty()) {
+        if (!ready && !errored && !poster.isNullOrEmpty()) {
             AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        // Hard error overlay — mirrors web's ⚠️ "Video failed to load".
+        if (errored) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("⚠️", style = LokipsType.sans(48), color = Color.White)
+                Spacer(Modifier.size(16.dp))
+                Text("Video failed to load", style = LokipsType.sans(16), color = Color.White)
+            }
         }
     }
 }

@@ -110,7 +110,7 @@ fun NewMessageScreen(
             Icon(Icons.Filled.Search, null, tint = colors.muted, modifier = Modifier.size(20.dp))
             Box(Modifier.weight(1f)) {
                 if (ui.query.isEmpty()) {
-                    Text("To: name or @handle", style = LokipsType.sans(16), color = colors.muted)
+                    Text("Search people...", style = LokipsType.sans(16), color = colors.muted)
                 }
                 BasicTextField(
                     value = ui.query,
@@ -147,8 +147,7 @@ fun NewMessageScreen(
             ui.results.isEmpty() ->
                 EmptyStateView(
                     icon = Icons.Outlined.PersonSearch,
-                    title = "No matches",
-                    message = "Try a different name or @handle.",
+                    title = "No users found",
                 )
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
