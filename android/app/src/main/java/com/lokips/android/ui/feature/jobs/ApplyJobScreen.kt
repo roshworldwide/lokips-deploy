@@ -18,9 +18,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -82,7 +85,16 @@ fun ApplyJobScreen(
 
     LaunchedEffect(job.id) { vm.load() }
 
-    var coverNote by remember { mutableStateOf("") }
+    // Full apply form — mirrors the web ApplyJobPage fields. The backend `/apply`
+    // endpoint only persists coverNote + isHot, so (like the web) the extra fields
+    // are collected for the candidate to review; `whyInterested` becomes the coverNote.
+    var phone by remember { mutableStateOf("") }
+    var currentRole by remember { mutableStateOf("") }
+    var experience by remember { mutableStateOf("") }
+    var expectedSalary by remember { mutableStateOf("") }
+    var noticePeriod by remember { mutableStateOf("") }
+    var whyInterested by remember { mutableStateOf("") }
+    var coverLetter by remember { mutableStateOf("") }
     var applyAsHot by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -90,13 +102,13 @@ fun ApplyJobScreen(
             SheetBar(
                 title = "Apply",
                 actionLabel = "Send",
-                actionEnabled = !ui.isSubmitting,
+                actionEnabled = whyInterested.isNotBlank() && !ui.isSubmitting,
                 isLoading = ui.isSubmitting,
                 onCancel = onDismiss,
                 onAction = {
                     vm.submit(
                         jobId = job.id,
-                        coverNote = coverNote.trim(),
+                        coverNote = whyInterested.trim().ifEmpty { coverLetter.trim() },
                         isHot = applyAsHot,
                         onSuccess = {
                             toast.show("Application sent", Icons.Filled.LocalFireDepartment, colors.success)
@@ -118,12 +130,41 @@ fun ApplyJobScreen(
                     LabeledRow("Email", ui.email)
                 }
 
-                // Cover note
-                Section(header = "Cover note") {
+                Section(header = "Phone number") {
+                    InputField(phone, { phone = it }, "+91 98765 43210")
+                }
+
+                Section(header = "Current role / title") {
+                    InputField(currentRole, { currentRole = it }, "e.g. Software Engineer at Google")
+                }
+
+                Section(header = "Years of experience") {
+                    ExperiencePicker(selected = experience, onSelect = { experience = it })
+                }
+
+                Section(header = "Expected salary") {
+                    InputField(expectedSalary, { expectedSalary = it }, "e.g. ₹30L/yr")
+                }
+
+                Section(header = "Notice period") {
+                    InputField(noticePeriod, { noticePeriod = it }, "e.g. Immediate, 30 days, 2 months")
+                }
+
+                // Required — distinct from the optional cover letter (web validation).
+                Section(header = "Why are you interested? *") {
                     TextArea(
-                        value = coverNote,
-                        onValueChange = { coverNote = it },
-                        placeholder = "Why are you a fit for this role?",
+                        value = whyInterested,
+                        onValueChange = { whyInterested = it },
+                        placeholder = "Tell us why you're excited about this role…",
+                    )
+                }
+
+                // Cover letter (optional)
+                Section(header = "Cover letter") {
+                    TextArea(
+                        value = coverLetter,
+                        onValueChange = { coverLetter = it },
+                        placeholder = "Optional: share more about your background and interest…",
                     )
                 }
 
@@ -204,6 +245,58 @@ private fun LabeledRow(label: String, value: String) {
 private fun HairLine() {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxWidth().padding(vertical = 10.dp).heightIn(min = 1.dp, max = 1.dp).background(colors.border))
+}
+
+/** Single-line labeled input used across the apply form. */
+@Composable
+private fun InputField(value: String, onValueChange: (String) -> Unit, placeholder: String) {
+    val colors = LokipsTheme.colors
+    Box(Modifier.fillMaxWidth()) {
+        if (value.isEmpty()) {
+            Text(placeholder, style = LokipsType.sans(15), color = colors.muted)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
+            cursorBrush = SolidColor(colors.blue),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** Years-of-experience dropdown — mirrors the web `<select>` options. */
+@Composable
+private fun ExperiencePicker(selected: String, onSelect: (String) -> Unit) {
+    val colors = LokipsTheme.colors
+    val options = listOf(
+        "Fresher", "0-1 years", "1-2 years", "2-3 years", "3-4 years",
+        "4-5 years", "5-6 years", "6-7 years", "7-8 years", "8+ years",
+    )
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                selected.ifEmpty { "Select experience" },
+                style = LokipsType.sans(15),
+                color = if (selected.isEmpty()) colors.muted else colors.ink,
+            )
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Filled.ExpandMore, null, tint = colors.muted, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(opt, color = colors.ink) },
+                    onClick = { onSelect(opt); expanded = false },
+                )
+            }
+        }
+    }
 }
 
 @Composable

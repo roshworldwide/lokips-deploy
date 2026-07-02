@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.LokipsTextField
+import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -54,7 +57,8 @@ fun RequestCallbackScreen(
     var phone by remember { mutableStateOf(vm.prefillPhone) }
     var note by remember { mutableStateOf("") }
 
-    val canSubmit = name.trim().length >= 2 && phone.trim().length >= 4 && !ui.isSubmitting
+    val eligible = vm.isPhoneEligible
+    val canSubmit = eligible && name.trim().length >= 2 && phone.trim().length >= 4 && !ui.isSubmitting
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -63,7 +67,9 @@ fun RequestCallbackScreen(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
             actions = {
-                if (ui.isSubmitting) {
+                if (!eligible) {
+                    // No Send action for ineligible users.
+                } else if (ui.isSubmitting) {
                     CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp).padding(end = 4.dp))
                 } else {
                     Text(
@@ -89,14 +95,39 @@ fun RequestCallbackScreen(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            FieldGroup("Your details") {
-                LokipsTextField(name, { name = it }, placeholder = "Full name")
-                LokipsTextField(phone, { phone = it }, placeholder = "Phone number", keyboardType = KeyboardType.Phone)
+            if (!eligible) {
+                // Locked state — mirrors web ContactSupport.tsx:244-262.
+                Column(
+                    modifier = Modifier.fillMaxWidth().lokipsCard(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        "Request a Call Back",
+                        style = LokipsType.sans(16, FontWeight.SemiBold),
+                        color = colors.ink,
+                    )
+                    LokipsPillButton(
+                        text = "Request Call Back",
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Phone support is available for Lokips Portfolio and Bureaucrate subscribers only.",
+                        style = LokipsType.sans(13),
+                        color = colors.muted,
+                    )
+                }
+            } else {
+                FieldGroup("Your details") {
+                    LokipsTextField(name, { name = it }, placeholder = "Full name")
+                    LokipsTextField(phone, { phone = it }, placeholder = "Phone number", keyboardType = KeyboardType.Phone)
+                }
+                FieldGroup("What's this about?") {
+                    LokipsTextField(note, { note = it }, placeholder = "Optional note for the team", singleLine = false)
+                }
+                ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
             }
-            FieldGroup("What's this about?") {
-                LokipsTextField(note, { note = it }, placeholder = "Optional note for the team", singleLine = false)
-            }
-            ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
         }
     }
 }

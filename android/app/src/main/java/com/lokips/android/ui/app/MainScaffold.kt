@@ -23,6 +23,9 @@ import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.BankingDetailsRoute
 import com.lokips.android.core.navigation.FileTicketRoute
 import com.lokips.android.core.navigation.RequestCallbackRoute
+import com.lokips.android.core.navigation.HelpCentreRoute
+import com.lokips.android.core.navigation.ManageWorkRoute
+import com.lokips.android.core.navigation.AnalyticsProRoute
 import com.lokips.android.core.navigation.ServiceDetailRoute
 import com.lokips.android.core.navigation.ServicesListRoute
 import com.lokips.android.core.navigation.VideosRoute
@@ -84,6 +87,7 @@ import com.lokips.android.ui.feature.ads.AdsOfficeScreen
 import com.lokips.android.ui.feature.ads.CampaignAnalyticsScreen
 import com.lokips.android.ui.feature.ads.CampaignWizardScreen
 import com.lokips.android.ui.feature.analytics.RevenueAnalyticsScreen
+import com.lokips.android.ui.feature.analytics.AnalyticsProScreen
 import com.lokips.android.ui.feature.companies.CompaniesListScreen
 import com.lokips.android.ui.feature.innovation.InnovationScreen
 import com.lokips.android.ui.feature.saved.SavedScreen
@@ -93,6 +97,7 @@ import com.lokips.android.ui.feature.settings.SettingsScreen
 import com.lokips.android.ui.feature.support.FileTicketScreen
 import com.lokips.android.ui.feature.support.RequestCallbackScreen
 import com.lokips.android.ui.feature.support.SupportScreen
+import com.lokips.android.ui.feature.support.HelpCentreScreen
 import com.lokips.android.ui.feature.videos.VideosScreen
 import com.lokips.android.ui.feature.payouts.BankingDetailsScreen
 import com.lokips.android.ui.feature.payouts.PayoutsScreen
@@ -107,6 +112,7 @@ import com.lokips.android.ui.feature.jobs.JobApplicationsScreen
 import com.lokips.android.ui.feature.jobs.JobCreditsScreen
 import com.lokips.android.ui.feature.jobs.JobDetailScreen
 import com.lokips.android.ui.feature.jobs.JobsListScreen
+import com.lokips.android.ui.feature.jobs.ManageWorkScreen
 import com.lokips.android.ui.feature.jobs.PostJobScreen
 import com.lokips.android.ui.feature.search.SearchScreen
 import com.lokips.android.ui.feature.tools.ManageProjectsScreen
@@ -296,6 +302,13 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onPostJob = { nav.navigate(PostJobRoute) },
                     onOpenDrawer = { openDrawer() },
                     onOpenCredits = { nav.navigate(JobCreditsRoute) },
+                    onOpenManage = { nav.navigate(ManageWorkRoute) },
+                )
+            }
+            composable<ManageWorkRoute> {
+                ManageWorkScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenApplications = { nav.navigate(JobApplicationsRoute(it)) },
                 )
             }
             composable<JobDetailRoute> { e ->
@@ -416,6 +429,20 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                 )
             }
+            composable<AnalyticsProRoute> {
+                AnalyticsProScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
+                    onNewPost = { nav.navigate(ComposeRoute()) },
+                    onPublishTool = { nav.navigate(PublishToolRoute) },
+                    onCreateClub = { nav.navigate(CreateClubRoute) },
+                    onEditProfile = { nav.navigate(EditProfileRoute) },
+                    onRaiseFunds = { nav.navigate(PremiumRoute) },
+                    onMessages = { nav.navigate(MessagesRoute) },
+                    onPostJob = { nav.navigate(PostJobRoute) },
+                    onCreateAd = { nav.navigate(CampaignWizardRoute) },
+                )
+            }
             composable<PayoutsRoute> {
                 PayoutsScreen(onBack = { nav.popBackStack() }, onOpenBanking = { nav.navigate(BankingDetailsRoute) })
             }
@@ -439,6 +466,13 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             }
             composable<FileTicketRoute> { FileTicketScreen(onBack = { nav.popBackStack() }) }
             composable<RequestCallbackRoute> { RequestCallbackScreen(onBack = { nav.popBackStack() }) }
+            composable<HelpCentreRoute> {
+                HelpCentreScreen(
+                    onBack = { nav.popBackStack() },
+                    onContactSupport = { nav.navigate(SupportRoute) },
+                    onReportBug = { nav.navigate(FileTicketRoute) },
+                )
+            }
         }
     }
 }

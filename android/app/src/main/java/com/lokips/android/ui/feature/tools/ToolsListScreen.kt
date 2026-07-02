@@ -1,6 +1,18 @@
 package com.lokips.android.ui.feature.tools
 
+import android.Manifest
 import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,10 +35,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -44,6 +61,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,14 +70,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,7 +102,6 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,9 +110,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Tools / Services marketplace — port of iOS `ToolsListView`. Search capsule +
- * category chips at the top, a 2-up `AIToolCard` grid below. Embedded in the
- * home's "Web Network" tab, so its top bar is a SECTION header (hamburger).
+ * Tools / Services marketplace — port of the web `Marketplace` page ("Web
+ * Network" tab). Search capsule (with autocomplete + voice) · category filter ·
+ * grid heading + count · AI-insight/NLP search states · a 2-up `AIToolCard` grid.
+ * Embedded in the home's "Web Network" tab, so its top bar is a SECTION header.
  */
 @Composable
 fun ToolsListScreen(
@@ -97,65 +124,216 @@ fun ToolsListScreen(
     viewModel: ToolsListViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
-    val toast = LocalToastController.current
     val context = LocalContext.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    var showVoice by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(colors.background)) {
-        ToolsTopBar(onOpenDrawer = onOpenDrawer, onPublish = onPublish)
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.fillMaxSize()) {
+            ToolsTopBar(onOpenDrawer = onOpenDrawer, onPublish = onPublish)
 
-        SearchRow(
-            query = ui.query,
-            category = ui.category,
-            categories = viewModel.categories,
-            onQueryChange = viewModel::onQueryChange,
-            onCategorySelect = viewModel::onCategorySelect,
-            onOpenManage = onOpenManage,
-            onComingSoon = { toast.show("$it is coming soon") },
-        )
-        CategoryChips(
-            categories = viewModel.categories,
-            category = ui.category,
-            onSelect = viewModel::onCategorySelect,
-        )
-        HorizontalDivider(color = colors.border)
-
-        when {
-            ui.isLoading && ui.tools.isEmpty() -> Box(
-                Modifier.fillMaxWidth().padding(40.dp),
-                Alignment.Center,
-            ) { CircularProgressIndicator(color = colors.blue) }
-
-            ui.tools.isEmpty() -> EmptyStateView(
-                icon = Icons.Filled.Settings,
-                title = "No tools yet",
-                message = "Be the first to publish one.",
-                actionLabel = "Publish a tool",
-                onAction = onPublish,
+            SearchRow(
+                query = ui.query,
+                suggestions = ui.suggestions,
+                categories = viewModel.categories,
+                category = ui.category,
+                onQueryChange = viewModel::onQueryChange,
+                onSubmit = viewModel::submitSearch,
+                onSelectSuggestion = viewModel::selectSuggestion,
+                onCategorySelect = viewModel::onCategorySelect,
+                onOpenManage = onOpenManage,
+                onVoice = { showVoice = true },
             )
+            CategoryChips(
+                categories = viewModel.categories,
+                category = ui.category,
+                onSelect = viewModel::onCategorySelect,
+            )
+            HorizontalDivider(color = colors.border)
 
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                items(ui.tools, key = { it.id }) { tool ->
-                    AIToolCard(
-                        tool = tool,
-                        onOpen = { onOpenTool(tool.id) },
-                        onToggleLike = { viewModel.toggleLike(tool) },
-                        onShare = {
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, viewModel.shareText(tool))
-                            }
-                            context.startActivity(Intent.createChooser(send, null))
-                        },
+            val searching = ui.query.isNotBlank() && ui.searchSubmitted
+            when {
+                ui.isLoading && ui.tools.isEmpty() && !ui.isNLP -> Box(
+                    Modifier.fillMaxWidth().padding(40.dp),
+                    Alignment.Center,
+                ) { CircularProgressIndicator(color = colors.blue) }
+
+                searching -> SearchContent(ui = ui, onOpenTool = onOpenTool, onToggleLike = viewModel::toggleLike, onShare = { shareTool(context, viewModel, it) })
+
+                ui.tools.isEmpty() -> EmptyStateView(
+                    icon = Icons.Outlined.Search,
+                    title = "No tools found",
+                    message = "Try adjusting your search terms or filters to find what you're looking for.",
+                )
+
+                else -> Column(Modifier.fillMaxSize()) {
+                    GridHeading(
+                        title = if (ui.category.isEmpty()) "All Tools" else "${ui.category} Tools",
+                        count = ui.tools.size,
                     )
+                    ToolsGrid(ui.tools, onOpenTool, viewModel::toggleLike, { shareTool(context, viewModel, it) })
                 }
             }
+        }
+
+        if (showVoice) {
+            VoiceSearchOverlay(
+                onResult = { transcript -> viewModel.setQueryAndSubmit(transcript) },
+                onDismiss = { showVoice = false },
+            )
+        }
+    }
+}
+
+private fun shareTool(context: android.content.Context, vm: ToolsListViewModel, tool: Tool) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, vm.shareText(tool))
+    }
+    context.startActivity(Intent.createChooser(send, null))
+}
+
+/** Search-submitted body: NLP coming-soon OR count + AI insight + results grid. */
+@Composable
+private fun SearchContent(
+    ui: ToolsListViewModel.UiState,
+    onOpenTool: (String) -> Unit,
+    onToggleLike: (Tool) -> Unit,
+    onShare: (Tool) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    if (ui.isNLP) {
+        NlpComingSoon(ui.query)
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        // Result count line.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+                if (ui.tools.isNotEmpty()) "${ui.tools.size} result${if (ui.tools.size != 1) "s" else ""} for \"${ui.query}\""
+                else "No results for \"${ui.query}\"",
+                style = LokipsType.sans(13), color = colors.muted,
+            )
+        }
+        if (ui.insightContent != null) {
+            AiInsightCard(title = ui.insightTitle ?: "", content = ui.insightContent)
+        }
+        if (ui.tools.isEmpty()) {
+            EmptyStateView(
+                icon = Icons.Outlined.Search,
+                title = "No tools found",
+                message = "Try different keywords or browse all tools",
+            )
+        } else {
+            Text(
+                "🔧 Tools & Projects on Lokips",
+                style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+            ToolsGrid(ui.tools, onOpenTool, onToggleLike, onShare)
+        }
+    }
+}
+
+@Composable
+private fun NlpComingSoon(query: String) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(96.dp).clip(CircleShape).background(colors.blue.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.AutoAwesome, null, tint = colors.blue, modifier = Modifier.size(44.dp)) }
+        Spacer(Modifier.size(6.dp))
+        Text("AI-Powered Search Coming Soon!", style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink, textAlign = TextAlign.Center)
+        Text(
+            "We're working on natural language understanding for queries like:",
+            style = LokipsType.sans(14), color = colors.muted, textAlign = TextAlign.Center,
+        )
+        Text("\"$query\"", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.size(4.dp))
+        Text(
+            "For now, try searching with specific tool names or keywords.",
+            style = LokipsType.sans(13), color = colors.muted, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Google-AI-Overview-style expandable insight card (web `AIInsightCard`). */
+@Composable
+private fun AiInsightCard(title: String, content: String) {
+    val colors = LokipsTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.blue.copy(alpha = 0.06f))
+            .border(1.dp, colors.blue.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.AutoAwesome, null, tint = colors.blue, modifier = Modifier.size(18.dp))
+            Text("AI Overview", style = LokipsType.sans(13, FontWeight.Bold), color = colors.blue)
+            Spacer(Modifier.weight(1f))
+        }
+        Text(title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+        Text(
+            content,
+            style = LokipsType.sans(14), color = colors.ink,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            modifier = Modifier.clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(if (expanded) "Show less" else "Show more", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.blue)
+            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = colors.blue, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun GridHeading(title: String, count: Int) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(title, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
+        Text("($count ${if (count == 1) "tool" else "tools"})", style = LokipsType.sans(14), color = colors.muted)
+    }
+}
+
+@Composable
+private fun ToolsGrid(
+    tools: List<Tool>,
+    onOpenTool: (String) -> Unit,
+    onToggleLike: (Tool) -> Unit,
+    onShare: (Tool) -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        items(tools, key = { it.id }) { tool ->
+            AIToolCard(
+                tool = tool,
+                onOpen = { onOpenTool(tool.id) },
+                onToggleLike = { onToggleLike(tool) },
+                onShare = { onShare(tool) },
+            )
         }
     }
 }
@@ -184,17 +362,18 @@ private fun ToolsTopBar(onOpenDrawer: () -> Unit, onPublish: () -> Unit) {
 @Composable
 private fun SearchRow(
     query: String,
-    category: String,
+    suggestions: List<String>,
     categories: List<String>,
+    category: String,
     onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onSelectSuggestion: (String) -> Unit,
     onCategorySelect: (String) -> Unit,
     onOpenManage: () -> Unit,
-    onComingSoon: (String) -> Unit,
+    onVoice: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    var showAddMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
-    // Typewriter placeholder phrases (web Marketplace search animation).
     val placeholderPhrases = remember {
         listOf(
             "i want to build a mobile app without coding",
@@ -206,88 +385,125 @@ private fun SearchRow(
     }
     val animated = rememberTypewriter(placeholderPhrases, active = query.isEmpty())
 
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        // Search capsule (search icon · field · + upload · mic)
+    Column {
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(50))
-                .background(colors.hover)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.Search, null, tint = colors.muted, modifier = Modifier.size(18.dp))
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = animated.ifEmpty { "Search Web Network..." },
-                        style = LokipsType.sans(15),
-                        color = colors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.hover)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Outlined.Search, null, tint = colors.muted, modifier = Modifier.size(18.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = animated.ifEmpty { "Search Web Network..." },
+                            style = LokipsType.sans(15),
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.blue),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.blue),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (query.isNotEmpty()) {
+                if (query.isNotEmpty()) {
+                    Icon(
+                        Icons.Filled.Cancel, "Clear", tint = colors.muted,
+                        modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
+                    )
+                }
                 Icon(
-                    Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                    modifier = Modifier.size(18.dp).clickable { onQueryChange("") },
+                    Icons.Filled.Mic, "Voice search", tint = colors.ink,
+                    modifier = Modifier.size(18.dp).clickable { onVoice() },
                 )
             }
+
             Box {
                 Icon(
-                    Icons.Filled.Add, "Attach", tint = colors.ink,
-                    modifier = Modifier.size(20.dp).clickable { showAddMenu = true },
+                    Icons.Outlined.FilterList, "Filter", tint = if (category.isNotEmpty()) colors.blue else colors.muted,
+                    modifier = Modifier.size(40.dp).clickable { showFilterMenu = true }.padding(9.dp),
                 )
-                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                    DropdownMenuItem(text = { Text("Image", color = colors.ink) }, onClick = { showAddMenu = false; onComingSoon("Image analysis") })
-                    DropdownMenuItem(text = { Text("File", color = colors.ink) }, onClick = { showAddMenu = false; onComingSoon("File analysis") })
-                    DropdownMenuItem(text = { Text("Video", color = colors.ink) }, onClick = { showAddMenu = false; onComingSoon("Video analysis") })
-                }
-            }
-            Icon(
-                Icons.Filled.Mic, "Voice search", tint = colors.ink,
-                modifier = Modifier.size(18.dp).clickable { onComingSoon("Voice search") },
-            )
-        }
-
-        // Filter by category
-        Box {
-            Icon(
-                Icons.Outlined.FilterList, "Filter", tint = colors.muted,
-                modifier = Modifier.size(40.dp).clickable { showFilterMenu = true }.padding(9.dp),
-            )
-            DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
-                categories.forEach { c ->
-                    val selected = (category.isEmpty() && c == "All") || category.equals(c, ignoreCase = true)
-                    DropdownMenuItem(
-                        text = { Text((if (selected) "✓ " else "") + c, color = colors.ink) },
-                        onClick = { showFilterMenu = false; onCategorySelect(if (c == "All") "" else c) },
+                DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
+                    // Non-clickable "Categories" header (web filter popup header).
+                    Text(
+                        "CATEGORIES",
+                        style = LokipsType.sans(11, FontWeight.SemiBold), color = colors.muted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
+                    HorizontalDivider(color = colors.border)
+                    categories.forEach { c ->
+                        val selected = (category.isEmpty() && c == "All") || category.equals(c, ignoreCase = true)
+                        DropdownMenuItem(
+                            text = { Text((if (selected) "✓ " else "") + c, color = if (selected) colors.blue else colors.ink) },
+                            onClick = { showFilterMenu = false; onCategorySelect(if (c == "All") "" else c) },
+                        )
+                    }
                 }
+            }
+
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(colors.blue).clickable { onOpenManage() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Settings, "Manage projects", tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
 
-        // Manage (gear)
-        Box(
-            modifier = Modifier.size(40.dp).clip(CircleShape).background(colors.blue).clickable { onOpenManage() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.Settings, "Manage projects", tint = Color.White, modifier = Modifier.size(16.dp))
+        // Autocomplete suggestions dropdown (web `showSuggestions`).
+        if (suggestions.isNotEmpty() && query.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.background)
+                    .border(1.dp, colors.border, RoundedCornerShape(14.dp)),
+            ) {
+                suggestions.forEachIndexed { i, s ->
+                    if (i > 0) HorizontalDivider(color = colors.border)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectSuggestion(s) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Outlined.Search, null, tint = colors.muted, modifier = Modifier.size(16.dp))
+                        Text(boldMatch(s, query, colors.ink), style = LokipsType.sans(14), color = colors.ink)
+                    }
+                }
+            }
         }
+    }
+}
+
+/** Bold the matched substring of [suggestion] against [query] (web autocomplete). */
+private fun boldMatch(suggestion: String, query: String, inkColor: Color): AnnotatedString {
+    val idx = suggestion.lowercase().indexOf(query.lowercase())
+    if (idx < 0) return AnnotatedString(suggestion)
+    return buildAnnotatedString {
+        append(suggestion.substring(0, idx))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = inkColor)) {
+            append(suggestion.substring(idx, idx + query.length))
+        }
+        append(suggestion.substring(idx + query.length))
     }
 }
 
@@ -311,12 +527,106 @@ private fun CategoryChips(
                 text = c,
                 style = LokipsType.sans(13, FontWeight.SemiBold),
                 color = if (selected) Color.White else colors.ink,
+                maxLines = 1,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(if (selected) colors.blue else colors.hover)
-                    .clickable { onSelect(if (c == "All") "" else c.lowercase()) }
+                    // Store the exact leaf value so tool.category equality holds.
+                    .clickable { onSelect(if (c == "All") "" else c) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
+        }
+    }
+}
+
+/** Full-screen voice-search overlay backed by [SpeechRecognizer] (web listening modal). */
+@Composable
+private fun VoiceSearchOverlay(onResult: (String) -> Unit, onDismiss: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val context = LocalContext.current
+    var transcript by remember { mutableStateOf("") }
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasPermission = granted
+        if (!granted) onDismiss()
+    }
+    LaunchedEffect(Unit) { if (!hasPermission) permLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+
+    DisposableEffect(hasPermission) {
+        if (!hasPermission || !SpeechRecognizer.isRecognitionAvailable(context)) {
+            return@DisposableEffect onDispose { }
+        }
+        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) { onDismiss() }
+            override fun onPartialResults(partialResults: Bundle?) {
+                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { transcript = it }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onResults(results: Bundle?) {
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (text.isNotBlank()) onResult(text)
+                onDismiss()
+            }
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+        recognizer.startListening(intent)
+        onDispose { recognizer.stopListening(); recognizer.destroy() }
+    }
+
+    val pulse = rememberInfiniteTransition(label = "mic")
+    val scale by pulse.animateFloat(
+        initialValue = 1f, targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "micScale",
+    )
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { onDismiss() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(24.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.background)
+                .padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(96.dp).scale(scale).clip(CircleShape).background(Color(0xFFEF4444)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.Mic, null, tint = Color.White, modifier = Modifier.size(48.dp)) }
+            Text("Listening...", style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
+            Text(
+                if (transcript.isNotEmpty()) "\"$transcript\"" else "Try saying \"image generation\" or \"text to speech\"",
+                style = LokipsType.sans(15),
+                color = if (transcript.isNotEmpty()) colors.ink else colors.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.hover)
+                    .clickable { onDismiss() }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Cancel", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink) }
         }
     }
 }
@@ -342,7 +652,6 @@ private fun AIToolCard(
             .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             .clickable { onOpen() },
     ) {
-        // Header — publisher info
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Top,
@@ -377,10 +686,8 @@ private fun AIToolCard(
             Icon(Icons.Filled.MoreHoriz, null, tint = colors.muted, modifier = Modifier.size(16.dp))
         }
 
-        // Media — aspect-video hero (px-2)
         HeroImage(tool, Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp))
 
-        // Content — name + 2-line tagline
         Column(
             modifier = Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -396,7 +703,6 @@ private fun AIToolCard(
 
         Spacer(Modifier.weight(1f))
 
-        // Interaction bar (border-t) — comment · like · views · share
         HorizontalDivider(color = colors.border)
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
@@ -471,7 +777,7 @@ private fun FooterStat(
 @Composable
 private fun rememberTypewriter(phrases: List<String>, active: Boolean): String {
     var text by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(active, phrases) {
+    LaunchedEffect(active, phrases) {
         if (!active) { text = ""; return@LaunchedEffect }
         var phraseIdx = 0
         var charIdx = 0
@@ -482,16 +788,16 @@ private fun rememberTypewriter(phrases: List<String>, active: Boolean): String {
                 if (charIdx < phrase.length) {
                     charIdx += 1
                     text = phrase.substring(0, charIdx)
-                    delay(60)
+                    kotlinx.coroutines.delay(60)
                 } else {
-                    delay(2000)
+                    kotlinx.coroutines.delay(2000)
                     deleting = true
                 }
             } else {
                 if (charIdx > 0) {
                     charIdx -= 1
                     text = phrase.substring(0, charIdx)
-                    delay(30)
+                    kotlinx.coroutines.delay(30)
                 } else {
                     deleting = false
                     phraseIdx = (phraseIdx + 1) % phrases.size
@@ -507,16 +813,20 @@ class ToolsListViewModel @Inject constructor(
     private val toolRepository: ToolRepository,
 ) : ViewModel() {
 
-    val categories: List<String> = listOf(
-        "All", "AI", "Productivity", "Design", "Developer", "Marketing",
-        "Finance", "Education", "Analytics", "Other",
-    )
+    /** Filter list: 'All' + TAAFT flat taxonomy + 'Other' (web `AI_CATEGORIES`). */
+    val categories: List<String> = AI_CATEGORIES
 
     data class UiState(
         val tools: List<Tool> = emptyList(),
         val query: String = "",
         val category: String = "",
         val isLoading: Boolean = false,
+        val searchSubmitted: Boolean = false,
+        val isNLP: Boolean = false,
+        val insightTitle: String? = null,
+        val insightContent: String? = null,
+        val suggestions: List<String> = emptyList(),
+        val allSuggestions: List<String> = emptyList(),
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -527,34 +837,73 @@ class ToolsListViewModel @Inject constructor(
     init { load() }
 
     fun onQueryChange(value: String) {
-        _ui.update { it.copy(query = value) }
-        searchJob?.cancel()
-        searchJob = viewModelScope.launch {
-            delay(300)
+        _ui.update {
+            it.copy(
+                query = value,
+                suggestions = autocomplete(value, it.allSuggestions),
+                // Typing invalidates a submitted search; back to browse until re-submitted.
+                searchSubmitted = if (value.isBlank()) false else it.searchSubmitted && it.query == value,
+                isNLP = if (value.isBlank()) false else it.isNLP,
+            )
+        }
+        if (value.isBlank()) {
+            _ui.update { it.copy(searchSubmitted = false, isNLP = false, insightContent = null) }
             load()
         }
     }
 
+    fun submitSearch() {
+        val q = _ui.value.query.trim()
+        if (q.isEmpty()) return
+        val nlp = isNaturalLanguageQuery(q)
+        _ui.update { it.copy(searchSubmitted = true, isNLP = nlp, suggestions = emptyList()) }
+        if (nlp) {
+            _ui.update { it.copy(tools = emptyList(), insightContent = null) }
+            return
+        }
+        val insight = generateMockInsight(q)
+        _ui.update { it.copy(insightTitle = insight.first, insightContent = insight.second) }
+        load()
+    }
+
+    fun selectSuggestion(s: String) {
+        _ui.update { it.copy(query = s, suggestions = emptyList()) }
+        submitSearch()
+    }
+
+    fun setQueryAndSubmit(text: String) {
+        _ui.update { it.copy(query = text, suggestions = emptyList()) }
+        submitSearch()
+    }
+
     fun onCategorySelect(category: String) {
-        _ui.update { it.copy(category = category) }
+        _ui.update { it.copy(category = category, searchSubmitted = false, isNLP = false, insightContent = null) }
         load()
     }
 
     fun load() {
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
             _ui.update { it.copy(isLoading = it.tools.isEmpty()) }
             val s = _ui.value
+            val queryParam = if (s.searchSubmitted) s.query.takeIf { it.isNotBlank() } else null
             val result = runCatching {
                 toolRepository.list(
-                    query = s.query.takeIf { it.isNotEmpty() },
+                    query = queryParam,
                     category = s.category.takeIf { it.isNotEmpty() },
                 )
             }.getOrNull()
-            _ui.update { it.copy(tools = result ?: it.tools, isLoading = false) }
+            _ui.update {
+                val tools = result ?: it.tools
+                it.copy(
+                    tools = tools,
+                    isLoading = false,
+                    allSuggestions = if (result != null) buildSuggestions(tools) else it.allSuggestions,
+                )
+            }
         }
     }
 
-    /** Optimistic like toggle for a tool card. */
     fun toggleLike(tool: Tool) {
         val idx = _ui.value.tools.indexOfFirst { it.id == tool.id }
         if (idx < 0) return
@@ -584,5 +933,66 @@ class ToolsListViewModel @Inject constructor(
         val site = tool.websiteUrl
         return if (!site.isNullOrEmpty()) "Check out ${tool.name} on Lokips — $site"
         else "Check out ${tool.name} on Lokips"
+    }
+
+    // ── search helpers (ported from web) ──────────────────────────────────────
+
+    /** Web `isNaturalLanguageQuery` — heuristics for NLP-style prompts. */
+    private fun isNaturalLanguageQuery(query: String): Boolean {
+        val q = query.trim()
+        val patterns = listOf(
+            Regex("^(show|find|get|search|list|display|give|recommend|suggest)\\s+(me\\s+)?(some\\s+|all\\s+|the\\s+)?", RegexOption.IGNORE_CASE),
+            Regex("^(what|which|where|how|can|do|does|is|are)\\s+", RegexOption.IGNORE_CASE),
+            Regex("^(i\\s+(want|need|am\\s+looking\\s+for|would\\s+like))\\s+", RegexOption.IGNORE_CASE),
+            Regex("\\s+(for|to|that|which|with)\\s+", RegexOption.IGNORE_CASE),
+            Regex("\\?$"),
+        )
+        return patterns.any { it.containsMatchIn(q) }
+    }
+
+    /** Web `buildSuggestionsList` — tool names/categories/tags + common searches. */
+    private fun buildSuggestions(tools: List<Tool>): List<String> {
+        val set = linkedSetOf<String>()
+        tools.forEach { t ->
+            if (t.name.isNotBlank()) set.add(t.name)
+            t.category?.takeIf { it.isNotBlank() }?.let { set.add(it) }
+            t.tags.forEach { if (it.isNotBlank()) set.add(it) }
+        }
+        set.addAll(COMMON_SEARCHES)
+        return set.toList()
+    }
+
+    /** Web `getAutocompleteSuggestions` — startsWith first, then contains, max 8. */
+    private fun autocomplete(query: String, all: List<String>): List<String> {
+        val lower = query.lowercase().trim()
+        if (lower.isEmpty()) return emptyList()
+        val startsWith = all.filter { it.lowercase().startsWith(lower) }
+        val contains = all.filter { it.lowercase().contains(lower) && !it.lowercase().startsWith(lower) }
+        return (startsWith + contains).take(8)
+    }
+
+    /** Web `generateMockInsight` — generic fallback title/content. */
+    private fun generateMockInsight(query: String): Pair<String, String> {
+        val title = "About \"$query\""
+        val content = "Here's what we found about \"$query\" on the Lokips platform.\n\n" +
+            "Browse the tools and projects below that match your search. Each tool has been published by verified developers and companies on our platform.\n\n" +
+            "If you can't find what you're looking for, try different keywords or browse by category using the filter button.\n\n" +
+            "Tip: You can also describe what you need in natural language, like \"I need a tool to convert text to speech\" — our AI search will find the best matches."
+        return title to content
+    }
+
+    companion object {
+        private val COMMON_SEARCHES = listOf(
+            "Text to Speech", "Speech to Text", "Image Generation", "Image Editing", "Video Editing",
+            "Code Generation", "Chatbot", "Translation", "NLP", "Computer Vision", "Data Analysis",
+            "Machine Learning", "Deep Learning", "Voice Clone", "Remove Background", "Logo Design",
+            "Resume Builder", "Email Writer", "SEO Tools", "PDF Tools", "Presentation Maker",
+            "Music Generation", "Face Detection", "Object Detection", "Summarizer", "Grammar Checker",
+            "Web Scraper", "API Builder", "Database Tools", "Security Scanner", "3D Modeling",
+            "Game Development", "Mobile App Builder", "Automation", "Blockchain Tools", "Cloud Computing",
+            "DevOps", "UI/UX Design", "Graphic Design", "Audio Editor", "Subtitle Generator", "OCR Scanner",
+            "AI Assistant", "Fine Tuning", "Model Training", "Vector Database", "Knowledge Base",
+            "Document Processing", "Spreadsheet AI",
+        )
     }
 }

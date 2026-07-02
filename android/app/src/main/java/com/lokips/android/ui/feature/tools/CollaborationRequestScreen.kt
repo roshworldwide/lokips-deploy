@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -114,10 +115,22 @@ fun CollaborationRequestScreen(
     }
 }
 
+/** Predefined report reasons — mirrors web `reportReasons` (ToolDetail.tsx:71-78). */
+private val REPORT_REASONS = listOf(
+    "Spam or misleading",
+    "Inappropriate content",
+    "Broken or not working",
+    "Wrong category",
+    "Fake or scam",
+    "Copyrighted Content",
+)
+
 /**
- * Small sheet for reporting a tool — port of iOS `ReportToolView`. The owner
- * never sees this entry (gated by the detail menu). Backend expects a 3–500 char
- * reason.
+ * Sheet for reporting a tool — port of the web `ReportToolModal`. Presents the 6
+ * selectable reasons with a single-select radio, plus a conditional additional-
+ * details field (copyright-specific copy for the "Copyrighted Content" reason).
+ * The chosen reason (and any details) are combined into the 1–500 char reason
+ * string the backend expects.
  */
 @Composable
 internal fun ReportToolSheet(
@@ -125,29 +138,93 @@ internal fun ReportToolSheet(
     onSubmit: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    var reason by remember { mutableStateOf("") }
-    val canSubmit = reason.trim().length >= 3
+    var selectedReason by remember { mutableStateOf("") }
+    var additionalInfo by remember { mutableStateOf("") }
+    val canSubmit = selectedReason.isNotEmpty()
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(colors.background)) {
             SheetBar(
-                title = "Report",
+                title = "Report Tool",
                 actionLabel = "Submit",
                 actionEnabled = canSubmit,
                 isLoading = false,
                 onCancel = onDismiss,
-                onAction = { onSubmit(reason.trim()) },
+                onAction = {
+                    val detail = additionalInfo.trim()
+                    val combined = if (detail.isNotEmpty()) "$selectedReason — $detail" else selectedReason
+                    onSubmit(combined.take(500))
+                },
             )
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("WHY ARE YOU REPORTING THIS?", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
-                SheetTextArea(
-                    value = reason,
-                    onValueChange = { reason = it },
-                    placeholder = "Spam / scam / harmful content / other",
-                )
+                Text("Why are you reporting this tool?", style = LokipsType.sans(14), color = colors.muted)
+                Spacer(Modifier.size(2.dp))
+                REPORT_REASONS.forEach { reason ->
+                    val isSelected = selectedReason == reason
+                    val isCopyright = reason == "Copyrighted Content"
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) colors.blue.copy(alpha = 0.08f) else colors.background)
+                            .border(
+                                if (isSelected) 2.dp else 1.dp,
+                                if (isSelected) colors.blue else colors.border,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable { selectedReason = reason }
+                            .padding(14.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.background)
+                                    .border(
+                                        if (isSelected) 5.dp else 2.dp,
+                                        if (isSelected) colors.blue else colors.border,
+                                        CircleShape,
+                                    ),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    reason,
+                                    style = LokipsType.sans(14, if (isSelected) FontWeight.SemiBold else FontWeight.Normal),
+                                    color = colors.ink,
+                                )
+                                if (isCopyright) {
+                                    Text(
+                                        "This project contains files or content copied from another project without permission.",
+                                        style = LokipsType.sans(12),
+                                        color = colors.muted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (selectedReason.isNotEmpty()) {
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        if (selectedReason == "Copyrighted Content")
+                            "Which project was copied? Provide the original project name or link."
+                        else "Additional details (optional)",
+                        style = LokipsType.sans(13, FontWeight.SemiBold),
+                        color = colors.ink,
+                    )
+                    SheetTextArea(
+                        value = additionalInfo,
+                        onValueChange = { additionalInfo = it },
+                        placeholder = if (selectedReason == "Copyrighted Content")
+                            "e.g., Original project: \"AI Dashboard Pro\" by @username"
+                        else "Tell us more about the issue...",
+                    )
+                }
             }
         }
     }

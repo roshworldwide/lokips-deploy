@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,10 +62,12 @@ fun FileTicketScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     var type by remember { mutableStateOf(SupportTicketType.GENERAL) }
+    var email by remember { mutableStateOf(vm.prefillEmail) }
     var subject by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
 
-    val canSubmit = subject.trim().length >= 3 && message.trim().length >= 10 && !ui.isSubmitting
+    val emailValid = email.trim().let { it.contains("@") && it.contains(".") }
+    val canSubmit = emailValid && subject.trim().length >= 3 && message.trim().length >= 10 && !ui.isSubmitting
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -101,6 +104,19 @@ fun FileTicketScreen(
         ) {
             FieldGroup("Category") {
                 TypePicker(type) { type = it }
+                Text(
+                    "This will be sent to ${type.destinationEmail()}",
+                    style = LokipsType.sans(12),
+                    color = colors.muted,
+                )
+            }
+            FieldGroup("Your email address") {
+                LokipsTextField(
+                    email,
+                    { email = it },
+                    placeholder = "you@example.com",
+                    keyboardType = KeyboardType.Email,
+                )
             }
             FieldGroup("Subject") {
                 LokipsTextField(subject, { subject = it }, placeholder = "One-line summary")
@@ -142,7 +158,7 @@ private fun TypePicker(selected: SupportTicketType, onSelect: (SupportTicketType
             Icon(Icons.Filled.ArrowDropDown, "Type", tint = colors.muted)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            SupportTicketType.entries.forEach { t ->
+            TICKET_OPTIONS.forEach { t ->
                 DropdownMenuItem(
                     text = { Text((if (t == selected) "✓ " else "") + t.label(), color = colors.ink) },
                     onClick = { expanded = false; onSelect(t) },
@@ -152,5 +168,28 @@ private fun TypePicker(selected: SupportTicketType, onSelect: (SupportTicketType
     }
 }
 
-/** Capitalized label matching iOS `t.rawValue.capitalized` (the SerialName value). */
-private fun SupportTicketType.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
+/**
+ * The five selectable request types, matching web `ticketOptions`
+ * (ContactSupport.tsx:27-33). SUPPORT is intentionally excluded.
+ */
+private val TICKET_OPTIONS: List<SupportTicketType> = listOf(
+    SupportTicketType.GENERAL,
+    SupportTicketType.BUG,
+    SupportTicketType.ACCOUNT,
+    SupportTicketType.BILLING,
+    SupportTicketType.BUSINESS,
+)
+
+/** Web `ticketOptions` labels (ContactSupport.tsx:27-33). */
+private fun SupportTicketType.label(): String = when (this) {
+    SupportTicketType.GENERAL -> "General Support"
+    SupportTicketType.BUG -> "Report a Bug"
+    SupportTicketType.ACCOUNT -> "Account Issue"
+    SupportTicketType.BILLING -> "Billing / Subscription"
+    SupportTicketType.BUSINESS -> "Business Enquiry"
+    SupportTicketType.SUPPORT -> "General Support"
+}
+
+/** Destination inbox — business@ for a Business Enquiry, otherwise support@. */
+private fun SupportTicketType.destinationEmail(): String =
+    if (this == SupportTicketType.BUSINESS) "business@lokips.com" else "support@lokips.com"

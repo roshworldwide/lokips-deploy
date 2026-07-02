@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -50,11 +51,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.text.style.TextOverflow
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Job
 import com.lokips.android.data.model.JobMode
 import com.lokips.android.data.model.JobType
+import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.JobRepository
+import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -83,13 +87,21 @@ fun JobsListScreen(
     onPostJob: () -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenCredits: () -> Unit,
+    onOpenManage: () -> Unit = {},
     viewModel: JobsListViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
 
+    var applyingJob by remember { mutableStateOf<Job?>(null) }
+
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        JobsTopBar(onOpenDrawer = onOpenDrawer, onPostJob = onPostJob, onOpenCredits = onOpenCredits)
+        JobsTopBar(
+            onOpenDrawer = onOpenDrawer,
+            onPostJob = onPostJob,
+            onOpenCredits = onOpenCredits,
+            onOpenManage = onOpenManage,
+        )
 
         SearchField(query = ui.query, onQueryChange = viewModel::onQueryChange)
         FilterChips(
@@ -112,24 +124,43 @@ fun JobsListScreen(
 
             list.isEmpty() -> EmptyStateView(
                 icon = Icons.Outlined.WorkOutline,
-                title = "No jobs match these filters",
-                message = "Try clearing a filter or searching for something else.",
-                actionLabel = "Clear filters",
-                onAction = viewModel::clearFilters,
+                title = "No jobs found",
+                message = "Try adjusting your filters or search query",
             )
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(list, key = { it.id }) { job ->
-                    JobRow(job = job, onClick = { onOpenJob(job.id) })
+                    JobRow(
+                        job = job,
+                        showApplyButton = !ui.isCompany,
+                        onClick = { onOpenJob(job.id) },
+                        onApply = { applyingJob = job },
+                    )
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                 }
             }
         }
     }
+
+    // Inline quick-apply — mirrors the web JobCard "Apply →" that opens the apply flow
+    // directly from the feed. Hosts the same sheet [JobDetailScreen] uses.
+    applyingJob?.let { job ->
+        ApplyJobScreen(
+            job = job,
+            onDismiss = { applyingJob = null },
+            onApplied = { applyingJob = null },
+            onOpenCredits = onOpenCredits,
+        )
+    }
 }
 
 @Composable
-private fun JobsTopBar(onOpenDrawer: () -> Unit, onPostJob: () -> Unit, onOpenCredits: () -> Unit) {
+private fun JobsTopBar(
+    onOpenDrawer: () -> Unit,
+    onPostJob: () -> Unit,
+    onOpenCredits: () -> Unit,
+    onOpenManage: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     var showMenu by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
@@ -143,22 +174,45 @@ private fun JobsTopBar(onOpenDrawer: () -> Unit, onPostJob: () -> Unit, onOpenCr
             color = colors.ink,
             modifier = Modifier.align(Alignment.Center),
         )
-        Box(Modifier.align(Alignment.CenterEnd)) {
-            Icon(
-                Icons.Filled.MoreVert, "More", tint = colors.ink,
-                modifier = Modifier.size(24.dp).clickable { showMenu = true },
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            // "✦ Luxury" gradient entry (web Work header). Uses the hot-orange treatment.
+            Text(
+                "✦ Luxury",
+                style = LokipsType.sans(13, FontWeight.Bold),
+                color = Color.White,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(HotOrange)
+                    .clickable { onOpenCredits() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             )
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                DropdownMenuItem(
-                    leadingIcon = { Icon(Icons.Outlined.Add, null, tint = colors.ink) },
-                    text = { Text("Post a job", color = colors.ink) },
-                    onClick = { showMenu = false; onPostJob() },
+            Spacer(Modifier.size(8.dp))
+            Icon(
+                Icons.Outlined.Settings, "Manage work", tint = colors.ink,
+                modifier = Modifier.size(22.dp).clickable { onOpenManage() },
+            )
+            Box {
+                Icon(
+                    Icons.Filled.MoreVert, "More", tint = colors.ink,
+                    modifier = Modifier.size(24.dp).clickable { showMenu = true },
                 )
-                DropdownMenuItem(
-                    leadingIcon = { Icon(Icons.Filled.LocalFireDepartment, null, tint = HotOrange) },
-                    text = { Text("Buy credits", color = colors.ink) },
-                    onClick = { showMenu = false; onOpenCredits() },
-                )
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Outlined.Add, null, tint = colors.ink) },
+                        text = { Text("Post a job", color = colors.ink) },
+                        onClick = { showMenu = false; onPostJob() },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Outlined.Settings, null, tint = colors.ink) },
+                        text = { Text("Manage work", color = colors.ink) },
+                        onClick = { showMenu = false; onOpenManage() },
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Filled.LocalFireDepartment, null, tint = HotOrange) },
+                        text = { Text("✦ Luxury", color = colors.ink) },
+                        onClick = { showMenu = false; onOpenCredits() },
+                    )
+                }
             }
         }
     }
@@ -222,7 +276,7 @@ private fun FilterChips(
         JobMode.entries.forEach { mode ->
             Chip(modeLabel(mode), isOn = modeFilter == mode, onClick = { onToggleMode(mode) })
         }
-        JobType.entries.forEach { type ->
+        jobTypeOrder.forEach { type ->
             Chip(typeLabel(type), isOn = typeFilter == type, onClick = { onToggleType(type) })
         }
     }
@@ -244,7 +298,12 @@ private fun Chip(title: String, isOn: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun JobRow(job: Job, onClick: () -> Unit) {
+private fun JobRow(
+    job: Job,
+    showApplyButton: Boolean,
+    onClick: () -> Unit,
+    onApply: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     Column(
         modifier = Modifier
@@ -275,9 +334,53 @@ private fun JobRow(job: Job, onClick: () -> Unit) {
         if (job.locationLine.isNotEmpty()) {
             Text(job.locationLine, fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
         }
+        // 2-line description preview (web JobCard line-clamp-2).
+        if (job.description.isNotEmpty()) {
+            Text(
+                job.description,
+                style = LokipsType.sans(13),
+                color = colors.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             job.type?.let { JobPill(typeLabel(it), PillBlue) }
             job.salary?.takeIf { it.isNotEmpty() }?.let { JobPill(it, PillGreen) }
+        }
+        // Tag chips — up to 5 (web JobCard tags.slice(0, 5)).
+        if (job.tags.isNotEmpty()) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                job.tags.take(5).forEach { tag ->
+                    Text(
+                        tag,
+                        style = LokipsType.sans(11, FontWeight.Medium),
+                        color = colors.ink,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.hover)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        // Inline "Apply →" quick-action (hidden for company accounts, web showApplyButton).
+        if (showApplyButton) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text(
+                    "Apply →",
+                    style = LokipsType.sans(13, FontWeight.SemiBold),
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.blue)
+                        .clickable { onApply() }
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                )
+            }
         }
     }
 }
@@ -300,11 +403,11 @@ internal val PillBlue = Color(0xFF1D9BF0)
 internal val PillGreen = Color(0xFF00BA7C)
 internal val PillPurple = Color(0xFF7856FF)
 
-/** SF Symbol parity: iOS shows `JobMode.rawValue.capitalized` ("Remote"/"Hybrid"/"Onsite"). */
+/** Web parity: mode labels "Remote"/"Hybrid"/"On-site" (Work.tsx PostJob select). */
 internal fun modeLabel(mode: JobMode): String = when (mode) {
     JobMode.REMOTE -> "Remote"
     JobMode.HYBRID -> "Hybrid"
-    JobMode.ONSITE -> "Onsite"
+    JobMode.ONSITE -> "On-site"
 }
 
 internal fun typeLabel(type: JobType): String = when (type) {
@@ -314,9 +417,21 @@ internal fun typeLabel(type: JobType): String = when (type) {
     JobType.INTERNSHIP -> "Internship"
 }
 
+/**
+ * Display order for job-type chips/pickers — matches the web ordering
+ * (Full-time, Part-time, Internship, Contract) rather than raw `enum entries`.
+ */
+internal val jobTypeOrder: List<JobType> = listOf(
+    JobType.FULL_TIME,
+    JobType.PART_TIME,
+    JobType.INTERNSHIP,
+    JobType.CONTRACT,
+)
+
 @HiltViewModel
 class JobsListViewModel @Inject constructor(
     private val jobRepository: JobRepository,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class UiState(
@@ -326,6 +441,7 @@ class JobsListViewModel @Inject constructor(
         val typeFilter: JobType? = null,
         val hotOnly: Boolean = false,
         val isLoading: Boolean = false,
+        val isCompany: Boolean = false,
     ) {
         /** `hotOnly` is a client-side filter — no refetch (matches iOS `visibleJobs`). */
         val visibleJobs: List<Job> get() = if (hotOnly) jobs.filter { it.isHot } else jobs
@@ -336,7 +452,10 @@ class JobsListViewModel @Inject constructor(
 
     private var searchJob: CoroutineJob? = null
 
-    init { load() }
+    init {
+        _ui.update { it.copy(isCompany = sessionManager.user?.type == UserType.COMPANY) }
+        load()
+    }
 
     fun onQueryChange(value: String) {
         _ui.update { it.copy(query = value) }

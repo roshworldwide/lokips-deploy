@@ -84,7 +84,7 @@ fun JobCreditsScreen(
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
-            title = { Text("Hot credits", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            title = { Text("✦ Luxury", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
@@ -132,14 +132,36 @@ private fun Content(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        Text(
+            "Premium job boosting credits",
+            fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted,
+        )
+
         // Balances
-        Section(
-            footer = "Hot job credits promote a job posting to the top of /work for 7 days. " +
-                "Hot apply credits surface your application above other candidates.",
-        ) {
-            BalanceRow("Hot job credits", "${credits.hotJobs}")
+        Section {
+            BalanceRow("🔥 Hot Job Credits", "${credits.hotJobs}")
             HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 10.dp))
-            BalanceRow("Hot apply credits", "${credits.hotApps}")
+            BalanceRow("⚡ Hot Application Credits", "${credits.hotApps}")
+        }
+
+        // Hot Job — benefits (web LuxuryPage).
+        Section(header = "🔥 Hot Job · ₹${credits.prices.hotJob} / credit") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BenefitBullet("Pinned at the top of the Work feed")
+                BenefitBullet("Appears first in all search results")
+                BenefitBullet("Distinctive 🔥 HOT badge on your listing")
+                BenefitBullet("Increased visibility across the platform")
+            }
+        }
+
+        // Hot Application — benefits (web LuxuryPage).
+        Section(header = "⚡ Hot Application · ₹${credits.prices.hotApp} / credit") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BenefitBullet("Appears at the top of the applicant list")
+                BenefitBullet("Guaranteed 48-hour response from employer")
+                BenefitBullet("Distinctive ⚡ HOT badge on your application")
+                BenefitBullet("Priority review by hiring team")
+            }
         }
 
         // Buy more — gated behind PURCHASES_ENABLED (App/Play 3.1.1: job credits are
@@ -178,6 +200,34 @@ private fun Content(
                 )
             }
         }
+
+        // How it works (web LuxuryPage info block).
+        Section(header = "ℹ️ How it works") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                InfoBullet("Credits are stored in your account and used when posting a Hot Job or submitting a Hot Application.")
+                InfoBullet("Hot Jobs are automatically pinned at the top of the feed and search results.")
+                InfoBullet("Hot Applications are shown first in the applicant list with a guaranteed 48-hour response commitment.")
+                InfoBullet("Each credit is consumed upon use. Unused credits do not expire.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenefitBullet(text: String) {
+    val colors = LokipsTheme.colors
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("✓", style = LokipsType.sans(14, FontWeight.Bold), color = colors.success)
+        Text(text, style = LokipsType.sans(14), color = colors.ink)
+    }
+}
+
+@Composable
+private fun InfoBullet(text: String) {
+    val colors = LokipsTheme.colors
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("•", fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
+        Text(text, fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
     }
 }
 

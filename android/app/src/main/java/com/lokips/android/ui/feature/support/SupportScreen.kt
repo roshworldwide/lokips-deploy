@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ fun SupportScreen(
     vm: SupportViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
+    val uriHandler = LocalUriHandler.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -83,10 +85,36 @@ fun SupportScreen(
                         ActionRow(Icons.Filled.Phone, "Request a callback", onRequestCallback)
                     }
                     Text(
-                        "Average first response time: under 24 hours on business days.",
+                        "Our team typically responds within 24–48 hours. For urgent issues, please describe your problem in detail.",
                         style = LokipsType.sans(12),
                         color = colors.muted,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    )
+
+                    // Direct contacts — mirrors web ContactSupport.tsx:320-332.
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "You can also reach us directly:",
+                        style = LokipsType.sans(13),
+                        color = colors.muted,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        "General support — support@lokips.com",
+                        style = LokipsType.sans(13),
+                        color = colors.blue,
+                        modifier = Modifier
+                            .clickable { uriHandler.openUri("mailto:support@lokips.com") }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                    Text(
+                        "Business enquiries — business@lokips.com",
+                        style = LokipsType.sans(13),
+                        color = colors.blue,
+                        modifier = Modifier
+                            .clickable { uriHandler.openUri("mailto:business@lokips.com") }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
             }

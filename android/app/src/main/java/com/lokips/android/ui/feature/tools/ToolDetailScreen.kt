@@ -24,14 +24,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -96,11 +99,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Web ToolDetail tabs — Overview · Comments · Libraries · Collaborators. */
+/** Web ToolDetail tabs — Overview · Libraries · Comments · Collaborators. */
 enum class ToolDetailTab(val label: String) {
     OVERVIEW("Overview"),
-    COMMENTS("Comments"),
     LIBRARIES("Libraries"),
+    COMMENTS("Comments"),
     COLLABORATORS("Collaborators"),
 }
 
@@ -115,6 +118,8 @@ fun ToolDetailScreen(
     idOrSlug: String,
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    onExploreMore: () -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
     vm: ToolDetailViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
@@ -175,6 +180,8 @@ fun ToolDetailScreen(
                 comments = ui.comments,
                 collaborators = ui.collaborators,
                 versions = ui.versions,
+                relatedTools = ui.relatedTools,
+                publisherToolCount = ui.publisherToolCount,
                 selectedTab = selectedTab,
                 isOwner = ui.isOwner,
                 newComment = newComment,
@@ -182,6 +189,8 @@ fun ToolDetailScreen(
                 onSelectTab = { selectedTab = it },
                 onToggleLike = { vm.toggleLike() },
                 onToggleSave = { vm.toggleSave() },
+                onOpenRelated = onOpenTool,
+                onExploreMore = onExploreMore,
                 onTryNow = {
                     websiteUrl(tool)?.let {
                         runCatching {
@@ -261,6 +270,10 @@ internal fun ToolDetailContent(
     onCollaborate: () -> Unit,
     onCommentChange: (String) -> Unit,
     onPostComment: () -> Unit,
+    relatedTools: List<Tool> = emptyList(),
+    publisherToolCount: Int = 0,
+    onOpenRelated: (String) -> Unit = {},
+    onExploreMore: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     Column(
@@ -271,8 +284,8 @@ internal fun ToolDetailContent(
         StatsRow(tool, onToggleLike, onShare, Modifier.padding(horizontal = 16.dp))
         TagsRow(tool)
         ActionSection(tool, isOwner, onTryNow, onToggleLike, onToggleSave, onCollaborate)
-        PricingCard(tool)
-        PublisherCard(tool, isOwner, onOpenPublisher, onSendMessage)
+        PricingCard(tool, onPurchase = onTryNow)
+        PublisherCard(tool, isOwner, publisherToolCount, onOpenPublisher, onSendMessage)
         StatisticsCard(tool)
 
         HorizontalDivider(color = colors.border)
@@ -282,6 +295,66 @@ internal fun ToolDetailContent(
             ToolDetailTab.COMMENTS -> CommentsSection(comments, newComment, isPostingComment, onCommentChange, onPostComment)
             ToolDetailTab.LIBRARIES -> LibrariesTab()
             ToolDetailTab.COLLABORATORS -> CollaboratorsTab(tool, isOwner, versions, onCollaborate)
+        }
+
+        if (relatedTools.isNotEmpty()) {
+            RelatedToolsSection(relatedTools, onOpenRelated, onExploreMore)
+        }
+    }
+}
+
+/** 'Related Tools & Models' — tools sharing this tool's category (web section). */
+@Composable
+private fun RelatedToolsSection(
+    tools: List<Tool>,
+    onOpenRelated: (String) -> Unit,
+    onExploreMore: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    HorizontalDivider(color = colors.border)
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = colors.blue, modifier = Modifier.size(20.dp))
+            Text("Related Tools & Models", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
+            Text(
+                "${tools.size}",
+                style = LokipsType.sans(11, FontWeight.Bold), color = colors.muted,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+        }
+        tools.forEach { rt ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                    .clickable { onOpenRelated(rt.id) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(colors.hover),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!rt.image.isNullOrEmpty()) {
+                        AsyncImage(model = rt.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Text(rt.name.take(1).uppercase(), style = LokipsType.sans(18, FontWeight.Bold), color = colors.blue)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(rt.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(rt.tagline.ifEmpty { rt.description }, style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Box(Modifier.padding(top = 4.dp)) {
+            ActionButton("Explore More Tools", Icons.Filled.Layers, filled = false, onClick = onExploreMore)
         }
     }
 }
@@ -520,28 +593,42 @@ private fun TagsRow(tool: Tool) {
     }
 }
 
-/** Pricing card — price only ("Try Now" is the action). */
+/** Pricing card — price + a full-width Download/Purchase button (web pricing card). */
 @Composable
-private fun PricingCard(tool: Tool) {
+private fun PricingCard(tool: Tool, onPurchase: () -> Unit) {
     val colors = LokipsTheme.colors
+    val isFree = tool.priceInr <= 0
     Card("Pricing") {
         Text(
-            if (tool.priceInr > 0) "₹${tool.priceInr}" else "Free",
+            if (!isFree) "₹${tool.priceInr}" else "Free",
             style = LokipsType.sans(26, FontWeight.Bold), color = colors.blue,
         )
+        if (!tool.websiteUrl.isNullOrEmpty()) {
+            ActionButton(
+                if (isFree) "Download Now" else "Purchase",
+                if (isFree) Icons.Filled.Download else Icons.AutoMirrored.Outlined.OpenInNew,
+                filled = true,
+                onClick = onPurchase,
+            )
+        }
     }
 }
 
 /**
- * Publisher card — avatar, name, @handle, follower + tool counts, message.
+ * Publisher card — avatar, name, @handle, Tools-Published count, message.
  *
- * BACKEND-GAP: iOS fetches the publisher's follower count via UserService and the
- * tool-published count via a second tools list, and starts a DM via MessageService.
- * Those services are out of scope (only ToolRepository/UploadRepository allowed),
- * so the stats columns + Send-Message rows are intentionally omitted here.
+ * The Tools-Published count is fetched from ToolRepository (the publisher's public
+ * tool list). BACKEND-GAP: the follower count needs the follows/users service
+ * (out of scope for the tools feature), so that column is omitted.
  */
 @Composable
-private fun PublisherCard(tool: Tool, isOwner: Boolean, onOpenPublisher: () -> Unit, onSendMessage: () -> Unit) {
+private fun PublisherCard(
+    tool: Tool,
+    isOwner: Boolean,
+    publisherToolCount: Int,
+    onOpenPublisher: () -> Unit,
+    onSendMessage: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     Card("Publisher") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -554,6 +641,16 @@ private fun PublisherCard(tool: Tool, isOwner: Boolean, onOpenPublisher: () -> U
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(tool.publisherName ?: "Unknown", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
                     tool.publisherHandle?.let { Text("@$it", style = LokipsType.sans(13), color = colors.muted) }
+                }
+            }
+            HorizontalDivider(color = colors.border)
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$publisherToolCount", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
+                    Text("Tools Published", style = LokipsType.sans(11), color = colors.muted)
                 }
             }
             if (!isOwner) {
@@ -785,6 +882,8 @@ class ToolDetailViewModel @Inject constructor(
         val comments: List<ToolComment> = emptyList(),
         val collaborators: List<ToolCollaborator> = emptyList(),
         val versions: List<ToolVersion> = emptyList(),
+        val relatedTools: List<Tool> = emptyList(),
+        val publisherToolCount: Int = 0,
         val isOwner: Boolean = false,
         val isLoading: Boolean = false,
         val isPostingComment: Boolean = false,
@@ -815,6 +914,16 @@ class ToolDetailViewModel @Inject constructor(
                     isLoading = false,
                     error = if (tool == null) "Couldn't load tool" else null,
                 )
+            }
+            // Related tools (same category) + publisher's published-tool count.
+            if (tool != null) {
+                val related = runCatching {
+                    toolRepository.list(category = tool.category, limit = 10)
+                }.getOrNull().orEmpty().filter { it.id != tool.id }.take(6)
+                val publishedCount = runCatching {
+                    toolRepository.list(ownerId = tool.ownerId, limit = 100)
+                }.getOrNull()?.count { it.isPublished } ?: 0
+                _ui.update { it.copy(relatedTools = related, publisherToolCount = publishedCount) }
             }
         }
     }

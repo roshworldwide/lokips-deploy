@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -149,7 +150,7 @@ fun PostJobScreen(
                 FieldDivider()
                 Text("Employment type", style = LokipsType.sans(13), color = colors.muted)
                 SegmentedRow(
-                    options = JobType.entries.map { it to typeLabel(it) },
+                    options = jobTypeOrder.map { it to typeLabel(it) },
                     selected = type,
                     onSelect = { type = it },
                 )
@@ -160,6 +161,22 @@ fun PostJobScreen(
             }
 
             FormSection("Description") {
+                // "✨ Ask AI" JD generation affordance (parity with web; coming soon).
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Job description", style = LokipsType.sans(13), color = colors.muted)
+                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(HotOrange)
+                            .clickable { toast.show("AI JD generation is coming soon", Icons.Outlined.AutoAwesome, HotOrange) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text("Ask AI", style = LokipsType.sans(13, FontWeight.Bold), color = Color.White, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
                 FormField(
                     description, { description = it },
                     "What the candidate will be doing",

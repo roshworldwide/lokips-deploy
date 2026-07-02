@@ -41,6 +41,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object VideosRoute
 @Serializable data object FileTicketRoute
 @Serializable data object RequestCallbackRoute
+@Serializable data object HelpCentreRoute
+@Serializable data object ManageWorkRoute
+@Serializable data object AnalyticsProRoute
 @Serializable data class CompanyProfileRoute(val companyId: String)
 @Serializable data object CreateCompanyRoute
 @Serializable data class EditCompanyRoute(val companyId: String)

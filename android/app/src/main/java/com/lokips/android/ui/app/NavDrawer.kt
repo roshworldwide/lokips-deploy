@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -52,12 +53,13 @@ import com.lokips.android.core.navigation.JobsRoute
 import com.lokips.android.core.navigation.MessagesRoute
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
+import com.lokips.android.core.navigation.AnalyticsProRoute
+import com.lokips.android.core.navigation.HelpCentreRoute
 import com.lokips.android.core.navigation.RevenueAnalyticsRoute
 import com.lokips.android.core.navigation.SavedRoute
 import com.lokips.android.core.navigation.ServicesListRoute
 import com.lokips.android.core.navigation.SettingsRoute
 import com.lokips.android.core.navigation.SocialRoute
-import com.lokips.android.core.navigation.SupportRoute
 import com.lokips.android.core.navigation.ToolsRoute
 import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.ui.components.UserAvatar
@@ -165,8 +167,9 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
             MoreItem(Icons.Outlined.Groups, "Clubs") { open = false; onNavigate(ClubsRoute) }
             MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
             MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) }
-            MoreItem(Icons.Outlined.WorkOutline, "Dashboard") { open = false; onNavigate(RevenueAnalyticsRoute) }
-            MoreItem(Icons.AutoMirrored.Outlined.HelpOutline, "Help Centre") { open = false; onNavigate(SupportRoute) }
+            MoreItem(Icons.Outlined.WorkOutline, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }
+            MoreItem(Icons.Outlined.BarChart, "Revenue") { open = false; onNavigate(RevenueAnalyticsRoute) }
+            MoreItem(Icons.AutoMirrored.Outlined.HelpOutline, "Help Centre") { open = false; onNavigate(HelpCentreRoute) }
         }
     }
 }

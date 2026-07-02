@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.CreateSupportTicketPayload
 import com.lokips.android.data.model.RequestCallbackPayload
+import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.SupportTicket
 import com.lokips.android.data.model.SupportTicketType
+import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.SupportRepository
 import com.lokips.android.store.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +48,7 @@ class SupportViewModel @Inject constructor(
 @HiltViewModel
 class FileTicketViewModel @Inject constructor(
     private val supportRepository: SupportRepository,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class UiState(
@@ -55,6 +58,9 @@ class FileTicketViewModel @Inject constructor(
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    /** Prefill the "Your email address" field from the signed-in user. */
+    val prefillEmail: String get() = sessionManager.user?.email ?: ""
 
     /** Files a ticket; [onCreated] fires on success (server doesn't echo the row). */
     fun submit(type: SupportTicketType, subject: String, message: String, onCreated: () -> Unit) {
@@ -98,6 +104,17 @@ class RequestCallbackViewModel @Inject constructor(
     /** Best-effort prefill — name + phone from the signed-in user. */
     val prefillName: String get() = sessionManager.user?.name ?: ""
     val prefillPhone: String get() = sessionManager.user?.phone ?: ""
+
+    /**
+     * Phone support gate — mirrors web `isPhoneEligible`
+     * (company / premium / portfolio / bureaucrate). On Android any paid tier
+     * (portfolio/bureaucrat) counts as premium.
+     */
+    val isPhoneEligible: Boolean
+        get() {
+            val u = sessionManager.user ?: return false
+            return u.type == UserType.COMPANY || u.subscriptionTier != SubscriptionTier.FREE
+        }
 
     fun submit(name: String, phone: String, note: String, onSubmitted: () -> Unit) {
         if (_ui.value.isSubmitting) return

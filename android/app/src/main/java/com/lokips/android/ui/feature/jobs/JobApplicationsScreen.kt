@@ -2,6 +2,7 @@ package com.lokips.android.ui.feature.jobs
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +32,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,15 +82,39 @@ fun JobApplicationsScreen(
     LaunchedEffect(jobId) { vm.load(jobId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
 
+    // Status filter — null = "All Applications" (web filter buttons row).
+    var filter by remember { mutableStateOf<JobApplicationStatus?>(null) }
+    val filtered = ui.applications.filter { filter == null || it.status == filter }
+
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
             title = { Text("Applications", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
+            actions = {
+                // "✨ Ask AI" — AI screening affordance (parity with web; coming soon).
+                Row(
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(HotOrange)
+                        .clickable { toast.show("AI screening is coming soon", Icons.Outlined.AutoAwesome, HotOrange) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Text("Ask AI", style = LokipsType.sans(13, FontWeight.Bold), color = Color.White, modifier = Modifier.padding(start = 4.dp))
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
         HorizontalDivider(color = colors.border)
+
+        if (ui.applications.isNotEmpty()) {
+            StatusFilterRow(selected = filter, onSelect = { filter = it })
+            HorizontalDivider(color = colors.border)
+        }
 
         when {
             ui.isLoading && ui.applications.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -97,9 +127,14 @@ fun JobApplicationsScreen(
                 message = "When candidates apply, they'll show up here.",
             )
 
+            filtered.isEmpty() -> EmptyStateView(
+                icon = Icons.Outlined.Inbox,
+                title = "No ${filterName(filter)} applications",
+            )
+
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 item {
-                    val n = ui.applications.size
+                    val n = filtered.size
                     Text(
                         "$n ${if (n == 1) "application" else "applications"}",
                         style = LokipsType.sans(13, FontWeight.SemiBold),
@@ -107,7 +142,7 @@ fun JobApplicationsScreen(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
                     )
                 }
-                items(ui.applications, key = { it.applicantId }) { app ->
+                items(filtered, key = { it.applicantId }) { app ->
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -123,6 +158,48 @@ fun JobApplicationsScreen(
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                 }
             }
+        }
+    }
+}
+
+/** Human name for the empty-state / matches the web filter button labels. */
+private fun filterName(status: JobApplicationStatus?): String = when (status) {
+    null -> "All"
+    JobApplicationStatus.SHORTLISTED -> "shortlisted"
+    JobApplicationStatus.ACCEPTED -> "accepted"
+    JobApplicationStatus.REJECTED -> "rejected"
+    JobApplicationStatus.PENDING -> "pending"
+}
+
+/** Filter chips: All Applications / Shortlisted / Accepted / Rejected (web Work.tsx). */
+@Composable
+private fun StatusFilterRow(selected: JobApplicationStatus?, onSelect: (JobApplicationStatus?) -> Unit) {
+    val options: List<Pair<String, JobApplicationStatus?>> = listOf(
+        "All Applications" to null,
+        "Shortlisted" to JobApplicationStatus.SHORTLISTED,
+        "Accepted" to JobApplicationStatus.ACCEPTED,
+        "Rejected" to JobApplicationStatus.REJECTED,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val colors = LokipsTheme.colors
+        options.forEach { (label, status) ->
+            val isOn = selected == status
+            Text(
+                text = label,
+                style = LokipsType.sans(13, FontWeight.SemiBold),
+                color = if (isOn) colors.background else colors.ink,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isOn) colors.ink else colors.hover)
+                    .clickable { onSelect(status) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
         }
     }
 }
