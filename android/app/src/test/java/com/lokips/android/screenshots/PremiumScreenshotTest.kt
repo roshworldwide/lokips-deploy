@@ -36,7 +36,7 @@ class PremiumScreenshotTest {
                 PremiumContent(
                     status = PremiumStatus(tier = SubscriptionTier.PORTFOLIO),
                     purchasesEnabled = false,
-                    onSubscribe = {},
+                    onSubscribe = { _, _, _ -> },
                     onCancel = {},
                 )
             }

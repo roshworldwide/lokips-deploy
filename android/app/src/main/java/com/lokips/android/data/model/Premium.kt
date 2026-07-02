@@ -13,8 +13,14 @@ data class PremiumStatus(
 /**
  * Body for `POST /premium/subscribe`. `free` isn't a valid value — to
  * cancel, hit `POST /premium/cancel`.
+ *
+ * [plan] (`individual` | `group`) and [period] (`monthly` | `yearly`) are
+ * optional; the backend defaults to `individual`/`monthly` when omitted and
+ * prices the order server-side accordingly.
  */
 @Serializable
 data class SubscribePayload(
     val tier: SubscriptionTier,
+    val plan: String? = null,
+    val period: String? = null,
 )

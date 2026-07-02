@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -83,6 +84,7 @@ class PostCardScreenshotTest {
                 LocalCurrentUser provides null,
                 LocalAccountBlockStore provides AccountBlockStore(ctx, Json {}),
                 LocalToastController provides ToastController(),
+                LocalInspectionMode provides true,
             ) {
                 Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) { content() }
             }

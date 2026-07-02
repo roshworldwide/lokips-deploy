@@ -17,7 +17,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.RemoveRedEye
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -37,10 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -51,13 +53,14 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Reply
 import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.ui.app.LocalCurrentUser
+import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/** Full post + threaded replies — port of iOS `PostDetailView`. */
+/** Full post + threaded replies — port of iOS `PostDetailView` / web `SinglePostPage`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostDetailScreen(
@@ -71,6 +74,7 @@ fun PostDetailScreen(
     LaunchedEffect(postId) { viewModel.load(postId) }
     val post by viewModel.post.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val currentUserId = LocalCurrentUser.current?.id
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -85,41 +89,134 @@ fun PostDetailScreen(
         HorizontalDivider(color = colors.border)
 
         val p = post
-        val flat = remember(ui.replies) { flattenTree(Reply.tree(ui.replies)) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            if (p != null) {
-                item { PostHeader(p, onOpenProfile, onOpenHashtag) }
-                when {
-                    ui.isLoadingReplies && ui.replies.isEmpty() -> item {
-                        Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
-                            CircularProgressIndicator(color = colors.blue)
+        when {
+            p != null -> {
+                val flat = remember(ui.replies) { flattenTree(Reply.tree(ui.replies)) }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    item { PostHeader(p, onOpenProfile, onOpenHashtag) }
+                    when {
+                        ui.isLoadingReplies && ui.replies.isEmpty() -> item {
+                            Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
+                                CircularProgressIndicator(color = colors.blue)
+                            }
+                        }
+                        ui.repliesError != null && ui.replies.isEmpty() -> item {
+                            FeedErrorView(
+                                message = ui.repliesError!!,
+                                onRetry = viewModel::retryReplies,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                        ui.replies.isEmpty() -> item {
+                            EmptyStateView(
+                                icon = Icons.AutoMirrored.Outlined.Comment,
+                                title = "Be the first to reply.",
+                            )
+                        }
+                        else -> {
+                            items(flat, key = { it.first.id }) { (reply, depth) ->
+                                ReplyRow(
+                                    reply = reply,
+                                    depth = depth,
+                                    isPending = reply.id in ui.pendingReplyIds,
+                                    isFailed = reply.id in ui.failedReplyIds,
+                                    isAuthor = reply.userId == p.userId,
+                                    canDelete = currentUserId != null &&
+                                        (currentUserId == reply.userId || currentUserId == p.userId),
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenHashtag = onOpenHashtag,
+                                    onLike = { viewModel.toggleReplyLike(reply.id) },
+                                    onDelete = { viewModel.deleteReply(reply.id) },
+                                    onSubmitNested = { viewModel.submitReply(it, parentReplyId = reply.id) },
+                                )
+                            }
+                            if (ui.hasMoreReplies) {
+                                item {
+                                    LoadMoreRepliesRow(
+                                        isLoading = ui.isLoadingMoreReplies,
+                                        onClick = viewModel::loadMoreReplies,
+                                    )
+                                }
+                            }
                         }
                     }
-                    ui.replies.isEmpty() -> item {
-                        com.lokips.android.ui.components.EmptyStateView(
-                            icon = Icons.AutoMirrored.Outlined.Comment,
-                            title = "No replies yet",
-                            message = "Start the conversation.",
-                        )
-                    }
-                    else -> items(flat, key = { it.first.id }) { (reply, depth) ->
-                        ReplyRow(reply, depth, onOpenProfile, onOpenHashtag)
-                    }
                 }
-            } else {
-                item {
-                    Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
-                        CircularProgressIndicator(color = colors.blue)
-                    }
-                }
+
+                ReplyComposer(
+                    isSubmitting = ui.isSubmitting,
+                    onSubmit = { viewModel.submitReply(it) },
+                )
+            }
+
+            ui.notFound -> Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
+                Text(
+                    "This post doesn't exist or has been deleted.",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                )
+            }
+
+            ui.loadError != null -> Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                FeedErrorView(
+                    message = ui.loadError!!,
+                    onRetry = viewModel::retry,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            else -> Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                CircularProgressIndicator(color = colors.blue)
             }
         }
+    }
+}
 
-        ReplyComposer(
-            authorHandle = p?.authorHandle,
-            isSubmitting = ui.isSubmitting,
-            onSubmit = { viewModel.submitReply(it) },
+/** Retry card — port of web `FeedErrorState` (AlertTriangle + message + "Tap to retry"). */
+@Composable
+private fun FeedErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.error.copy(alpha = 0.1f))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Filled.Warning, null, tint = colors.error, modifier = Modifier.size(26.dp))
+        Text(message, style = LokipsType.sans(14), color = colors.error)
+        Text(
+            "Tap to retry",
+            style = LokipsType.sans(14, FontWeight.Medium),
+            color = colors.onBrand,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.error)
+                .clickable { onRetry() }
+                .padding(horizontal = 18.dp, vertical = 9.dp),
         )
+    }
+}
+
+@Composable
+private fun LoadMoreRepliesRow(isLoading: Boolean, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
+        if (isLoading) {
+            CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            Text(
+                "Load more replies",
+                style = LokipsType.sans(14, FontWeight.SemiBold),
+                color = colors.ink,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.hover)
+                    .clickable { onClick() }
+                    .padding(horizontal = 20.dp, vertical = 9.dp),
+            )
+        }
     }
 }
 
@@ -151,12 +248,18 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
             PostMediaGallery(post.media, isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO)
         }
 
-        Text(
-            RelativeTime.fullDateTime(post.createdAt),
-            style = LokipsType.sans(14),
-            color = colors.muted,
+        // Timestamp + views
+        Row(
             modifier = Modifier.padding(horizontal = 16.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(RelativeTime.fullDateTime(post.createdAt), style = LokipsType.sans(14), color = colors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Outlined.RemoveRedEye, null, tint = colors.muted, modifier = Modifier.size(15.dp))
+                Text("${CompactNumber.format(post.impressions)} views", style = LokipsType.sans(14), color = colors.muted)
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -173,13 +276,14 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
 
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
+        // Engagement stats — order matches web: Reposts, Likes, Comments.
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Stat("Replies", post.comments)
             Stat("Reposts", post.reposts)
             Stat("Likes", post.likes)
+            Stat("Comments", post.comments)
         }
 
         HorizontalDivider(color = colors.border)
@@ -198,9 +302,24 @@ private fun Stat(label: String, value: Int) {
 }
 
 @Composable
-private fun ReplyRow(reply: Reply, depth: Int, onOpenProfile: (String) -> Unit, onOpenHashtag: (String) -> Unit) {
+private fun ReplyRow(
+    reply: Reply,
+    depth: Int,
+    isPending: Boolean,
+    isFailed: Boolean,
+    isAuthor: Boolean,
+    canDelete: Boolean,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onLike: () -> Unit,
+    onDelete: () -> Unit,
+    onSubmitNested: (String) -> Unit,
+) {
     val colors = LokipsTheme.colors
     val indent = 16.dp + (depth * 28).dp
+    var showReplyBox by remember(reply.id) { mutableStateOf(false) }
+    var nestedText by remember(reply.id) { mutableStateOf("") }
+
     Column {
         Row(
             modifier = Modifier.padding(start = indent, end = 16.dp).padding(vertical = 10.dp),
@@ -208,14 +327,90 @@ private fun ReplyRow(reply: Reply, depth: Int, onOpenProfile: (String) -> Unit, 
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             UserAvatar(reply.authorName, reply.authorAvatar, size = 32.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(reply.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                    if (isAuthor) {
+                        Text(
+                            "Author",
+                            style = LokipsType.sans(10, FontWeight.SemiBold),
+                            color = colors.muted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(colors.hover)
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
                     Text("@${reply.authorHandle}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
                     Text("·", color = colors.muted)
                     Text(RelativeTime.short(reply.createdAt), style = LokipsType.sans(13), color = colors.muted)
+                    if (isPending) {
+                        Text("· sending…", style = LokipsType.sans(12), color = colors.muted)
+                    }
+                    if (isFailed) {
+                        Text("· failed", style = LokipsType.sans(12), color = colors.error)
+                    }
                 }
                 HashtagText(content = reply.content, fontSize = 14, onHashtag = onOpenHashtag, onMention = onOpenProfile)
+
+                // Per-reply actions: Like · Reply · Delete
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.clickable(enabled = !isPending) { onLike() },
+                    ) {
+                        Icon(
+                            if (reply.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            null,
+                            tint = if (reply.isLiked) colors.error else colors.muted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            CompactNumber.format(reply.likes),
+                            style = LokipsType.sans(12),
+                            color = if (reply.isLiked) colors.error else colors.muted,
+                        )
+                    }
+                    if (!isPending && !isFailed && depth < 4) {
+                        Text(
+                            "Reply",
+                            style = LokipsType.sans(12, FontWeight.Medium),
+                            color = colors.muted,
+                            modifier = Modifier.clickable { showReplyBox = !showReplyBox },
+                        )
+                    }
+                    if (canDelete && !isPending) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.clickable { onDelete() },
+                        ) {
+                            Icon(Icons.Filled.Delete, null, tint = colors.muted, modifier = Modifier.size(13.dp))
+                            Text("Delete", style = LokipsType.sans(12), color = colors.muted)
+                        }
+                    }
+                }
+
+                if (showReplyBox) {
+                    NestedReplyBox(
+                        authorName = reply.authorName,
+                        text = nestedText,
+                        onTextChange = { nestedText = it },
+                        onCancel = { showReplyBox = false; nestedText = "" },
+                        onSubmit = {
+                            if (nestedText.trim().isNotEmpty()) {
+                                onSubmitNested(nestedText.trim())
+                                nestedText = ""
+                                showReplyBox = false
+                            }
+                        },
+                    )
+                }
             }
         }
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = indent))
@@ -223,7 +418,63 @@ private fun ReplyRow(reply: Reply, depth: Int, onOpenProfile: (String) -> Unit, 
 }
 
 @Composable
-private fun ReplyComposer(authorHandle: String?, isSubmitting: Boolean, onSubmit: (String) -> Unit) {
+private fun NestedReplyBox(
+    authorName: String,
+    text: String,
+    onTextChange: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.hover)
+                .padding(10.dp),
+        ) {
+            if (text.isEmpty()) {
+                Text("Reply to $authorName…", style = LokipsType.sans(14), color = colors.muted)
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = onTextChange,
+                textStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = colors.ink),
+                cursorBrush = SolidColor(colors.blue),
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+            Text(
+                "Cancel",
+                style = LokipsType.sans(13, FontWeight.Medium),
+                color = colors.muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onCancel() }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            Text(
+                "Reply",
+                style = LokipsType.sans(13, FontWeight.Bold),
+                color = colors.onBrand,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (text.trim().isNotEmpty()) colors.blue else colors.blueDisabled)
+                    .clickable(enabled = text.trim().isNotEmpty()) { onSubmit() }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReplyComposer(isSubmitting: Boolean, onSubmit: (String) -> Unit) {
     val colors = LokipsTheme.colors
     val currentUser = LocalCurrentUser.current
     var text by remember { mutableStateOf("") }
@@ -231,45 +482,48 @@ private fun ReplyComposer(authorHandle: String?, isSubmitting: Boolean, onSubmit
 
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
         HorizontalDivider(color = colors.border)
-        if (authorHandle != null) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = colors.muted)) { append("Replying to ") }
-                    withStyle(SpanStyle(color = colors.blue)) { append("@$authorHandle") }
-                },
-                style = TextStyle(fontFamily = InterFamily, fontSize = 14.sp),
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-            )
-        }
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 32.dp)
-            Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) {
-                    Text("Post your reply", style = LokipsType.sans(15), color = colors.muted)
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth()) {
+                    if (text.isEmpty()) {
+                        Text("Write a comment...", style = LokipsType.sans(15), color = colors.muted)
+                    }
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
+                        cursorBrush = SolidColor(colors.blue),
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
-                    cursorBrush = SolidColor(colors.blue),
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Press ⌘/Ctrl+Enter to post",
+                        style = LokipsType.sans(12),
+                        color = colors.muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "Comment",
+                        style = LokipsType.sans(14, FontWeight.Bold),
+                        color = colors.onBrand,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (canReply && !isSubmitting) colors.blue else colors.blueDisabled)
+                            .clickable(enabled = canReply && !isSubmitting) { onSubmit(text); text = "" }
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
+                    )
+                }
             }
-            Text(
-                "Reply",
-                style = LokipsType.sans(14, FontWeight.Bold),
-                color = colors.onBrand,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (canReply && !isSubmitting) colors.blue else colors.blueDisabled)
-                    .clickable(enabled = canReply && !isSubmitting) { onSubmit(text); text = "" }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            )
         }
     }
 }

@@ -66,7 +66,9 @@ enum class SearchScope(val rawValue: String) {
     HASHTAGS("hashtags"),
     TOOLS("tools"),
     CLUBS("clubs"),
-    JOBS("jobs");
+    JOBS("jobs"),
+    // Reuses the user-search endpoint; surfaced as recommended accounts to follow.
+    WHO_TO_FOLLOW("users");
 
     val label: String
         get() = when (this) {
@@ -74,8 +76,9 @@ enum class SearchScope(val rawValue: String) {
             PEOPLE -> "People"
             POSTS -> "Posts"
             HASHTAGS -> "Tags"
-            TOOLS -> "Tools"
+            TOOLS -> "Web Network"   // web product naming for the AI-tools tab
             CLUBS -> "Clubs"
-            JOBS -> "Jobs"
+            JOBS -> "Work"           // web labels the jobs tab "Work"
+            WHO_TO_FOLLOW -> "Who to Follow"
         }
 }

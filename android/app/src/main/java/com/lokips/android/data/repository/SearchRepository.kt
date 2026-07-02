@@ -46,4 +46,5 @@ private val SearchScope.wire: String
         SearchScope.TOOLS -> "tools"
         SearchScope.CLUBS -> "clubs"
         SearchScope.JOBS -> "jobs"
+        SearchScope.WHO_TO_FOLLOW -> "users"
     }

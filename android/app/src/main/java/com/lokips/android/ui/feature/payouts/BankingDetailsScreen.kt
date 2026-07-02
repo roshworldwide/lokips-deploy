@@ -1,20 +1,21 @@
 package com.lokips.android.ui.feature.payouts
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -29,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,14 +55,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-private val VerifiedGreen = Color(0xFF00BA7C)
-private val PendingOrange = Color(0xFFFF9500)
+private val VerifiedGreen = Color(0xFF2E7D32)
+private val PendingAmber = Color(0xFFF57F17)
 
 /**
- * Banking details form — port of iOS `BankingDetailsView`. Shows the saved account
- * (masked: last-4 only — the backend never returns the full number) plus an Update
- * form. The account-number field is never pre-filled; the user must re-enter to
- * overwrite. This is money-out plumbing, so it is NOT gated by `PURCHASES_ENABLED`.
+ * Banking details form — port of the web `RevenueAnalytics.tsx` `BankingSection`
+ * form + status banner. A status banner ("Banking details verified" /
+ * "Banking details required") sits above a labelled entry form ("Save & Verify").
+ * The account-number field is never pre-filled; the user must re-enter (and
+ * confirm) to overwrite. This is money-out plumbing, so it is NOT gated by
+ * `PURCHASES_ENABLED`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,10 +88,10 @@ fun BankingDetailsScreen(
                     CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(18.dp).padding(end = 4.dp))
                 } else {
                     TextButton(
-                        onClick = { vm.save(onSaved = { toast.show("Banking updated"); onBack() }) },
+                        onClick = { vm.save(onSaved = { toast.show("Banking details verified successfully"); onBack() }) },
                         enabled = ui.canSave,
                     ) {
-                        Text("Save", style = LokipsType.sans(16, FontWeight.Bold), color = if (ui.canSave) colors.blue else colors.muted)
+                        Text("Save & Verify", style = LokipsType.sans(16, FontWeight.Bold), color = if (ui.canSave) colors.blue else colors.muted)
                     }
                 }
             },
@@ -99,22 +103,65 @@ fun BankingDetailsScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            ui.existing?.let { CurrentSection(it) }
+            StatusBanner(ui.existing)
 
-            // Update form
-            Section(header = "Update") {
-                LokipsTextField(value = ui.holderName, onValueChange = vm::onHolderName, placeholder = "Account holder name")
-                Spacer(Modifier.size(10.dp))
-                LokipsTextField(value = ui.accountNumber, onValueChange = vm::onAccountNumber, placeholder = "Account number", keyboardType = KeyboardType.Number)
-                Spacer(Modifier.size(10.dp))
-                // IFSC/PAN are upper-cased on save in the VM (the shared field has no capitalization hint).
-                LokipsTextField(value = ui.ifsc, onValueChange = vm::onIfsc, placeholder = "IFSC")
-                Spacer(Modifier.size(10.dp))
-                LokipsTextField(value = ui.bankName, onValueChange = vm::onBankName, placeholder = "Bank name")
-                Spacer(Modifier.size(10.dp))
-                LokipsTextField(value = ui.pan, onValueChange = vm::onPan, placeholder = "PAN (optional)")
-                Spacer(Modifier.size(10.dp))
-                LokipsTextField(value = ui.upiId, onValueChange = vm::onUpiId, placeholder = "UPI ID (optional)")
+            // Banking Details entry form.
+            Section(header = "Banking Details") {
+                LabeledField(
+                    label = "Account Holder Name *",
+                    value = ui.holderName,
+                    onValueChange = vm::onHolderName,
+                    placeholder = "As per bank records",
+                )
+                LabeledField(
+                    label = "Account Number *",
+                    value = ui.accountNumber,
+                    onValueChange = vm::onAccountNumber,
+                    placeholder = "Enter account number",
+                    keyboardType = KeyboardType.Number,
+                    isSecure = true,
+                )
+                LabeledField(
+                    label = "Confirm Account Number *",
+                    value = ui.confirmAccountNumber,
+                    onValueChange = vm::onConfirmAccountNumber,
+                    placeholder = "Re-enter account number",
+                    keyboardType = KeyboardType.Number,
+                )
+                if (ui.accountMismatch) {
+                    Text("Account numbers do not match.", style = LokipsType.sans(13, FontWeight.Medium), color = colors.error)
+                }
+                // IFSC/PAN are upper-cased on save in the VM.
+                LabeledField(
+                    label = "IFSC Code *",
+                    value = ui.ifsc,
+                    onValueChange = vm::onIfsc,
+                    placeholder = "e.g. SBIN0001234",
+                )
+                LabeledField(
+                    label = "Bank Name *",
+                    value = ui.bankName,
+                    onValueChange = vm::onBankName,
+                    placeholder = "e.g. State Bank of India",
+                )
+                LabeledField(
+                    label = "Branch Name",
+                    value = ui.branchName,
+                    onValueChange = vm::onBranchName,
+                    placeholder = "e.g. Koramangala Branch",
+                )
+                LabeledField(
+                    label = "PAN Number *",
+                    value = ui.pan,
+                    onValueChange = vm::onPan,
+                    placeholder = "e.g. ABCDE1234F",
+                )
+                LabeledField(
+                    label = "UPI ID (optional)",
+                    value = ui.upiId,
+                    onValueChange = vm::onUpiId,
+                    placeholder = "e.g. name@upi",
+                )
             }
 
             ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
@@ -123,52 +170,70 @@ fun BankingDetailsScreen(
 }
 
 @Composable
-private fun CurrentSection(existing: BankingDetails) {
+private fun StatusBanner(existing: BankingDetails?) {
     val colors = LokipsTheme.colors
-    Section(header = "Current") {
-        LabeledRow("Holder", existing.holderName)
-        Spacer(Modifier.size(10.dp))
-        LabeledRow("Bank", existing.bankName)
-        Spacer(Modifier.size(10.dp))
-        LabeledRow("Account", "•••• ${existing.accountLast4 ?: ""}")
-        Spacer(Modifier.size(12.dp))
-        if (existing.verified) {
-            IconStatus(Icons.Filled.Verified, "Verified", VerifiedGreen)
-        } else {
-            IconStatus(Icons.Filled.HourglassEmpty, "Pending verification", PendingOrange)
+    val verified = existing?.verified == true
+    val accent = if (verified) VerifiedGreen else PendingAmber
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.10f))
+            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            if (verified) Icons.Filled.Verified else Icons.Filled.Warning,
+            null,
+            tint = accent,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                if (verified) "Banking details verified" else "Banking details required",
+                style = LokipsType.sans(14, FontWeight.SemiBold),
+                color = accent,
+            )
+            Text(
+                if (verified) "${existing?.bankName} · ****${existing?.accountLast4 ?: ""}"
+                else "Add your banking details to enable withdrawals.",
+                style = LokipsType.sans(12),
+                color = colors.muted,
+            )
         }
     }
 }
 
 @Composable
-private fun LabeledRow(label: String, value: String) {
+private fun LabeledField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    isSecure: Boolean = false,
+) {
     val colors = LokipsTheme.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = LokipsType.sans(15), color = colors.muted)
-        Spacer(Modifier.weight(1f))
-        Text(value, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-    }
-}
-
-@Composable
-private fun IconStatus(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, tint: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(text, style = LokipsType.sans(14, FontWeight.SemiBold), color = tint)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+        LokipsTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            keyboardType = keyboardType,
+            isSecure = isSecure,
+        )
     }
 }
 
 @Composable
 private fun Section(header: String, content: @Composable () -> Unit) {
     val colors = LokipsTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(header.uppercase(), style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surface)
-                .padding(0.dp),
-        ) { content() }
+        content()
     }
 }
 
@@ -183,20 +248,30 @@ class BankingDetailsViewModel @Inject constructor(
         val existing: BankingDetails? = null,
         val holderName: String = "",
         val accountNumber: String = "",
+        val confirmAccountNumber: String = "",
         val ifsc: String = "",
         val bankName: String = "",
+        val branchName: String = "",
         val pan: String = "",
         val upiId: String = "",
         val isLoading: Boolean = false,
         val isSaving: Boolean = false,
         val error: String? = null,
     ) {
-        // Mirrors iOS `canSave`.
+        // Inline "Account numbers do not match." indicator (only once the user
+        // has typed something in the confirm field).
+        val accountMismatch: Boolean
+            get() = confirmAccountNumber.isNotEmpty() && accountNumber != confirmAccountNumber
+
+        // Mirrors web `handleSave`: holder / account / IFSC / bank / PAN are all
+        // required, and the two account-number fields must match.
         val canSave: Boolean
             get() = holderName.trim().length >= 2 &&
                 accountNumber.trim().length >= 5 &&
+                accountNumber == confirmAccountNumber &&
                 ifsc.trim().length >= 5 &&
                 bankName.trim().length >= 2 &&
+                pan.trim().isNotEmpty() &&
                 !isSaving
     }
 
@@ -205,8 +280,10 @@ class BankingDetailsViewModel @Inject constructor(
 
     fun onHolderName(v: String) = _ui.update { it.copy(holderName = v) }
     fun onAccountNumber(v: String) = _ui.update { it.copy(accountNumber = v) }
+    fun onConfirmAccountNumber(v: String) = _ui.update { it.copy(confirmAccountNumber = v) }
     fun onIfsc(v: String) = _ui.update { it.copy(ifsc = v) }
     fun onBankName(v: String) = _ui.update { it.copy(bankName = v) }
+    fun onBranchName(v: String) = _ui.update { it.copy(branchName = v) }
     fun onPan(v: String) = _ui.update { it.copy(pan = v) }
     fun onUpiId(v: String) = _ui.update { it.copy(upiId = v) }
 
@@ -238,12 +315,14 @@ class BankingDetailsViewModel @Inject constructor(
         if (!s.canSave) return
         viewModelScope.launch {
             _ui.update { it.copy(isSaving = true, error = null) }
+            // NOTE: `branchName` is collected for parity with web but the backend
+            // `/payouts/banking` payload does not accept it, so it is not sent.
             val payload = SaveBankingPayload(
                 holderName = s.holderName.trim(),
                 accountNumber = s.accountNumber.trim(),
                 ifsc = s.ifsc.trim().uppercase(),
                 bankName = s.bankName.trim(),
-                pan = s.pan.ifEmpty { null }?.uppercase(),
+                pan = s.pan.trim().ifEmpty { null }?.uppercase(),
                 upiId = s.upiId.ifEmpty { null },
             )
             try {

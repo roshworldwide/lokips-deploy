@@ -35,6 +35,10 @@ class ComposePostViewModel @Inject constructor(
 ) : ViewModel() {
 
     val charLimit = 5000
+    val maxThreadPosts = 9 // up to 10 total posts per thread (head + 9)
+
+    /** An additional post chained onto the head — mirrors web `threadPosts`. */
+    data class ThreadPost(val id: String, val content: String = "")
 
     data class UiState(
         val text: String = "",
@@ -45,6 +49,9 @@ class ComposePostViewModel @Inject constructor(
         val uploading: Boolean = false,
         val isSubmitting: Boolean = false,
         val error: String? = null,
+        val threadPosts: List<ThreadPost> = emptyList(),
+        val scheduledAt: Long? = null,
+        val location: String? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -60,6 +67,28 @@ class ComposePostViewModel @Inject constructor(
     fun appendText(value: String) = _ui.update { it.copy(text = it.text + value) }
     fun setReplyPermission(permission: ReplyPermission) = _ui.update { it.copy(replyPermission = permission) }
     fun removeImage() = _ui.update { it.copy(attachedImageUri = null, uploadedImageUrl = null) }
+
+    // ── Thread posts (mirror InlinePostCreator add/remove/edit logic) ──
+    fun addThreadPost() = _ui.update { s ->
+        if (s.threadPosts.isEmpty() && s.text.isBlank()) return@update s
+        if (s.threadPosts.isNotEmpty() && s.threadPosts.last().content.isBlank()) return@update s
+        if (s.threadPosts.size >= maxThreadPosts) return@update s
+        s.copy(threadPosts = s.threadPosts + ThreadPost(id = System.currentTimeMillis().toString()))
+    }
+
+    fun removeThreadPost(index: Int) = _ui.update { s ->
+        s.copy(threadPosts = s.threadPosts.filterIndexed { i, _ -> i != index })
+    }
+
+    fun updateThreadPost(index: Int, value: String) = _ui.update { s ->
+        s.copy(threadPosts = s.threadPosts.mapIndexed { i, p -> if (i == index) p.copy(content = value) else p })
+    }
+
+    // ── Schedule / location (client-only; backend has no schedule/location field) ──
+    fun setScheduledAt(millis: Long?) = _ui.update { it.copy(scheduledAt = millis) }
+    fun clearSchedule() = _ui.update { it.copy(scheduledAt = null) }
+    fun setLocation(value: String?) = _ui.update { it.copy(location = value?.trim()?.takeIf { s -> s.isNotEmpty() }) }
+    fun clearLocation() = _ui.update { it.copy(location = null) }
 
     fun pickImage(uri: Uri) {
         _ui.update { it.copy(attachedImageUri = uri, uploadedVideoUrl = null, uploading = true, error = null) }
@@ -104,7 +133,8 @@ class ComposePostViewModel @Inject constructor(
                 s.uploadedImageUrl != null -> PostMediaType.IMAGE
                 else -> null
             }
-            val post = runCatching {
+            val threadContents = s.threadPosts.map { it.content.trim() }.filter { it.isNotEmpty() }
+            val head = runCatching {
                 postRepository.create(
                     CreatePostPayload(
                         content = s.text.trim(),
@@ -112,16 +142,35 @@ class ComposePostViewModel @Inject constructor(
                         mediaType = mediaType,
                         clubId = clubId,
                         replyPermission = s.replyPermission,
+                        isThreadHead = if (threadContents.isNotEmpty()) true else null,
                     ),
                 )
             }.getOrNull()
-            if (post != null) {
-                // Club posts are filtered out of the main feeds (web/iOS parity) — don't prepend.
-                if (clubId == null) feedStore.prepend(post)
-                onDone()
-            } else {
+            if (head == null) {
                 _ui.update { it.copy(isSubmitting = false, error = "Couldn't post") }
+                return@launch
             }
+            // Chain the remaining thread posts onto the head.
+            val threadId = head.threadId ?: head.id
+            var parentId = head.id
+            for (content in threadContents) {
+                val next = runCatching {
+                    postRepository.create(
+                        CreatePostPayload(
+                            content = content,
+                            clubId = clubId,
+                            replyPermission = s.replyPermission,
+                            threadId = threadId,
+                            parentId = parentId,
+                            isThreadHead = false,
+                        ),
+                    )
+                }.getOrNull()
+                if (next != null) parentId = next.id
+            }
+            // Club posts are filtered out of the main feeds (web/iOS parity) — don't prepend.
+            if (clubId == null) feedStore.prepend(head)
+            onDone()
         }
     }
 

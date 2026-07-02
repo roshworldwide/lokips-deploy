@@ -6,6 +6,8 @@ import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.CreateInnovationIdeaPayload
 import com.lokips.android.data.model.InnovationIdea
 import com.lokips.android.data.repository.InnovationRepository
+import com.lokips.android.data.repository.MessageRepository
+import com.lokips.android.store.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,7 +22,16 @@ import javax.inject.Inject
 @HiltViewModel
 class InnovationViewModel @Inject constructor(
     private val innovationRepository: InnovationRepository,
+    private val messageRepository: MessageRepository,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
+
+    /** Signed-in user id, or null when logged out — gates the Send Message action. */
+    val currentUserId: String? get() = sessionManager.user?.id
+
+    /** Find-or-create a DM conversation with [userId]; returns its id (mirrors web handleSendMessage). */
+    suspend fun openConversation(userId: String): String? =
+        runCatching { messageRepository.findOrCreate(userId) }.getOrNull()
 
     data class UiState(
         val ideas: List<InnovationIdea> = emptyList(),

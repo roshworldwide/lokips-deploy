@@ -23,8 +23,12 @@ class PremiumRepository @Inject constructor(
      * Creates the subscription order. In dev it returns already `paid`; in prod
      * the caller drives the returned order through [PaymentsRepository].
      */
-    suspend fun subscribe(tier: SubscriptionTier): OrderResponse =
-        apiCall(json) { api.subscribePremium(SubscribePayload(tier)) }
+    suspend fun subscribe(
+        tier: SubscriptionTier,
+        plan: String? = null,
+        period: String? = null,
+    ): OrderResponse =
+        apiCall(json) { api.subscribePremium(SubscribePayload(tier, plan, period)) }
 
     suspend fun cancel() {
         apiCall(json) { api.cancelPremium() }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,22 +16,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.CurrencyRupee
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +44,10 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.BankingDetails
 import com.lokips.android.data.model.Payout
+import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.repository.PayoutRepository
+import com.lokips.android.data.repository.PostRepository
+import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -59,18 +57,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 private val PayoutOrange = Color(0xFFFF9500)
 private val PayoutGreen = Color(0xFF00BA7C)
 private val PayoutRed = Color(0xFFF4212E)
 
+private val inFormat: NumberFormat = NumberFormat.getInstance(Locale("en", "IN"))
+private fun fmtMoney(n: Double): String = inFormat.format(floor(n).toLong())
+
 /**
- * Payout history + request flow — port of iOS `PayoutsView`. A banking summary
- * (tap → [onOpenBanking]), a history list, and a request-payout sheet. Requesting
- * a payout is a withdrawal (money-out), so it is NOT gated by `PURCHASES_ENABLED`.
- * The request action is disabled until banking details are on file (the backend
- * 400s otherwise).
+ * Payout history + withdrawal flow — port of the web `RevenueAnalytics.tsx`
+ * `BankingSection` withdrawal card + payout history. A banking summary
+ * (tap → [onOpenBanking]), a withdrawal card that requests the full estimated
+ * earnings after a confirmation dialog, and the payout history list. A
+ * withdrawal is money-out, so it is NOT gated by `PURCHASES_ENABLED`; instead
+ * it is gated on verified banking + the 30-day cooldown (the server 400s
+ * otherwise).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,15 +91,10 @@ fun PayoutsScreen(
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
 
-    var showRequest by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState()
+    var showConfirm by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        TopAppBar(
-            onBack = onBack,
-            requestEnabled = ui.banking != null,
-            onRequest = { showRequest = true },
-        )
+        TopAppBar(onBack = onBack)
 
         when {
             ui.isLoading && ui.payouts.isEmpty() && ui.banking == null ->
@@ -106,8 +108,22 @@ fun PayoutsScreen(
                     HorizontalDivider(color = colors.border)
                 }
 
+                // Withdrawal — only once banking is verified (mirrors web).
+                if (ui.banking?.verified == true) {
+                    item { SectionHeader("Withdrawal") }
+                    item {
+                        WithdrawalCard(
+                            estimated = ui.estimated,
+                            canWithdraw = ui.canWithdraw,
+                            daysRemaining = ui.daysRemaining,
+                            onWithdraw = { showConfirm = true },
+                        )
+                        HorizontalDivider(color = colors.border)
+                    }
+                }
+
                 // History
-                item { SectionHeader("History") }
+                item { SectionHeader("Payout History") }
                 if (ui.payouts.isEmpty()) {
                     item {
                         Text(
@@ -127,40 +143,26 @@ fun PayoutsScreen(
         }
     }
 
-    if (showRequest) {
-        ModalBottomSheet(
-            onDismissRequest = { showRequest = false },
-            sheetState = sheetState,
-            containerColor = colors.background,
-        ) {
-            RequestPayoutSheet(
-                onSubmit = { amount ->
-                    vm.request(amount, onSuccess = { toast.show("Payout requested") })
-                    showRequest = false
-                },
-            )
-        }
+    if (showConfirm) {
+        WithdrawConfirmDialog(
+            amount = ui.estimated,
+            onConfirm = {
+                showConfirm = false
+                vm.request(onSuccess = { toast.show("Withdrawal request submitted") })
+            },
+            onCancel = { showConfirm = false },
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TopAppBar(onBack: () -> Unit, requestEnabled: Boolean, onRequest: () -> Unit) {
+private fun TopAppBar(onBack: () -> Unit) {
     val colors = LokipsTheme.colors
     androidx.compose.material3.TopAppBar(
         title = { Text("Payouts", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
         navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-        },
-        actions = {
-            // Request a payout — disabled until banking is on file (the server 400s otherwise).
-            IconButton(onClick = onRequest, enabled = requestEnabled) {
-                Icon(
-                    Icons.Filled.CurrencyRupee,
-                    "Request payout",
-                    tint = if (requestEnabled) colors.blue else colors.muted,
-                )
-            }
         },
         colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
     )
@@ -207,10 +209,38 @@ private fun BankingSection(banking: BankingDetails?, onOpenBanking: () -> Unit) 
         ) {
             Icon(Icons.Filled.CreditCard, null, tint = colors.blue, modifier = Modifier.size(20.dp))
             Text(
-                "Add banking details to enable payouts",
+                "Add your banking details to enable withdrawals.",
                 style = LokipsType.sans(15),
                 color = colors.blue,
             )
+        }
+    }
+}
+
+@Composable
+private fun WithdrawalCard(estimated: Double, canWithdraw: Boolean, daysRemaining: Int, onWithdraw: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("₹${fmtMoney(estimated)}", style = LokipsType.sans(22, FontWeight.Black), color = colors.ink)
+            Text(
+                if (canWithdraw) "Available now"
+                else "Available in $daysRemaining day${if (daysRemaining != 1) "s" else ""}",
+                style = LokipsType.sans(12),
+                color = colors.muted,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (canWithdraw) colors.blue else colors.muted.copy(alpha = 0.3f))
+                .clickable(enabled = canWithdraw) { onWithdraw() }
+                .padding(horizontal = 28.dp, vertical = 11.dp),
+        ) {
+            Text("Withdraw", style = LokipsType.sans(14, FontWeight.Bold), color = Color.White)
         }
     }
 }
@@ -253,65 +283,29 @@ private fun StatusBadge(status: Payout.PayoutStatus) {
     )
 }
 
-// MARK: - Request payout sheet
+// MARK: - Withdraw confirmation
 
 @Composable
-private fun RequestPayoutSheet(onSubmit: (Int) -> Unit) {
+private fun WithdrawConfirmDialog(amount: Double, onConfirm: () -> Unit, onCancel: () -> Unit) {
     val colors = LokipsTheme.colors
-    var amount by remember { mutableIntStateOf(1000) }
-
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Request payout", style = LokipsType.sans(20, FontWeight.Bold), color = colors.ink)
-            Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.blue)
-                    .clickable { onSubmit(amount) }
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
-            ) {
-                Text("Request", style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
+    AlertDialog(
+        onDismissRequest = onCancel,
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Confirm") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        title = { Text("Confirm Withdrawal", style = LokipsType.sans(18, FontWeight.Black), color = colors.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Estimated amount:", style = LokipsType.sans(14), color = colors.muted)
+                Text("₹${fmtMoney(amount)}", style = LokipsType.sans(28, FontWeight.Black), color = colors.ink)
+                Text(
+                    "Earnings will reset after withdrawal. Next withdrawal available in 30 days.",
+                    style = LokipsType.sans(12),
+                    color = colors.muted,
+                )
             }
-        }
-
-        Text("AMOUNT", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("₹$amount", style = LokipsType.sans(20, FontWeight.Bold), color = colors.ink)
-            Spacer(Modifier.weight(1f))
-            StepperGlyph(Icons.Filled.Remove, "Decrease", enabled = amount > 100) { amount = (amount - 100).coerceAtLeast(100) }
-            Spacer(Modifier.size(12.dp))
-            StepperGlyph(Icons.Filled.Add, "Increase", enabled = amount < 10_000_000) { amount = (amount + 100).coerceAtMost(10_000_000) }
-        }
-        Text(
-            "Minimum ₹100. Funds typically arrive in 5–7 business days.",
-            style = LokipsType.sans(13),
-            color = colors.muted,
-        )
-    }
-}
-
-@Composable
-private fun StepperGlyph(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LokipsTheme.colors
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(50))
-            .background(colors.hover)
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription, tint = if (enabled) colors.ink else colors.muted, modifier = Modifier.size(16.dp))
-    }
+        },
+        containerColor = colors.surface,
+    )
 }
 
 // MARK: - ViewModel
@@ -319,11 +313,16 @@ private fun StepperGlyph(
 @HiltViewModel
 class PayoutsViewModel @Inject constructor(
     private val payoutRepository: PayoutRepository,
+    private val postRepository: PostRepository,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class UiState(
         val payouts: List<Payout> = emptyList(),
         val banking: BankingDetails? = null,
+        val estimated: Double = 0.0,
+        val daysRemaining: Int = 30,
+        val canWithdraw: Boolean = false,
         val isLoading: Boolean = false,
     )
 
@@ -331,25 +330,62 @@ class PayoutsViewModel @Inject constructor(
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     fun load() {
+        val user = sessionManager.user
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = true) }
             val payouts = runCatching { payoutRepository.list() }.getOrNull()
             val banking = runCatching { payoutRepository.banking() }.getOrNull()
+
+            // Estimated earnings — mirrors the analytics revenue computation
+            // (video 24,285.71–42,500 / photo-text 300–500 per 1M impressions;
+            // tool impressions are not exposed by the backend).
+            val posts = user?.let {
+                runCatching { postRepository.postsByUser(it.id, null, 200).items }.getOrDefault(emptyList())
+            } ?: emptyList()
+            val videoImpr = posts.filter { it.mediaType == PostMediaType.VIDEO }.sumOf { it.impressions }
+            val photoTextImpr = posts.filter { it.mediaType != PostMediaType.VIDEO }.sumOf { it.impressions }
+            val totalImpr = videoImpr + photoTextImpr
+            val totalLow = videoImpr / 1_000_000.0 * 24_285.71 + photoTextImpr / 1_000_000.0 * 300.0
+            val totalHigh = videoImpr / 1_000_000.0 * 42_500.0 + photoTextImpr / 1_000_000.0 * 500.0
+            val estimated = (totalLow + totalHigh) / 2
+
+            // Withdrawal timing — last completed payout, else 30d ago.
+            val lastWithdrawal = (payouts ?: emptyList())
+                .firstOrNull { it.status == Payout.PayoutStatus.COMPLETED }?.requestedAt
+                ?: (System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
+            val daysInPeriod = Math.ceil((System.currentTimeMillis() - lastWithdrawal) / (24.0 * 60 * 60 * 1000)).toInt()
+            val daysRemaining = (30 - daysInPeriod).coerceAtLeast(0)
+            // TEST MODE — mirrors web (requiredFollowers=1, requiredImpressions=1).
+            val isEligible = (user?.followers ?: 0) >= 1 && totalImpr >= 1
+            val canWithdraw = daysInPeriod >= 30 && isEligible && banking?.verified == true
+
             _ui.update {
                 it.copy(
                     payouts = payouts ?: it.payouts,
                     banking = banking ?: it.banking,
+                    estimated = estimated,
+                    daysRemaining = daysRemaining,
+                    canWithdraw = canWithdraw,
                     isLoading = false,
                 )
             }
         }
     }
 
-    fun request(amount: Int, onSuccess: () -> Unit) {
+    /** Withdraw the full estimated earnings (mirrors web `handleWithdraw`). */
+    fun request(onSuccess: () -> Unit) {
+        val amount = _ui.value.estimated.roundToInt()
         viewModelScope.launch {
             val payout = runCatching { payoutRepository.request(amount) }.getOrNull()
             if (payout != null) {
-                _ui.update { it.copy(payouts = listOf(payout) + it.payouts) }
+                // Earnings reset after withdrawal; next available in 30 days.
+                _ui.update {
+                    it.copy(
+                        payouts = listOf(payout) + it.payouts,
+                        daysRemaining = 30,
+                        canWithdraw = false,
+                    )
+                }
                 onSuccess()
             }
         }

@@ -207,6 +207,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                 )
             }
             composable<ComposeRoute> { e ->
@@ -384,7 +385,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
 
             // ── Misc (Phase 4) ──
             composable<InnovationRoute> {
-                InnovationScreen(onBack = { nav.popBackStack() }, onOpenProfile = { nav.navigate(ProfileRoute(it)) })
+                InnovationScreen(onBack = { nav.popBackStack() }, onOpenProfile = { nav.navigate(ProfileRoute(it)) }, onOpenConversation = { nav.navigate(ConversationRoute(it)) })
             }
             composable<VideosRoute> {
                 VideosScreen(
@@ -428,7 +429,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             }
 
             // ── Money (Phase 4) ──
-            composable<PremiumRoute> { PremiumScreen(onBack = { nav.popBackStack() }) }
+            composable<PremiumRoute> { PremiumScreen(onBack = { nav.popBackStack() }, onCreateCompany = { nav.navigate(CreateCompanyRoute) }) }
             composable<AdsRoute> {
                 AdsOfficeScreen(
                     onBack = { nav.popBackStack() },

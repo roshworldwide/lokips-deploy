@@ -3,8 +3,14 @@ package com.lokips.android.ui.feature.feed
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.Post
+import com.lokips.android.data.model.Tool
+import com.lokips.android.data.model.User
+import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
+import com.lokips.android.data.repository.ToolRepository
+import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.FeedStore
+import com.lokips.android.store.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,16 +21,37 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Posts for one hashtag — port of iOS `HashtagFeedView` (no cursor; one page). */
+/**
+ * Hashtag search results — port of web `HashtagSearch`. Surfaces three tabs for
+ * one query: Posts (by hashtag), AI Tools (tools matching the term), and People
+ * (users relevant to the term). Posts read from the SSOT [FeedStore].
+ */
 @HiltViewModel
 class HashtagFeedViewModel @Inject constructor(
     val feedStore: FeedStore,
     private val postRepository: PostRepository,
+    private val toolRepository: ToolRepository,
+    private val userRepository: UserRepository,
+    private val followRepository: FollowRepository,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     private val _ids = MutableStateFlow<List<String>>(emptyList())
-    private val _loading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _loading.asStateFlow()
+    private val _postsLoading = MutableStateFlow(false)
+    val postsLoading: StateFlow<Boolean> = _postsLoading.asStateFlow()
+
+    private val _tools = MutableStateFlow<List<Tool>>(emptyList())
+    val tools: StateFlow<List<Tool>> = _tools.asStateFlow()
+    private val _toolsLoading = MutableStateFlow(false)
+    val toolsLoading: StateFlow<Boolean> = _toolsLoading.asStateFlow()
+
+    private val _people = MutableStateFlow<List<User>>(emptyList())
+    val people: StateFlow<List<User>> = _people.asStateFlow()
+    private val _peopleLoading = MutableStateFlow(false)
+    val peopleLoading: StateFlow<Boolean> = _peopleLoading.asStateFlow()
+
+    private val _followed = MutableStateFlow<Set<String>>(emptySet())
+    val followed: StateFlow<Set<String>> = _followed.asStateFlow()
 
     val posts: StateFlow<List<Post>> =
         combine(feedStore.postsById, _ids) { byId, ids -> ids.mapNotNull { byId[it] } }
@@ -33,14 +60,43 @@ class HashtagFeedViewModel @Inject constructor(
     private var loadedTag: String? = null
 
     fun load(tag: String, force: Boolean = false) {
-        if (!force && loadedTag == tag) return
-        loadedTag = tag
+        val clean = tag.removePrefix("#").trim()
+        if (clean.isEmpty()) return
+        if (!force && loadedTag == clean) return
+        loadedTag = clean
+        _followed.value = sessionManager.user?.followingList?.toSet() ?: emptySet()
+
         viewModelScope.launch {
-            _loading.value = true
-            val fetched = runCatching { postRepository.postsByHashtag(tag) }.getOrDefault(emptyList())
+            _postsLoading.value = true
+            val fetched = runCatching { postRepository.postsByHashtag(clean) }.getOrDefault(emptyList())
             feedStore.cache(fetched)
             _ids.value = fetched.map { it.id }
-            _loading.value = false
+            _postsLoading.value = false
+        }
+        viewModelScope.launch {
+            _toolsLoading.value = true
+            _tools.value = runCatching { toolRepository.list(query = clean) }.getOrDefault(emptyList())
+            _toolsLoading.value = false
+        }
+        viewModelScope.launch {
+            _peopleLoading.value = true
+            val selfId = sessionManager.user?.id
+            _people.value = runCatching { userRepository.search(clean, 20) }
+                .getOrDefault(emptyList())
+                .filter { it.id != selfId }
+            _peopleLoading.value = false
+        }
+    }
+
+    fun toggleFollow(user: User) {
+        val wasFollowing = user.id in _followed.value
+        _followed.value = if (wasFollowing) _followed.value - user.id else _followed.value + user.id
+        viewModelScope.launch {
+            runCatching {
+                if (wasFollowing) followRepository.unfollow(user.id) else followRepository.follow(user.id)
+            }.onFailure {
+                _followed.value = if (wasFollowing) _followed.value + user.id else _followed.value - user.id
+            }
         }
     }
 }

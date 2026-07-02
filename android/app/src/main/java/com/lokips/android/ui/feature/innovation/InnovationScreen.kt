@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Lightbulb
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,7 @@ import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
+import kotlinx.coroutines.launch
 
 /**
  * Innovation ideas marketplace — port of iOS `InnovationView`. Search capsule +
@@ -66,10 +69,12 @@ import com.lokips.android.ui.theme.LokipsType
 fun InnovationScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    onOpenConversation: (String) -> Unit,
     vm: InnovationViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
+    val scope = rememberCoroutineScope()
     val ui by vm.ui.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
 
@@ -87,6 +92,15 @@ fun InnovationScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
 
+        // Branded "Can We?" tagline — mirrors web page header (Innovation.tsx:148-151).
+        Text(
+            "Can We?",
+            style = LokipsType.sans(22, FontWeight.SemiBold),
+            color = colors.muted,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+
         SearchField(query = ui.query, onQueryChange = vm::onQueryChange)
         HorizontalDivider(color = colors.border)
 
@@ -99,7 +113,7 @@ fun InnovationScreen(
             ui.ideas.isEmpty() -> com.lokips.android.ui.components.EmptyStateView(
                 icon = Icons.Outlined.Lightbulb,
                 title = "No ideas yet",
-                message = "Drop the first one.",
+                message = "Be the first to share your IDEA !",
                 actionLabel = "Share an idea",
                 onAction = { showCreate = true },
             )
@@ -108,8 +122,16 @@ fun InnovationScreen(
                 items(ui.ideas, key = { it.id }) { idea ->
                     IdeaRow(
                         idea = idea,
+                        currentUserId = vm.currentUserId,
                         onToggleSave = { vm.toggleSave(idea) },
                         onOpenProfile = { onOpenProfile(idea.authorHandle) },
+                        onSendMessage = {
+                            scope.launch {
+                                val convId = vm.openConversation(idea.userId)
+                                if (convId != null) onOpenConversation(convId)
+                                else toast.show("Could not open the conversation. Please try again.")
+                            }
+                        },
                     )
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 60.dp))
                 }
@@ -166,8 +188,10 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun IdeaRow(
     idea: InnovationIdea,
+    currentUserId: String?,
     onToggleSave: () -> Unit,
     onOpenProfile: () -> Unit,
+    onSendMessage: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
     val noRipple = remember { MutableInteractionSource() }
@@ -184,7 +208,7 @@ private fun IdeaRow(
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(idea.authorName, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(idea.authorName, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clickable(noRipple, null) { onOpenProfile() })
                 Text("@${idea.authorHandle}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("·", color = colors.muted)
                 Text(RelativeTime.short(idea.createdAt), fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
@@ -208,6 +232,29 @@ private fun IdeaRow(
                                 .background(colors.hover)
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         )
+                    }
+                }
+            }
+
+            // Send Message — shown only when signed in and viewing someone else's idea (Innovation.tsx:198-203).
+            if (currentUserId != null && currentUserId != idea.userId && idea.userId.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.blue)
+                            .clickable { onSendMessage() }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            null,
+                            tint = colors.onBrand,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text("Send Message", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.onBrand)
                     }
                 }
             }

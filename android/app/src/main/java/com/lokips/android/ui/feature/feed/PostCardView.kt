@@ -55,10 +55,16 @@ fun PostCardView(
     onOpenDetail: (Post) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
+    // Actions needing a repo (follow / reply-permission / reply-submit). Null under
+    // inspection/screenshot rendering so the card renders without a Hilt host.
+    actionsVm: PostCardActionsViewModel? =
+        if (androidx.compose.ui.platform.LocalInspectionMode.current) null
+        else androidx.hilt.navigation.compose.hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
     val store = LocalFeedStore.current
     var showFullText by remember { mutableStateOf(false) }
+    var showReplyComposer by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(post.id) { store.recordImpression(post.id) }
 
@@ -69,12 +75,13 @@ fun PostCardView(
                 onOpenDetail(post)
             },
     ) {
-        Header(post, onOpenProfile, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        Header(post, onOpenProfile, actionsVm, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
 
         BodyText(
             post = post,
             showFullText = showFullText,
             onShowMore = { showFullText = true },
+            onShowLess = { showFullText = false },
             onOpenHashtag = onOpenHashtag,
             onOpenProfile = onOpenProfile,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
@@ -90,11 +97,15 @@ fun PostCardView(
 
         PostActionsBar(
             post = post,
-            onReplyTap = { onOpenDetail(post) },
+            onReplyTap = { showReplyComposer = true },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
 
         HorizontalDivider(thickness = 1.dp, color = colors.border)
+    }
+
+    if (showReplyComposer) {
+        ReplyComposerSheet(post = post, actionsVm = actionsVm, onDismiss = { showReplyComposer = false })
     }
 }
 
@@ -102,6 +113,7 @@ fun PostCardView(
 private fun Header(
     post: Post,
     onOpenProfile: (String) -> Unit,
+    actionsVm: PostCardActionsViewModel?,
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
@@ -128,12 +140,12 @@ private fun Header(
                 Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
             }
         }
-        MeatballMenu(post)
+        MeatballMenu(post, actionsVm)
     }
 }
 
 @Composable
-private fun MeatballMenu(post: Post) {
+private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
     val colors = LokipsTheme.colors
     val store = LocalFeedStore.current
     val blockStore = LocalAccountBlockStore.current
@@ -141,6 +153,10 @@ private fun MeatballMenu(post: Post) {
     val currentUser = LocalCurrentUser.current
     val isOwn = currentUser?.id == post.userId
     var open by remember { mutableStateOf(false) }
+    var pinned by remember { mutableStateOf(false) }
+    var following by remember { mutableStateOf(currentUser?.followingList?.contains(post.userId) == true) }
+    var showImpressions by remember { mutableStateOf(false) }
+    var showReplySettings by remember { mutableStateOf(false) }
 
     Box {
         Icon(
@@ -163,10 +179,49 @@ private fun MeatballMenu(post: Post) {
                         }
                     },
                 )
+                DropdownMenuItem(
+                    text = { Text("View post impressions", color = colors.ink) },
+                    onClick = { open = false; showImpressions = true },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (pinned) "Unpin from profile" else "Pin to profile", color = colors.ink) },
+                    onClick = {
+                        open = false
+                        pinned = !pinned
+                        toast.show(if (pinned) "Pinned to your profile" else "Unpinned from profile")
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Change who can reply", color = colors.ink) },
+                    onClick = { open = false; showReplySettings = true },
+                )
             } else {
                 DropdownMenuItem(
-                    text = { Text("Hide this post", color = colors.ink) },
-                    onClick = { open = false; store.remove(post.id); toast.show("Post hidden") },
+                    text = { Text("Not interested", color = colors.ink) },
+                    onClick = { open = false; store.remove(post.id); toast.show("Got it. We'll show you less of this.") },
+                )
+                DropdownMenuItem(
+                    text = { Text("Report post", color = colors.error) },
+                    onClick = { open = false; store.remove(post.id); toast.show("Reported — thanks, we'll review this.") },
+                )
+                DropdownMenuItem(
+                    text = { Text("Request fact check", color = colors.ink) },
+                    onClick = { open = false; toast.show("Fact check requested. Our team will review.") },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (following) "Unfollow @${post.authorHandle}" else "Follow @${post.authorHandle}",
+                            color = colors.ink,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        val wasFollowing = following
+                        following = !wasFollowing
+                        toast.show(if (wasFollowing) "Unfollowed @${post.authorHandle}" else "Following @${post.authorHandle}")
+                        actionsVm?.toggleFollow(post.userId, wasFollowing) { following = it }
+                    },
                 )
                 DropdownMenuItem(
                     text = { Text("Mute @${post.authorHandle}", color = colors.ink) },
@@ -186,11 +241,145 @@ private fun MeatballMenu(post: Post) {
                         toast.show("Blocked @${post.authorHandle}")
                     },
                 )
-                DropdownMenuItem(
-                    text = { Text("Report post", color = colors.error) },
-                    onClick = { open = false; store.remove(post.id); toast.show("Reported — thanks, we'll review this.") },
-                )
             }
+        }
+    }
+
+    if (showImpressions) {
+        ImpressionsDialog(post = post, onDismiss = { showImpressions = false })
+    }
+    if (showReplySettings) {
+        ReplySettingsDialog(
+            current = post.replySettings.permission,
+            onSelect = { permission, label ->
+                showReplySettings = false
+                actionsVm?.setReplyPermission(post.id, permission)
+                toast.show("Replies set to: $label")
+            },
+            onDismiss = { showReplySettings = false },
+        )
+    }
+}
+
+/** "Post Impressions" dialog — port of MeatballMenu's impressions modal. */
+@Composable
+private fun ImpressionsDialog(post: Post, onDismiss: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val engagements = post.likes + post.reposts + post.comments
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Text(
+                "Done",
+                style = LokipsType.sans(15, FontWeight.Bold),
+                color = colors.blue,
+                modifier = Modifier
+                    .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
+                    .padding(8.dp),
+            )
+        },
+        title = { Text("Post Impressions", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatLine("Impressions", post.impressions)
+                StatLine("Engagements", engagements)
+                StatLine("Likes", post.likes)
+                StatLine("Reposts", post.reposts)
+            }
+        },
+        containerColor = colors.surface,
+    )
+}
+
+@Composable
+private fun StatLine(label: String, value: Int) {
+    val colors = LokipsTheme.colors
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = LokipsType.sans(15), color = colors.muted)
+        Text(com.lokips.android.core.common.CompactNumber.format(value), style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
+    }
+}
+
+/** "Who can reply?" dialog — port of MeatballMenu's reply-settings modal. */
+@Composable
+private fun ReplySettingsDialog(
+    current: com.lokips.android.data.model.ReplyPermission,
+    onSelect: (com.lokips.android.data.model.ReplyPermission, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val options = listOf(
+        com.lokips.android.data.model.ReplyPermission.EVERYONE to "Everyone",
+        com.lokips.android.data.model.ReplyPermission.FOLLOWING to "People you follow",
+        com.lokips.android.data.model.ReplyPermission.MENTIONED to "Only people you mention",
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {},
+        title = { Text("Who can reply?", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                options.forEach { (permission, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelect(permission, label) }
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(label, style = LokipsType.sans(15), color = colors.ink)
+                        if (permission == current) {
+                            Text("✓", style = LokipsType.sans(15, FontWeight.Bold), color = colors.blue)
+                        }
+                    }
+                }
+            }
+        },
+        containerColor = colors.surface,
+    )
+}
+
+/** Inline reply composer sheet — port of web's XReplyModal (comment icon → reply box). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?, onDismiss: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
+    var text by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.background) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Replying to @${post.authorHandle}", style = LokipsType.sans(13), color = colors.muted)
+            com.lokips.android.ui.components.LokipsTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = "Write a comment...",
+                singleLine = false,
+            )
+            Text(
+                "Comment",
+                style = LokipsType.sans(15, FontWeight.Bold),
+                color = if (text.isBlank() || submitting) colors.muted else colors.onBrand,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (text.isBlank() || submitting) colors.blueDisabled else colors.blue)
+                    .clickable(enabled = text.isNotBlank() && !submitting) {
+                        submitting = true
+                        actionsVm?.submitReply(post.id, text) { ok ->
+                            submitting = false
+                            toast.show(if (ok) "Reply posted" else "Couldn't post reply")
+                            if (ok) onDismiss()
+                        }
+                    }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
         }
     }
 }
@@ -200,6 +389,7 @@ private fun BodyText(
     post: Post,
     showFullText: Boolean,
     onShowMore: () -> Unit,
+    onShowLess: () -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -222,12 +412,14 @@ private fun BodyText(
         val shown = if (isLong && !showFullText) post.content.take(140) + "…" else post.content
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             HashtagText(content = shown, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = Modifier.fillMaxWidth())
-            if (isLong && !showFullText) {
+            if (isLong) {
                 Text(
-                    "Show more",
+                    if (showFullText) "Show less" else "Show more",
                     style = LokipsType.sans(15, FontWeight.Medium),
                     color = colors.blue,
-                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onShowMore() },
+                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                        if (showFullText) onShowLess() else onShowMore()
+                    },
                 )
             }
         }

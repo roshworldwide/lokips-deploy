@@ -2,6 +2,7 @@ package com.lokips.android.ui.feature.feed
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,12 +56,11 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import androidx.compose.material.icons.outlined.AutoAwesome
 
-private enum class HomeTab { SOCIAL, WEB_NETWORK }
-
 /**
  * Social home — port of iOS `FeedTabView`. Hamburger/logo/bell header, centered
  * Social | Web Network pills + search, the feed, and a blue compose FAB. No
- * bottom tab bar. (Web Network = Tools marketplace, lands Phase 3.)
+ * bottom tab bar. Tapping the "Web Network" pill navigates straight to the Tools
+ * marketplace (mirrors web's `navigate(AI_NETWORK)` on pill tap).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,67 +77,90 @@ fun FeedScreen(
     viewModel: FeedViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
-    var homeTab by remember { mutableStateOf(HomeTab.SOCIAL) }
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
             FeedTopBar(onOpenDrawer, unreadNotifications, onOpenNotifications)
-            HomeTabBar(homeTab, onSelect = { homeTab = it }, onOpenSearch = onOpenSearch)
+            HomeTabBar(onOpenWebNetwork = onOpenWebNetwork, onOpenSearch = onOpenSearch)
             HorizontalDivider(color = colors.border)
 
-            when (homeTab) {
-                HomeTab.SOCIAL -> PullToRefreshBox(
-                    isRefreshing = tab.isRefreshing,
-                    onRefresh = { viewModel.refresh() },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        if (!(tab.isRefreshing && posts.isEmpty())) {
-                            item { SocialDiscoverSection(posts, onOpenHashtag, onOpenProfile) }
+            PullToRefreshBox(
+                isRefreshing = tab.isRefreshing,
+                onRefresh = { viewModel.refresh() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (!(tab.isRefreshing && posts.isEmpty())) {
+                        item { SocialDiscoverSection(posts, onOpenHashtag, onOpenProfile) }
+                    }
+                    when {
+                        tab.isRefreshing && posts.isEmpty() -> items(5) {
+                            PostCardSkeleton()
+                            HorizontalDivider(color = colors.border)
                         }
-                        when {
-                            tab.isRefreshing && posts.isEmpty() -> items(5) {
-                                PostCardSkeleton()
-                                HorizontalDivider(color = colors.border)
-                            }
-                            posts.isEmpty() -> item {
-                                EmptyStateView(
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    title = "No posts yet",
-                                    message = "Be the first to share something.",
-                                    actionLabel = "Compose a post",
-                                    onAction = onOpenCompose,
-                                    modifier = Modifier.padding(top = 40.dp),
+                        // Error state — feed call failed and nothing is cached.
+                        tab.error != null && posts.isEmpty() -> item {
+                            FeedErrorView(
+                                message = tab.error?.message ?: "Failed to load feed.",
+                                isRetrying = tab.isRefreshing,
+                                onRetry = { viewModel.refresh() },
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                        posts.isEmpty() -> item {
+                            EmptyStateView(
+                                icon = Icons.Outlined.AutoAwesome,
+                                title = "No posts yet",
+                                message = "Be the first to share something.",
+                                actionLabel = "Compose a post",
+                                onAction = onOpenCompose,
+                                modifier = Modifier.padding(top = 40.dp),
+                            )
+                        }
+                        else -> {
+                            items(posts, key = { it.id }) { post ->
+                                PostCardView(
+                                    post = post,
+                                    onOpenDetail = { onOpenPost(it.id) },
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenHashtag = onOpenHashtag,
                                 )
+                                if (post.id == posts.lastOrNull()?.id) {
+                                    LaunchedEffect(post.id) { viewModel.loadMore() }
+                                }
                             }
-                            else -> {
-                                items(posts, key = { it.id }) { post ->
-                                    PostCardView(
-                                        post = post,
-                                        onOpenDetail = { onOpenPost(it.id) },
-                                        onOpenProfile = onOpenProfile,
-                                        onOpenHashtag = onOpenHashtag,
+                            when {
+                                tab.isLoading -> item {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            "Loading more posts…",
+                                            style = LokipsType.sans(13),
+                                            color = colors.muted,
+                                            modifier = Modifier.padding(start = 8.dp),
+                                        )
+                                    }
+                                }
+                                // Load-more failure row.
+                                tab.error != null -> item {
+                                    FeedErrorView(
+                                        message = "Could not load more: ${tab.error?.message ?: "Failed to load feed."}",
+                                        isRetrying = tab.isLoading,
+                                        onRetry = { viewModel.loadMore() },
+                                        modifier = Modifier.padding(16.dp),
                                     )
-                                    if (post.id == posts.lastOrNull()?.id) {
-                                        LaunchedEffect(post.id) { viewModel.loadMore() }
-                                    }
                                 }
-                                if (tab.isLoading) {
-                                    item {
-                                        Box(Modifier.fillMaxWidth().padding(20.dp), Alignment.Center) {
-                                            CircularProgressIndicator(color = colors.blue)
-                                        }
-                                    }
-                                }
+                                // End of feed — "You're all caught up".
+                                !tab.hasMore -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = { viewModel.refresh() }) }
                             }
                         }
                     }
-                }
-
-                HomeTab.WEB_NETWORK -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    Text("Web Network — Phase 3", style = LokipsType.sans(15), color = colors.muted)
                 }
             }
         }
@@ -146,10 +173,92 @@ fun FeedScreen(
                 .size(56.dp)
                 .clip(CircleShape)
                 .background(colors.blue)
-                .clickable { if (homeTab == HomeTab.WEB_NETWORK) onOpenWebNetwork() else onOpenCompose() },
+                .clickable { onOpenCompose() },
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.Add, "Compose", tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+    }
+}
+
+/** Retry card shown when a feed call failed — port of web's FeedErrorState. */
+@Composable
+private fun FeedErrorView(
+    message: String,
+    isRetrying: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.error.copy(alpha = 0.10f))
+            .border(1.dp, colors.error.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = colors.error, modifier = Modifier.size(26.dp))
+        Text(message, style = LokipsType.sans(14), color = colors.error, textAlign = TextAlign.Center)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.error)
+                .clickable(enabled = !isRetrying) { onRetry() }
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isRetrying) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            } else {
+                Icon(Icons.Outlined.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+            Text("Tap to retry", style = LokipsType.sans(14, FontWeight.Medium), color = Color.White)
+        }
+    }
+}
+
+/** Persistent end-of-feed banner — port of web's "You're all caught up" section. */
+@Composable
+private fun CaughtUpSection(isRefreshing: Boolean, onRefresh: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 40.dp, horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(colors.hover),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.muted, modifier = Modifier.size(24.dp))
+        }
+        Text("You're all caught up", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
+        Text(
+            "You have seen all new posts. Refresh for more content.",
+            style = LokipsType.sans(14),
+            color = colors.muted,
+            textAlign = TextAlign.Center,
+        )
+        Row(
+            modifier = Modifier
+                .padding(top = 10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (isRefreshing) colors.blueDisabled else colors.blue)
+                .clickable(enabled = !isRefreshing) { onRefresh() }
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (isRefreshing) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+            }
+            Text(if (isRefreshing) "Refreshing…" else "Refresh Feed", style = LokipsType.sans(14, FontWeight.Bold), color = Color.White)
         }
     }
 }
@@ -191,12 +300,14 @@ private fun FeedTopBar(onOpenDrawer: () -> Unit, unread: Int, onOpenNotification
 }
 
 @Composable
-private fun HomeTabBar(active: HomeTab, onSelect: (HomeTab) -> Unit, onOpenSearch: () -> Unit) {
+private fun HomeTabBar(onOpenWebNetwork: () -> Unit, onOpenSearch: () -> Unit) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Social", active == HomeTab.SOCIAL) { onSelect(HomeTab.SOCIAL) }
-            Pill("Web Network", active == HomeTab.WEB_NETWORK) { onSelect(HomeTab.WEB_NETWORK) }
+            // "Social" is always the active home tab; tapping "Web Network" navigates
+            // straight to the Tools marketplace (mirrors web's navigate-on-tap).
+            Pill("Social", active = true) {}
+            Pill("Web Network", active = false) { onOpenWebNetwork() }
         }
         Icon(
             Icons.Outlined.Search, "Search", tint = colors.muted,
