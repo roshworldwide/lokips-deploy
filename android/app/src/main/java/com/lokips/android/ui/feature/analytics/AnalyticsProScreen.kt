@@ -48,9 +48,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.data.model.AdCampaignType
+import com.lokips.android.data.model.AdStatus
+import com.lokips.android.data.model.JobApplicationStatus
 import com.lokips.android.data.model.ProfileVisit
 import com.lokips.android.data.model.UserType
+import com.lokips.android.data.repository.AdRepository
 import com.lokips.android.data.repository.AnalyticsRepository
+import com.lokips.android.data.repository.FollowRepository
+import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.data.repository.UserRepository
@@ -156,13 +162,32 @@ internal fun AnalyticsProContent(
             ) {
                 val recentProfileViews = ui.profileViews.filter { it.ts >= rangeStart(timeRange) }
                 // Overview stat cards
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
-                    StatCard("♥️", "Likes", grp(ui.totalLikes), Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard("👥", "Followers", grp(ui.followerCount), Modifier.weight(1f))
-                    StatCard("👤", "Profile Views", grp(recentProfileViews.size), Modifier.weight(1f))
+                if (ui.isCompany) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
+                        StatCard("📨", "Applications", grp(ui.totalApplications), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("✅", "Hires", grp(ui.totalHires), Modifier.weight(1f))
+                        StatCard("👥", "Followers", grp(ui.followerCount), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("👤", "Profile Views", grp(recentProfileViews.size), Modifier.weight(1f))
+                        StatCard("💼", "Jobs Posted", grp(ui.jobs.size), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("🔧", "Tools Published", grp(ui.totalTools), Modifier.weight(1f))
+                        Box(Modifier.weight(1f))
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
+                        StatCard("♥️", "Likes", grp(ui.totalLikes), Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatCard("👥", "Followers", grp(ui.followerCount), Modifier.weight(1f))
+                        StatCard("👤", "Profile Views", grp(recentProfileViews.size), Modifier.weight(1f))
+                    }
                 }
 
                 if (ui.isCompany) {
@@ -262,10 +287,19 @@ private fun UserSections(
     }
 
     DashSection("👥", "Follower Analytics") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiniStat("Following", grp(ui.followingCount), DashBlue, Modifier.weight(1f))
-            MiniStat("Followers", grp(ui.followerCount), DashGreen, Modifier.weight(1f))
-            MiniStat("Mutual", if (ui.mutualCount >= 0) grp(ui.mutualCount) else "—", DashPurple, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiniStat("Following", grp(ui.followingCount), DashBlue, Modifier.weight(1f))
+                MiniStat("Followers", grp(ui.followerCount), DashGreen, Modifier.weight(1f))
+                MiniStat("Mutual", if (ui.mutualCount >= 0) grp(ui.mutualCount) else "—", DashPurple, Modifier.weight(1f))
+            }
+            if (ui.topIndustries.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Top Industries of Your Followers", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+                    val max = ui.topIndustries.maxOf { it.count }.coerceAtLeast(1)
+                    ui.topIndustries.forEach { BarRow(it.label, it.count, it.count.toFloat() / max, DashBlue) }
+                }
+            }
         }
     }
 
@@ -297,57 +331,232 @@ private fun UserSections(
 
 @Composable
 private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileViews: List<ProfileVisit>) {
-    DashSection("👁️", "Brand Visibility") {
+    val colors = LokipsTheme.colors
+
+    // Company identity row
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        UserAvatar(name = ui.name, imageUrl = ui.avatar, size = 48.dp)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(ui.name, style = LokipsType.sans(18, FontWeight.Black), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (ui.isVerified) Text("✔", style = LokipsType.sans(14, FontWeight.Bold), color = colors.blue)
+            }
+            Text("@${ui.username}", style = LokipsType.sans(13), color = colors.muted)
+        }
+    }
+
+    DashSection("📈", "Brand Visibility") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniStat("Impressions", grp(ui.totalImpressions), DashBlue, Modifier.weight(1f))
             MiniStat("Profile Views", grp(recentProfileViews.size), DashGreen, Modifier.weight(1f))
             MiniStat("Followers", grp(ui.followerCount), DashPurple, Modifier.weight(1f))
         }
     }
+
     DashSection("💼", "Job Posting Performance") {
-        SectionEmpty("Post jobs to see applicant and view analytics.")
+        if (ui.jobs.isEmpty()) {
+            SectionEmpty("Post jobs to see hiring analytics.")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ui.jobs.forEach { j ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(j.title, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("📨 ${grp(j.applications)} applications", style = LokipsType.sans(12), color = colors.muted)
+                                Text("✅ ${grp(j.hired)} hired", style = LokipsType.sans(12), color = colors.muted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
-    DashSection("🧑‍💼", "Applicant Pipeline") {
-        SectionEmpty("Applications will appear here once candidates apply.")
+
+    DashSection("📊", "Applicant Pipeline") {
+        val p = ui.pipeline
+        if (p.total == 0) {
+            SectionEmpty("No applications yet. Post jobs to start receiving applications.")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PipelineBar("Applied", p.total, p.total, colors.muted)
+                PipelineBar("Reviewed", p.reviewed, p.total, DashBlue)
+                PipelineBar("Shortlisted", p.shortlisted, p.total, Color(0xFFF97316))
+                PipelineBar("Hired", p.hired, p.total, Color(0xFF2E7D32))
+                PipelineBar("Rejected", p.rejected, p.total, Color(0xFFDC2626))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.hover).padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Application to Hire rate", style = LokipsType.sans(13), color = colors.muted)
+                    Text(
+                        "${String.format(Locale.US, "%.1f", if (p.total > 0) p.hired * 100.0 / p.total else 0.0)}%",
+                        style = LokipsType.sans(13, FontWeight.Bold), color = colors.ink,
+                    )
+                }
+            }
+        }
     }
+
     DashSection("👀", "Who's Checking Your Company") {
         val unique = recentProfileViews.filter { it.viewer != null }.distinctBy { it.viewer!!.id }
-        if (unique.isEmpty()) SectionEmpty("No profile views recorded yet.")
+        if (unique.isEmpty()) SectionEmpty("When users visit your company profile, they'll appear here.")
         else unique.take(10).forEach { v ->
             val viewer = v.viewer!!
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UserAvatar(name = viewer.name, imageUrl = viewer.avatar, size = 36.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(viewer.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = LokipsTheme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("@${viewer.username}", style = LokipsType.sans(12), color = LokipsTheme.colors.muted, maxLines = 1)
+                    Text(viewer.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("@${viewer.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                 }
-                Text(RelativeTime.short(v.ts), style = LokipsType.sans(11), color = LokipsTheme.colors.muted)
+                Text(RelativeTime.short(v.ts), style = LokipsType.sans(11), color = colors.muted)
             }
         }
     }
+
     DashSection("🔧", "Published Tools Performance") {
-        if (ui.tools.isEmpty()) SectionEmpty("Publish tools to see performance analytics.")
+        if (ui.tools.isEmpty()) SectionEmpty("Publish tools on Web Network to track their performance.")
         else ui.tools.sortedByDescending { it.likes }.take(5).forEachIndexed { i, t -> RankedToolRow(i + 1, t) }
     }
-    DashSection("📊", "Follower Demographics") {
-        SectionEmpty("Follower demographic data is not available yet.")
+
+    DashSection("👥", "Follower Demographics") {
+        if (ui.followerSample == 0) {
+            SectionEmpty("Grow your followers to see demographic insights.")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (ui.topIndustries.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("By Industry", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+                        val max = ui.topIndustries.maxOf { it.count }.coerceAtLeast(1)
+                        ui.topIndustries.forEach { BarRow(it.label, it.count, it.count.toFloat() / max, DashBlue) }
+                    }
+                }
+                if (ui.topRoles.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("By Role", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+                        val max = ui.topRoles.maxOf { it.count }.coerceAtLeast(1)
+                        ui.topRoles.forEach { BarRow(it.label, it.count, it.count.toFloat() / max, DashPurple) }
+                    }
+                }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.hover).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Total Followers", style = LokipsType.sans(13), color = colors.muted)
+                        Text(grp(ui.followerCount), style = LokipsType.sans(16, FontWeight.Black), color = colors.ink)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Following", style = LokipsType.sans(13), color = colors.muted)
+                        Text(grp(ui.followingCount), style = LokipsType.sans(16, FontWeight.Black), color = colors.ink)
+                    }
+                }
+            }
+        }
     }
+
     DashSection("💰", "Fundraising Analytics") {
-        SectionEmpty("Raise funds to see fundraising analytics.")
+        SectionEmpty("Create a fundraising listing in Finance Office to track investor interest.")
     }
+
     DashSection("📢", "Ad Campaign Performance") {
-        SectionEmpty("Create an ad campaign to see performance analytics.")
+        if (ui.campaigns.isEmpty()) {
+            SectionEmpty("Create ad campaigns in Ads Office to track performance.")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniStat("Active", grp(ui.activeCampaigns), DashInk, Modifier.weight(1f))
+                    MiniStat("Total Spend", "₹${grp(ui.totalAdSpend)}", DashBlue, Modifier.weight(1f))
+                }
+                Column {
+                    ui.campaigns.forEach { c ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(c.typeName, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+                                Text("₹${grp(c.total)}", style = LokipsType.sans(11), color = colors.muted)
+                            }
+                            StatusPill(if (c.active) "Active" else "Pending", c.active)
+                        }
+                    }
+                }
+            }
+        }
     }
-    DashSection("🏢", "Company Profile Completeness") {
-        val colors = LokipsTheme.colors
+
+    DashSection("📋", "Content Performance") {
+        if (ui.posts.isEmpty()) {
+            SectionEmpty("Publish posts to see content performance.")
+        } else {
+            val totalEngagement = ui.posts.sumOf { it.likes + it.comments + it.reposts }
+            val totalImp = ui.posts.sumOf { it.impressions }
+            val rate = if (totalImp > 0) totalEngagement * 100.0 / totalImp else 0.0
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MiniStat("Total Posts", grp(ui.totalPosts), DashInk, Modifier.weight(1f))
+                    MiniStat("Engagement Rate", "${String.format(Locale.US, "%.1f", rate)}%", DashBlue, Modifier.weight(1f))
+                    MiniStat("Total Engagement", grp(totalEngagement), DashGreen, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    DashSection("✅", "Company Profile Completeness") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${ui.profileCompleteness}% complete", style = LokipsType.sans(15, FontWeight.Bold), color = colors.ink)
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.hover)) {
-                Box(Modifier.fillMaxWidth(ui.profileCompleteness / 100f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(DashBlue))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(colors.hover)) {
+                    val barColor = if (ui.profileCompleteness >= 80) Color(0xFF2E7D32) else if (ui.profileCompleteness >= 50) Color(0xFFF97316) else Color(0xFFDC2626)
+                    Box(Modifier.fillMaxWidth(ui.profileCompleteness / 100f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(barColor))
+                }
+                Text("${ui.profileCompleteness}%", style = LokipsType.sans(16, FontWeight.Black), color = colors.ink)
             }
             if (ui.missingProfileFields.isNotEmpty()) {
-                Text("Missing: ${ui.missingProfileFields.joinToString(", ")}", style = LokipsType.sans(12), color = colors.muted)
+                Text("Missing:", style = LokipsType.sans(12), color = colors.muted)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ui.missingProfileFields.forEach { f ->
+                        Box(Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFFFF5F5)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                            Text(f, style = LokipsType.sans(12), color = Color(0xFFDC2626))
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun PipelineBar(label: String, count: Int, total: Int, color: Color) {
+    val colors = LokipsTheme.colors
+    val pct = if (total > 0) (count.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = LokipsType.sans(13, FontWeight.Medium), color = colors.ink)
+            Text(grp(count), style = LokipsType.sans(13, FontWeight.Bold), color = color)
+        }
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.hover)) {
+            Box(Modifier.fillMaxWidth(maxOf(pct, 0.02f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(text: String, active: Boolean) {
+    val bg = if (active) Color(0xFFE8F5E9) else Color(0xFFFFF8E1)
+    val fg = if (active) Color(0xFF2E7D32) else Color(0xFFF57F17)
+    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(bg).padding(horizontal = 10.dp, vertical = 3.dp)) {
+        Text(text, style = LokipsType.sans(11, FontWeight.SemiBold), color = fg)
+    }
+}
+
+@Composable
+private fun BarRow(label: String, count: Int, fraction: Float, color: Color) {
+    val colors = LokipsTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = LokipsType.sans(13), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(grp(count), style = LokipsType.sans(12), color = colors.muted)
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.hover)) {
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
         }
     }
 }
@@ -508,16 +717,30 @@ class AnalyticsProViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val toolRepository: ToolRepository,
     private val userRepository: UserRepository,
+    private val followRepository: FollowRepository,
+    private val jobRepository: JobRepository,
+    private val adRepository: AdRepository,
     private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class PostStat(val id: String, val content: String, val impressions: Int, val likes: Int, val comments: Int, val reposts: Int)
     data class ToolStat(val id: String, val name: String, val likes: Int, val comments: Int)
+    data class Bar(val label: String, val count: Int)
+    data class JobStat(val id: String, val title: String, val applications: Int, val hired: Int)
+    data class CampaignStat(val id: String, val typeName: String, val total: Int, val active: Boolean)
+    data class Pipeline(
+        val total: Int = 0, val reviewed: Int = 0, val shortlisted: Int = 0,
+        val hired: Int = 0, val rejected: Int = 0,
+    )
 
     data class UiState(
         val isLoading: Boolean = false,
         val loaded: Boolean = false,
         val isCompany: Boolean = false,
+        val name: String = "",
+        val username: String = "",
+        val avatar: String? = null,
+        val isVerified: Boolean = false,
         val totalImpressions: Int = 0,
         val totalLikes: Int = 0,
         val totalReposts: Int = 0,
@@ -535,20 +758,93 @@ class AnalyticsProViewModel @Inject constructor(
         val profileViews: List<ProfileVisit> = emptyList(),
         val profileCompleteness: Int = 0,
         val missingProfileFields: List<String> = emptyList(),
-    )
+        // Follower demographics (fetched follower list).
+        val followerSample: Int = 0,
+        val topIndustries: List<Bar> = emptyList(),
+        val topRoles: List<Bar> = emptyList(),
+        // Company-only.
+        val jobs: List<JobStat> = emptyList(),
+        val pipeline: Pipeline = Pipeline(),
+        val campaigns: List<CampaignStat> = emptyList(),
+        val activeCampaigns: Int = 0,
+        val totalAdSpend: Int = 0,
+    ) {
+        val totalApplications: Int get() = jobs.sumOf { it.applications }
+        val totalHires: Int get() = jobs.sumOf { it.hired }
+    }
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     fun load() {
         val user = sessionManager.user ?: return
-        _ui.update { it.copy(isCompany = user.type == UserType.COMPANY) }
+        val isCompany = user.type == UserType.COMPANY
+        _ui.update { it.copy(isCompany = isCompany) }
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = true) }
             val dashboard = runCatching { analyticsRepository.dashboard() }.getOrNull()
             val posts = runCatching { postRepository.postsByUser(user.id, null, 200).items }.getOrDefault(emptyList())
             val tools = runCatching { toolRepository.list(ownerId = user.id, limit = 100) }.getOrDefault(emptyList())
             val profileViews = runCatching { userRepository.profileViews(user.id) }.getOrDefault(emptyList())
+            val followerUsers = runCatching { followRepository.followers(user.id) }.getOrDefault(emptyList())
+
+            // Mutual = followers I also follow (session carries my following ids).
+            val followingIds = user.followingList.toSet()
+            val mutual = if (followerUsers.isEmpty()) -1 else followerUsers.count { it.id in followingIds }
+
+            // Top industries of followers (comma-split, like web).
+            val indMap = LinkedHashMap<String, Int>()
+            followerUsers.forEach { f ->
+                f.industry?.split(",")?.forEach { raw ->
+                    val clean = raw.trim()
+                    if (clean.isNotEmpty()) indMap[clean] = (indMap[clean] ?: 0) + 1
+                }
+            }
+            val topIndustries = indMap.entries.sortedByDescending { it.value }.take(5).map { Bar(it.key, it.value) }
+            val roleMap = LinkedHashMap<String, Int>()
+            followerUsers.forEach { f ->
+                val role = f.currentRole?.takeIf { it.isNotBlank() } ?: "Not specified"
+                roleMap[role] = (roleMap[role] ?: 0) + 1
+            }
+            val topRoles = roleMap.entries.sortedByDescending { it.value }.take(5).map { Bar(it.key, it.value) }
+
+            // Company hiring + ad data.
+            var jobStats = emptyList<JobStat>()
+            var pipeline = Pipeline()
+            var campaignStats = emptyList<CampaignStat>()
+            var activeCampaigns = 0
+            var totalAdSpend = 0
+            if (isCompany) {
+                val jobs = runCatching { jobRepository.list(publisherId = user.id, limit = 50) }.getOrDefault(emptyList())
+                val perJobApps = jobs.map { j ->
+                    j to runCatching { jobRepository.applications(j.id) }.getOrDefault(emptyList())
+                }
+                jobStats = perJobApps.map { (j, apps) ->
+                    JobStat(j.id, j.title, apps.size, apps.count { it.status == JobApplicationStatus.ACCEPTED })
+                }.sortedByDescending { it.applications }
+                val allApps = perJobApps.flatMap { it.second }
+                pipeline = Pipeline(
+                    total = allApps.size,
+                    reviewed = allApps.count { it.status != JobApplicationStatus.PENDING },
+                    shortlisted = allApps.count { it.status == JobApplicationStatus.SHORTLISTED },
+                    hired = allApps.count { it.status == JobApplicationStatus.ACCEPTED },
+                    rejected = allApps.count { it.status == JobApplicationStatus.REJECTED },
+                )
+                val campaigns = runCatching { adRepository.myCampaigns() }.getOrDefault(emptyList())
+                val typeNames = mapOf(
+                    AdCampaignType.SOCIAL_FEED to "Social Feed",
+                    AdCampaignType.WEB_NETWORK to "Web Network",
+                    AdCampaignType.VIDEOS to "Video Ads",
+                    AdCampaignType.CLUBS to "Clubs",
+                    AdCampaignType.FINANCE_OFFICE to "Finance Office",
+                    AdCampaignType.PROFILE to "Profile",
+                )
+                campaignStats = campaigns.take(5).map { c ->
+                    CampaignStat(c.id, typeNames[c.type] ?: c.type.name, c.amount * c.durationDays, c.status == AdStatus.ACTIVE)
+                }
+                activeCampaigns = campaigns.count { it.status == AdStatus.ACTIVE }
+                totalAdSpend = campaigns.sumOf { it.amount * it.durationDays }
+            }
 
             val overview = dashboard?.overview
             val fields = listOf(
@@ -567,6 +863,10 @@ class AnalyticsProViewModel @Inject constructor(
                 it.copy(
                     isLoading = false,
                     loaded = true,
+                    name = user.name,
+                    username = user.username,
+                    avatar = user.avatar,
+                    isVerified = user.isVerified,
                     totalImpressions = overview?.totalImpressions ?: posts.sumOf { p -> p.impressions },
                     totalLikes = overview?.totalLikes ?: posts.sumOf { p -> p.likes },
                     totalReposts = overview?.totalReposts ?: posts.sumOf { p -> p.reposts },
@@ -576,6 +876,7 @@ class AnalyticsProViewModel @Inject constructor(
                     totalTools = overview?.totalTools ?: tools.size,
                     followerCount = overview?.totalFollowers ?: user.followers,
                     followingCount = user.following,
+                    mutualCount = mutual,
                     codeSnippets = 0,
                     mediaPosts = posts.count { p -> p.media.isNotEmpty() },
                     posts = posts.map { p -> PostStat(p.id, p.content, p.impressions, p.likes, p.comments, p.reposts) },
@@ -583,6 +884,14 @@ class AnalyticsProViewModel @Inject constructor(
                     profileViews = profileViews,
                     profileCompleteness = (filled * 100 / fields.size),
                     missingProfileFields = fields.filter { f -> !f.second }.map { f -> f.first },
+                    followerSample = followerUsers.size,
+                    topIndustries = topIndustries,
+                    topRoles = topRoles,
+                    jobs = jobStats,
+                    pipeline = pipeline,
+                    campaigns = campaignStats,
+                    activeCampaigns = activeCampaigns,
+                    totalAdSpend = totalAdSpend,
                 )
             }
         }

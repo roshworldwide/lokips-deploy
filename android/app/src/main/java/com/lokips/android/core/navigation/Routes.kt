@@ -26,6 +26,8 @@ import kotlinx.serialization.Serializable
 // Phase 3 — Marketplace & work
 @Serializable data class ToolDetailRoute(val idOrSlug: String)
 @Serializable data object PublishToolRoute
+@Serializable data class EditToolRoute(val id: String)
+@Serializable data class CollaborationRoute(val toolId: String)
 @Serializable data class JobDetailRoute(val jobId: String)
 @Serializable data object PostJobRoute
 @Serializable data class JobApplicationsRoute(val jobId: String)

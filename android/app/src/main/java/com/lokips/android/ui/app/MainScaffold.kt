@@ -57,6 +57,8 @@ import com.lokips.android.core.navigation.PayoutsRoute
 import com.lokips.android.core.navigation.PostDetailRoute
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.PublishToolRoute
+import com.lokips.android.core.navigation.EditToolRoute
+import com.lokips.android.core.navigation.CollaborationRoute
 import com.lokips.android.core.navigation.ToolDetailRoute
 import com.lokips.android.core.navigation.ProfileRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
@@ -117,6 +119,8 @@ import com.lokips.android.ui.feature.jobs.PostJobScreen
 import com.lokips.android.ui.feature.search.SearchScreen
 import com.lokips.android.ui.feature.tools.ManageProjectsScreen
 import com.lokips.android.ui.feature.tools.PublishToolScreen
+import com.lokips.android.ui.feature.tools.EditToolScreen
+import com.lokips.android.ui.feature.tools.CollaborationScreen
 import com.lokips.android.ui.feature.tools.ToolDetailScreen
 import com.lokips.android.ui.feature.tools.ToolsListScreen
 import com.lokips.android.ui.theme.LokipsTheme
@@ -292,7 +296,20 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onBack = { nav.popBackStack() },
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                     onPublish = { nav.navigate(PublishToolRoute) },
+                    onEditTool = { nav.navigate(EditToolRoute(it)) },
+                    onExplore = { nav.navigate(ToolsRoute) },
+                    onOpenCollaboration = { nav.navigate(CollaborationRoute(it)) },
                 )
+            }
+            composable<EditToolRoute> { e ->
+                EditToolScreen(
+                    toolId = e.toRoute<EditToolRoute>().id,
+                    onBack = { nav.popBackStack() },
+                    onSaved = { nav.popBackStack() },
+                )
+            }
+            composable<CollaborationRoute> { e ->
+                CollaborationScreen(toolId = e.toRoute<CollaborationRoute>().toolId, onBack = { nav.popBackStack() })
             }
 
             // ── Jobs / Work (Phase 3) ──
@@ -319,7 +336,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenCredits = { nav.navigate(JobCreditsRoute) },
                 )
             }
-            composable<PostJobRoute> { PostJobScreen(onBack = { nav.popBackStack() }) }
+            composable<PostJobRoute> { PostJobScreen(onBack = { nav.popBackStack() }, onOpenCredits = { nav.navigate(JobCreditsRoute) }) }
             composable<JobApplicationsRoute> { e ->
                 JobApplicationsScreen(
                     jobId = e.toRoute<JobApplicationsRoute>().jobId,

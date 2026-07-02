@@ -19,16 +19,20 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +54,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.CreateJobPayload
+import com.lokips.android.data.model.JobCredits
 import com.lokips.android.data.model.JobMode
 import com.lokips.android.data.model.JobType
 import com.lokips.android.data.repository.JobRepository
+import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -73,10 +79,13 @@ import javax.inject.Inject
 @Composable
 fun PostJobScreen(
     onBack: () -> Unit,
+    onOpenCredits: () -> Unit = {},
     vm: PostJobViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
+
+    LaunchedEffect(Unit) { vm.load() }
 
     var title by remember { mutableStateOf("") }
     var company by remember { mutableStateOf("") }
@@ -86,10 +95,18 @@ fun PostJobScreen(
     var salary by remember { mutableStateOf("") }
     var experience by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var responsibilities by remember { mutableStateOf("") }
+    var requirements by remember { mutableStateOf("") }
+    var benefits by remember { mutableStateOf("") }
     var skillsRaw by remember { mutableStateOf("") }
+    var applicationDeadline by remember { mutableStateOf("") }
+    var contactEmail by remember { mutableStateOf("") }
+    var website by remember { mutableStateOf("") }
+    var postAsHot by remember { mutableStateOf(false) }
 
     val ui by vm.ui.collectAsStateWithLifecycle()
     val canSubmit = title.trim().length >= 3
+    val hotJobs = ui.credits?.hotJobs ?: 0
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -117,7 +134,8 @@ fun PostJobScreen(
                                     experience = experience,
                                     description = description,
                                     skillsRaw = skillsRaw,
-                                    onSuccess = { toast.show("Job posted"); onBack() },
+                                    postAsHot = postAsHot,
+                                    onSuccess = { toast.show(if (postAsHot) "🔥 Hot job posted" else "Job posted"); onBack() },
                                 )
                             },
                         )
@@ -185,12 +203,75 @@ fun PostJobScreen(
                 )
             }
 
+            // Key Responsibilities / Requirements / Benefits — collected for structural
+            // parity with the web Post-a-Job form (web keeps these as separate sections).
+            FormSection("Details") {
+                Text("Key responsibilities", style = LokipsType.sans(13), color = colors.muted)
+                FormField(
+                    responsibilities, { responsibilities = it },
+                    "• Lead development of…\n• Collaborate with…",
+                    singleLine = false,
+                    minHeight = 90.dp,
+                )
+                FieldDivider()
+                Text("Requirements", style = LokipsType.sans(13), color = colors.muted)
+                FormField(
+                    requirements, { requirements = it },
+                    "• B.Tech in CS\n• 3+ years Python…",
+                    singleLine = false,
+                    minHeight = 90.dp,
+                )
+                FieldDivider()
+                Text("Benefits & perks", style = LokipsType.sans(13), color = colors.muted)
+                FormField(
+                    benefits, { benefits = it },
+                    "• Health insurance\n• Stock options…",
+                    singleLine = false,
+                    minHeight = 70.dp,
+                )
+            }
+
             FormSection(header = null, footer = "Up to 30 skills.") {
                 FormField(
                     skillsRaw, { skillsRaw = it },
                     "Required skills (comma-separated)",
                     capitalize = false,
                 )
+            }
+
+            FormSection("Application", footer = "https:// is added automatically.") {
+                FormField(applicationDeadline, { applicationDeadline = it }, "Application deadline (e.g. 2026-08-31)", capitalize = false)
+                FieldDivider()
+                FormField(contactEmail, { contactEmail = it }, "Contact email", capitalize = false)
+                FieldDivider()
+                FormField(website, { website = it }, "Company website (company.com)", capitalize = false)
+            }
+
+            // "🔥 Post as HOT Job" — spends one hot-job credit on submit (web PostJob toggle).
+            FormSection(header = null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Filled.LocalFireDepartment, null, tint = HotOrange, modifier = Modifier.size(16.dp))
+                            Text("Post as HOT Job", style = LokipsType.sans(15, FontWeight.SemiBold), color = HotOrange)
+                        }
+                        if (hotJobs > 0) {
+                            Text("Pin at top of feed & search · $hotJobs available", fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
+                        } else {
+                            Text(
+                                "No credits — buy in ✦ Luxury",
+                                fontSize = 13.sp, fontFamily = InterFamily, color = colors.blue,
+                                modifier = Modifier.clickable { onOpenCredits() },
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = postAsHot,
+                        onCheckedChange = { postAsHot = it },
+                        enabled = hotJobs > 0,
+                        colors = SwitchDefaults.colors(checkedTrackColor = HotOrange),
+                    )
+                }
             }
 
             ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
@@ -285,15 +366,25 @@ private fun <T> SegmentedRow(
 @HiltViewModel
 class PostJobViewModel @Inject constructor(
     private val jobRepository: JobRepository,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class UiState(
         val isSubmitting: Boolean = false,
         val error: String? = null,
+        val credits: JobCredits? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    /** Load the hot-job credit balance so the "Post as HOT Job" toggle can gate itself. */
+    fun load() {
+        viewModelScope.launch {
+            val credits = runCatching { jobRepository.credits() }.getOrNull()
+            _ui.update { it.copy(credits = credits) }
+        }
+    }
 
     fun submit(
         title: String,
@@ -305,6 +396,7 @@ class PostJobViewModel @Inject constructor(
         experience: String,
         description: String,
         skillsRaw: String,
+        postAsHot: Boolean,
         onSuccess: () -> Unit,
     ) {
         viewModelScope.launch {
@@ -322,7 +414,10 @@ class PostJobViewModel @Inject constructor(
                 skills = skills,
             )
             val result = runCatching { jobRepository.create(payload) }
-            if (result.isSuccess) {
+            val created = result.getOrNull()
+            if (created != null) {
+                // Spend one hot-job credit to pin the new listing (web "Post as HOT Job").
+                if (postAsHot) runCatching { jobRepository.promote(created.id) }
                 _ui.update { it.copy(isSubmitting = false) }
                 onSuccess()
             } else {

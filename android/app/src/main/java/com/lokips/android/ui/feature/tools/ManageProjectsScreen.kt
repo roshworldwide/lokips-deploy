@@ -3,6 +3,7 @@ package com.lokips.android.ui.feature.tools
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,23 +16,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cached
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -45,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,7 +69,9 @@ import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.IncomingCollabRequest
 import com.lokips.android.data.model.MyCollaborations
 import com.lokips.android.data.model.Tool
+import com.lokips.android.data.model.ToolCollaborator
 import com.lokips.android.data.model.ToolVersion
+import com.lokips.android.data.model.UpdateToolPayload
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
@@ -81,9 +93,11 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Manage Projects — owner dashboard for published tools + collaboration, port of
- * iOS `ManageProjectsView`. Segmented tabs: My Tools · Requests · Versions ·
- * Collaborating. Pushed screen → back arrow.
+ * Manage Projects — owner dashboard for tools + collaboration, port of the web
+ * `ManageProjects` page. Five tabs mirroring web: Web Network (live) · Offline ·
+ * Requests · Updates · My Collabs — each with a live count. Live/Offline tool
+ * cards carry Edit / View / Make Private‑or‑Publish / Delete actions plus a
+ * Collaborators section (per‑collaborator Remove). Pushed screen → back arrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,12 +105,21 @@ fun ManageProjectsScreen(
     onBack: () -> Unit,
     onOpenTool: (String) -> Unit,
     onPublish: () -> Unit,
+    onEditTool: (String) -> Unit = {},
+    onExplore: () -> Unit = {},
+    onOpenCollaboration: (String) -> Unit = {},
     vm: ManageProjectsViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
     var uploadFor by remember { mutableStateOf<Tool?>(null) }
+    var deleteTarget by remember { mutableStateOf<Tool?>(null) }
+    // Publish/make‑offline confirm dialog: the tool + intended new "live" state.
+    var moveTarget by remember { mutableStateOf<Pair<Tool, Boolean>?>(null) }
+
+    val collaboratorsByTool = ui.collabs?.collaboratorsByTool ?: emptyMap()
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -105,15 +128,28 @@ fun ManageProjectsScreen(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
             actions = {
-                IconButton(onClick = onPublish) { Icon(Icons.Filled.Add, "New", tint = colors.ink) }
+                // Web renders a labelled "New Project" button; mirror the wording.
+                Row(
+                    modifier = Modifier.clickable { onPublish() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Add, null, tint = colors.blue, modifier = Modifier.size(18.dp))
+                    Text("New Project", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.blue)
+                }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
 
+        val live = ui.myTools.filter { it.isPublished }
+        val offline = ui.myTools.filter { !it.isPublished }
         SegmentedTabs(
             selected = ui.tab,
+            liveCount = live.size,
+            offlineCount = offline.size,
             requestCount = ui.collabs?.incoming?.size ?: 0,
             versionCount = ui.pendingVersions.size,
+            collabCount = ui.collabs?.collaborating?.size ?: 0,
             onSelect = vm::selectTab,
         )
         HorizontalDivider(color = colors.border)
@@ -125,10 +161,27 @@ fun ManageProjectsScreen(
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 when (ui.tab) {
-                    ManageTab.MINE -> myToolsTab(ui.myTools, onOpenTool, onPublish)
-                    ManageTab.REQUESTS -> requestsTab(ui.collabs?.incoming ?: emptyList(), vm)
-                    ManageTab.VERSIONS -> versionsTab(ui.pendingVersions, ui.versionHistory, vm)
-                    ManageTab.COLLAB -> collabTab(ui.collabs?.collaborating ?: emptyList(), ui.myUploadsByTool, onOpenTool, onUpload = { uploadFor = it })
+                    ManageTab.LIVE -> ownedToolsTab(
+                        tools = live, live = true, collaboratorsByTool = collaboratorsByTool,
+                        onOpenTool = onOpenTool, onEditTool = onEditTool, onPublish = onPublish,
+                        onMove = { moveTarget = it to false }, onDelete = { deleteTarget = it },
+                        onRemoveCollaborator = { toolId, c ->
+                            vm.removeCollaborator(toolId, c.requestId) { toast.show("Collaborator removed") }
+                        },
+                        onOpenCollaboration = onOpenCollaboration,
+                    )
+                    ManageTab.OFFLINE -> ownedToolsTab(
+                        tools = offline, live = false, collaboratorsByTool = collaboratorsByTool,
+                        onOpenTool = onOpenTool, onEditTool = onEditTool, onPublish = onPublish,
+                        onMove = { moveTarget = it to true }, onDelete = { deleteTarget = it },
+                        onRemoveCollaborator = { toolId, c ->
+                            vm.removeCollaborator(toolId, c.requestId) { toast.show("Collaborator removed") }
+                        },
+                        onOpenCollaboration = onOpenCollaboration,
+                    )
+                    ManageTab.REQUESTS -> requestsTab(ui.collabs?.incoming ?: emptyList(), onOpenTool, vm, toast)
+                    ManageTab.VERSIONS -> versionsTab(ui.pendingVersions, ui.versionHistory, vm, toast)
+                    ManageTab.COLLAB -> collabTab(ui.collabs?.collaborating ?: emptyList(), ui.myUploadsByTool, onOpenTool, onExplore, onUpload = { uploadFor = it })
                 }
             }
         }
@@ -141,33 +194,106 @@ fun ManageProjectsScreen(
             onUploaded = { uploadFor = null; vm.load(force = true) },
         )
     }
+
+    deleteTarget?.let { tool ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete Project?", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink) },
+            text = {
+                Text(
+                    "Are you sure you want to delete \"${tool.name}\"? This action cannot be undone.",
+                    style = LokipsType.sans(14), color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    vm.deleteTool(tool) { toast.show("Project deleted") }
+                }) { Text("Delete", color = colors.error, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel", color = colors.ink) }
+            },
+            containerColor = colors.background,
+        )
+    }
+
+    moveTarget?.let { (tool, toLive) ->
+        AlertDialog(
+            onDismissRequest = { moveTarget = null },
+            title = {
+                Text(
+                    if (toLive) "Make Project Live?" else "Make Project Offline?",
+                    style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink,
+                )
+            },
+            text = {
+                Text(
+                    if (toLive) {
+                        "This will make \"${tool.name}\" visible to all users on Web Network. " +
+                            "Make sure you've added all required information (keywords, pricing, contact info)."
+                    } else {
+                        "This will hide \"${tool.name}\" from Web Network. " +
+                            "Only your followers will be able to see it on your profile."
+                    },
+                    style = LokipsType.sans(14), color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    moveTarget = null
+                    vm.moveTool(tool, toLive) { toast.show(if (toLive) "Project is now live" else "Project made offline") }
+                }) { Text("Confirm", color = colors.blue, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { moveTarget = null }) { Text("Cancel", color = colors.ink) }
+            },
+            containerColor = colors.background,
+        )
+    }
 }
 
 // MARK: - Tabs (LazyListScope extensions)
 
-private fun androidx.compose.foundation.lazy.LazyListScope.myToolsTab(
+private fun androidx.compose.foundation.lazy.LazyListScope.ownedToolsTab(
     tools: List<Tool>,
+    live: Boolean,
+    collaboratorsByTool: Map<String, List<ToolCollaborator>>,
     onOpenTool: (String) -> Unit,
+    onEditTool: (String) -> Unit,
     onPublish: () -> Unit,
+    onMove: (Tool) -> Unit,
+    onDelete: (Tool) -> Unit,
+    onRemoveCollaborator: (String, ToolCollaborator) -> Unit,
+    onOpenCollaboration: (String) -> Unit,
 ) {
     if (tools.isEmpty()) {
         item {
             EmptyStateView(
-                icon = Icons.Filled.Public,
-                title = "No Live Projects",
-                message = "You haven't published any projects to Web Network yet.",
-                actionLabel = "Publish Your First Project",
+                icon = if (live) Icons.Filled.Public else Icons.Filled.VisibilityOff,
+                title = if (live) "No Live Projects" else "No Offline Projects",
+                message = if (live) {
+                    "You haven't published any projects to Web Network yet"
+                } else {
+                    "You haven't saved any projects to your profile yet"
+                },
+                actionLabel = if (live) "Publish Your First Project" else "Create Private Project",
                 onAction = onPublish,
                 modifier = Modifier.padding(top = 50.dp),
             )
         }
     } else {
         items(tools, key = { it.id }) { tool ->
-            ToolRow(
+            OwnedToolCard(
                 tool = tool,
-                badge = if (tool.isPublished) "Live" else "Private",
-                live = tool.isPublished,
-                onClick = { onOpenTool(tool.id) },
+                live = live,
+                collaborators = collaboratorsByTool[tool.id].orEmpty(),
+                onOpenTool = { onOpenTool(tool.id) },
+                onEdit = { onEditTool(tool.id) },
+                onMove = { onMove(tool) },
+                onDelete = { onDelete(tool) },
+                onRemoveCollaborator = { c -> onRemoveCollaborator(tool.id, c) },
+                onOpenCollaboration = { onOpenCollaboration(tool.id) },
             )
             HorizontalDivider(color = LokipsTheme.colors.border)
         }
@@ -176,20 +302,27 @@ private fun androidx.compose.foundation.lazy.LazyListScope.myToolsTab(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.requestsTab(
     reqs: List<IncomingCollabRequest>,
+    onOpenTool: (String) -> Unit,
     vm: ManageProjectsViewModel,
+    toast: com.lokips.android.ui.components.ToastController,
 ) {
     if (reqs.isEmpty()) {
         item {
             EmptyStateView(
                 icon = Icons.Outlined.MailOutline,
                 title = "No Pending Requests",
-                message = "Collaboration requests on your tools show up here.",
+                message = "You don't have any collaboration requests at the moment",
                 modifier = Modifier.padding(top = 50.dp),
             )
         }
     } else {
         items(reqs, key = { it.requestId }) { req ->
-            RequestRow(req, onAccept = { vm.accept(req) }, onReject = { vm.reject(req) })
+            RequestRow(
+                req,
+                onOpenProject = { onOpenTool(req.toolId) },
+                onAccept = { vm.accept(req) { toast.show("Accepted collaboration from ${req.requester.name}") } },
+                onReject = { vm.reject(req) { toast.show("Declined request from ${req.requester.name}") } },
+            )
             HorizontalDivider(color = LokipsTheme.colors.border)
         }
     }
@@ -199,13 +332,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.versionsTab(
     pending: List<ToolVersion>,
     history: List<ToolVersion>,
     vm: ManageProjectsViewModel,
+    toast: com.lokips.android.ui.components.ToastController,
 ) {
     if (pending.isEmpty() && history.isEmpty()) {
         item {
             EmptyStateView(
                 icon = Icons.Filled.Cached,
-                title = "No Version Updates",
-                message = "Version submissions from collaborators show up here.",
+                title = "No Pending Updates",
+                message = "You don't have any version updates waiting for approval",
                 modifier = Modifier.padding(top = 50.dp),
             )
         }
@@ -213,12 +347,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.versionsTab(
         if (pending.isNotEmpty()) {
             item { SectionHeader("Pending review") }
             items(pending, key = { it.id }) { v ->
-                VersionRow(v, showActions = true, onApprove = { vm.approve(v) }, onReject = { vm.rejectVersion(v) })
+                VersionRow(
+                    v, showActions = true,
+                    onApprove = { vm.approve(v) { toast.show("Update approved") } },
+                    onReject = { vm.rejectVersion(v) { toast.show("Update rejected") } },
+                )
                 HorizontalDivider(color = LokipsTheme.colors.border)
             }
         }
         if (history.isNotEmpty()) {
-            item { SectionHeader("History") }
+            item { SectionHeader("Version History") }
             items(history, key = { it.id }) { v ->
                 VersionRow(v, showActions = false, onApprove = {}, onReject = {})
                 HorizontalDivider(color = LokipsTheme.colors.border)
@@ -231,6 +369,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.collabTab(
     tools: List<Tool>,
     uploadsByTool: Map<String, List<ToolVersion>>,
     onOpenTool: (String) -> Unit,
+    onExplore: () -> Unit,
     onUpload: (Tool) -> Unit,
 ) {
     if (tools.isEmpty()) {
@@ -238,7 +377,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.collabTab(
             EmptyStateView(
                 icon = Icons.Filled.Group,
                 title = "No Collaboration Tasks",
-                message = "Tools you collaborate on appear here.",
+                message = "You haven't been accepted as a collaborator on any project yet.",
+                actionLabel = "Explore Projects",
+                onAction = onExplore,
                 modifier = Modifier.padding(top = 50.dp),
             )
         }
@@ -255,49 +396,129 @@ private fun androidx.compose.foundation.lazy.LazyListScope.collabTab(
 @Composable
 private fun SegmentedTabs(
     selected: ManageTab,
+    liveCount: Int,
+    offlineCount: Int,
     requestCount: Int,
     versionCount: Int,
+    collabCount: Int,
     onSelect: (ManageTab) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(12.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.hover)
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ManageTab.entries.forEach { tab ->
             val isSel = selected == tab
-            val badge = when (tab) {
+            val count = when (tab) {
+                ManageTab.LIVE -> liveCount
+                ManageTab.OFFLINE -> offlineCount
                 ManageTab.REQUESTS -> requestCount
                 ManageTab.VERSIONS -> versionCount
-                else -> 0
+                ManageTab.COLLAB -> collabCount
             }
-            Box(
+            Text(
+                text = "${tab.label} ($count)",
+                style = LokipsType.sans(13, FontWeight.SemiBold),
+                color = if (isSel) Color.White else colors.ink,
+                maxLines = 1,
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (isSel) colors.background else Color.Transparent)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isSel) colors.blue else colors.hover)
                     .clickable { onSelect(tab) }
-                    .padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * A tool the viewer owns — name + status badge, description, likes/comments,
+ * Edit/View/Make‑Private‑or‑Publish/Delete actions, and a Collaborators section
+ * (web ManageProjects live/offline cards).
+ */
+@Composable
+private fun OwnedToolCard(
+    tool: Tool,
+    live: Boolean,
+    collaborators: List<ToolCollaborator>,
+    onOpenTool: () -> Unit,
+    onEdit: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onRemoveCollaborator: (ToolCollaborator) -> Unit,
+    onOpenCollaboration: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tool.name, style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink, maxLines = 1)
+            Badge(if (live) "Live" else "Private", if (live) colors.success else colors.muted)
+        }
+        if (tool.description.isNotEmpty()) {
+            Text(tool.description, style = LokipsType.sans(13), color = colors.muted, maxLines = 2)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            tool.category?.takeIf { it.isNotEmpty() }?.let {
+                Text(
+                    it, style = LokipsType.sans(11, FontWeight.SemiBold), color = colors.muted,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.border, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+            Text("${tool.likes} likes • ${tool.comments} comments", style = LokipsType.sans(12), color = colors.muted)
+        }
+
+        // Action buttons — Edit / View / Make Private‑or‑Publish / Delete.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CardActionButton("Edit", Icons.Filled.Edit, onEdit, Modifier.weight(1f))
+            CardActionButton("View", Icons.Filled.Visibility, onOpenTool, Modifier.weight(1f))
+            if (live) {
+                CardActionButton("Make Private", Icons.Filled.VisibilityOff, onMove, Modifier.weight(1f))
+            } else {
+                CardActionButton("Publish", Icons.Filled.Public, onMove, Modifier.weight(1f))
+            }
+            IconActionButton(Icons.Filled.Delete, "Delete", onDelete, tint = colors.error)
+        }
+
+        // Collaborators section.
+        if (collaborators.isNotEmpty()) {
+            HorizontalDivider(color = colors.border)
+            Row(
+                modifier = Modifier.clickable { onOpenCollaboration() },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        tab.label,
-                        style = LokipsType.sans(12, if (isSel) FontWeight.SemiBold else FontWeight.Normal),
-                        color = if (isSel) colors.ink else colors.muted,
-                        maxLines = 1,
-                    )
-                    if (badge > 0) {
-                        Box(
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.blue).padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text("$badge", style = LokipsType.sans(9, FontWeight.Bold), color = Color.White)
-                        }
+                Icon(Icons.Filled.Group, null, tint = colors.ink, modifier = Modifier.size(16.dp))
+                Text("Collaborators (${collaborators.size})", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+            }
+            collaborators.forEach { c ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.hover)
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    UserAvatar(c.userName, c.userAvatar, size = 32.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(c.userName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                        Text("@${c.userHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                    }
+                    Row(
+                        modifier = Modifier.clickable { onRemoveCollaborator(c) }.padding(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Filled.PersonRemove, null, tint = colors.error, modifier = Modifier.size(15.dp))
+                        Text("Remove", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.error)
                     }
                 }
             }
@@ -306,40 +527,72 @@ private fun SegmentedTabs(
 }
 
 @Composable
-private fun ToolRow(tool: Tool, badge: String, live: Boolean, onClick: () -> Unit) {
+private fun CardActionButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = modifier
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(50))
+            .border(1.dp, colors.border, RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.Center,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tool.name, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                Badge(badge, if (live) colors.success else colors.muted)
-            }
-            Text(tool.category ?: "", style = LokipsType.sans(13), color = colors.muted)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.muted, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = colors.ink, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.size(4.dp))
+        Text(text, style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
     }
 }
 
 @Composable
-private fun RequestRow(req: IncomingCollabRequest, onAccept: () -> Unit, onReject: () -> Unit) {
+private fun IconActionButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, tint: Color) {
+    val colors = LokipsTheme.colors
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(50))
+            .border(1.dp, colors.border, RoundedCornerShape(50))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(16.dp)) }
+}
+
+@Composable
+private fun RequestRow(req: IncomingCollabRequest, onOpenProject: () -> Unit, onAccept: () -> Unit, onReject: () -> Unit) {
     val colors = LokipsTheme.colors
     Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             UserAvatar(req.requester.name, req.requester.avatar, size = 36.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(req.requester.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                Text("wants to collaborate on ${req.toolName}", style = LokipsType.sans(13), color = colors.muted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(req.requester.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                    // Request date badge.
+                    Row(
+                        modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.border, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(Icons.Outlined.Schedule, null, tint = colors.muted, modifier = Modifier.size(11.dp))
+                        Text(RelativeTime.absolute(req.createdAt), style = LokipsType.sans(10, FontWeight.SemiBold), color = colors.muted)
+                    }
+                }
+                Text(
+                    req.message?.takeIf { it.isNotEmpty() } ?: "Wants to collaborate on \"${req.toolName}\"",
+                    style = LokipsType.sans(13), color = colors.muted,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Project:", style = LokipsType.sans(13), color = colors.muted)
+                    Text(
+                        req.toolName,
+                        style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.blue,
+                        modifier = Modifier.clickable { onOpenProject() },
+                    )
+                }
             }
-        }
-        if (!req.message.isNullOrEmpty()) {
-            Text(req.message!!, style = LokipsType.sans(14), color = colors.ink)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LokipsPillButton("Accept", onAccept, kind = PillKind.FILLED, height = 40.dp, modifier = Modifier.weight(1f))
@@ -389,17 +642,24 @@ private fun CollabRow(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable { onOpen() },
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tool.name, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                Text(tool.name, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                if (tool.description.isNotEmpty()) {
+                    Text(tool.description, style = LokipsType.sans(13), color = colors.muted, maxLines = 2)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tool.category?.takeIf { it.isNotEmpty() }?.let {
+                        Text(
+                            it, style = LokipsType.sans(11, FontWeight.SemiBold), color = colors.muted,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.border, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                     Badge("Collaborator", colors.blue)
                 }
-                Text(tool.category ?: "", style = LokipsType.sans(13), color = colors.muted)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.muted, modifier = Modifier.size(18.dp))
         }
         uploads.forEach { v ->
             Row(
@@ -556,10 +816,11 @@ private fun SheetField(value: String, onValueChange: (String) -> Unit, placehold
 }
 
 enum class ManageTab(val label: String) {
-    MINE("My Tools"),
+    LIVE("Web Network"),
+    OFFLINE("Offline"),
     REQUESTS("Requests"),
-    VERSIONS("Versions"),
-    COLLAB("Collaborating"),
+    VERSIONS("Updates"),
+    COLLAB("My Collabs"),
 }
 
 @HiltViewModel
@@ -569,7 +830,7 @@ class ManageProjectsViewModel @Inject constructor(
 ) : ViewModel() {
 
     data class UiState(
-        val tab: ManageTab = ManageTab.MINE,
+        val tab: ManageTab = ManageTab.LIVE,
         val myTools: List<Tool> = emptyList(),
         val collabs: MyCollaborations? = null,
         val pendingVersions: List<ToolVersion> = emptyList(),
@@ -620,15 +881,21 @@ class ManageProjectsViewModel @Inject constructor(
         }
     }
 
-    fun accept(r: IncomingCollabRequest) = act { toolRepository.acceptCollaboration(r.toolId, r.requestId) }
-    fun reject(r: IncomingCollabRequest) = act { toolRepository.rejectCollaboration(r.toolId, r.requestId) }
-    fun approve(v: ToolVersion) = act { toolRepository.approveVersion(v.toolId, v.id) }
-    fun rejectVersion(v: ToolVersion) = act { toolRepository.rejectVersion(v.toolId, v.id) }
+    fun accept(r: IncomingCollabRequest, onDone: () -> Unit) = act(onDone) { toolRepository.acceptCollaboration(r.toolId, r.requestId) }
+    fun reject(r: IncomingCollabRequest, onDone: () -> Unit) = act(onDone) { toolRepository.rejectCollaboration(r.toolId, r.requestId) }
+    fun approve(v: ToolVersion, onDone: () -> Unit) = act(onDone) { toolRepository.approveVersion(v.toolId, v.id) }
+    fun rejectVersion(v: ToolVersion, onDone: () -> Unit) = act(onDone) { toolRepository.rejectVersion(v.toolId, v.id) }
+    fun deleteTool(tool: Tool, onDone: () -> Unit) = act(onDone) { toolRepository.delete(tool.id) }
+    fun moveTool(tool: Tool, toLive: Boolean, onDone: () -> Unit) =
+        act(onDone) { toolRepository.update(tool.id, UpdateToolPayload(isPublished = toLive)) }
+    fun removeCollaborator(toolId: String, requestId: String, onDone: () -> Unit) =
+        act(onDone) { toolRepository.rejectCollaboration(toolId, requestId) }
 
-    private fun act(block: suspend () -> Unit) {
+    private fun act(onDone: () -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch {
-            runCatching { block() }
+            val ok = runCatching { block() }.isSuccess
             load(force = true)
+            if (ok) onDone()
         }
     }
 }
