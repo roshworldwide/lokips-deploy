@@ -12,8 +12,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.lokips.android.data.model.UserType
 import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -24,19 +27,27 @@ fun UserRow(
     username: String,
     avatar: String?,
     onClick: () -> Unit,
+    isVerified: Boolean = false,
+    bio: String? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     Column {
         Row(
             modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             UserAvatar(name, avatar, size = 44.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                    if (isVerified) VerifiedBadge(UserType.INDIVIDUAL, size = 14.dp)
+                }
                 Text("@$username", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+                if (!bio.isNullOrBlank()) {
+                    Text(bio, style = LokipsType.sans(13), color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             trailing?.invoke()
         }

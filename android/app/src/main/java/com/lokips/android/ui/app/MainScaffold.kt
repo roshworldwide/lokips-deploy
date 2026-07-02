@@ -220,7 +220,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             composable<FollowersRoute> { e ->
                 val r = e.toRoute<FollowersRoute>()
                 FollowersFollowingScreen(
-                    userId = r.userId,
+                    username = r.username,
                     initialTab = if (r.followers) FollowTab.FOLLOWERS else FollowTab.FOLLOWING,
                     onBack = { nav.popBackStack() },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
@@ -351,6 +351,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 ClubsListScreen(
                     onOpenClub = { nav.navigate(ClubDetailRoute(it)) },
                     onCreateClub = { nav.navigate(CreateClubRoute) },
+                    onManageClub = { nav.navigate(ClubAdminRoute(it)) },
                     onOpenDrawer = { openDrawer() },
                 )
             }

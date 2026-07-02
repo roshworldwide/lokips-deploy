@@ -52,7 +52,7 @@ import kotlinx.serialization.Serializable
 
 // Phase 2 — People & comms
 @Serializable data object EditProfileRoute
-@Serializable data class FollowersRoute(val userId: String, val followers: Boolean)
+@Serializable data class FollowersRoute(val username: String, val followers: Boolean)
 @Serializable data class ProfileViewsRoute(val userId: String)
 @Serializable data object NewMessageRoute
 @Serializable data class ConversationRoute(val conversationId: String)

@@ -24,6 +24,11 @@ data class Club(
     val createdAt: Long,
     val tags: List<String>,
 
+    // Discovery metadata from decorateClub.
+    val activityLevel: String? = null,
+    val isVerified: Boolean = false,
+    val adminIds: List<String> = emptyList(),
+
     // Viewer state — null when unauthenticated.
     // decorateClub sends `isJoined` (not isMember).
     @SerialName("isJoined") val isMember: Boolean? = null,

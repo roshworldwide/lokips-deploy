@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.Club
+import com.lokips.android.data.model.Job
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.ClubRepository
 import com.lokips.android.data.repository.FollowRepository
+import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ToolRepository
@@ -26,7 +28,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class ProfileTab { POSTS, PROJECTS, REPOSTS, CLUBS }
+enum class ProfileTab { POSTS, PROJECTS, REPOSTS, CLUBS, WORK, ABOUT }
 
 /** User profile — port of iOS `ProfileView` (header + Posts/Projects/Reposts/Clubs). */
 @HiltViewModel
@@ -36,6 +38,7 @@ class ProfileViewModel @Inject constructor(
     private val postRepository: PostRepository,
     private val toolRepository: ToolRepository,
     private val clubRepository: ClubRepository,
+    private val jobRepository: JobRepository,
     private val followRepository: FollowRepository,
     private val messageRepository: MessageRepository,
     private val sessionManager: SessionManager,
@@ -55,6 +58,8 @@ class ProfileViewModel @Inject constructor(
         val loadedProjects: Boolean = false,
         val clubs: List<Club> = emptyList(),
         val loadedClubs: Boolean = false,
+        val jobs: List<Job> = emptyList(),
+        val loadedJobs: Boolean = false,
         val isFollowing: Boolean = false,
         val followersCount: Int = 0,
         val followPending: Boolean = false,
@@ -129,7 +134,19 @@ class ProfileViewModel @Inject constructor(
             ProfileTab.PROJECTS -> loadProjects(userId)
             ProfileTab.REPOSTS -> loadReposts(userId)
             ProfileTab.CLUBS -> loadClubs(userId)
-            ProfileTab.POSTS -> Unit
+            ProfileTab.WORK -> loadJobs(userId)
+            ProfileTab.POSTS, ProfileTab.ABOUT -> Unit
+        }
+    }
+
+    private fun loadJobs(userId: String) {
+        if (_ui.value.loadedJobs) return
+        _ui.update { it.copy(loadedJobs = true) }
+        viewModelScope.launch {
+            // Hot jobs first, then most recent (matches web ordering).
+            val fetched = runCatching { jobRepository.list(publisherId = userId) }.getOrDefault(emptyList())
+                .sortedWith(compareByDescending<Job> { it.isHot }.thenByDescending { it.createdAt })
+            _ui.update { it.copy(jobs = fetched) }
         }
     }
 

@@ -1,20 +1,27 @@
 package com.lokips.android.ui.feature.clubs
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -22,15 +29,21 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,8 +55,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.data.model.Club
+import com.lokips.android.data.model.ClubMemberStatus
 import com.lokips.android.data.repository.ClubRepository
+import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
@@ -59,14 +75,16 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Browse + search clubs — port of iOS `ClubsListView`. Search capsule +
- * category chips at the top, a clubs list below. SECTION header (hamburger),
- * trailing "create club" action. Tap a row → ClubDetail.
+ * Browse + search clubs — mirrors the web `Clubs` page. Search capsule +
+ * category chips at the top, a "Discover Clubs" heading, then the clubs list.
+ * Each row has a per-club Join/Joined/Pending/Request-to-Join button; owners and
+ * admins get a "Manage Club" dropdown in the top bar. Tap a row → ClubDetail.
  */
 @Composable
 fun ClubsListScreen(
     onOpenClub: (String) -> Unit,
     onCreateClub: () -> Unit,
+    onManageClub: (String) -> Unit,
     onOpenDrawer: () -> Unit,
     viewModel: ClubsListViewModel = hiltViewModel(),
 ) {
@@ -74,7 +92,12 @@ fun ClubsListScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        ClubsTopBar(onOpenDrawer = onOpenDrawer, onCreateClub = onCreateClub)
+        ClubsTopBar(
+            ownedClubs = ui.ownedClubs,
+            onOpenDrawer = onOpenDrawer,
+            onCreateClub = onCreateClub,
+            onManageClub = onManageClub,
+        )
 
         SearchField(
             query = ui.query,
@@ -94,17 +117,30 @@ fun ClubsListScreen(
                 Alignment.Center,
             ) { CircularProgressIndicator(color = colors.blue) }
 
-            ui.clubs.isEmpty() -> EmptyStateView(
-                icon = Icons.Outlined.Groups,
-                title = "No clubs yet",
-                message = "Be the first to start a club.",
-                actionLabel = "Create a club",
-                onAction = onCreateClub,
+            ui.error != null && ui.clubs.isEmpty() -> ErrorState(
+                message = ui.error!!,
+                onRetry = viewModel::load,
             )
 
+            ui.clubs.isEmpty() -> Column(Modifier.fillMaxSize()) {
+                DiscoverHeading()
+                EmptyStateView(
+                    icon = Icons.Outlined.Groups,
+                    title = "No clubs found",
+                    message = "Try adjusting your search or browse different categories",
+                    actionLabel = "Create a Club",
+                    onAction = onCreateClub,
+                )
+            }
+
             else -> LazyColumn(Modifier.fillMaxSize()) {
+                item { DiscoverHeading() }
                 items(ui.clubs, key = { it.id }) { club ->
-                    ClubRow(club = club, onClick = { onOpenClub(club.id) })
+                    ClubRow(
+                        club = club,
+                        onClick = { onOpenClub(club.id) },
+                        onToggleJoin = { viewModel.toggleJoin(club.id) },
+                    )
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 70.dp))
                 }
             }
@@ -113,8 +149,51 @@ fun ClubsListScreen(
 }
 
 @Composable
-private fun ClubsTopBar(onOpenDrawer: () -> Unit, onCreateClub: () -> Unit) {
+private fun DiscoverHeading() {
     val colors = LokipsTheme.colors
+    Column(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("Discover Clubs", style = LokipsType.sans(19, FontWeight.SemiBold), color = colors.ink)
+        Text(
+            "Find and join clubs that match your interests",
+            style = LokipsType.sans(13),
+            color = colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun ErrorState(message: String, onRetry: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(
+        Modifier.fillMaxWidth().padding(40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(message, style = LokipsType.sans(14), color = colors.error)
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.hover)
+                .clickable { onRetry() }
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+        ) {
+            Text("Retry", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+        }
+    }
+}
+
+@Composable
+private fun ClubsTopBar(
+    ownedClubs: List<Club>,
+    onOpenDrawer: () -> Unit,
+    onCreateClub: () -> Unit,
+    onManageClub: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    var showManage by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
         Icon(
             Icons.Filled.Menu, "Open navigation", tint = colors.ink,
@@ -126,10 +205,71 @@ private fun ClubsTopBar(onOpenDrawer: () -> Unit, onCreateClub: () -> Unit) {
             color = colors.ink,
             modifier = Modifier.align(Alignment.Center),
         )
-        Icon(
-            Icons.Outlined.AddBox, "Create a club", tint = colors.blue,
-            modifier = Modifier.align(Alignment.CenterEnd).size(24.dp).clickable { onCreateClub() },
-        )
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (ownedClubs.isNotEmpty()) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showManage = true }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Filled.Settings, null, tint = colors.ink, modifier = Modifier.size(18.dp))
+                        Text("Manage Club", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+                    }
+                    DropdownMenu(
+                        expanded = showManage,
+                        onDismissRequest = { showManage = false },
+                    ) {
+                        Text(
+                            "Your Clubs",
+                            style = LokipsType.sans(13, FontWeight.SemiBold),
+                            color = colors.muted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        ownedClubs.forEach { club ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showManage = false
+                                        onManageClub(club.id)
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                UserAvatar(club.name, club.avatar, size = 36.dp)
+                                Column {
+                                    Text(
+                                        club.name,
+                                        style = LokipsType.sans(14, FontWeight.SemiBold),
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${club.memberCount} Members · ${club.category ?: "General"}",
+                                        style = LokipsType.sans(12),
+                                        color = colors.muted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Icon(
+                Icons.Outlined.AddBox, "Create a club", tint = colors.blue,
+                modifier = Modifier.size(24.dp).clickable { onCreateClub() },
+            )
+        }
     }
 }
 
@@ -156,7 +296,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onClear:
             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.blue),
             decorationBox = { inner ->
                 if (query.isEmpty()) {
-                    Text("Search clubs", style = LokipsType.sans(15), color = colors.muted)
+                    Text("Search clubs by name or tag...", style = LokipsType.sans(15), color = colors.muted)
                 }
                 inner()
             },
@@ -189,15 +329,16 @@ private fun CategoryChips(categories: List<String>, category: String, onSelect: 
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(if (selected) colors.blue else colors.hover)
-                    .clickable { onSelect(if (c == "All") "" else c.lowercase()) }
+                    .clickable { onSelect(if (c == "All") "" else c) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ClubRow(club: Club, onClick: () -> Unit) {
+private fun ClubRow(club: Club, onClick: () -> Unit, onToggleJoin: () -> Unit) {
     val colors = LokipsTheme.colors
     Row(
         Modifier
@@ -216,23 +357,21 @@ private fun ClubRow(club: Club, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (club.isVerified) {
+                    Icon(Icons.Filled.WorkspacePremium, "Verified", tint = colors.blue, modifier = Modifier.size(13.dp))
+                }
                 if (club.isPrivate) {
                     Icon(Icons.Filled.Lock, "Private", tint = colors.muted, modifier = Modifier.size(11.dp))
                 }
             }
-            if (club.description.isNotEmpty()) {
-                Text(
-                    club.description,
-                    style = LokipsType.sans(13),
-                    color = colors.muted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(Icons.Filled.People, null, tint = colors.muted, modifier = Modifier.size(13.dp))
-                    Text("${club.memberCount}", style = LokipsType.sans(12), color = colors.muted)
+                    Text(
+                        "${CompactNumber.format(club.memberCount)} Members",
+                        style = LokipsType.sans(12),
+                        color = colors.muted,
+                    )
                 }
                 val category = club.category
                 if (!category.isNullOrEmpty()) {
@@ -246,23 +385,111 @@ private fun ClubRow(club: Club, onClick: () -> Unit) {
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(activityColor(club.activityLevel, colors.muted)),
+                )
+            }
+            if (club.description.isNotEmpty()) {
+                Text(
+                    club.description,
+                    style = LokipsType.sans(13),
+                    color = colors.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (club.tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    club.tags.forEach { tag ->
+                        Text(
+                            "#$tag",
+                            style = LokipsType.sans(11, FontWeight.Medium),
+                            color = colors.muted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(colors.hover)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (club.requiresApproval) {
+                    Icon(Icons.Filled.Lock, null, tint = colors.muted, modifier = Modifier.size(11.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                JoinButton(club = club, onToggleJoin = onToggleJoin)
             }
         }
     }
 }
 
+@Composable
+private fun JoinButton(club: Club, onToggleJoin: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val isJoined = club.isMember == true
+    val isPending = club.memberStatus == ClubMemberStatus.PENDING
+    val label = when {
+        isJoined -> "Joined"
+        isPending -> "Pending"
+        club.requiresApproval -> "Request to Join"
+        else -> "Join"
+    }
+    // Filled for the "Join" affordance, outline once joined (matches web variant toggle).
+    val outline = isJoined
+    val shape = RoundedCornerShape(50)
+    val base = Modifier
+        .height(32.dp)
+        .clip(shape)
+    val styled = if (outline) {
+        base.background(colors.background).border(1.dp, colors.border, shape)
+    } else {
+        base.background(if (isPending) colors.blueDisabled else colors.blue)
+    }
+    Box(
+        styled
+            .clickable(enabled = !isPending) { onToggleJoin() }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = LokipsType.sans(13, FontWeight.SemiBold),
+            color = if (outline) colors.ink else colors.onBrand,
+        )
+    }
+}
+
+private fun activityColor(level: String?, low: Color): Color = when (level) {
+    "high" -> Color(0xFF22C55E)
+    "medium" -> Color(0xFFEAB308)
+    else -> low
+}
+
 @HiltViewModel
 class ClubsListViewModel @Inject constructor(
     private val clubRepository: ClubRepository,
+    sessionManager: SessionManager,
 ) : ViewModel() {
 
+    private val currentUserId: String? = sessionManager.user?.id
+
     /**
-     * Hardcoded categories — backend has no category catalog endpoint; these
-     * mirror the web's create-club form (iOS parity).
+     * Category filter list — mirrors the web `Clubs` page category pills.
      */
     val categories: List<String> = listOf(
-        "All", "Technology", "Design", "Engineering", "Product",
-        "Founders", "Marketing", "Finance", "Education", "Lifestyle",
+        "All", "Technology", "Business", "Art", "Gaming",
+        "Sports", "Finance", "Entertainment", "Education", "Science",
     )
 
     data class UiState(
@@ -270,9 +497,16 @@ class ClubsListViewModel @Inject constructor(
         val query: String = "",
         val category: String = "",
         val isLoading: Boolean = false,
-    )
+        val error: String? = null,
+        val currentUserId: String? = null,
+    ) {
+        /** Clubs the current user owns or administers — powers the Manage Club menu. */
+        val ownedClubs: List<Club> = currentUserId?.let { uid ->
+            clubs.filter { it.ownerId == uid || it.adminIds.contains(uid) }
+        } ?: emptyList()
+    }
 
-    private val _ui = MutableStateFlow(UiState())
+    private val _ui = MutableStateFlow(UiState(currentUserId = currentUserId))
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var searchJob: Job? = null
@@ -295,15 +529,70 @@ class ClubsListViewModel @Inject constructor(
 
     fun load() {
         viewModelScope.launch {
-            _ui.update { it.copy(isLoading = it.clubs.isEmpty()) }
+            _ui.update { it.copy(isLoading = it.clubs.isEmpty(), error = null) }
             val s = _ui.value
             val result = runCatching {
                 clubRepository.list(
                     category = s.category.takeIf { it.isNotEmpty() },
                     query = s.query.takeIf { it.isNotEmpty() },
                 )
-            }.getOrNull()
-            _ui.update { it.copy(clubs = result ?: it.clubs, isLoading = false) }
+            }
+            result
+                .onSuccess { clubs -> _ui.update { it.copy(clubs = clubs, isLoading = false, error = null) } }
+                .onFailure { e ->
+                    _ui.update {
+                        it.copy(
+                            isLoading = false,
+                            error = if (it.clubs.isEmpty()) (e.message ?: "Couldn't load clubs.") else null,
+                        )
+                    }
+                }
+        }
+    }
+
+    /** Optimistically join/leave a club, then reconcile against the server. */
+    fun toggleJoin(clubId: String) {
+        val club = _ui.value.clubs.firstOrNull { it.id == clubId } ?: return
+        val wasJoined = club.isMember == true
+        // Optimistic update.
+        _ui.update { state ->
+            state.copy(
+                clubs = state.clubs.map {
+                    if (it.id != clubId) it
+                    else if (wasJoined) it.copy(
+                        isMember = false,
+                        memberStatus = null,
+                        memberCount = (it.memberCount - 1).coerceAtLeast(0),
+                    ) else it.copy(
+                        isMember = !it.requiresApproval,
+                        memberStatus = if (it.requiresApproval) ClubMemberStatus.PENDING else ClubMemberStatus.ACTIVE,
+                        memberCount = if (it.requiresApproval) it.memberCount else it.memberCount + 1,
+                    )
+                },
+            )
+        }
+        viewModelScope.launch {
+            if (wasJoined) {
+                val ok = runCatching { clubRepository.leave(clubId) }.isSuccess
+                if (!ok) revert(clubId, club)
+            } else {
+                val status = runCatching { clubRepository.join(clubId) }.getOrNull()
+                if (status == null) revert(clubId, club)
+                else _ui.update { state ->
+                    state.copy(
+                        clubs = state.clubs.map {
+                            if (it.id != clubId) it
+                            else it.copy(isMember = status == ClubMemberStatus.ACTIVE, memberStatus = status)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun revert(clubId: String, original: Club) {
+        _ui.update { state ->
+            state.copy(clubs = state.clubs.map { if (it.id == clubId) original else it })
         }
     }
 }

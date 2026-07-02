@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdsClick
+import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +43,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.AdCampaign
 import com.lokips.android.data.model.AdCampaignSummary
 import com.lokips.android.data.model.AdStatus
@@ -61,6 +63,7 @@ import javax.inject.Inject
 private val StatBlue = Color(0xFF1D9BF0)
 private val StatGreen = Color(0xFF00BA7C)
 private val StatPurple = Color(0xFF7856FF)
+private val StatusAmber = Color(0xFFF57F17)
 
 /**
  * One campaign's running totals — port of iOS `CampaignAnalyticsView`. Shows
@@ -82,7 +85,7 @@ fun CampaignAnalyticsScreen(
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
-            title = { Text("Campaign", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            title = { Text("Campaign Analytics", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
@@ -100,7 +103,7 @@ fun CampaignAnalyticsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Header(campaign)
-                StatsRow(ui.summary)
+                StatsRow(ui.summary, campaign.amount)
                 StatusControl(
                     status = ui.status,
                     isUpdating = ui.isUpdating,
@@ -122,26 +125,42 @@ fun CampaignAnalyticsScreen(
 @Composable
 private fun Header(campaign: AdCampaign) {
     val colors = LokipsTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(prettyType(campaign.type), style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
+    val subTypeSuffix = campaign.subType?.let { " — ${it.replace('_', ' ')}" } ?: ""
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(prettyType(campaign.type) + subTypeSuffix, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
         Text(
-            "Daily ₹${campaign.amount} · ${campaign.durationDays} days",
+            "₹${"%,d".format(campaign.amount)} · ${campaign.durationDays} ${if (campaign.durationDays == 1) "day" else "days"}",
             style = LokipsType.sans(13),
             color = colors.muted,
         )
-        campaign.goal?.let {
-            Text("Goal: ${prettyGoal(it)}", style = LokipsType.sans(13), color = colors.muted)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val active = campaign.status == AdStatus.ACTIVE
+            Text(
+                if (active) "● Active" else "○ Pending Payment",
+                style = LokipsType.sans(11, FontWeight.SemiBold),
+                color = if (active) StatGreen else StatusAmber,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background((if (active) StatGreen else StatusAmber).copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+            Text("Started ${RelativeTime.absolute(campaign.createdAt)}", style = LokipsType.sans(12), color = colors.muted)
         }
     }
 }
 
 @Composable
-private fun StatsRow(summary: AdCampaignSummary?) {
+private fun StatsRow(summary: AdCampaignSummary?, budgetSpent: Int) {
     val ctrPercent = ((summary?.ctr ?: 0.0) * 100).toInt()
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatCard("Impressions", CompactNumber.format(summary?.impressions ?: 0), Icons.Filled.Visibility, StatBlue, Modifier.weight(1f))
-        StatCard("Clicks", CompactNumber.format(summary?.clicks ?: 0), Icons.Filled.AdsClick, StatGreen, Modifier.weight(1f))
-        StatCard("CTR", "$ctrPercent%", Icons.Filled.Percent, StatPurple, Modifier.weight(1f))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard("Impressions", CompactNumber.format(summary?.impressions ?: 0), Icons.Filled.Visibility, StatBlue, Modifier.weight(1f))
+            StatCard("Clicks", CompactNumber.format(summary?.clicks ?: 0), Icons.Filled.AdsClick, StatGreen, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard("CTR", "$ctrPercent%", Icons.Filled.Percent, StatPurple, Modifier.weight(1f))
+            StatCard("Budget Spent", "₹${"%,d".format(budgetSpent)}", Icons.Filled.CurrencyRupee, StatGreen, Modifier.weight(1f))
+        }
     }
 }
 

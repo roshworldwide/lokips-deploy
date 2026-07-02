@@ -88,7 +88,7 @@ fun AdsOfficeScreen(
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
-            title = { Text("Ads", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            title = { Text("Ads Office", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
             navigationIcon = {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
@@ -119,13 +119,20 @@ fun AdsOfficeScreen(
 
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item {
-                    val n = ui.campaigns.size
-                    Text(
-                        "$n campaign${if (n == 1) "" else "s"}".uppercase(),
-                        style = LokipsType.sans(12, FontWeight.SemiBold),
-                        color = colors.muted,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
-                    )
+                    val active = ui.campaigns.count { it.status == AdStatus.ACTIVE }
+                    val total = ui.campaigns.size
+                    val spent = ui.campaigns.sumOf { it.amount }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SummaryStat("Active", "$active", accent = true, modifier = Modifier.weight(1f))
+                        SummaryStat("Total", "$total", modifier = Modifier.weight(1f))
+                        SummaryStat("Spent", "₹${"%,d".format(spent)}", modifier = Modifier.weight(1f))
+                    }
+                    HorizontalDivider(color = colors.border)
                 }
                 items(ui.campaigns, key = { it.id }) { campaign ->
                     CampaignRow(campaign, onClick = { onOpenCampaignAnalytics(campaign.id) })
@@ -175,6 +182,22 @@ private fun CampaignRow(campaign: AdCampaign, onClick: () -> Unit) {
 }
 
 @Composable
+private fun SummaryStat(label: String, value: String, modifier: Modifier = Modifier, accent: Boolean = false) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (accent) AdBlue.copy(alpha = 0.08f) else colors.hover)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(value, style = LokipsType.sans(20, FontWeight.Bold), color = if (accent) AdBlue else colors.ink)
+        Text(label.uppercase(), style = LokipsType.sans(11), color = colors.muted)
+    }
+}
+
+@Composable
 private fun IconLabel(icon: ImageVector, text: String) {
     val colors = LokipsTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -211,17 +234,17 @@ internal fun AdStatus.label(): String = name.lowercase().replaceFirstChar { it.u
 internal fun prettyType(type: AdCampaignType): String = when (type) {
     AdCampaignType.SOCIAL_FEED -> "Social Feed"
     AdCampaignType.WEB_NETWORK -> "Web Network"
-    AdCampaignType.VIDEOS -> "Videos"
+    AdCampaignType.VIDEOS -> "Video Ads"
     AdCampaignType.CLUBS -> "Clubs"
     AdCampaignType.FINANCE_OFFICE -> "Finance Office"
-    AdCampaignType.PROFILE -> "Profile"
+    AdCampaignType.PROFILE -> "Profile Enrichment"
 }
 
-/** Short label used on the list row pill (iOS `AdsOfficeView.prettyGoal`). */
+/** Goal label — mirrors web GOAL_NAMES (src/pages/AdsOffice.tsx:43-47). */
 internal fun prettyGoal(goal: AdGoal): String = when (goal) {
-    AdGoal.PROFILE_VISIT -> "Profile visit"
-    AdGoal.WEBSITE_VISIT -> "Website"
-    AdGoal.MESSAGE -> "Message"
+    AdGoal.PROFILE_VISIT -> "Profile Visits"
+    AdGoal.WEBSITE_VISIT -> "Website Visits"
+    AdGoal.MESSAGE -> "Messages"
 }
 
 // MARK: - ViewModel

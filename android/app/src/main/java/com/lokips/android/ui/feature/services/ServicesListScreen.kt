@@ -19,19 +19,30 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.data.model.LokipsService
+import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
- * Lokips Services — port of iOS `ServicesView`. A flat list of bookable
+ * Lokips Services — mirror of web `Services.tsx` list. A flat list of bookable
  * consulting/dev/registration services (the hardcoded [LokipsService.all]
- * client catalog). Each card → detail. PUSHED from the drawer, so a back arrow.
+ * client catalog). "View Details" opens the detail screen; the primary CTA opens
+ * the booking flow directly (srv-4 "Apply Now →" opens detail for its track
+ * section). PUSHED from the drawer, so a back arrow.
  *
  * Physical/in-person services (App/Play 3.1.5(a)): booked here, paid offline —
  * NOT gated behind PURCHASES_ENABLED.
@@ -41,8 +52,16 @@ import com.lokips.android.ui.theme.LokipsType
 fun ServicesListScreen(
     onBack: () -> Unit,
     onOpenService: (String) -> Unit,
+    vm: ServiceDetailViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var bookingService by remember { mutableStateOf<LokipsService?>(null) }
+
+    LaunchedEffect(ui.toast) {
+        ui.toast?.let { toast.show(it); vm.consumeToast() }
+    }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -56,22 +75,39 @@ fun ServicesListScreen(
 
         LazyColumn(Modifier.fillMaxSize()) {
             items(LokipsService.all, key = { it.id }) { service ->
-                ServiceCard(service = service, onOpen = { onOpenService(service.id) })
+                ServiceCard(
+                    service = service,
+                    onViewDetails = { onOpenService(service.id) },
+                    onPrimary = {
+                        // srv-4's "Apply Now →" opens the detail (its track section); other
+                        // services open the booking sheet directly, matching web onBookNow.
+                        if (service.id == "srv-4") onOpenService(service.id) else bookingService = service
+                    },
+                )
                 HorizontalDivider(color = colors.border)
             }
         }
     }
+
+    bookingService?.let { svc ->
+        ServiceBookingSheet(
+            service = svc,
+            vm = vm,
+            onDismiss = { bookingService = null },
+            onBooked = { bookingService = null },
+        )
+    }
 }
 
 @Composable
-private fun ServiceCard(service: LokipsService, onOpen: () -> Unit) {
+private fun ServiceCard(service: LokipsService, onViewDetails: () -> Unit, onPrimary: () -> Unit) {
     val colors = LokipsTheme.colors
     Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(service.icon, style = LokipsType.sans(22))
@@ -79,7 +115,7 @@ private fun ServiceCard(service: LokipsService, onOpen: () -> Unit) {
         }
         Text(service.shortDesc, style = LokipsType.sans(14), color = colors.muted)
         Row(
-            verticalAlignment = androidx.compose.ui.Alignment.Bottom,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (service.price <= 0) {
@@ -95,14 +131,14 @@ private fun ServiceCard(service: LokipsService, onOpen: () -> Unit) {
         ) {
             LokipsPillButton(
                 text = "View Details",
-                onClick = onOpen,
+                onClick = onViewDetails,
                 kind = PillKind.OUTLINE,
                 height = 44.dp,
                 modifier = Modifier.weight(1f),
             )
             LokipsPillButton(
                 text = service.ctaLabel,
-                onClick = onOpen,
+                onClick = onPrimary,
                 kind = PillKind.FILLED,
                 height = 44.dp,
                 modifier = Modifier.weight(1f),

@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.clubs
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,8 +26,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,19 +46,25 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
+import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Club
 import com.lokips.android.data.model.ClubMember
@@ -78,7 +91,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Tabs in the club detail. */
-enum class ClubDetailTab { POSTS, MEMBERS, ABOUT }
+enum class ClubDetailTab { POSTS, ANNOUNCEMENTS, MEMBERS, ABOUT }
 
 /**
  * Single club — header, segmented Posts/Members/About tabs, join/leave action.
@@ -98,7 +111,9 @@ fun ClubDetailScreen(
 ) {
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
+    val context = LocalContext.current
     val ui by vm.ui.collectAsStateWithLifecycle()
+    var notificationsEnabled by remember { mutableStateOf(true) }
 
     LaunchedEffect(idOrSlug) { vm.load(idOrSlug) }
     LaunchedEffect(ui.toast) {
@@ -106,10 +121,11 @@ fun ClubDetailScreen(
     }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
+        val club = ui.club
         TopAppBar(
             title = {
                 Text(
-                    ui.club?.name ?: "Club",
+                    club?.name ?: "Club",
                     style = LokipsType.sans(17, FontWeight.SemiBold),
                     color = colors.ink,
                     maxLines = 1,
@@ -120,11 +136,30 @@ fun ClubDetailScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink)
                 }
             },
+            actions = {
+                if (club != null) {
+                    IconButton(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "Check out the ${club.name} club on Lokips")
+                        }
+                        context.startActivity(Intent.createChooser(send, null))
+                    }) {
+                        Icon(Icons.Filled.Share, "Share club", tint = colors.ink)
+                    }
+                    IconButton(onClick = { notificationsEnabled = !notificationsEnabled }) {
+                        Icon(
+                            if (notificationsEnabled) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                            if (notificationsEnabled) "Mute notifications" else "Unmute notifications",
+                            tint = colors.ink,
+                        )
+                    }
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
         HorizontalDivider(color = colors.border)
 
-        val club = ui.club
         when {
             club != null -> ClubDetailContent(
                 club = club,
@@ -150,8 +185,10 @@ fun ClubDetailScreen(
 
             else -> EmptyStateView(
                 icon = Icons.Outlined.WarningAmber,
-                title = "Couldn't load club",
-                message = ui.error,
+                title = "Club not found",
+                message = "The club you're looking for doesn't exist.",
+                actionLabel = "Back to Clubs",
+                onAction = onBack,
             )
         }
     }
@@ -210,8 +247,9 @@ internal fun ClubDetailContent(
                 onOpenProfile = onOpenProfile,
                 onComposeInClub = onComposeInClub,
             )
+            ClubDetailTab.ANNOUNCEMENTS -> AnnouncementsTab()
             ClubDetailTab.MEMBERS -> MembersTab(members = members, onOpenProfile = onOpenProfile)
-            ClubDetailTab.ABOUT -> AboutTab(club = club)
+            ClubDetailTab.ABOUT -> AboutTab(club = club, members = members)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -266,6 +304,9 @@ private fun Header(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(club.name, style = LokipsType.sans(20, FontWeight.Bold), color = colors.ink)
+            if (club.isVerified) {
+                Icon(Icons.Filled.WorkspacePremium, "Verified", tint = colors.blue, modifier = Modifier.size(16.dp))
+            }
             if (club.isPrivate) {
                 Icon(Icons.Filled.Lock, "Private", tint = colors.muted, modifier = Modifier.size(12.dp))
             }
@@ -291,9 +332,18 @@ private fun Header(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val isAdmin = memberRole == ClubRole.OWNER || memberRole == ClubRole.ADMIN
+            Row(
+                modifier = if (isAdmin) Modifier.clickable { onOpenAdmin() } else Modifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Icon(Icons.Filled.People, null, tint = colors.muted, modifier = Modifier.size(14.dp))
-                Text("${club.memberCount}", style = LokipsType.sans(13), color = colors.muted)
+                Text(
+                    "${CompactNumber.format(club.memberCount)} members",
+                    style = LokipsType.sans(13),
+                    color = colors.muted,
+                )
             }
             memberRole?.let { RoleBadge(it) }
         }
@@ -400,6 +450,7 @@ private fun OutlinedActionButton(text: String, enabled: Boolean, onClick: () -> 
 private fun TabBar(selectedTab: ClubDetailTab, onSelectTab: (ClubDetailTab) -> Unit) {
     Row(Modifier.fillMaxWidth().height(44.dp)) {
         TabButton("Posts", ClubDetailTab.POSTS, selectedTab, onSelectTab, Modifier.weight(1f))
+        TabButton("Announcements", ClubDetailTab.ANNOUNCEMENTS, selectedTab, onSelectTab, Modifier.weight(1f))
         TabButton("Members", ClubDetailTab.MEMBERS, selectedTab, onSelectTab, Modifier.weight(1f))
         TabButton("About", ClubDetailTab.ABOUT, selectedTab, onSelectTab, Modifier.weight(1f))
     }
@@ -424,8 +475,10 @@ private fun TabButton(
     ) {
         Text(
             title,
-            style = LokipsType.sans(14, if (isSelected) FontWeight.Bold else FontWeight.Normal),
+            style = LokipsType.sans(13, if (isSelected) FontWeight.Bold else FontWeight.Normal),
             color = if (isSelected) colors.ink else colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(6.dp))
         Box(
@@ -478,6 +531,17 @@ private fun PostsTab(
 }
 
 @Composable
+private fun AnnouncementsTab() {
+    // BACKEND-GAP: the web reads club announcements from localStorage; there is no
+    // `/clubs/:id/announcements` endpoint, so the app renders the empty state only.
+    EmptyStateView(
+        icon = Icons.Outlined.Campaign,
+        title = "No announcements yet.",
+        message = null,
+    )
+}
+
+@Composable
 private fun MembersTab(members: List<ClubMember>, onOpenProfile: (String) -> Unit) {
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxWidth()) {
@@ -504,20 +568,21 @@ private fun MembersTab(members: List<ClubMember>, onOpenProfile: (String) -> Uni
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutTab(club: Club) {
+private fun AboutTab(club: Club, members: List<ClubMember>) {
     val colors = LokipsTheme.colors
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val joinPolicy = when {
+        club.requiresApproval -> "Join with approval"
+        club.isPrivate -> "Invite only"
+        else -> "Anyone can join"
+    }
+    val admins = members.filter { it.role == ClubRole.OWNER || it.role == ClubRole.ADMIN }
+    val recentMembers = members.sortedByDescending { it.joinedAt }.take(6)
+
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (club.description.isNotEmpty()) {
             Section("Description") {
                 Text(club.description, style = LokipsType.sans(14), color = colors.ink)
             }
-        }
-        Section("Privacy") {
-            Text(
-                if (club.isPrivate) "Private — admins approve new members" else "Public — anyone can join",
-                style = LokipsType.sans(14),
-                color = colors.ink,
-            )
         }
         if (club.tags.isNotEmpty()) {
             Section("Tags") {
@@ -539,13 +604,79 @@ private fun AboutTab(club: Club) {
                 }
             }
         }
-        Section("Created") {
-            Text(
-                RelativeTime.fullDateTime(club.createdAt),
-                style = LokipsType.sans(14),
-                color = colors.muted,
-            )
+
+        // BACKEND-GAP: the web "Club Rules" section reads club.rules; the backend
+        // club model has no rules field, so the section is omitted.
+
+        // Admins
+        if (admins.isNotEmpty()) {
+            SectionHeading(Icons.Filled.WorkspacePremium, "Admins")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                admins.forEach { admin -> AboutMemberRow(admin, showBadge = true) }
+            }
         }
+
+        // Recent Members
+        if (recentMembers.isNotEmpty()) {
+            SectionHeading(Icons.Filled.People, "Recent Members")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                recentMembers.forEach { member -> AboutMemberRow(member, showBadge = false) }
+            }
+        }
+
+        // Club Details
+        SectionHeading(Icons.Filled.Schedule, "Club Details")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DetailRow("Created", RelativeTime.absolute(club.createdAt))
+            club.category?.takeIf { it.isNotEmpty() }?.let {
+                DetailRow("Category", it.replaceFirstChar { c -> c.uppercase() })
+            }
+            DetailRow("Privacy", if (club.isPrivate) "Private" else "Public")
+            DetailRow("Join Policy", joinPolicy)
+            // BACKEND-GAP: web shows a Location row from club.location; not in the model.
+        }
+    }
+}
+
+@Composable
+private fun AboutMemberRow(member: ClubMember, showBadge: Boolean) {
+    val colors = LokipsTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        UserAvatar(member.user.name, member.user.avatar, size = 40.dp)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(member.user.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+                if (showBadge) RoleBadge(member.role)
+            }
+            Text("@${member.user.username}", style = LokipsType.sans(12), color = colors.muted)
+            Text("Joined ${RelativeTime.absolute(member.joinedAt)}", style = LokipsType.sans(11), color = colors.muted)
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    val colors = LokipsTheme.colors
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = LokipsType.sans(13), color = colors.muted)
+        Text(value, style = LokipsType.sans(13), color = colors.ink)
+    }
+}
+
+@Composable
+private fun SectionHeading(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String) {
+    val colors = LokipsTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(icon, null, tint = colors.ink, modifier = Modifier.size(18.dp))
+        Text(title, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
     }
 }
 

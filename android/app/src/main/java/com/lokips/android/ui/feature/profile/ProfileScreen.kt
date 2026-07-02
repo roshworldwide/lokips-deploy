@@ -1,5 +1,7 @@
 package com.lokips.android.ui.feature.profile
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,33 +25,49 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RemoveRedEye
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.data.model.Job
+import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UserType
 import com.lokips.android.ui.components.EmptyStateView
@@ -62,7 +80,7 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
 
-/** User profile — port of iOS `ProfileView`. */
+/** User profile — port of iOS `ProfileView` / web `Profile.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -75,6 +93,11 @@ fun ProfileScreen(
     onOpenProfileViews: (String) -> Unit,
     onOpenEdit: () -> Unit,
     onOpenConversation: (String) -> Unit,
+    onOpenJob: (String) -> Unit = {},
+    onOpenManageProjects: () -> Unit = {},
+    onOpenPublishTool: () -> Unit = {},
+    onCreatePost: () -> Unit = {},
+    onPostJob: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -88,6 +111,9 @@ fun ProfileScreen(
     val reposts by viewModel.reposts.collectAsStateWithLifecycle()
     val user = ui.user
     val isSelf = user != null && user.id == viewModel.currentUserId
+    val isCompany = user?.type == UserType.COMPANY
+    // Private gate: viewer is neither owner nor a follower of a private account.
+    val locked = user?.isPrivate == true && !isSelf && !ui.isFollowing
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -110,51 +136,218 @@ fun ProfileScreen(
                 modifier = Modifier.padding(top = 40.dp),
             )
             user == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.blue) }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = viewModel::toggleFollow, onVerify = { viewModel.verify { msg -> toast.show(msg) } }, onMessage = { scope.launch { viewModel.openConversation()?.let(onOpenConversation) } }) }
-                item { ProfileTabBar(ui.tab, viewModel::selectTab) }
+            else -> {
+                // Tabs visible for this profile: About Us only for companies.
+                val tabs = ProfileTab.entries.filter { it != ProfileTab.ABOUT || isCompany }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = viewModel::toggleFollow, onVerify = { viewModel.verify { msg -> toast.show(msg) } }, onMessage = { scope.launch { viewModel.openConversation()?.let(onOpenConversation) } }) }
+                    item { ProfileTabBar(ui.tab, tabs, ui.jobs.size, viewModel::selectTab) }
 
-                when (ui.tab) {
-                    ProfileTab.POSTS -> {
-                        if (posts.isEmpty()) {
-                            item { EmptyStateView(Icons.Outlined.MailOutline, "No posts yet", modifier = Modifier.padding(top = 24.dp)) }
-                        } else {
-                            items(posts, key = { it.id }) { post ->
-                                PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
-                                if (post.id == posts.lastOrNull()?.id) LaunchedEffect(post.id) { viewModel.loadMorePosts() }
+                    when (ui.tab) {
+                        ProfileTab.POSTS -> {
+                            if (locked) {
+                                item { PrivateAccountGate(user.username, modifier = Modifier.padding(16.dp)) }
+                            } else if (posts.isEmpty()) {
+                                item {
+                                    EmptyStateView(
+                                        Icons.Outlined.MailOutline, "No posts yet.",
+                                        actionLabel = if (isSelf) "Create your first post" else null,
+                                        onAction = if (isSelf) onCreatePost else null,
+                                        modifier = Modifier.padding(top = 24.dp),
+                                    )
+                                }
+                            } else {
+                                items(posts, key = { it.id }) { post ->
+                                    PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
+                                    if (post.id == posts.lastOrNull()?.id) LaunchedEffect(post.id) { viewModel.loadMorePosts() }
+                                }
                             }
                         }
-                    }
-                    ProfileTab.REPOSTS -> {
-                        if (reposts.isEmpty()) {
-                            item { EmptyStateView(Icons.Outlined.MailOutline, "No reposts yet", message = "Posts they reposted will show up here.", modifier = Modifier.padding(top = 32.dp)) }
-                        } else {
-                            items(reposts, key = { it.id }) { post ->
-                                PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
+                        ProfileTab.PROJECTS -> projectsTab(ui.projects, isSelf, ui.isFollowing, user.username, onOpenManageProjects, onOpenPublishTool, onFollow = viewModel::toggleFollow)
+                        ProfileTab.REPOSTS -> {
+                            if (reposts.isEmpty()) {
+                                item { EmptyStateView(Icons.Outlined.MailOutline, "No reposts yet.", message = "Posts they reposted will show up here.", modifier = Modifier.padding(top = 32.dp)) }
+                            } else {
+                                items(reposts, key = { it.id }) { post ->
+                                    PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
+                                }
                             }
                         }
-                    }
-                    ProfileTab.PROJECTS -> {
-                        if (ui.projects.isEmpty()) {
-                            item { EmptyStateView(Icons.Outlined.MailOutline, "No projects yet", message = "Published tools will show up here.", modifier = Modifier.padding(top = 32.dp)) }
-                        } else {
-                            items(ui.projects, key = { it.id }) { tool ->
-                                RowItem(title = tool.name, subtitle = tool.category, avatarName = null, avatarUrl = null) {}
+                        ProfileTab.CLUBS -> {
+                            if (ui.clubs.isEmpty()) {
+                                item { EmptyStateView(Icons.Outlined.MailOutline, "No clubs joined yet.", message = "Clubs they've joined will show up here.", modifier = Modifier.padding(top = 32.dp)) }
+                            } else {
+                                items(ui.clubs, key = { it.id }) { club ->
+                                    RowItem(title = club.name, subtitle = "${club.memberCount} ${if (club.memberCount == 1) "member" else "members"}", avatarName = club.name, avatarUrl = club.avatar) {}
+                                }
                             }
                         }
-                    }
-                    ProfileTab.CLUBS -> {
-                        if (ui.clubs.isEmpty()) {
-                            item { EmptyStateView(Icons.Outlined.MailOutline, "No clubs yet", message = "Clubs they've joined will show up here.", modifier = Modifier.padding(top = 32.dp)) }
-                        } else {
-                            items(ui.clubs, key = { it.id }) { club ->
-                                RowItem(title = club.name, subtitle = "${club.memberCount} ${if (club.memberCount == 1) "member" else "members"}", avatarName = club.name, avatarUrl = club.avatar) {}
+                        ProfileTab.WORK -> {
+                            if (ui.jobs.isEmpty()) {
+                                item {
+                                    EmptyStateView(
+                                        Icons.Outlined.WorkOutline, "No job listings yet.",
+                                        actionLabel = if (isSelf) "Post a job opportunity" else null,
+                                        onAction = if (isSelf) onPostJob else null,
+                                        modifier = Modifier.padding(top = 24.dp),
+                                    )
+                                }
+                            } else {
+                                items(ui.jobs, key = { it.id }) { job ->
+                                    JobListingCard(job, user.name, user.username, isSelf, onClick = { onOpenJob(job.id) })
+                                }
                             }
+                        }
+                        ProfileTab.ABOUT -> {
+                            item { AboutUsSection(user) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// ── Projects tab (Web Network / Offline sub-tabs) ──
+@OptIn(ExperimentalMaterial3Api::class)
+private fun androidx.compose.foundation.lazy.LazyListScope.projectsTab(
+    projects: List<Tool>,
+    isSelf: Boolean,
+    isFollowing: Boolean,
+    username: String,
+    onOpenManageProjects: () -> Unit,
+    onOpenPublishTool: () -> Unit,
+    onFollow: () -> Unit,
+) {
+    item {
+        var sub by remember { mutableStateOf(ProjectsSub.LIVE) }
+        val live = projects.filter { it.isPublished }
+        val offline = projects.filter { !it.isPublished }
+        val colors = LokipsTheme.colors
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (isSelf) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Pill("Manage Projects", filled = true, onClick = onOpenManageProjects)
+                }
+            }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(selected = sub == ProjectsSub.LIVE, onClick = { sub = ProjectsSub.LIVE }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Web Network (${live.size})") }
+                SegmentedButton(selected = sub == ProjectsSub.OFFLINE, onClick = { sub = ProjectsSub.OFFLINE }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Offline (${offline.size})") }
+            }
+            when (sub) {
+                ProjectsSub.LIVE -> {
+                    if (live.isEmpty()) {
+                        EmptyStateView(
+                            Icons.Outlined.WorkOutline, "No live tools on Web Network yet.",
+                            actionLabel = if (isSelf) "Publish your first tool" else null,
+                            onAction = if (isSelf) onOpenPublishTool else null,
+                        )
+                    } else {
+                        live.forEach { tool -> ProjectRow(tool) }
+                    }
+                }
+                ProjectsSub.OFFLINE -> {
+                    if (!isSelf && !isFollowing) {
+                        // Offline projects are private — followers/owner only.
+                        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.Lock, null, tint = colors.muted, modifier = Modifier.size(40.dp))
+                            Text("Projects are private", style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
+                            Text("Follow @$username to see their projects and request collaboration", style = LokipsType.sans(14), color = colors.muted)
+                            Pill("Follow", filled = true, onClick = onFollow)
+                        }
+                    } else if (offline.isEmpty()) {
+                        EmptyStateView(
+                            Icons.Filled.Lock, "No offline projects yet.",
+                            actionLabel = if (isSelf) "Create your first private project" else null,
+                            onAction = if (isSelf) onOpenPublishTool else null,
+                        )
+                    } else {
+                        offline.forEach { tool -> ProjectRow(tool) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class ProjectsSub { LIVE, OFFLINE }
+
+@Composable
+private fun ProjectRow(tool: Tool) {
+    RowItem(title = tool.name, subtitle = tool.category, avatarName = tool.name, avatarUrl = tool.image) {}
+}
+
+// ── Work tab: a job listing card ──
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JobListingCard(job: Job, publisherName: String, publisherHandle: String, isSelf: Boolean, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .border(1.dp, if (job.isHot) Color(0xFFFB923C) else colors.border, RoundedCornerShape(16.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (job.isHot) {
+                Text("🔥 HOT JOB", style = LokipsType.sans(11, FontWeight.ExtraBold), color = Color.White, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFF6B35)).padding(horizontal = 10.dp, vertical = 3.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(publisherName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                Text("· @$publisherHandle · ${RelativeTime.short(job.createdAt)}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+            }
+            Text(job.title, style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
+            if (job.description.isNotEmpty()) Text(job.description, style = LokipsType.sans(14), color = colors.muted, maxLines = 2)
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                job.locationLine.takeIf { it.isNotEmpty() }?.let { meta("📍 $it") }
+                job.type?.let { meta("💼 ${it.name.lowercase().replace('_', ' ').replaceFirstChar { c -> c.uppercase() }}") }
+                job.salary?.takeIf { it.isNotEmpty() }?.let { meta("💰 $it") }
+            }
+            if (job.tags.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    job.tags.take(5).forEach { tag ->
+                        Text(tag, style = LokipsType.sans(12, FontWeight.Medium), color = colors.ink, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (isSelf) {
+                    Text("Your Listing", style = LokipsType.sans(12, FontWeight.Medium), color = colors.muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 10.dp, vertical = 5.dp))
+                } else {
+                    Pill("Apply Now →", filled = true, onClick = onClick)
+                }
+            }
+        }
+    }
+}
+
+// ── About Us tab (company) ──
+@Composable
+private fun AboutUsSection(user: User) {
+    val colors = LokipsTheme.colors
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("About Us", style = LokipsType.sans(20, FontWeight.SemiBold), color = colors.ink)
+            val text = user.description?.takeIf { it.isNotBlank() } ?: user.bio.takeIf { it.isNotBlank() } ?: "No description available."
+            Text(text, style = LokipsType.sans(15), color = colors.ink)
+        }
+    }
+}
+
+@Composable
+private fun PrivateAccountGate(username: String, modifier: Modifier = Modifier) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, colors.border, RoundedCornerShape(16.dp)).padding(vertical = 40.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Lock, null, tint = colors.muted, modifier = Modifier.size(44.dp))
+        Text("This account is private", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
+        Text("Follow @$username to see their posts.", style = LokipsType.sans(14), color = colors.muted)
     }
 }
 
@@ -176,6 +369,7 @@ internal fun ProfileHeader(
     onMessage: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    val context = LocalContext.current
     Column {
         // Banner + overlapping avatar
         Box(Modifier.fillMaxWidth().height(140.dp)) {
@@ -200,6 +394,25 @@ internal fun ProfileHeader(
                 Icon(Icons.Outlined.MailOutline, "Message", tint = colors.ink, modifier = Modifier.size(36.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { onMessage() }.padding(8.dp))
                 Spacer(Modifier.size(8.dp))
                 Pill(if (isFollowing) "Following" else "Follow", filled = !isFollowing, enabled = !followPending, onClick = onFollow)
+            }
+            Spacer(Modifier.size(8.dp))
+            var showMenu by remember { mutableStateOf(false) }
+            Box {
+                Icon(Icons.Filled.MoreHoriz, "More options", tint = colors.ink, modifier = Modifier.size(36.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { showMenu = true }.padding(8.dp))
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Share Profile") },
+                        onClick = {
+                            showMenu = false
+                            val url = "https://lokips.com/@${user.username}"
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
+                            }
+                            context.startActivity(Intent.createChooser(send, "Share Profile"))
+                        },
+                    )
+                }
             }
         }
 
@@ -231,6 +444,10 @@ internal fun ProfileHeader(
                 Text(user.bio, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.padding(top = 8.dp))
             }
 
+            if (user.type == UserType.COMPANY) {
+                CompanyInformation(user)
+            }
+
             FlowRow(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 user.currentRole?.takeIf { it.isNotEmpty() }?.let { meta("💼 $it" + (user.professionalCompany?.let { c -> " at $c" } ?: "")) }
                 user.location?.takeIf { it.isNotEmpty() }?.let { meta("📍 $it") }
@@ -239,14 +456,84 @@ internal fun ProfileHeader(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 12.dp)) {
-                CountStat(followersCount, "Followers") { onOpenFollowers(user.id) }
-                CountStat(user.following, "Following") { onOpenFollowing(user.id) }
+                CountStat(followersCount, "Followers") { onOpenFollowers(user.username) }
+                CountStat(user.following, "Following") { onOpenFollowing(user.username) }
             }
 
             if (isSelf) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 10.dp).clickable { onOpenProfileViews(user.id) }) {
                     Icon(Icons.Outlined.RemoveRedEye, null, tint = colors.blue, modifier = Modifier.size(16.dp))
                     Text("See who viewed your profile", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.blue)
+                }
+            }
+        }
+
+        // Professional Details — individual users only.
+        if (user.type != UserType.COMPANY) {
+            ProfessionalDetails(user)
+        }
+    }
+}
+
+@Composable
+private fun CompanyInformation(user: User) {
+    val colors = LokipsTheme.colors
+    val rows = buildList {
+        user.industry?.takeIf { it.isNotBlank() }?.let { add("Industry" to it) }
+        user.companySize?.takeIf { it.isNotBlank() }?.let { add("Company Size" to it) }
+        listOfNotNull(user.city?.takeIf { it.isNotBlank() }, user.country?.takeIf { it.isNotBlank() })
+            .takeIf { it.isNotEmpty() }?.let { add("Location" to it.joinToString(", ")) }
+        user.phone?.takeIf { it.isNotBlank() }?.let { add("Phone" to it) }
+    }
+    if (rows.isEmpty()) return
+    Column(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp)).background(colors.hover.copy(alpha = 0.4f)).border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("COMPANY INFORMATION", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+        rows.forEach { (label, value) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("$label:", style = LokipsType.sans(14), color = colors.muted)
+                Text(value, style = LokipsType.sans(14, FontWeight.Medium), color = colors.ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfessionalDetails(user: User) {
+    val colors = LokipsTheme.colors
+    val rows = buildList {
+        val position = listOfNotNull(
+            user.currentRole?.takeIf { it.isNotBlank() },
+            user.professionalCompany?.takeIf { it.isNotBlank() }?.let { "at $it" },
+        ).joinToString(" ")
+        if (position.isNotBlank()) add("Current Position" to position)
+        user.industry?.takeIf { it.isNotBlank() }?.let { add("Industry" to it) }
+    }
+    if (rows.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, RoundedCornerShape(12.dp))) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Professional Details", style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
+                if (user.openToWork) {
+                    Text("Open to Work", style = LokipsType.sans(10, FontWeight.SemiBold), color = colors.success, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.success.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, null, tint = colors.muted, modifier = Modifier.rotate(if (expanded) 180f else 0f))
+        }
+        AnimatedVisibility(expanded) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.forEach { (label, value) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(label, style = LokipsType.sans(12), color = colors.muted)
+                        Text(value, style = LokipsType.sans(14), color = colors.ink)
+                    }
                 }
             }
         }
@@ -288,17 +575,25 @@ private fun Pill(text: String, filled: Boolean, enabled: Boolean = true, onClick
 }
 
 @Composable
-private fun ProfileTabBar(selected: ProfileTab, onSelect: (ProfileTab) -> Unit) {
+private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, workCount: Int, onSelect: (ProfileTab) -> Unit) {
     val colors = LokipsTheme.colors
     Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        ProfileTab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             val isSel = tab == selected
+            val label = when (tab) {
+                ProfileTab.POSTS -> "Posts"
+                ProfileTab.PROJECTS -> "Projects"
+                ProfileTab.REPOSTS -> "Reposts"
+                ProfileTab.CLUBS -> "Clubs"
+                ProfileTab.WORK -> if (workCount > 0) "Work ($workCount)" else "Work"
+                ProfileTab.ABOUT -> "About Us"
+            }
             Column(
                 modifier = Modifier.weight(1f).clickable { onSelect(tab) }.padding(top = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(tab.name.lowercase().replaceFirstChar { it.uppercase() }, style = LokipsType.sans(15, if (isSel) FontWeight.Bold else FontWeight.Normal), color = if (isSel) colors.ink else colors.muted)
+                Text(label, style = LokipsType.sans(14, if (isSel) FontWeight.Bold else FontWeight.Normal), color = if (isSel) colors.ink else colors.muted, maxLines = 1)
                 Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(if (isSel) colors.blue else Color.Transparent))
             }
         }
