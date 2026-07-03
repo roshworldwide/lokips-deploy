@@ -117,12 +117,12 @@ fun ComposePostScreen(
             actions = {
                 Text(
                     "Cancel",
-                    style = LokipsType.sans(15, FontWeight.SemiBold),
+                    style = LokipsType.sans(14, FontWeight.SemiBold),
                     color = colors.ink,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .clickable(enabled = !ui.isSubmitting) { onClose() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
                 Box(
                     modifier = Modifier
@@ -130,14 +130,14 @@ fun ComposePostScreen(
                         .clip(RoundedCornerShape(50))
                         .background(if (canSubmit) colors.blue else colors.blueDisabled)
                         .clickable(enabled = canSubmit) { viewModel.submit(clubId = clubId, onDone = onClose) }
-                        .padding(horizontal = 18.dp, vertical = 7.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                 ) {
                     if (ui.isSubmitting) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     } else {
                         Text(
                             if (ui.threadPosts.isNotEmpty()) "Post All" else "Post",
-                            style = LokipsType.sans(15, FontWeight.Bold),
+                            style = LokipsType.sans(14, FontWeight.SemiBold),
                             color = Color.White,
                         )
                     }
@@ -148,18 +148,18 @@ fun ComposePostScreen(
 
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 40.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 48.dp)
                 Box(Modifier.weight(1f)) {
                     if (ui.text.isEmpty()) {
-                        Text("What's going on?", style = LokipsType.sans(17), color = colors.muted)
+                        Text("What's going on?", style = LokipsType.sans(18), color = colors.muted)
                     }
                     BasicTextField(
                         value = ui.text,
                         onValueChange = viewModel::setText,
-                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, color = colors.ink),
+                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, color = colors.ink),
                         cursorBrush = SolidColor(colors.blue),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
                     )
@@ -169,16 +169,16 @@ fun ComposePostScreen(
             // Thread posts — chained "add another post" rows.
             ui.threadPosts.forEachIndexed { index, tp ->
                 HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 40.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 48.dp)
                     Box(Modifier.weight(1f)) {
                         if (tp.content.isEmpty()) {
-                            Text("Post ${index + 2} of thread...", style = LokipsType.sans(17), color = colors.muted)
+                            Text("Post ${index + 2} of thread...", style = LokipsType.sans(18), color = colors.muted)
                         }
                         BasicTextField(
                             value = tp.content,
                             onValueChange = { viewModel.updateThreadPost(index, it) },
-                            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 17.sp, color = colors.ink),
+                            textStyle = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, color = colors.ink),
                             cursorBrush = SolidColor(colors.blue),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp),
                         )
@@ -187,7 +187,7 @@ fun ComposePostScreen(
                         Icons.Filled.Close,
                         "Remove thread post",
                         tint = colors.muted,
-                        modifier = Modifier.size(18.dp).clickable { viewModel.removeThreadPost(index) },
+                        modifier = Modifier.size(16.dp).clickable { viewModel.removeThreadPost(index) },
                     )
                 }
             }
@@ -224,7 +224,7 @@ fun ComposePostScreen(
             HorizontalDivider(color = colors.border)
 
             // Toolbar
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ToolbarIcon(Icons.Outlined.Image) {
                     imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
@@ -256,28 +256,28 @@ fun ComposePostScreen(
 
             // Scheduled / location chips
             if (ui.scheduledAt != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.CalendarMonth, null, tint = colors.blue, modifier = Modifier.size(15.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.CalendarMonth, null, tint = colors.blue, modifier = Modifier.size(14.dp))
                     Text(
                         "Scheduled for ${DateFormat.getDateInstance().format(Date(ui.scheduledAt!!))}",
-                        style = LokipsType.sans(13),
+                        style = LokipsType.sans(14),
                         color = colors.blue,
                     )
                     Box(Modifier.weight(1f))
                     Icon(
                         Icons.Filled.Close, "Remove schedule", tint = colors.blue,
-                        modifier = Modifier.size(15.dp).clickable { viewModel.clearSchedule() },
+                        modifier = Modifier.size(14.dp).clickable { viewModel.clearSchedule() },
                     )
                 }
             }
             if (ui.location != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Outlined.LocationOn, null, tint = colors.blue, modifier = Modifier.size(15.dp))
-                    Text(ui.location!!, style = LokipsType.sans(13), color = colors.blue)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.LocationOn, null, tint = colors.blue, modifier = Modifier.size(14.dp))
+                    Text(ui.location!!, style = LokipsType.sans(14), color = colors.blue)
                     Box(Modifier.weight(1f))
                     Icon(
                         Icons.Filled.Close, "Remove location", tint = colors.blue,
-                        modifier = Modifier.size(15.dp).clickable { viewModel.clearLocation() },
+                        modifier = Modifier.size(14.dp).clickable { viewModel.clearLocation() },
                     )
                 }
             }
@@ -287,10 +287,10 @@ fun ComposePostScreen(
                     Row(
                         modifier = Modifier.clickable { showReplyMenu = true },
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.Public, null, tint = colors.blue, modifier = Modifier.size(15.dp))
-                        Text(replyPermissionTriggerLabel(ui.replyPermission), style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.blue)
+                        Icon(Icons.Outlined.Public, null, tint = colors.blue, modifier = Modifier.size(16.dp))
+                        Text(replyPermissionTriggerLabel(ui.replyPermission), style = LokipsType.sans(14, FontWeight.Medium), color = colors.blue)
                     }
                     DropdownMenu(expanded = showReplyMenu, onDismissRequest = { showReplyMenu = false }) {
                         ReplyPermission.entries.forEach { p ->
@@ -301,7 +301,7 @@ fun ComposePostScreen(
                                         Text(replyPermissionOptionDesc(p), style = LokipsType.sans(12), color = colors.muted)
                                     }
                                 },
-                                leadingIcon = { Icon(Icons.Outlined.Public, null, tint = colors.blue, modifier = Modifier.size(18.dp)) },
+                                leadingIcon = { Icon(Icons.Outlined.Public, null, tint = colors.blue, modifier = Modifier.size(20.dp)) },
                                 onClick = { viewModel.setReplyPermission(p); showReplyMenu = false },
                             )
                         }
@@ -366,7 +366,16 @@ fun ComposePostScreen(
 
 @Composable
 private fun ToolbarIcon(icon: ImageVector, onClick: () -> Unit) {
-    Icon(icon, null, tint = LokipsTheme.colors.blue, modifier = Modifier.size(18.dp).clickable { onClick() })
+    Icon(
+        icon,
+        null,
+        tint = LokipsTheme.colors.blue,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(8.dp)
+            .size(20.dp),
+    )
 }
 
 private fun replyPermissionTriggerLabel(permission: ReplyPermission): String = when (permission) {

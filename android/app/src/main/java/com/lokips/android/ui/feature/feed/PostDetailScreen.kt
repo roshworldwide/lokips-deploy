@@ -229,16 +229,16 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UserAvatar(post.authorName, post.authorAvatar, size = 46.dp)
+            UserAvatar(post.authorName, post.authorAvatar, size = 48.dp)
             Column {
-                Text(post.authorName, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink, maxLines = 1)
+                Text(post.authorName, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink, maxLines = 1)
                 Text("@${post.authorHandle}", style = LokipsType.sans(14), color = colors.muted)
             }
         }
 
         HashtagText(
             content = post.content,
-            fontSize = 23,
+            fontSize = 16,
             onHashtag = onOpenHashtag,
             onMention = onOpenProfile,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -252,11 +252,11 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(RelativeTime.fullDateTime(post.createdAt), style = LokipsType.sans(14), color = colors.muted)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Outlined.RemoveRedEye, null, tint = colors.muted, modifier = Modifier.size(15.dp))
+                Icon(Icons.Outlined.RemoveRedEye, null, tint = colors.muted, modifier = Modifier.size(16.dp))
                 Text("${CompactNumber.format(post.impressions)} views", style = LokipsType.sans(14), color = colors.muted)
             }
         }
@@ -278,8 +278,8 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
 
         // Engagement stats — order matches web: Reposts, Likes, Comments.
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Stat("Reposts", post.reposts)
             Stat("Likes", post.likes)
@@ -287,7 +287,7 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
         }
 
         HorizontalDivider(color = colors.border)
-        PostActionsBar(post, showImpressions = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        PostActionsBar(post, showImpressions = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         HorizontalDivider(color = colors.border)
     }
 }
@@ -316,17 +316,17 @@ private fun ReplyRow(
     onSubmitNested: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    val indent = 16.dp + (depth * 28).dp
+    val indent = 16.dp + (depth * 32).dp
     var showReplyBox by remember(reply.id) { mutableStateOf(false) }
     var nestedText by remember(reply.id) { mutableStateOf("") }
 
     Column {
         Row(
-            modifier = Modifier.padding(start = indent, end = 16.dp).padding(vertical = 10.dp),
+            modifier = Modifier.padding(start = indent, end = 16.dp).padding(vertical = 12.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UserAvatar(reply.authorName, reply.authorAvatar, size = 32.dp)
+            UserAvatar(reply.authorName, reply.authorAvatar, size = 36.dp)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(reply.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
@@ -338,12 +338,12 @@ private fun ReplyRow(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(colors.hover)
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                .padding(horizontal = 6.dp, vertical = 0.dp),
                         )
                     }
-                    Text("@${reply.authorHandle}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+                    Text("@${reply.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                     Text("·", color = colors.muted)
-                    Text(RelativeTime.short(reply.createdAt), style = LokipsType.sans(13), color = colors.muted)
+                    Text(RelativeTime.short(reply.createdAt), style = LokipsType.sans(12), color = colors.muted)
                     if (isPending) {
                         Text("· sending…", style = LokipsType.sans(12), color = colors.muted)
                     }
@@ -357,7 +357,7 @@ private fun ReplyRow(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 8.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -390,7 +390,7 @@ private fun ReplyRow(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier.clickable { onDelete() },
                         ) {
-                            Icon(Icons.Filled.Delete, null, tint = colors.muted, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Filled.Delete, null, tint = colors.muted, modifier = Modifier.size(12.dp))
                             Text("Delete", style = LokipsType.sans(12), color = colors.muted)
                         }
                     }
@@ -427,8 +427,8 @@ private fun NestedReplyBox(
 ) {
     val colors = LokipsTheme.colors
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             Modifier
@@ -485,25 +485,25 @@ private fun ReplyComposer(isSubmitting: Boolean, onSubmit: (String) -> Unit) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 32.dp)
+            UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 40.dp)
             Column(Modifier.weight(1f)) {
                 Box(Modifier.fillMaxWidth()) {
                     if (text.isEmpty()) {
-                        Text("Write a comment...", style = LokipsType.sans(15), color = colors.muted)
+                        Text("Write a comment...", style = LokipsType.sans(14), color = colors.muted)
                     }
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
-                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
+                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = colors.ink),
                         cursorBrush = SolidColor(colors.blue),
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(

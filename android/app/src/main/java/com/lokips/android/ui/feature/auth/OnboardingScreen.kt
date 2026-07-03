@@ -146,7 +146,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .widthIn(max = 500.dp)
                 .fillMaxWidth()
-                .lokipsCard(padding = 24.dp),
+                .lokipsCard(padding = 32.dp),
         ) {
             when (state.step) {
                 OnboardingStep.INTERESTS -> InterestsBody(state, viewModel::toggleInterest)
@@ -162,16 +162,16 @@ fun OnboardingScreen(
 private fun InterestsBody(state: OnboardingUiState, onToggle: (String) -> Unit) {
     val colors = LokipsTheme.colors
     Column {
-        Text("What are you interested in?", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 4.dp))
-        Text("Select topics to personalize your feed", style = LokipsType.sans(15), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
+        Text("What are you interested in?", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 8.dp))
+        Text("Select topics to personalize your feed", style = LokipsType.sans(16), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
 
         Column(
             modifier = Modifier
                 .heightIn(max = 320.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp),
+                .padding(bottom = 24.dp),
         ) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TOPICS.forEach { topic ->
                     val selected = topic in state.selectedInterests
                     Text(
@@ -195,15 +195,15 @@ private fun InterestsBody(state: OnboardingUiState, onToggle: (String) -> Unit) 
 private fun FollowBody(state: OnboardingUiState, onToggle: (String) -> Unit) {
     val colors = LokipsTheme.colors
     Column {
-        Text("Suggested accounts to follow", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 4.dp))
-        Text("Follow at least 3 accounts", style = LokipsType.sans(15), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
+        Text("Suggested accounts to follow", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 8.dp))
+        Text("Follow at least 3 accounts", style = LokipsType.sans(16), color = colors.muted, modifier = Modifier.padding(bottom = 24.dp))
 
         Column(
             modifier = Modifier
                 .heightIn(max = 360.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (state.suggestedUsers.isEmpty()) {
                 Text(
@@ -226,18 +226,18 @@ private fun SuggestionRow(user: User, isFollowing: Boolean, onToggle: () -> Unit
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        UserAvatar(name = user.name, imageUrl = user.avatar, size = 48.dp)
+        UserAvatar(name = user.name, imageUrl = user.avatar, size = 40.dp)
         Column(modifier = Modifier.weight(1f)) {
-            Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-            Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+            Text(user.name, style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink, maxLines = 1)
+            Text("@${user.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
             if (user.bio.isNotEmpty()) {
-                Text(user.bio, style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
+                Text(user.bio, style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
             }
         }
         Box(
@@ -246,11 +246,11 @@ private fun SuggestionRow(user: User, isFollowing: Boolean, onToggle: () -> Unit
                 .background(if (isFollowing) Color.Transparent else colors.blue)
                 .let { if (isFollowing) it.border(1.dp, colors.border, LokipsShapes.pill) else it }
                 .clickable { onToggle() }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Text(
                 if (isFollowing) "Following" else "Follow",
-                style = LokipsType.sans(14, FontWeight.Bold),
+                style = LokipsType.sans(14, FontWeight.Medium),
                 color = if (isFollowing) colors.ink else colors.onBrand,
             )
         }
@@ -292,14 +292,14 @@ private fun Footer(state: OnboardingUiState, viewModel: OnboardingViewModel) {
                         }
                     } else it
                 }
-                .padding(horizontal = 24.dp, vertical = 10.dp),
+                .padding(horizontal = 32.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (state.isSubmitting) {
                     CircularProgressIndicator(color = colors.onBrand, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                 }
-                Text(primaryTitle, style = LokipsType.sans(15, FontWeight.Bold), color = colors.onBrand)
+                Text(primaryTitle, style = LokipsType.sans(14, FontWeight.Bold), color = colors.onBrand)
             }
         }
     }

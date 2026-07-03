@@ -258,11 +258,11 @@ private fun SignupFooter(onSignUp: () -> Unit) {
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Don't have an account?", style = LokipsType.sans(15), color = colors.muted)
+        Text("Don't have an account?", style = LokipsType.sans(14), color = colors.muted)
         Spacer(Modifier.size(4.dp))
         Text(
             "Sign up",
-            style = LokipsType.sans(15, FontWeight.SemiBold),
+            style = LokipsType.sans(14, FontWeight.Medium),
             color = colors.blue,
             modifier = Modifier.clickable { onSignUp() },
         )

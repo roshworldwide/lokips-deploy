@@ -90,7 +90,7 @@ fun NavDrawer(
     onCreateAccount: (() -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
-    Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(300.dp)) {
+    Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(320.dp)) {
         Column(Modifier.fillMaxHeight()) {
             // Header: logo + close
             Row(
@@ -136,12 +136,12 @@ fun NavDrawer(
             DrawerRow(Icons.Outlined.Settings, "Settings & Privacy", labelSize = 16) { onNavigate(SettingsRoute) }
             HorizontalDivider(color = colors.border)
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { onSignOut() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().clickable { onSignOut() }.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, null, tint = colors.error, modifier = Modifier.size(22.dp))
-                Text("Log out @$userHandle", style = LokipsType.sans(15, FontWeight.Medium), color = colors.error)
+                Text("Log out @$userHandle", style = LokipsType.sans(14, FontWeight.Medium), color = colors.error)
             }
         }
     }
@@ -175,7 +175,7 @@ private fun ProfileSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                UserAvatar(userName, userAvatar, size = 44.dp)
+                UserAvatar(userName, userAvatar, size = 48.dp)
                 Column {
                     Text(userName, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
                     Text("@$userHandle", style = LokipsType.sans(14), color = colors.muted, maxLines = 1)
@@ -184,8 +184,8 @@ private fun ProfileSection(
             Icon(
                 Icons.Outlined.MoreHoriz,
                 contentDescription = "Account options",
-                tint = colors.muted,
-                modifier = Modifier.size(20.dp).clickable { showAccountMenu = !showAccountMenu },
+                tint = colors.ink,
+                modifier = Modifier.size(16.dp).clickable { showAccountMenu = !showAccountMenu },
             )
         }
 
@@ -198,7 +198,7 @@ private fun ProfileSection(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { showAccountMenu = false; onClose(); onSwitchAccount(account.id) }
-                            .padding(vertical = 6.dp),
+                            .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -229,7 +229,7 @@ private fun ProfileSection(
 private fun AccountActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

@@ -75,8 +75,10 @@ fun PostCardView(
                 onOpenDetail(post)
             },
     ) {
-        Header(post, onOpenProfile, actionsVm, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        // Web CardHeader mobile override: padding 10px 12px 0 12px.
+        Header(post, onOpenProfile, actionsVm, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
 
+        // Web CardContent mobile override: padding 2px 12px 8px 12px (text hugs author row).
         BodyText(
             post = post,
             showFullText = showFullText,
@@ -84,24 +86,26 @@ fun PostCardView(
             onShowLess = { showFullText = false },
             onOpenHashtag = onOpenHashtag,
             onOpenProfile = onOpenProfile,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp),
         )
 
         if (post.media.isNotEmpty()) {
             PostMediaGallery(
                 media = post.media,
                 isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO,
-                modifier = Modifier.padding(top = 10.dp),
+                modifier = Modifier.padding(top = 12.dp),
             )
         }
 
+        // Web: CardContent pb (8) + CardFooter px-3 py-2 (top 8, bottom 8) → 16 above, 8 below.
         PostActionsBar(
             post = post,
             onReplyTap = { showReplyComposer = true },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
         )
 
-        HorizontalDivider(thickness = 1.dp, color = colors.border)
+        // Web card is border-b border-border/50.
+        HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.5f))
     }
 
     if (showReplyComposer) {
