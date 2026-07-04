@@ -77,18 +77,46 @@ fun InboxScreen(
     onOpenDrawer: () -> Unit,
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val viewerId = LocalCurrentUser.current?.id ?: viewModel.viewerId
-    val scope = rememberCoroutineScope()
-    var search by remember { mutableStateOf("") }
-    var isRefreshing by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         viewModel.onAppear()
         onDispose { }
     }
+
+    InboxContent(
+        conversations = conversations,
+        viewerId = viewerId,
+        isLoading = isLoading,
+        onOpenConversation = onOpenConversation,
+        onNewMessage = onNewMessage,
+        onOpenDrawer = onOpenDrawer,
+        onRefresh = { viewModel.refresh() },
+    )
+}
+
+/**
+ * Stateless body of [InboxScreen] — extracted so it can be rendered headlessly
+ * (Roborazzi) with mock conversations. Owns only transient UI state (the search
+ * text and the pull-to-refresh flag).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InboxContent(
+    conversations: List<Conversation>,
+    viewerId: String,
+    isLoading: Boolean,
+    onOpenConversation: (String) -> Unit,
+    onNewMessage: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onRefresh: suspend () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val scope = rememberCoroutineScope()
+    var search by remember { mutableStateOf("") }
+    var isRefreshing by remember { mutableStateOf(false) }
 
     val q = search.trim().lowercase()
     val filtered = remember(conversations, q, viewerId) {
@@ -127,7 +155,7 @@ fun InboxScreen(
                 isRefreshing = isRefreshing,
                 onRefresh = {
                     isRefreshing = true
-                    scope.launch { viewModel.refresh(); isRefreshing = false }
+                    scope.launch { onRefresh(); isRefreshing = false }
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {

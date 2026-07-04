@@ -87,11 +87,44 @@ fun NotificationsScreen(
     onOpenMessages: () -> Unit,
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    val unreadCount = ui.items.count { !it.isRead }
 
     LaunchedEffect(ui.filter) { viewModel.refresh() }
+
+    NotificationsContent(
+        ui = ui,
+        onOpenDrawer = onOpenDrawer,
+        onMarkAllRead = { viewModel.markAllRead() },
+        onSelectFilter = { viewModel.selectFilter(it) },
+        onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages) },
+        onOpenProfile = onOpenProfile,
+        onAccept = { viewModel.respond(it, accept = true) },
+        onDecline = { viewModel.respond(it, accept = false) },
+        onLoadMore = { viewModel.loadMore() },
+    )
+}
+
+/**
+ * Stateless body of [NotificationsScreen] — takes the resolved [ui] state and
+ * plain callbacks so it renders identically without a Hilt/VM host (used by the
+ * headless Roborazzi render). Behaviour and layout are unchanged from the
+ * original screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NotificationsContent(
+    ui: NotificationsViewModel.UiState,
+    onOpenDrawer: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onSelectFilter: (NotificationFilter) -> Unit,
+    onNotificationClick: (LokipsNotification) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onAccept: (User) -> Unit,
+    onDecline: (User) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val unreadCount = ui.items.count { !it.isRead }
 
     Column(
         Modifier
@@ -130,7 +163,7 @@ fun NotificationsScreen(
                         style = LokipsType.sans(15, FontWeight.SemiBold),
                         color = colors.blue,
                         modifier = Modifier
-                            .clickable { viewModel.markAllRead() }
+                            .clickable { onMarkAllRead() }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
@@ -138,7 +171,7 @@ fun NotificationsScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
 
-        FilterTabs(selected = ui.filter, onSelect = { viewModel.selectFilter(it) })
+        FilterTabs(selected = ui.filter, onSelect = onSelectFilter)
         HorizontalDivider(color = colors.border)
 
         ui.error?.let { err ->
@@ -189,8 +222,8 @@ fun NotificationsScreen(
                             req = req,
                             busy = req.id in ui.pendingBusy,
                             onOpenProfile = onOpenProfile,
-                            onAccept = { viewModel.respond(req, accept = true) },
-                            onDecline = { viewModel.respond(req, accept = false) },
+                            onAccept = { onAccept(req) },
+                            onDecline = { onDecline(req) },
                         )
                     }
                     item { HorizontalDivider(color = colors.border) }
@@ -199,10 +232,10 @@ fun NotificationsScreen(
                 items(ui.items, key = { it.id }) { note ->
                     NotificationRow(
                         note = note,
-                        onClick = { viewModel.handleTap(note, onOpenPost, onOpenProfile, onOpenMessages) },
+                        onClick = { onNotificationClick(note) },
                     )
                     if (note.id == ui.items.lastOrNull()?.id) {
-                        LaunchedEffect(note.id) { viewModel.loadMore() }
+                        LaunchedEffect(note.id) { onLoadMore() }
                     }
                 }
                 if (ui.isLoadingMore) {

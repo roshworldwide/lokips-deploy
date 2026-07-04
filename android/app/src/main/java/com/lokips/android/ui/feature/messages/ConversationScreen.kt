@@ -106,15 +106,51 @@ fun ConversationScreen(
     onOpenProfile: (String) -> Unit,
     viewModel: ConversationViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = LocalToastController.current
+    val colors = LokipsTheme.colors
 
     LaunchedEffect(conversationId) { viewModel.start(conversationId) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { viewModel.attachImage(it) }
     }
+
+    ConversationContent(
+        ui = ui,
+        viewerId = viewModel.viewerId,
+        onBack = onBack,
+        onOpenProfile = onOpenProfile,
+        onReply = { viewModel.setReplyTarget(it) },
+        onLoadOlder = { viewModel.loadOlder() },
+        onCancelReply = { viewModel.setReplyTarget(null) },
+        onDraftChange = { viewModel.onDraftChange(it) },
+        onPickImage = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onRemoveImage = { viewModel.removeAttachment() },
+        onSend = { viewModel.send { toast.show("Send failed", Icons.Filled.Cancel, colors.error) } },
+    )
+}
+
+/**
+ * Stateless body of [ConversationScreen] — extracted so the populated thread can
+ * be rendered headlessly (Roborazzi) with mock messages.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ConversationContent(
+    ui: ConversationViewModel.UiState,
+    viewerId: String,
+    onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onReply: (Message) -> Unit,
+    onLoadOlder: () -> Unit,
+    onCancelReply: () -> Unit,
+    onDraftChange: (String) -> Unit,
+    onPickImage: () -> Unit,
+    onRemoveImage: () -> Unit,
+    onSend: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(
         Modifier
@@ -155,20 +191,20 @@ fun ConversationScreen(
 
         MessagesList(
             ui = ui,
-            viewerId = viewModel.viewerId,
-            onReply = { viewModel.setReplyTarget(it) },
-            onLoadOlder = { viewModel.loadOlder() },
+            viewerId = viewerId,
+            onReply = onReply,
+            onLoadOlder = onLoadOlder,
             modifier = Modifier.weight(1f),
         )
 
         HorizontalDivider(color = colors.border)
-        ReplyChip(ui = ui, viewerId = viewModel.viewerId, onCancel = { viewModel.setReplyTarget(null) })
+        ReplyChip(ui = ui, viewerId = viewerId, onCancel = onCancelReply)
         Composer(
             ui = ui,
-            onDraftChange = { viewModel.onDraftChange(it) },
-            onPickImage = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            onRemoveImage = { viewModel.removeAttachment() },
-            onSend = { viewModel.send { toast.show("Send failed", Icons.Filled.Cancel, colors.error) } },
+            onDraftChange = onDraftChange,
+            onPickImage = onPickImage,
+            onRemoveImage = onRemoveImage,
+            onSend = onSend,
         )
     }
 }

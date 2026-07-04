@@ -78,9 +78,37 @@ fun NewMessageScreen(
     onOpenConversation: (String) -> Unit,
     viewModel: NewMessageViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = LocalToastController.current
+    val colors = LokipsTheme.colors
+
+    NewMessageContent(
+        ui = ui,
+        onBack = onBack,
+        onQueryChange = { viewModel.onQueryChange(it) },
+        onClearQuery = { viewModel.clearQuery() },
+        onPickUser = { user ->
+            viewModel.pick(user, onOpenConversation) { msg ->
+                toast.show(msg, Icons.Filled.Cancel, colors.error)
+            }
+        },
+    )
+}
+
+/**
+ * Stateless body of [NewMessageScreen] — extracted so the populated
+ * search-results state can be rendered headlessly (Roborazzi) with mock users.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NewMessageContent(
+    ui: NewMessageViewModel.UiState,
+    onBack: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onClearQuery: () -> Unit,
+    onPickUser: (User) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(
         Modifier
@@ -114,7 +142,7 @@ fun NewMessageScreen(
                 }
                 BasicTextField(
                     value = ui.query,
-                    onValueChange = { viewModel.onQueryChange(it) },
+                    onValueChange = onQueryChange,
                     textStyle = TextStyle(fontFamily = InterFamily, fontSize = 16.sp, color = colors.ink),
                     cursorBrush = SolidColor(colors.blue),
                     singleLine = true,
@@ -124,7 +152,7 @@ fun NewMessageScreen(
             if (ui.query.isNotEmpty()) {
                 Icon(
                     Icons.Filled.Cancel, "Clear", tint = colors.muted,
-                    modifier = Modifier.size(18.dp).clickable(remember { MutableInteractionSource() }, null) { viewModel.clearQuery() },
+                    modifier = Modifier.size(18.dp).clickable(remember { MutableInteractionSource() }, null) { onClearQuery() },
                 )
             }
         }
@@ -152,11 +180,7 @@ fun NewMessageScreen(
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(ui.results, key = { it.id }) { user ->
-                    UserRow(user = user, onTap = {
-                        viewModel.pick(user, onOpenConversation) { msg ->
-                            toast.show(msg, Icons.Filled.Cancel, colors.error)
-                        }
-                    })
+                    UserRow(user = user, onTap = { onPickUser(user) })
                 }
             }
         }

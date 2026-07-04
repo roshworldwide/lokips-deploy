@@ -66,7 +66,6 @@ fun SavedScreen(
     onOpenHashtag: (String) -> Unit,
     vm: SavedViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val store = LocalFeedStore.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
@@ -74,6 +73,30 @@ fun SavedScreen(
     // Cache saved posts into the SSOT so PostCardView can resolve them live.
     LaunchedEffect(ui.posts) { if (ui.posts.isNotEmpty()) store.cache(ui.posts) }
 
+    SavedContent(
+        ui = ui,
+        onBack = onBack,
+        onSelectTab = vm::selectTab,
+        onOpenPost = onOpenPost,
+        onOpenTool = onOpenTool,
+        onOpenProfile = onOpenProfile,
+        onOpenHashtag = onOpenHashtag,
+    )
+}
+
+/** Stateless body of [SavedScreen] — segmented tabs over the saved lists. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SavedContent(
+    ui: SavedViewModel.UiState,
+    onBack: () -> Unit,
+    onSelectTab: (SavedTab) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenTool: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
             title = {
@@ -97,9 +120,9 @@ fun SavedScreen(
         )
 
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            SavedTab("Posts", ui.tab == SavedTab.POSTS, Modifier.weight(1f)) { vm.selectTab(SavedTab.POSTS) }
-            SavedTab("Tools", ui.tab == SavedTab.TOOLS, Modifier.weight(1f)) { vm.selectTab(SavedTab.TOOLS) }
-            SavedTab("Ideas", ui.tab == SavedTab.IDEAS, Modifier.weight(1f)) { vm.selectTab(SavedTab.IDEAS) }
+            SavedTab("Posts", ui.tab == SavedTab.POSTS, Modifier.weight(1f)) { onSelectTab(SavedTab.POSTS) }
+            SavedTab("Tools", ui.tab == SavedTab.TOOLS, Modifier.weight(1f)) { onSelectTab(SavedTab.TOOLS) }
+            SavedTab("Ideas", ui.tab == SavedTab.IDEAS, Modifier.weight(1f)) { onSelectTab(SavedTab.IDEAS) }
         }
         HorizontalDivider(color = colors.border)
 

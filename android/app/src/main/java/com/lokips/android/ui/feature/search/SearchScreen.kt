@@ -101,7 +101,6 @@ fun SearchScreen(
     onOpenHashtag: (String) -> Unit,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val feedStore = LocalFeedStore.current
 
@@ -115,6 +114,50 @@ fun SearchScreen(
         }
     }
 
+    SearchContent(
+        ui = ui,
+        onOpenDrawer = onOpenDrawer,
+        onQueryChange = { viewModel.onQueryChange(it) },
+        onSubmit = { viewModel.commitRecent() },
+        onClear = { viewModel.clearQuery() },
+        onVoice = { voiceLauncher.launch(voiceIntent()) },
+        onSelectScope = { viewModel.selectScope(it) },
+        onTapRecent = { viewModel.onQueryChange(it) },
+        onRemoveRecent = { viewModel.removeRecent(it) },
+        onClearRecents = { viewModel.clearRecents() },
+        onSelectFilter = { viewModel.selectFilter(it) },
+        onToggleFollow = { viewModel.toggleFollow(it) },
+        onOpenPost = onOpenPost,
+        onOpenProfile = onOpenProfile,
+        onOpenHashtag = onOpenHashtag,
+        cachePosts = { feedStore.cache(it) },
+    )
+}
+
+/**
+ * Stateless body of [SearchScreen] — takes the resolved [SearchViewModel.UiState]
+ * plus callbacks so it can be previewed/screenshot-tested without a Hilt host.
+ */
+@Composable
+internal fun SearchContent(
+    ui: SearchViewModel.UiState,
+    onOpenDrawer: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClear: () -> Unit,
+    onVoice: () -> Unit,
+    onSelectScope: (SearchScope) -> Unit,
+    onTapRecent: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onClearRecents: () -> Unit,
+    onSelectFilter: (SearchFilter) -> Unit,
+    onToggleFollow: (String) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    cachePosts: (List<Post>) -> Unit,
+) {
+    val colors = LokipsTheme.colors
     Column(
         Modifier
             .fillMaxSize()
@@ -123,25 +166,25 @@ fun SearchScreen(
         SearchTopBar(onOpenDrawer)
         SearchField(
             query = ui.query,
-            onQueryChange = { viewModel.onQueryChange(it) },
-            onSubmit = { viewModel.commitRecent() },
-            onClear = { viewModel.clearQuery() },
-            onVoice = { voiceLauncher.launch(voiceIntent()) },
+            onQueryChange = onQueryChange,
+            onSubmit = onSubmit,
+            onClear = onClear,
+            onVoice = onVoice,
         )
-        ScopeBar(selected = ui.scope, onSelect = { viewModel.selectScope(it) })
+        ScopeBar(selected = ui.scope, onSelect = onSelectScope)
         HorizontalDivider(color = colors.border)
 
         ResultsList(
             ui = ui,
-            onTapRecent = { viewModel.onQueryChange(it) },
-            onRemoveRecent = { viewModel.removeRecent(it) },
-            onClearRecents = { viewModel.clearRecents() },
-            onSelectFilter = { viewModel.selectFilter(it) },
-            onToggleFollow = { viewModel.toggleFollow(it) },
+            onTapRecent = onTapRecent,
+            onRemoveRecent = onRemoveRecent,
+            onClearRecents = onClearRecents,
+            onSelectFilter = onSelectFilter,
+            onToggleFollow = onToggleFollow,
             onOpenPost = onOpenPost,
             onOpenProfile = onOpenProfile,
             onOpenHashtag = onOpenHashtag,
-            cachePosts = { feedStore.cache(it) },
+            cachePosts = cachePosts,
         )
     }
 }

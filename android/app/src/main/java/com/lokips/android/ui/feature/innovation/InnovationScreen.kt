@@ -72,11 +72,55 @@ fun InnovationScreen(
     onOpenConversation: (String) -> Unit,
     vm: InnovationViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val scope = rememberCoroutineScope()
     val ui by vm.ui.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
+
+    InnovationContent(
+        ui = ui,
+        currentUserId = vm.currentUserId,
+        onBack = onBack,
+        onQueryChange = vm::onQueryChange,
+        onShareIdea = { showCreate = true },
+        onToggleSave = { idea -> vm.toggleSave(idea) },
+        onOpenProfile = { handle -> onOpenProfile(handle) },
+        onSendMessage = { idea ->
+            scope.launch {
+                val convId = vm.openConversation(idea.userId)
+                if (convId != null) onOpenConversation(convId)
+                else toast.show("Could not open the conversation. Please try again.")
+            }
+        },
+    )
+
+    if (showCreate) {
+        CreateInnovationIdeaSheet(
+            vm = vm,
+            onDismiss = { showCreate = false },
+            onCreated = { showCreate = false; toast.show("Idea shared") },
+        )
+    }
+}
+
+/**
+ * Stateless body of [InnovationScreen] — top bar + "Can We?" tagline + search
+ * capsule + ideas list (or loading / empty states). Extracted so the populated
+ * feed can be rendered headlessly for screenshot review.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun InnovationContent(
+    ui: InnovationViewModel.UiState,
+    currentUserId: String?,
+    onBack: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onShareIdea: () -> Unit,
+    onToggleSave: (InnovationIdea) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onSendMessage: (InnovationIdea) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -85,7 +129,7 @@ fun InnovationScreen(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
             actions = {
-                IconButton(onClick = { showCreate = true }) {
+                IconButton(onClick = onShareIdea) {
                     Icon(Icons.Filled.Lightbulb, "Share an idea", tint = colors.blue)
                 }
             },
@@ -101,7 +145,7 @@ fun InnovationScreen(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
 
-        SearchField(query = ui.query, onQueryChange = vm::onQueryChange)
+        SearchField(query = ui.query, onQueryChange = onQueryChange)
         HorizontalDivider(color = colors.border)
 
         when {
@@ -115,36 +159,22 @@ fun InnovationScreen(
                 title = "No ideas yet",
                 message = "Be the first to share your IDEA !",
                 actionLabel = "Share an idea",
-                onAction = { showCreate = true },
+                onAction = onShareIdea,
             )
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(ui.ideas, key = { it.id }) { idea ->
                     IdeaRow(
                         idea = idea,
-                        currentUserId = vm.currentUserId,
-                        onToggleSave = { vm.toggleSave(idea) },
+                        currentUserId = currentUserId,
+                        onToggleSave = { onToggleSave(idea) },
                         onOpenProfile = { onOpenProfile(idea.authorHandle) },
-                        onSendMessage = {
-                            scope.launch {
-                                val convId = vm.openConversation(idea.userId)
-                                if (convId != null) onOpenConversation(convId)
-                                else toast.show("Could not open the conversation. Please try again.")
-                            }
-                        },
+                        onSendMessage = { onSendMessage(idea) },
                     )
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 60.dp))
                 }
             }
         }
-    }
-
-    if (showCreate) {
-        CreateInnovationIdeaSheet(
-            vm = vm,
-            onDismiss = { showCreate = false },
-            onCreated = { showCreate = false; toast.show("Idea shared") },
-        )
     }
 }
 
