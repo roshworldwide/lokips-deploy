@@ -78,10 +78,34 @@ fun CampaignAnalyticsScreen(
     onBack: () -> Unit,
     vm: CampaignAnalyticsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     LaunchedEffect(campaignId) { vm.load(campaignId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
+
+    CampaignAnalyticsContent(
+        campaign = ui.campaign,
+        summary = ui.summary,
+        status = ui.status,
+        isUpdating = ui.isUpdating,
+        isLoading = ui.isLoading,
+        onBack = onBack,
+        onChangeStatus = { vm.updateStatus(it, onDone = { toast.show("Status updated") }) },
+    )
+}
+
+/** Stateless body of [CampaignAnalyticsScreen] — see that screen's doc for behavior. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CampaignAnalyticsContent(
+    campaign: AdCampaign?,
+    summary: AdCampaignSummary?,
+    status: AdStatus,
+    isUpdating: Boolean,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onChangeStatus: (AdStatus) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -96,22 +120,21 @@ fun CampaignAnalyticsScreen(
         )
         HorizontalDivider(color = colors.border)
 
-        val campaign = ui.campaign
         when {
             campaign != null -> Column(
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Header(campaign)
-                StatsRow(ui.summary, campaign.amount)
+                StatsRow(summary, campaign.amount)
                 StatusControl(
-                    status = ui.status,
-                    isUpdating = ui.isUpdating,
-                    onChange = { vm.updateStatus(it, onDone = { toast.show("Status updated") }) },
+                    status = status,
+                    isUpdating = isUpdating,
+                    onChange = onChangeStatus,
                 )
             }
 
-            ui.isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 

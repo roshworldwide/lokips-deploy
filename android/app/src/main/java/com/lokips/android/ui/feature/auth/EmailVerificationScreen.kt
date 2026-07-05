@@ -129,12 +129,37 @@ fun EmailVerificationScreen(
     onDone: () -> Unit = {},
     viewModel: EmailVerificationViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { viewModel.onAppear() }
 
     val masked = remember(viewModel.email) { maskEmail(viewModel.email) }
+
+    EmailVerificationContent(
+        state = state,
+        maskedEmail = masked,
+        onCodeChange = viewModel::onCodeChange,
+        onComplete = { viewModel.verify() },
+        onResend = { viewModel.resend() },
+        onGoBack = { viewModel.signOut(); onDone() },
+    )
+}
+
+/**
+ * Stateless body of [EmailVerificationScreen] — the centred email-OTP form.
+ * Extracted for headless rendering.
+ */
+@Composable
+internal fun EmailVerificationContent(
+    state: EmailVerificationUiState,
+    maskedEmail: String,
+    onCodeChange: (String) -> Unit,
+    onComplete: () -> Unit,
+    onResend: () -> Unit,
+    onGoBack: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val masked = maskedEmail
 
     Column(
         modifier = Modifier
@@ -161,9 +186,9 @@ fun EmailVerificationScreen(
 
         OtpBoxesField(
             code = state.code,
-            onCodeChange = viewModel::onCodeChange,
+            onCodeChange = onCodeChange,
             hasError = state.error != null,
-            onComplete = { viewModel.verify() },
+            onComplete = onComplete,
         )
         Spacer(Modifier.height(16.dp))
 
@@ -187,7 +212,7 @@ fun EmailVerificationScreen(
                     "Resend code",
                     style = LokipsType.sans(14, FontWeight.SemiBold),
                     color = colors.blue,
-                    modifier = Modifier.clickable { viewModel.resend() },
+                    modifier = Modifier.clickable { onResend() },
                 )
             }
         }
@@ -196,7 +221,7 @@ fun EmailVerificationScreen(
             "← Go back",
             style = LokipsType.sans(14),
             color = colors.muted,
-            modifier = Modifier.clickable { viewModel.signOut(); onDone() },
+            modifier = Modifier.clickable { onGoBack() },
         )
     }
 }

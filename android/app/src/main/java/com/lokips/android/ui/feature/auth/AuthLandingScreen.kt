@@ -53,6 +53,53 @@ fun AuthLandingScreen(
     val colors = LokipsTheme.colors
     var socialProvider by remember { mutableStateOf<String?>(null) }
 
+    AuthLandingContent(
+        onCreateAccount = onCreateAccount,
+        onSignIn = onSignIn,
+        onCreateCompany = onCreateCompany,
+        onSocial = { socialProvider = it },
+    )
+
+    socialProvider?.let { provider ->
+        AlertDialog(
+            onDismissRequest = { socialProvider = null },
+            title = { Text("$provider Sign-In", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink) },
+            text = {
+                Text(
+                    "$provider authentication will be available soon. For now, please create an account using email and password.",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    socialProvider = null
+                    onCreateAccount()
+                }) { Text("Create account", color = colors.blue) }
+            },
+            dismissButton = {
+                TextButton(onClick = { socialProvider = null }) { Text("Close", color = colors.muted) }
+            },
+            containerColor = colors.surface,
+        )
+    }
+}
+
+/**
+ * Stateless body of [AuthLandingScreen] — the scrollable welcome content. Kept
+ * separate so it can be rendered headlessly; [onSocial] is invoked with the
+ * provider name ("Google"/"Apple") which the screen turns into a "coming soon"
+ * dialog.
+ */
+@Composable
+internal fun AuthLandingContent(
+    onCreateAccount: () -> Unit,
+    onSignIn: () -> Unit,
+    onCreateCompany: () -> Unit,
+    onSocial: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -108,11 +155,11 @@ fun AuthLandingScreen(
                 SocialButton(
                     title = "Sign up with Google",
                     icon = { GoogleGlyph() },
-                ) { socialProvider = "Google" }
+                ) { onSocial("Google") }
                 SocialButton(
                     title = "Sign up with Apple",
                     icon = { AppleGlyph() },
-                ) { socialProvider = "Apple" }
+                ) { onSocial("Apple") }
 
                 OrDivider()
 
@@ -165,30 +212,6 @@ fun AuthLandingScreen(
                 Text("© 2026 Lokips", style = LokipsType.sans(13), color = colors.muted)
             }
         }
-    }
-
-    socialProvider?.let { provider ->
-        AlertDialog(
-            onDismissRequest = { socialProvider = null },
-            title = { Text("$provider Sign-In", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink) },
-            text = {
-                Text(
-                    "$provider authentication will be available soon. For now, please create an account using email and password.",
-                    style = LokipsType.sans(15),
-                    color = colors.muted,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    socialProvider = null
-                    onCreateAccount()
-                }) { Text("Create account", color = colors.blue) }
-            },
-            dismissButton = {
-                TextButton(onClick = { socialProvider = null }) { Text("Close", color = colors.muted) }
-            },
-            containerColor = colors.surface,
-        )
     }
 }
 

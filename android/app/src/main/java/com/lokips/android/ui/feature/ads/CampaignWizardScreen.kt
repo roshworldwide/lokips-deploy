@@ -111,9 +111,63 @@ fun CampaignWizardScreen(
     onBack: () -> Unit,
     vm: CampaignWizardViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
-    val purchasesEnabled = BuildConfig.PURCHASES_ENABLED
+    val isSubmitting by vm.isSubmitting.collectAsStateWithLifecycle()
+    val content by vm.content.collectAsStateWithLifecycle()
+
+    CampaignWizardContent(
+        purchasesEnabled = BuildConfig.PURCHASES_ENABLED,
+        isSubmitting = isSubmitting,
+        content = content,
+        currentUserName = vm.currentUserName,
+        currentUserHandle = vm.currentUserHandle,
+        currentUserId = vm.currentUserId,
+        onBack = onBack,
+        onLoadContent = { vm.loadContent(it) },
+        onSubmit = { type, subType, contentId, amount, durationDays, goal, websiteUrl, billingName, billingEmail, billingGst, onCreated, onError ->
+            vm.submit(type, subType, contentId, amount, durationDays, goal, websiteUrl, billingName, billingEmail, billingGst, onCreated, onError)
+        },
+        onLaunched = {
+            toast.show("Campaign launched")
+            onBack()
+        },
+    )
+}
+
+/**
+ * Stateless body of [CampaignWizardScreen]. All wizard step / form state is UI
+ * state and stays local here; only the VM- and env-backed values are hoisted to
+ * params so this can render without a Hilt host (initial render = the placement
+ * chooser). See [CampaignWizardScreen] for behavior.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CampaignWizardContent(
+    purchasesEnabled: Boolean,
+    isSubmitting: Boolean,
+    content: CampaignWizardViewModel.ContentState,
+    currentUserName: String,
+    currentUserHandle: String,
+    currentUserId: String?,
+    onBack: () -> Unit,
+    onLoadContent: (AdCampaignType) -> Unit,
+    onSubmit: (
+        type: AdCampaignType,
+        subType: String?,
+        contentId: String?,
+        amount: Int,
+        durationDays: Int,
+        goal: AdGoal,
+        websiteUrl: String,
+        billingName: String,
+        billingEmail: String,
+        billingGst: String,
+        onCreated: (AdCampaign) -> Unit,
+        onError: (String) -> Unit,
+    ) -> Unit,
+    onLaunched: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     var step by remember { mutableIntStateOf(0) }
     var type by remember { mutableStateOf<AdCampaignType?>(null) }
@@ -130,8 +184,6 @@ fun CampaignWizardScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var showSuccess by remember { mutableStateOf(false) }
     var successMessage by remember { mutableStateOf("Ad Placed!") }
-    val isSubmitting by vm.isSubmitting.collectAsStateWithLifecycle()
-    val content by vm.content.collectAsStateWithLifecycle()
 
     val isWebNetwork = type == AdCampaignType.WEB_NETWORK
     val isBoost = (isWebNetwork && subType == "spring_boost") || type == AdCampaignType.PROFILE
@@ -153,7 +205,7 @@ fun CampaignWizardScreen(
         if (step == 1 && t != null && t != AdCampaignType.PROFILE &&
             !(t == AdCampaignType.WEB_NETWORK && subType == null)
         ) {
-            vm.loadContent(t)
+            onLoadContent(t)
         }
     }
 
@@ -224,10 +276,10 @@ fun CampaignWizardScreen(
                             SubTypeStep(onSelect = { subType = it })
 
                         t == AdCampaignType.PROFILE -> ProfileStep(
-                            userName = vm.currentUserName,
-                            userHandle = vm.currentUserHandle,
+                            userName = currentUserName,
+                            userHandle = currentUserHandle,
                             onPromote = {
-                                selectedContentId = vm.currentUserId
+                                selectedContentId = currentUserId
                                 durationUnit = "hours"
                                 duration = 4
                                 step = 2
@@ -312,22 +364,22 @@ fun CampaignWizardScreen(
                                 error = "Please enter a valid website URL."
                                 return@pay
                             }
-                            vm.submit(
-                                type = t,
-                                subType = subType,
-                                contentId = selectedContentId,
-                                amount = totalCost,
-                                durationDays = effDuration,
-                                goal = goal ?: AdGoal.PROFILE_VISIT,
-                                websiteUrl = websiteUrl,
-                                billingName = billingName,
-                                billingEmail = billingEmail,
-                                billingGst = billingGst,
-                                onCreated = {
+                            onSubmit(
+                                t,
+                                subType,
+                                selectedContentId,
+                                totalCost,
+                                effDuration,
+                                goal ?: AdGoal.PROFILE_VISIT,
+                                websiteUrl,
+                                billingName,
+                                billingEmail,
+                                billingGst,
+                                {
                                     successMessage = if (isBoost) "Boosted!" else "Ad Placed!"
                                     showSuccess = true
                                 },
-                                onError = { error = it },
+                                { error = it },
                             )
                         },
                     )
@@ -339,8 +391,7 @@ fun CampaignWizardScreen(
     if (showSuccess) {
         SuccessDialog(message = successMessage, onDone = {
             showSuccess = false
-            toast.show("Campaign launched")
-            onBack()
+            onLaunched()
         })
     }
 }

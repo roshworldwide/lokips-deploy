@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -85,8 +86,54 @@ fun VideosScreen(
     val context = LocalContext.current
     val store = LocalFeedStore.current
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val reels = ui.reels
 
+    VideosContent(
+        reels = ui.reels,
+        muted = ui.muted,
+        followed = ui.followed,
+        currentUserId = vm.currentUserId,
+        onBack = onBack,
+        onToggleMute = vm::toggleMute,
+        onToggleLike = { reel -> vm.toggleLike(reel) { store.toggleLike(it) } },
+        onToggleRepost = { reel -> vm.toggleRepost(reel) { store.toggleRepost(it) } },
+        onViewPost = { reel -> reel.postId?.let(onOpenPost) },
+        onComments = { reel -> reel.postId?.let(onOpenPostComments) },
+        onFollow = { reel -> vm.toggleFollow(reel) },
+        onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) },
+        onShare = { reel ->
+            // Deep link back to the post, mirroring web's origin/#/social?post=ID.
+            val shareUrl = "https://lokips.com/#/social?post=${reel.id}"
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareUrl)
+                putExtra(Intent.EXTRA_SUBJECT, reel.caption.ifEmpty { "Check this video" })
+            }
+            context.startActivity(Intent.createChooser(send, null))
+        },
+    )
+}
+
+/**
+ * Stateless reel feed — empty placeholder or the vertical pager of [ReelPage]s.
+ * Extracted so it renders headlessly (Roborazzi) without a Hilt host; the real
+ * ExoPlayer surface is skipped under [LocalInspectionMode] (see [VideoSurface]).
+ */
+@Composable
+internal fun VideosContent(
+    reels: List<VideoReel>,
+    muted: Boolean,
+    followed: Set<String>,
+    currentUserId: String?,
+    onBack: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleLike: (VideoReel) -> Unit,
+    onToggleRepost: (VideoReel) -> Unit,
+    onViewPost: (VideoReel) -> Unit,
+    onComments: (VideoReel) -> Unit,
+    onFollow: (VideoReel) -> Unit,
+    onOpenProfile: (VideoReel) -> Unit,
+    onShare: (VideoReel) -> Unit,
+) {
     if (reels.isEmpty()) {
         Column(
             modifier = Modifier.fillMaxSize().background(Color.Black).padding(20.dp),
@@ -121,27 +168,18 @@ fun VideosScreen(
             index = page,
             total = reels.size,
             isActive = page == pagerState.currentPage,
-            muted = ui.muted,
-            isFollowing = reel.authorId in ui.followed,
-            isCurrentUser = reel.authorId == vm.currentUserId,
+            muted = muted,
+            isFollowing = reel.authorId in followed,
+            isCurrentUser = reel.authorId == currentUserId,
             onBack = onBack,
-            onToggleMute = vm::toggleMute,
-            onToggleLike = { vm.toggleLike(reel) { store.toggleLike(it) } },
-            onToggleRepost = { vm.toggleRepost(reel) { store.toggleRepost(it) } },
-            onViewPost = { reel.postId?.let(onOpenPost) },
-            onComments = { reel.postId?.let(onOpenPostComments) },
-            onFollow = { vm.toggleFollow(reel) },
-            onOpenProfile = { onOpenProfile(reel.authorHandle) },
-            onShare = {
-                // Deep link back to the post, mirroring web's origin/#/social?post=ID.
-                val shareUrl = "https://lokips.com/#/social?post=${reel.id}"
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareUrl)
-                    putExtra(Intent.EXTRA_SUBJECT, reel.caption.ifEmpty { "Check this video" })
-                }
-                context.startActivity(Intent.createChooser(send, null))
-            },
+            onToggleMute = onToggleMute,
+            onToggleLike = { onToggleLike(reel) },
+            onToggleRepost = { onToggleRepost(reel) },
+            onViewPost = { onViewPost(reel) },
+            onComments = { onComments(reel) },
+            onFollow = { onFollow(reel) },
+            onOpenProfile = { onOpenProfile(reel) },
+            onShare = { onShare(reel) },
         )
     }
 }
@@ -290,6 +328,17 @@ private fun ReelPage(
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun VideoSurface(url: String, isActive: Boolean, muted: Boolean, paused: Boolean, poster: String?) {
+    // Preview / headless render (Roborazzi): no real ExoPlayer — show the poster
+    // over a black surface, exactly like the pre-first-frame state at runtime.
+    if (LocalInspectionMode.current) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (!poster.isNullOrEmpty()) {
+                AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        return
+    }
+
     val context = LocalContext.current
     val exo = remember {
         ExoPlayer.Builder(context).build().apply {

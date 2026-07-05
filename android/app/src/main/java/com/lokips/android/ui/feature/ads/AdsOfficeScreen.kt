@@ -81,10 +81,31 @@ fun AdsOfficeScreen(
     onOpenCampaignAnalytics: (String) -> Unit,
     vm: AdsOfficeViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val purchasesEnabled = BuildConfig.PURCHASES_ENABLED
+
+    AdsOfficeContent(
+        campaigns = ui.campaigns,
+        isLoading = ui.isLoading,
+        purchasesEnabled = BuildConfig.PURCHASES_ENABLED,
+        onBack = onBack,
+        onCreateCampaign = onCreateCampaign,
+        onOpenCampaignAnalytics = onOpenCampaignAnalytics,
+    )
+}
+
+/** Stateless body of [AdsOfficeScreen] — see that screen's doc for behavior. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AdsOfficeContent(
+    campaigns: List<AdCampaign>,
+    isLoading: Boolean,
+    purchasesEnabled: Boolean,
+    onBack: () -> Unit,
+    onCreateCampaign: () -> Unit,
+    onOpenCampaignAnalytics: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -104,11 +125,11 @@ fun AdsOfficeScreen(
         HorizontalDivider(color = colors.border)
 
         when {
-            ui.isLoading && ui.campaigns.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            isLoading && campaigns.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 
-            ui.campaigns.isEmpty() -> EmptyStateView(
+            campaigns.isEmpty() -> EmptyStateView(
                 icon = Icons.Filled.Campaign,
                 title = "No campaigns yet",
                 message = if (purchasesEnabled) "Launch your first ad campaign in a few taps."
@@ -119,9 +140,9 @@ fun AdsOfficeScreen(
 
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item {
-                    val active = ui.campaigns.count { it.status == AdStatus.ACTIVE }
-                    val total = ui.campaigns.size
-                    val spent = ui.campaigns.sumOf { it.amount }
+                    val active = campaigns.count { it.status == AdStatus.ACTIVE }
+                    val total = campaigns.size
+                    val spent = campaigns.sumOf { it.amount }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -134,7 +155,7 @@ fun AdsOfficeScreen(
                     }
                     HorizontalDivider(color = colors.border)
                 }
-                items(ui.campaigns, key = { it.id }) { campaign ->
+                items(campaigns, key = { it.id }) { campaign ->
                     CampaignRow(campaign, onClick = { onOpenCampaignAnalytics(campaign.id) })
                     HorizontalDivider(color = colors.border)
                 }

@@ -123,12 +123,44 @@ fun PhoneVerifyScreen(
     onDone: () -> Unit = {},
     viewModel: PhoneVerifyViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     var country by remember { mutableStateOf(PhoneCountry.india) }
     var local by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
+
+    PhoneVerifyContent(
+        state = state,
+        country = country,
+        local = local,
+        otp = otp,
+        onCountrySelect = { country = it },
+        onLocalChange = { v -> local = v.filter { it.isDigit() }.take(15); viewModel.clearError() },
+        onOtpChange = { otp = it; viewModel.clearError() },
+        onSend = { e164, len -> viewModel.sendCode(e164, len) },
+        onVerify = { e164, code -> viewModel.verifyOtp(e164, code) },
+        onChangeNumber = { otp = ""; viewModel.changeNumber() },
+    )
+}
+
+/**
+ * Stateless body of [PhoneVerifyScreen] — the phone → OTP → done step machine.
+ * Extracted for headless rendering.
+ */
+@Composable
+internal fun PhoneVerifyContent(
+    state: PhoneVerifyUiState,
+    country: PhoneCountry,
+    local: String,
+    otp: String,
+    onCountrySelect: (PhoneCountry) -> Unit,
+    onLocalChange: (String) -> Unit,
+    onOtpChange: (String) -> Unit,
+    onSend: (String, Int) -> Unit,
+    onVerify: (String, String) -> Unit,
+    onChangeNumber: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     val e164 = "${country.dialCode}$local"
 
@@ -153,13 +185,10 @@ fun PhoneVerifyScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CountryCodePickerButton(country = country, onSelect = { country = it })
+                    CountryCodePickerButton(country = country, onSelect = onCountrySelect)
                     LokipsTextField(
                         value = local,
-                        onValueChange = { v ->
-                            local = v.filter { it.isDigit() }.take(15)
-                            viewModel.clearError()
-                        },
+                        onValueChange = onLocalChange,
                         placeholder = "Phone number (digits only)",
                         keyboardType = KeyboardType.Number,
                         modifier = Modifier.weight(1f),
@@ -168,7 +197,7 @@ fun PhoneVerifyScreen(
                 Spacer(Modifier.height(8.dp))
                 LeftError(state.error)
                 BlueButton(if (state.isSubmitting) "Sending…" else "Send Verification Code", state.isSubmitting) {
-                    viewModel.sendCode(e164, local.length)
+                    onSend(e164, local.length)
                 }
             }
 
@@ -177,18 +206,18 @@ fun PhoneVerifyScreen(
                 Spacer(Modifier.height(16.dp))
                 Heading("Enter OTP")
                 Subtitle("Code sent to $e164")
-                OtpBoxesField(code = otp, onCodeChange = { otp = it; viewModel.clearError() }, hasError = state.error != null)
+                OtpBoxesField(code = otp, onCodeChange = onOtpChange, hasError = state.error != null)
                 Spacer(Modifier.height(16.dp))
                 LeftError(state.error)
                 BlueButton(if (state.isSubmitting) "Verifying…" else "Verify", state.isSubmitting) {
-                    viewModel.verifyOtp(e164, otp)
+                    onVerify(e164, otp)
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     "← Change number",
                     style = LokipsType.sans(14),
                     color = colors.muted,
-                    modifier = Modifier.clickable { otp = ""; viewModel.changeNumber() },
+                    modifier = Modifier.clickable { onChangeNumber() },
                 )
             }
 

@@ -132,8 +132,30 @@ fun OnboardingScreen(
     onDone: () -> Unit = {},
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    OnboardingContent(
+        state = state,
+        onToggleInterest = viewModel::toggleInterest,
+        onToggleFollow = viewModel::toggleFollow,
+        onPrimary = {
+            if (state.step == OnboardingStep.INTERESTS) viewModel.goToFollow() else viewModel.complete()
+        },
+    )
+}
+
+/**
+ * Stateless body of [OnboardingScreen] — the two-step interests/follow card.
+ * Extracted for headless rendering.
+ */
+@Composable
+internal fun OnboardingContent(
+    state: OnboardingUiState,
+    onToggleInterest: (String) -> Unit,
+    onToggleFollow: (String) -> Unit,
+    onPrimary: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Box(
         modifier = Modifier
@@ -149,10 +171,10 @@ fun OnboardingScreen(
                 .lokipsCard(padding = 32.dp),
         ) {
             when (state.step) {
-                OnboardingStep.INTERESTS -> InterestsBody(state, viewModel::toggleInterest)
-                OnboardingStep.FOLLOW -> FollowBody(state, viewModel::toggleFollow)
+                OnboardingStep.INTERESTS -> InterestsBody(state, onToggleInterest)
+                OnboardingStep.FOLLOW -> FollowBody(state, onToggleFollow)
             }
-            Footer(state, viewModel)
+            Footer(state, onPrimary)
         }
     }
 }
@@ -258,7 +280,7 @@ private fun SuggestionRow(user: User, isFollowing: Boolean, onToggle: () -> Unit
 }
 
 @Composable
-private fun Footer(state: OnboardingUiState, viewModel: OnboardingViewModel) {
+private fun Footer(state: OnboardingUiState, onPrimary: () -> Unit) {
     val colors = LokipsTheme.colors
     val canAdvance = when (state.step) {
         OnboardingStep.INTERESTS -> state.selectedInterests.size >= 3
@@ -287,9 +309,7 @@ private fun Footer(state: OnboardingUiState, viewModel: OnboardingViewModel) {
                 .background(if (canAdvance) colors.blue else colors.blueDisabled)
                 .let {
                     if (enabled) {
-                        it.clickable {
-                            if (state.step == OnboardingStep.INTERESTS) viewModel.goToFollow() else viewModel.complete()
-                        }
+                        it.clickable { onPrimary() }
                     } else it
                 }
                 .padding(horizontal = 32.dp, vertical = 10.dp),

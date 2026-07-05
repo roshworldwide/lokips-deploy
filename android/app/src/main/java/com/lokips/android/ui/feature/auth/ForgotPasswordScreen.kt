@@ -120,7 +120,6 @@ fun ForgotPasswordScreen(
     onClose: () -> Unit,
     viewModel: ForgotPasswordViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     var identifier by remember { mutableStateOf("") }
@@ -135,6 +134,45 @@ fun ForgotPasswordScreen(
             onClose()
         }
     }
+
+    ForgotPasswordContent(
+        state = state,
+        identifier = identifier,
+        code = code,
+        newPassword = newPassword,
+        confirmPassword = confirmPassword,
+        onIdentifierChange = { identifier = it; viewModel.clearError() },
+        onCodeChange = { code = it; viewModel.clearError() },
+        onNewPasswordChange = { newPassword = it; viewModel.clearError() },
+        onConfirmPasswordChange = { confirmPassword = it; viewModel.clearError() },
+        onClose = onClose,
+        onFind = { viewModel.find(identifier) },
+        onSubmitCode = { viewModel.submitCode(code) },
+        onReset = { viewModel.reset(identifier, code, newPassword, confirmPassword) },
+    )
+}
+
+/**
+ * Stateless body of [ForgotPasswordScreen] — the four-step reset flow (find →
+ * code → new password → done). Extracted for headless rendering.
+ */
+@Composable
+internal fun ForgotPasswordContent(
+    state: ForgotPasswordUiState,
+    identifier: String,
+    code: String,
+    newPassword: String,
+    confirmPassword: String,
+    onIdentifierChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
+    onNewPasswordChange: (String) -> Unit,
+    onConfirmPasswordChange: (String) -> Unit,
+    onClose: () -> Unit,
+    onFind: () -> Unit,
+    onSubmitCode: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(
         modifier = Modifier
@@ -166,7 +204,7 @@ fun ForgotPasswordScreen(
                     Subtitle("Enter your email or phone number")
                     LokipsTextField(
                         value = identifier,
-                        onValueChange = { identifier = it; viewModel.clearError() },
+                        onValueChange = onIdentifierChange,
                         placeholder = "Email or phone number",
                     )
                     Spacer(Modifier.height(8.dp))
@@ -175,7 +213,7 @@ fun ForgotPasswordScreen(
                         label = "Find Account",
                         enabled = identifier.trim().isNotEmpty(),
                         isLoading = state.isLoading,
-                    ) { viewModel.find(identifier) }
+                    ) { onFind() }
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "← Back to login",
@@ -190,11 +228,11 @@ fun ForgotPasswordScreen(
                     Spacer(Modifier.height(16.dp))
                     Heading("Enter reset code")
                     Subtitle("We sent a code to your email and phone number")
-                    OtpBoxesField(code = code, onCodeChange = { code = it; viewModel.clearError() }, hasError = state.error != null)
+                    OtpBoxesField(code = code, onCodeChange = onCodeChange, hasError = state.error != null)
                     Spacer(Modifier.height(16.dp))
                     ErrorText(state.error)
                     BlackButton(label = "Verify Code", enabled = true, isLoading = false) {
-                        viewModel.submitCode(code)
+                        onSubmitCode()
                     }
                 }
 
@@ -205,21 +243,21 @@ fun ForgotPasswordScreen(
                     Subtitle("Must be at least 6 characters")
                     LokipsTextField(
                         value = newPassword,
-                        onValueChange = { newPassword = it; viewModel.clearError() },
+                        onValueChange = onNewPasswordChange,
                         placeholder = "New password",
                         isSecure = true,
                     )
                     Spacer(Modifier.height(8.dp))
                     LokipsTextField(
                         value = confirmPassword,
-                        onValueChange = { confirmPassword = it; viewModel.clearError() },
+                        onValueChange = onConfirmPasswordChange,
                         placeholder = "Confirm new password",
                         isSecure = true,
                     )
                     Spacer(Modifier.height(8.dp))
                     ErrorText(state.error)
                     BlackButton(label = "Reset Password", enabled = true, isLoading = state.isLoading) {
-                        viewModel.reset(identifier, code, newPassword, confirmPassword)
+                        onReset()
                     }
                 }
 

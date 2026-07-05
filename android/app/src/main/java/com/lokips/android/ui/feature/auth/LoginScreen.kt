@@ -115,115 +115,37 @@ fun LoginScreen(
         if (step == 2) { step = 1; localError = null } else onClose()
     }
 
-    Box(Modifier.fillMaxSize().background(colors.background)) {
-        Column(Modifier.fillMaxSize()) {
-            AuthTopBar(
-                leadingIsBack = step == 2,
-                onLeading = { back() },
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    "Sign in to Lokips",
-                    style = LokipsType.sans(30, FontWeight.Bold),
-                    color = colors.ink,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-
-                if (step == 1) {
-                    SocialButton(title = "Sign in with Google", icon = { GoogleGlyph() }, height = 44.dp) {
-                        socialProvider = "Google"
-                    }
-                    SocialButton(title = "Sign in with Apple", icon = { AppleGlyph() }, height = 44.dp) {
-                        socialProvider = "Apple"
-                    }
-
-                    OrDivider()
-
-                    LokipsFloatingField(
-                        label = "Email, or username",
-                        value = identifier,
-                        onValueChange = { identifier = it },
-                        keyboardType = KeyboardType.Email,
-                    )
-
-                    if (displayError != null) {
-                        Text(displayError, style = LokipsType.sans(13), color = colors.error)
-                    }
-
-                    LokipsPillButton(
-                        text = "Next",
-                        onClick = {
-                            if (identifierTrimmed.isEmpty()) {
-                                localError = "Enter email or username"
-                            } else {
-                                localError = null
-                                step = 2
-                            }
-                        },
-                        kind = PillKind.FILLED,
-                        enabled = identifierTrimmed.isNotEmpty(),
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-
-                    LokipsPillButton(text = "Forgot password?", onClick = onForgotPassword, kind = PillKind.OUTLINE_BRAND)
-
-                    SignupFooter(onSignUp = onSignUp)
-                } else {
-                    LokipsFloatingField(
-                        label = "Password",
-                        value = password,
-                        onValueChange = { password = it },
-                        isSecure = !showPassword,
-                        imeAction = ImeAction.Done,
-                        trailing = {
-                            IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = if (showPassword) "Hide password" else "Show password",
-                                    tint = colors.muted,
-                                )
-                            }
-                        },
-                    )
-
-                    if (displayError != null) {
-                        Text(displayError, style = LokipsType.sans(13), color = colors.error)
-                    }
-
-                    Box(modifier = Modifier.padding(top = 8.dp)) {
-                        LokipsPillButton(
-                            text = if (state.isLoading) "" else "Log in",
-                            onClick = {
-                                if (password.isEmpty()) {
-                                    localError = "Please enter your password"
-                                } else {
-                                    localError = null
-                                    viewModel.login(identifier, password)
-                                }
-                            },
-                            kind = PillKind.FILLED,
-                            enabled = password.isNotEmpty() && !state.isLoading,
-                        )
-                        if (state.isLoading) {
-                            CircularProgressIndicator(
-                                color = colors.onBrand,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.align(Alignment.Center).size(20.dp),
-                            )
-                        }
-                    }
-
-                    SignupFooter(onSignUp = onSignUp)
-                }
+    LoginContent(
+        step = step,
+        identifier = identifier,
+        password = password,
+        showPassword = showPassword,
+        displayError = displayError,
+        isLoading = state.isLoading,
+        onLeading = { back() },
+        onIdentifierChange = { identifier = it },
+        onPasswordChange = { password = it },
+        onTogglePassword = { showPassword = !showPassword },
+        onNext = {
+            if (identifierTrimmed.isEmpty()) {
+                localError = "Enter email or username"
+            } else {
+                localError = null
+                step = 2
             }
-        }
-    }
+        },
+        onLogin = {
+            if (password.isEmpty()) {
+                localError = "Please enter your password"
+            } else {
+                localError = null
+                viewModel.login(identifier, password)
+            }
+        },
+        onForgotPassword = onForgotPassword,
+        onSignUp = onSignUp,
+        onSocial = { socialProvider = it },
+    )
 
     socialProvider?.let { provider ->
         AlertDialog(
@@ -247,6 +169,129 @@ fun LoginScreen(
             },
             containerColor = colors.surface,
         )
+    }
+}
+
+/**
+ * Stateless body of [LoginScreen] — the two-step identifier → password form.
+ * Extracted for headless rendering; social buttons invoke [onSocial] with the
+ * provider name.
+ */
+@Composable
+internal fun LoginContent(
+    step: Int,
+    identifier: String,
+    password: String,
+    showPassword: Boolean,
+    displayError: String?,
+    isLoading: Boolean,
+    onLeading: () -> Unit,
+    onIdentifierChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onTogglePassword: () -> Unit,
+    onNext: () -> Unit,
+    onLogin: () -> Unit,
+    onForgotPassword: () -> Unit,
+    onSignUp: () -> Unit,
+    onSocial: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val identifierTrimmed = identifier.trim()
+
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.fillMaxSize()) {
+            AuthTopBar(
+                leadingIsBack = step == 2,
+                onLeading = onLeading,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    "Sign in to Lokips",
+                    style = LokipsType.sans(30, FontWeight.Bold),
+                    color = colors.ink,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+
+                if (step == 1) {
+                    SocialButton(title = "Sign in with Google", icon = { GoogleGlyph() }, height = 44.dp) {
+                        onSocial("Google")
+                    }
+                    SocialButton(title = "Sign in with Apple", icon = { AppleGlyph() }, height = 44.dp) {
+                        onSocial("Apple")
+                    }
+
+                    OrDivider()
+
+                    LokipsFloatingField(
+                        label = "Email, or username",
+                        value = identifier,
+                        onValueChange = onIdentifierChange,
+                        keyboardType = KeyboardType.Email,
+                    )
+
+                    if (displayError != null) {
+                        Text(displayError, style = LokipsType.sans(13), color = colors.error)
+                    }
+
+                    LokipsPillButton(
+                        text = "Next",
+                        onClick = onNext,
+                        kind = PillKind.FILLED,
+                        enabled = identifierTrimmed.isNotEmpty(),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+
+                    LokipsPillButton(text = "Forgot password?", onClick = onForgotPassword, kind = PillKind.OUTLINE_BRAND)
+
+                    SignupFooter(onSignUp = onSignUp)
+                } else {
+                    LokipsFloatingField(
+                        label = "Password",
+                        value = password,
+                        onValueChange = onPasswordChange,
+                        isSecure = !showPassword,
+                        imeAction = ImeAction.Done,
+                        trailing = {
+                            IconButton(onClick = onTogglePassword, modifier = Modifier.size(36.dp)) {
+                                Icon(
+                                    if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showPassword) "Hide password" else "Show password",
+                                    tint = colors.muted,
+                                )
+                            }
+                        },
+                    )
+
+                    if (displayError != null) {
+                        Text(displayError, style = LokipsType.sans(13), color = colors.error)
+                    }
+
+                    Box(modifier = Modifier.padding(top = 8.dp)) {
+                        LokipsPillButton(
+                            text = if (isLoading) "" else "Log in",
+                            onClick = onLogin,
+                            kind = PillKind.FILLED,
+                            enabled = password.isNotEmpty() && !isLoading,
+                        )
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                color = colors.onBrand,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.align(Alignment.Center).size(20.dp),
+                            )
+                        }
+                    }
+
+                    SignupFooter(onSignUp = onSignUp)
+                }
+            }
+        }
     }
 }
 

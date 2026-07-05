@@ -141,7 +141,6 @@ fun SignupScreen(
     onClose: () -> Unit,
     viewModel: SignupViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     var step by remember { mutableStateOf(1) }
@@ -170,12 +169,6 @@ fun SignupScreen(
         ((current - 100)..current).reversed().map { it.toString() }
     }
 
-    val heading = when (step) {
-        1 -> "Create your account"
-        2 -> "Choose your username"
-        else -> "You'll need a password"
-    }
-
     fun back() {
         stepError = null
         if (step > 1) step -= 1 else onClose()
@@ -194,9 +187,97 @@ fun SignupScreen(
         }
     }
 
+    SignupContent(
+        step = step,
+        name = name,
+        email = email,
+        dobMonth = dobMonth,
+        dobDay = dobDay,
+        dobYear = dobYear,
+        username = username,
+        password = password,
+        showPassword = showPassword,
+        stepError = stepError,
+        dobError = dobError,
+        usernameStatus = state.usernameStatus,
+        isLoading = state.isLoading,
+        serverError = state.serverError,
+        months = months,
+        days = days,
+        years = years,
+        onLeading = { back() },
+        onNameChange = { if (it.length <= 50) name = it },
+        onEmailChange = { email = it },
+        onDobMonthChange = { dobMonth = it },
+        onDobDayChange = { dobDay = it },
+        onDobYearChange = { dobYear = it },
+        onNext1 = { next1() },
+        onUsernameChange = { v ->
+            val s = v.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+            username = s
+            viewModel.checkUsername(s)
+        },
+        onNext2 = { if (state.usernameStatus == UsernameStatus.AVAILABLE) step = 3 },
+        onPasswordChange = { password = it },
+        onTogglePassword = { showPassword = !showPassword },
+        onCreate = {
+            stepError = null
+            if (password.length < 8) {
+                stepError = "Password must be at least 8 characters"
+            } else {
+                viewModel.createAccount(name, username, email, password)
+            }
+        },
+    )
+}
+
+/**
+ * Stateless body of [SignupScreen] — the three-step create-account wizard
+ * (name/email/DOB → username → password). Extracted for headless rendering.
+ */
+@Composable
+internal fun SignupContent(
+    step: Int,
+    name: String,
+    email: String,
+    dobMonth: String,
+    dobDay: String,
+    dobYear: String,
+    username: String,
+    password: String,
+    showPassword: Boolean,
+    stepError: String?,
+    dobError: Boolean,
+    usernameStatus: UsernameStatus,
+    isLoading: Boolean,
+    serverError: String?,
+    months: List<String>,
+    days: List<String>,
+    years: List<String>,
+    onLeading: () -> Unit,
+    onNameChange: (String) -> Unit,
+    onEmailChange: (String) -> Unit,
+    onDobMonthChange: (String) -> Unit,
+    onDobDayChange: (String) -> Unit,
+    onDobYearChange: (String) -> Unit,
+    onNext1: () -> Unit,
+    onUsernameChange: (String) -> Unit,
+    onNext2: () -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onTogglePassword: () -> Unit,
+    onCreate: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+
+    val heading = when (step) {
+        1 -> "Create your account"
+        2 -> "Choose your username"
+        else -> "You'll need a password"
+    }
+
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
-            AuthTopBar(leadingIsBack = step > 1, onLeading = { back() })
+            AuthTopBar(leadingIsBack = step > 1, onLeading = onLeading)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -211,7 +292,7 @@ fun SignupScreen(
                         LokipsFloatingField(
                             label = "Name",
                             value = name,
-                            onValueChange = { if (it.length <= 50) name = it },
+                            onValueChange = onNameChange,
                             trailing = {
                                 Text(
                                     "${name.length}/50",
@@ -225,7 +306,7 @@ fun SignupScreen(
                         LokipsFloatingField(
                             label = "Email",
                             value = email,
-                            onValueChange = { email = it },
+                            onValueChange = onEmailChange,
                             keyboardType = KeyboardType.Email,
                         )
 
@@ -237,19 +318,19 @@ fun SignupScreen(
                                 color = colors.muted,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DobMenu("Month", dobMonth, months, dobError, Modifier.weight(1.4f)) { dobMonth = it }
-                                DobMenu("Day", dobDay, days, dobError, Modifier.weight(1f)) { dobDay = it }
-                                DobMenu("Year", dobYear, years, dobError, Modifier.weight(1.1f)) { dobYear = it }
+                                DobMenu("Month", dobMonth, months, dobError, Modifier.weight(1.4f), onDobMonthChange)
+                                DobMenu("Day", dobDay, days, dobError, Modifier.weight(1f), onDobDayChange)
+                                DobMenu("Year", dobYear, years, dobError, Modifier.weight(1.1f), onDobYearChange)
                             }
                         }
 
                         if (stepError != null) {
-                            Text(stepError!!, style = LokipsType.sans(13), color = colors.error)
+                            Text(stepError, style = LokipsType.sans(13), color = colors.error)
                         }
 
                         LokipsPillButton(
                             text = "Next",
-                            onClick = { next1() },
+                            onClick = onNext1,
                             kind = PillKind.FILLED,
                             modifier = Modifier.padding(top = 8.dp),
                         )
@@ -259,20 +340,16 @@ fun SignupScreen(
                         LokipsFloatingField(
                             label = "@ username",
                             value = username,
-                            onValueChange = { v ->
-                                val s = v.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
-                                username = s
-                                viewModel.checkUsername(s)
-                            },
+                            onValueChange = onUsernameChange,
                         )
 
-                        UsernameStatusView(state.usernameStatus, username)
+                        UsernameStatusView(usernameStatus, username)
 
                         LokipsPillButton(
                             text = "Next",
-                            onClick = { if (state.usernameStatus == UsernameStatus.AVAILABLE) step = 3 },
+                            onClick = onNext2,
                             kind = PillKind.FILLED,
-                            enabled = state.usernameStatus == UsernameStatus.AVAILABLE,
+                            enabled = usernameStatus == UsernameStatus.AVAILABLE,
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
@@ -283,11 +360,11 @@ fun SignupScreen(
                         LokipsFloatingField(
                             label = "Password",
                             value = password,
-                            onValueChange = { password = it },
+                            onValueChange = onPasswordChange,
                             isSecure = !showPassword,
                             imeAction = ImeAction.Done,
                             trailing = {
-                                IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = onTogglePassword, modifier = Modifier.size(36.dp)) {
                                     Icon(
                                         if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                         contentDescription = if (showPassword) "Hide password" else "Show password",
@@ -297,26 +374,19 @@ fun SignupScreen(
                             },
                         )
 
-                        val pwError = stepError ?: state.serverError
+                        val pwError = stepError ?: serverError
                         if (pwError != null) {
                             Text(pwError, style = LokipsType.sans(13), color = colors.error)
                         }
 
                         Box(modifier = Modifier.padding(top = 8.dp)) {
                             LokipsPillButton(
-                                text = if (state.isLoading) "" else "Create account",
-                                onClick = {
-                                    stepError = null
-                                    if (password.length < 8) {
-                                        stepError = "Password must be at least 8 characters"
-                                    } else {
-                                        viewModel.createAccount(name, username, email, password)
-                                    }
-                                },
+                                text = if (isLoading) "" else "Create account",
+                                onClick = onCreate,
                                 kind = PillKind.FILLED,
-                                enabled = !state.isLoading,
+                                enabled = !isLoading,
                             )
-                            if (state.isLoading) {
+                            if (isLoading) {
                                 CircularProgressIndicator(
                                     color = colors.onBrand,
                                     strokeWidth = 2.dp,
