@@ -57,17 +57,41 @@ fun FileTicketScreen(
     onBack: () -> Unit,
     vm: FileTicketViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
-    var type by remember { mutableStateOf(SupportTicketType.GENERAL) }
-    var email by remember { mutableStateOf(vm.prefillEmail) }
-    var subject by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
+    FileTicketContent(
+        prefillEmail = vm.prefillEmail,
+        isSubmitting = ui.isSubmitting,
+        error = ui.error,
+        onBack = onBack,
+        onSubmit = { type, subject, message ->
+            vm.submit(type, subject, message) { toast.show("Ticket submitted"); onBack() }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FileTicketContent(
+    prefillEmail: String,
+    isSubmitting: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onSubmit: (SupportTicketType, String, String) -> Unit,
+    initialType: SupportTicketType = SupportTicketType.GENERAL,
+    initialSubject: String = "",
+    initialMessage: String = "",
+) {
+    val colors = LokipsTheme.colors
+
+    var type by remember { mutableStateOf(initialType) }
+    var email by remember { mutableStateOf(prefillEmail) }
+    var subject by remember { mutableStateOf(initialSubject) }
+    var message by remember { mutableStateOf(initialMessage) }
 
     val emailValid = email.trim().let { it.contains("@") && it.contains(".") }
-    val canSubmit = emailValid && subject.trim().length >= 3 && message.trim().length >= 10 && !ui.isSubmitting
+    val canSubmit = emailValid && subject.trim().length >= 3 && message.trim().length >= 10 && !isSubmitting
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -76,7 +100,7 @@ fun FileTicketScreen(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
             actions = {
-                if (ui.isSubmitting) {
+                if (isSubmitting) {
                     CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp).padding(end = 4.dp))
                 } else {
                     Text(
@@ -85,7 +109,7 @@ fun FileTicketScreen(
                         color = if (canSubmit) colors.blue else colors.muted,
                         modifier = Modifier
                             .clickable(enabled = canSubmit) {
-                                vm.submit(type, subject, message) { toast.show("Ticket submitted"); onBack() }
+                                onSubmit(type, subject, message)
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
@@ -124,7 +148,7 @@ fun FileTicketScreen(
             FieldGroup("Message") {
                 LokipsTextField(message, { message = it }, placeholder = "Describe the issue", singleLine = false)
             }
-            ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+            error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
         }
     }
 }

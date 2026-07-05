@@ -96,11 +96,27 @@ fun RevenueAnalyticsScreen(
     onOpenPost: (String) -> Unit = {},
     vm: RevenueAnalyticsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
 
+    RevenueAnalyticsContent(
+        ui = ui,
+        onBack = onBack,
+        onOpenPayouts = onOpenPayouts,
+        onWithdraw = { vm.withdraw { toast.show("Withdrawal request submitted") } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RevenueAnalyticsContent(
+    ui: RevenueAnalyticsViewModel.UiState,
+    onBack: () -> Unit,
+    onOpenPayouts: () -> Unit,
+    onWithdraw: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
     var activeTab by remember { mutableStateOf(RevenueTab.OVERVIEW) }
     var showWithdraw by remember { mutableStateOf(false) }
 
@@ -162,7 +178,7 @@ fun RevenueAnalyticsScreen(
             amount = ui.estimated,
             onConfirm = {
                 showWithdraw = false
-                vm.withdraw { toast.show("Withdrawal request submitted") }
+                onWithdraw()
             },
             onCancel = { showWithdraw = false },
         )

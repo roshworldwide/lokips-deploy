@@ -58,9 +58,27 @@ fun SupportScreen(
     onRequestCallback: () -> Unit,
     vm: SupportViewModel = hiltViewModel(),
 ) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    SupportContent(
+        tickets = ui.tickets,
+        isLoading = ui.isLoading,
+        onBack = onBack,
+        onFileTicket = onFileTicket,
+        onRequestCallback = onRequestCallback,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SupportContent(
+    tickets: List<SupportTicket>,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onFileTicket: () -> Unit,
+    onRequestCallback: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     val uriHandler = LocalUriHandler.current
-    val ui by vm.ui.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -130,12 +148,12 @@ fun SupportScreen(
             }
 
             when {
-                ui.isLoading && ui.tickets.isEmpty() -> item {
+                isLoading && tickets.isEmpty() -> item {
                     Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) {
                         CircularProgressIndicator(color = colors.blue)
                     }
                 }
-                ui.tickets.isEmpty() -> item {
+                tickets.isEmpty() -> item {
                     Text(
                         "No tickets yet.",
                         style = LokipsType.sans(13),
@@ -143,7 +161,7 @@ fun SupportScreen(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
                 }
-                else -> items(ui.tickets, key = { it.id }) { ticket ->
+                else -> items(tickets, key = { it.id }) { ticket ->
                     TicketRow(ticket)
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                 }

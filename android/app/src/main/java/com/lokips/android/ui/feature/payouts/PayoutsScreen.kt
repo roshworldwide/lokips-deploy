@@ -79,17 +79,38 @@ private fun fmtMoney(n: Double): String = inFormat.format(floor(n).toLong())
  * it is gated on verified banking + the 30-day cooldown (the server 400s
  * otherwise).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PayoutsScreen(
     onBack: () -> Unit,
     onOpenBanking: () -> Unit,
     vm: PayoutsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
+
+    PayoutsContent(
+        ui = ui,
+        onBack = onBack,
+        onOpenBanking = onOpenBanking,
+        onWithdrawConfirm = { vm.request(onSuccess = { toast.show("Withdrawal request submitted") }) },
+    )
+}
+
+/**
+ * Stateless payout history + withdrawal body. Hoisted out of [PayoutsScreen] so
+ * it can be rendered headlessly (Roborazzi) without a Hilt host — appearance is
+ * identical to the wired screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PayoutsContent(
+    ui: PayoutsViewModel.UiState,
+    onBack: () -> Unit,
+    onOpenBanking: () -> Unit,
+    onWithdrawConfirm: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     var showConfirm by remember { mutableStateOf(false) }
 
@@ -148,7 +169,7 @@ fun PayoutsScreen(
             amount = ui.estimated,
             onConfirm = {
                 showConfirm = false
-                vm.request(onSuccess = { toast.show("Withdrawal request submitted") })
+                onWithdrawConfirm()
             },
             onCancel = { showConfirm = false },
         )

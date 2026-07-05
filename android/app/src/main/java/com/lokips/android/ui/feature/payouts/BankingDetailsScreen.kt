@@ -66,16 +66,51 @@ private val PendingAmber = Color(0xFFF57F17)
  * confirm) to overwrite. This is money-out plumbing, so it is NOT gated by
  * `PURCHASES_ENABLED`.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BankingDetailsScreen(
     onBack: () -> Unit,
     vm: BankingDetailsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
+
+    BankingDetailsContent(
+        ui = ui,
+        onBack = onBack,
+        onSave = { vm.save(onSaved = { toast.show("Banking details verified successfully"); onBack() }) },
+        onHolderName = vm::onHolderName,
+        onAccountNumber = vm::onAccountNumber,
+        onConfirmAccountNumber = vm::onConfirmAccountNumber,
+        onIfsc = vm::onIfsc,
+        onBankName = vm::onBankName,
+        onBranchName = vm::onBranchName,
+        onPan = vm::onPan,
+        onUpiId = vm::onUpiId,
+    )
+}
+
+/**
+ * Stateless banking-form body. Hoisted out of [BankingDetailsScreen] so it can
+ * be rendered headlessly (Roborazzi) without a Hilt host — appearance is
+ * identical to the wired screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BankingDetailsContent(
+    ui: BankingDetailsViewModel.UiState,
+    onBack: () -> Unit,
+    onSave: () -> Unit,
+    onHolderName: (String) -> Unit,
+    onAccountNumber: (String) -> Unit,
+    onConfirmAccountNumber: (String) -> Unit,
+    onIfsc: (String) -> Unit,
+    onBankName: (String) -> Unit,
+    onBranchName: (String) -> Unit,
+    onPan: (String) -> Unit,
+    onUpiId: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -88,7 +123,7 @@ fun BankingDetailsScreen(
                     CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(18.dp).padding(end = 4.dp))
                 } else {
                     TextButton(
-                        onClick = { vm.save(onSaved = { toast.show("Banking details verified successfully"); onBack() }) },
+                        onClick = onSave,
                         enabled = ui.canSave,
                     ) {
                         Text("Save & Verify", style = LokipsType.sans(16, FontWeight.Bold), color = if (ui.canSave) colors.blue else colors.muted)
@@ -110,13 +145,13 @@ fun BankingDetailsScreen(
                 LabeledField(
                     label = "Account Holder Name *",
                     value = ui.holderName,
-                    onValueChange = vm::onHolderName,
+                    onValueChange = onHolderName,
                     placeholder = "As per bank records",
                 )
                 LabeledField(
                     label = "Account Number *",
                     value = ui.accountNumber,
-                    onValueChange = vm::onAccountNumber,
+                    onValueChange = onAccountNumber,
                     placeholder = "Enter account number",
                     keyboardType = KeyboardType.Number,
                     isSecure = true,
@@ -124,7 +159,7 @@ fun BankingDetailsScreen(
                 LabeledField(
                     label = "Confirm Account Number *",
                     value = ui.confirmAccountNumber,
-                    onValueChange = vm::onConfirmAccountNumber,
+                    onValueChange = onConfirmAccountNumber,
                     placeholder = "Re-enter account number",
                     keyboardType = KeyboardType.Number,
                 )
@@ -135,31 +170,31 @@ fun BankingDetailsScreen(
                 LabeledField(
                     label = "IFSC Code *",
                     value = ui.ifsc,
-                    onValueChange = vm::onIfsc,
+                    onValueChange = onIfsc,
                     placeholder = "e.g. SBIN0001234",
                 )
                 LabeledField(
                     label = "Bank Name *",
                     value = ui.bankName,
-                    onValueChange = vm::onBankName,
+                    onValueChange = onBankName,
                     placeholder = "e.g. State Bank of India",
                 )
                 LabeledField(
                     label = "Branch Name",
                     value = ui.branchName,
-                    onValueChange = vm::onBranchName,
+                    onValueChange = onBranchName,
                     placeholder = "e.g. Koramangala Branch",
                 )
                 LabeledField(
                     label = "PAN Number *",
                     value = ui.pan,
-                    onValueChange = vm::onPan,
+                    onValueChange = onPan,
                     placeholder = "e.g. ABCDE1234F",
                 )
                 LabeledField(
                     label = "UPI ID (optional)",
                     value = ui.upiId,
-                    onValueChange = vm::onUpiId,
+                    onValueChange = onUpiId,
                     placeholder = "e.g. name@upi",
                 )
             }

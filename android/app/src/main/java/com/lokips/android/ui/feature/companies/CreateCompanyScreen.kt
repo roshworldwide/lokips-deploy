@@ -201,89 +201,156 @@ fun CreateCompanyScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
 
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            Header(step = ui.step, totalSteps = TOTAL_STEPS, stepLabel = ui.stepLabel)
+        CreateCompanyContent(
+            ui = ui,
+            onName = vm::setName,
+            onUsername = vm::setUsername,
+            onIndustry = vm::setIndustry,
+            onSize = vm::setSize,
+            onWebsite = vm::setWebsite,
+            onEmail = vm::setEmail,
+            onPhoneCode = vm::setPhoneCode,
+            onPhone = vm::setPhone,
+            onCountry = vm::setCountry,
+            onCity = vm::setCity,
+            onAddress = vm::setAddress,
+            onTagline = vm::setTagline,
+            onDescription = vm::setDescription,
+            onAdminEmail = vm::setAdminEmail,
+            onPassword = vm::setPassword,
+            onConfirmPassword = vm::setConfirmPassword,
+            onToggleShowPassword = vm::toggleShowPassword,
+            onToggleShowConfirmPassword = vm::toggleShowConfirmPassword,
+            onVerificationCode = vm::setVerificationCode,
+            onResend = vm::resendCode,
+            onPickAvatar = {
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onPickBanner = {
+                bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onOpenTerms = onOpenTerms,
+            onOpenPrivacy = onOpenPrivacy,
+            onAdvance = vm::advance,
+        )
+    }
+}
 
-            // Banner + overlapping avatar, both tappable to upload (step 1 branding).
-            if (ui.step == 1) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                ) {
-                    if (!ui.bannerUrl.isNullOrBlank()) {
-                        AsyncImage(ui.bannerUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Box(
-                            Modifier.fillMaxSize().background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        Color(0xFF7856FF).copy(alpha = 0.2f),
-                                        Color(0xFF1D9BF0).copy(alpha = 0.2f),
-                                    ),
+/**
+ * Stateless create-company wizard body. Takes a [CreateCompanyViewModel.UiState]
+ * (the driver for which step renders) plus field-setter / navigation lambdas —
+ * zero VM/repo/launcher access — so any step can be Roborazzi-rendered with a
+ * mock, populated state. Media picking is delegated via [onPickAvatar] /
+ * [onPickBanner]; step advancement via [onAdvance].
+ */
+@Composable
+internal fun CreateCompanyContent(
+    ui: CreateCompanyViewModel.UiState,
+    onName: (String) -> Unit = {},
+    onUsername: (String) -> Unit = {},
+    onIndustry: (String) -> Unit = {},
+    onSize: (String) -> Unit = {},
+    onWebsite: (String) -> Unit = {},
+    onEmail: (String) -> Unit = {},
+    onPhoneCode: (PhoneCountry) -> Unit = {},
+    onPhone: (String) -> Unit = {},
+    onCountry: (String) -> Unit = {},
+    onCity: (String) -> Unit = {},
+    onAddress: (String) -> Unit = {},
+    onTagline: (String) -> Unit = {},
+    onDescription: (String) -> Unit = {},
+    onAdminEmail: (String) -> Unit = {},
+    onPassword: (String) -> Unit = {},
+    onConfirmPassword: (String) -> Unit = {},
+    onToggleShowPassword: () -> Unit = {},
+    onToggleShowConfirmPassword: () -> Unit = {},
+    onVerificationCode: (String) -> Unit = {},
+    onResend: () -> Unit = {},
+    onPickAvatar: () -> Unit = {},
+    onPickBanner: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
+    onOpenPrivacy: () -> Unit = {},
+    onAdvance: () -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Header(step = ui.step, totalSteps = TOTAL_STEPS, stepLabel = ui.stepLabel)
+
+        // Banner + overlapping avatar, both tappable to upload (step 1 branding).
+        if (ui.step == 1) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onPickBanner() },
+            ) {
+                if (!ui.bannerUrl.isNullOrBlank()) {
+                    AsyncImage(ui.bannerUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF7856FF).copy(alpha = 0.2f),
+                                    Color(0xFF1D9BF0).copy(alpha = 0.2f),
                                 ),
                             ),
-                        )
-                    }
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)), Alignment.Center) {
-                        Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        ),
+                    )
+                }
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)), Alignment.Center) {
+                    Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = 16.dp, y = 32.dp)
+                        .clickable { onPickAvatar() },
+                ) {
+                    Box(Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)) {
+                        UserAvatar(ui.name.ifBlank { "Company" }, ui.avatarUrl, size = 64.dp)
                     }
                     Box(
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .offset(x = 16.dp, y = 32.dp)
-                            .clickable {
-                                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
+                        Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)),
+                        Alignment.Center,
                     ) {
-                        Box(Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)) {
-                            UserAvatar(ui.name.ifBlank { "Company" }, ui.avatarUrl, size = 64.dp)
-                        }
-                        Box(
-                            Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)),
-                            Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        }
+                        Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 }
-                Box(Modifier.height(20.dp))
             }
-
-            when (ui.step) {
-                1 -> Step1(ui, vm)
-                2 -> Step2(ui, vm)
-                3 -> Step3(ui, vm)
-                4 -> Step4(ui, vm, onOpenTerms, onOpenPrivacy)
-                else -> Step5(ui, vm)
-            }
-
-            ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
-
-            val buttonText = when (ui.step) {
-                4 -> "Continue to Verification"
-                5 -> if (ui.isVerifying) "Creating Account..." else "Verify & Create Account"
-                else -> "Next"
-            }
-            val buttonEnabled = when (ui.step) {
-                5 -> !ui.isVerifying && ui.verificationCode.length == 6
-                else -> !ui.isSubmitting && !ui.uploading
-            }
-            LokipsPillButton(
-                text = buttonText,
-                onClick = vm::advance,
-                kind = PillKind.FILLED,
-                enabled = buttonEnabled,
-            )
-            Box(Modifier.height(12.dp))
+            Box(Modifier.height(20.dp))
         }
+
+        when (ui.step) {
+            1 -> Step1(ui, onName, onUsername, onIndustry, onSize)
+            2 -> Step2(ui, onWebsite, onEmail, onPhoneCode, onPhone, onCountry, onCity, onAddress)
+            3 -> Step3(ui, onTagline, onDescription)
+            4 -> Step4(ui, onAdminEmail, onPassword, onConfirmPassword, onToggleShowPassword, onToggleShowConfirmPassword, onOpenTerms, onOpenPrivacy)
+            else -> Step5(ui, onVerificationCode, onResend)
+        }
+
+        ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+
+        val buttonText = when (ui.step) {
+            4 -> "Continue to Verification"
+            5 -> if (ui.isVerifying) "Creating Account..." else "Verify & Create Account"
+            else -> "Next"
+        }
+        val buttonEnabled = when (ui.step) {
+            5 -> !ui.isVerifying && ui.verificationCode.length == 6
+            else -> !ui.isSubmitting && !ui.uploading
+        }
+        LokipsPillButton(
+            text = buttonText,
+            onClick = onAdvance,
+            kind = PillKind.FILLED,
+            enabled = buttonEnabled,
+        )
+        Box(Modifier.height(12.dp))
     }
 }
 
@@ -327,70 +394,89 @@ private fun Header(step: Int, totalSteps: Int, stepLabel: String) {
 // MARK: - Steps
 
 @Composable
-private fun Step1(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel) {
+private fun Step1(
+    ui: CreateCompanyViewModel.UiState,
+    onName: (String) -> Unit,
+    onUsername: (String) -> Unit,
+    onIndustry: (String) -> Unit,
+    onSize: (String) -> Unit,
+) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         LabeledField("Company Name *") {
-            LokipsTextField(ui.name, vm::setName, placeholder = "Enter your company name", imeAction = ImeAction.Next)
+            LokipsTextField(ui.name, onName, placeholder = "Enter your company name", imeAction = ImeAction.Next)
         }
         LabeledField("Company User ID *") {
-            LokipsTextField(ui.username, vm::setUsername, placeholder = "companyuserid", imeAction = ImeAction.Next)
+            LokipsTextField(ui.username, onUsername, placeholder = "companyuserid", imeAction = ImeAction.Next)
             Text(
                 "Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.",
                 style = LokipsType.sans(12),
                 color = colors.muted,
             )
         }
-        MenuField("Industry *", ui.industry, INDUSTRIES, "Select industry", vm::setIndustry)
-        MenuField("Company Size *", ui.size, SIZES, "Select company size", vm::setSize)
+        MenuField("Industry *", ui.industry, INDUSTRIES, "Select industry", onIndustry)
+        MenuField("Company Size *", ui.size, SIZES, "Select company size", onSize)
     }
 }
 
 @Composable
-private fun Step2(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel) {
+private fun Step2(
+    ui: CreateCompanyViewModel.UiState,
+    onWebsite: (String) -> Unit,
+    onEmail: (String) -> Unit,
+    onPhoneCode: (PhoneCountry) -> Unit,
+    onPhone: (String) -> Unit,
+    onCountry: (String) -> Unit,
+    onCity: (String) -> Unit,
+    onAddress: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         LabeledField("Website") {
             LokipsTextField(
-                ui.website, vm::setWebsite,
+                ui.website, onWebsite,
                 placeholder = "https://www.example.com",
                 keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next,
             )
         }
         LabeledField("Company Email *") {
             LokipsTextField(
-                ui.email, vm::setEmail,
+                ui.email, onEmail,
                 placeholder = "contact@company.com",
                 keyboardType = KeyboardType.Email, imeAction = ImeAction.Next,
             )
         }
         LabeledField("Phone Number") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CountryCodePickerButton(country = ui.phoneCode, onSelect = vm::setPhoneCode)
+                CountryCodePickerButton(country = ui.phoneCode, onSelect = onPhoneCode)
                 LokipsTextField(
-                    ui.phone, vm::setPhone,
+                    ui.phone, onPhone,
                     placeholder = "1234567890",
                     keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
-        MenuField("Country *", ui.country, COUNTRIES, "India", vm::setCountry)
+        MenuField("Country *", ui.country, COUNTRIES, "India", onCountry)
         LabeledField("City *") {
-            LokipsTextField(ui.city, vm::setCity, placeholder = "Mumbai", imeAction = ImeAction.Next)
+            LokipsTextField(ui.city, onCity, placeholder = "Mumbai", imeAction = ImeAction.Next)
         }
         LabeledField("Address") {
-            LokipsTextField(ui.address, vm::setAddress, placeholder = "123 Street, Wadala, 400031")
+            LokipsTextField(ui.address, onAddress, placeholder = "123 Street, Wadala, 400031")
         }
     }
 }
 
 @Composable
-private fun Step3(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel) {
+private fun Step3(
+    ui: CreateCompanyViewModel.UiState,
+    onTagline: (String) -> Unit,
+    onDescription: (String) -> Unit,
+) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         LabeledField("Tagline") {
             LokipsTextField(
-                ui.tagline, vm::setTagline,
+                ui.tagline, onTagline,
                 placeholder = "A short, catchy tagline (e.g., 'Innovating the future')",
             )
             Text(
@@ -403,7 +489,7 @@ private fun Step3(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel
         }
         LabeledField("Company Description *") {
             LokipsTextField(
-                ui.description, vm::setDescription,
+                ui.description, onDescription,
                 placeholder = "Tell us about your company, what you do, your mission, and values...",
                 singleLine = false,
             )
@@ -421,7 +507,11 @@ private fun Step3(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel
 @Composable
 private fun Step4(
     ui: CreateCompanyViewModel.UiState,
-    vm: CreateCompanyViewModel,
+    onAdminEmail: (String) -> Unit,
+    onPassword: (String) -> Unit,
+    onConfirmPassword: (String) -> Unit,
+    onToggleShowPassword: () -> Unit,
+    onToggleShowConfirmPassword: () -> Unit,
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit,
 ) {
@@ -434,7 +524,7 @@ private fun Step4(
 
         LabeledField("Admin Email (Business Email) *") {
             LokipsTextField(
-                ui.adminEmail, vm::setAdminEmail,
+                ui.adminEmail, onAdminEmail,
                 placeholder = "admin@yourcompany.com",
                 keyboardType = KeyboardType.Email, imeAction = ImeAction.Next,
             )
@@ -448,9 +538,9 @@ private fun Step4(
         LabeledField("Password *") {
             PasswordField(
                 value = ui.password,
-                onValueChange = vm::setPassword,
+                onValueChange = onPassword,
                 visible = ui.showPassword,
-                onToggle = vm::toggleShowPassword,
+                onToggle = onToggleShowPassword,
                 placeholder = "Enter password",
             )
             Text("Minimum 8 characters", style = LokipsType.sans(12), color = colors.muted)
@@ -459,9 +549,9 @@ private fun Step4(
         LabeledField("Confirm Password *") {
             PasswordField(
                 value = ui.confirmPassword,
-                onValueChange = vm::setConfirmPassword,
+                onValueChange = onConfirmPassword,
                 visible = ui.showConfirmPassword,
-                onToggle = vm::toggleShowConfirmPassword,
+                onToggle = onToggleShowConfirmPassword,
                 placeholder = "Confirm password",
             )
             if (ui.confirmPassword.isNotEmpty() && ui.password != ui.confirmPassword) {
@@ -508,7 +598,11 @@ private fun Step4(
 }
 
 @Composable
-private fun Step5(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel) {
+private fun Step5(
+    ui: CreateCompanyViewModel.UiState,
+    onVerificationCode: (String) -> Unit,
+    onResend: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(
@@ -533,7 +627,7 @@ private fun Step5(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel
 
         LabeledField("Verification Code *") {
             LokipsTextField(
-                ui.verificationCode, vm::setVerificationCode,
+                ui.verificationCode, onVerificationCode,
                 placeholder = "Enter 6-digit code",
                 keyboardType = KeyboardType.Number,
             )
@@ -544,7 +638,7 @@ private fun Step5(ui: CreateCompanyViewModel.UiState, vm: CreateCompanyViewModel
                     "Resend",
                     style = LokipsType.sans(12, FontWeight.Medium),
                     color = colors.blue,
-                    modifier = Modifier.clickable { vm.resendCode() },
+                    modifier = Modifier.clickable { onResend() },
                 )
             }
         }

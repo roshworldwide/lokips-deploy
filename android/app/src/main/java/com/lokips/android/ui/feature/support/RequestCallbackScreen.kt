@@ -49,16 +49,41 @@ fun RequestCallbackScreen(
     onBack: () -> Unit,
     vm: RequestCallbackViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
-    var name by remember { mutableStateOf(vm.prefillName) }
-    var phone by remember { mutableStateOf(vm.prefillPhone) }
-    var note by remember { mutableStateOf("") }
+    RequestCallbackContent(
+        prefillName = vm.prefillName,
+        prefillPhone = vm.prefillPhone,
+        eligible = vm.isPhoneEligible,
+        isSubmitting = ui.isSubmitting,
+        error = ui.error,
+        onBack = onBack,
+        onSubmit = { name, phone, note ->
+            vm.submit(name, phone, note) { toast.show("Callback requested"); onBack() }
+        },
+    )
+}
 
-    val eligible = vm.isPhoneEligible
-    val canSubmit = eligible && name.trim().length >= 2 && phone.trim().length >= 4 && !ui.isSubmitting
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RequestCallbackContent(
+    prefillName: String,
+    prefillPhone: String,
+    eligible: Boolean,
+    isSubmitting: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onSubmit: (String, String, String) -> Unit,
+    initialNote: String = "",
+) {
+    val colors = LokipsTheme.colors
+
+    var name by remember { mutableStateOf(prefillName) }
+    var phone by remember { mutableStateOf(prefillPhone) }
+    var note by remember { mutableStateOf(initialNote) }
+
+    val canSubmit = eligible && name.trim().length >= 2 && phone.trim().length >= 4 && !isSubmitting
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -69,7 +94,7 @@ fun RequestCallbackScreen(
             actions = {
                 if (!eligible) {
                     // No Send action for ineligible users.
-                } else if (ui.isSubmitting) {
+                } else if (isSubmitting) {
                     CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp).padding(end = 4.dp))
                 } else {
                     Text(
@@ -78,7 +103,7 @@ fun RequestCallbackScreen(
                         color = if (canSubmit) colors.blue else colors.muted,
                         modifier = Modifier
                             .clickable(enabled = canSubmit) {
-                                vm.submit(name, phone, note) { toast.show("Callback requested"); onBack() }
+                                onSubmit(name, phone, note)
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
@@ -126,7 +151,7 @@ fun RequestCallbackScreen(
                 FieldGroup("What's this about?") {
                     LokipsTextField(note, { note = it }, placeholder = "Optional note for the team", singleLine = false)
                 }
-                ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+                error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
             }
         }
     }

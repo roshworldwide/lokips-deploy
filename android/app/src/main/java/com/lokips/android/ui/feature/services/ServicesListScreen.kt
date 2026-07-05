@@ -54,7 +54,6 @@ fun ServicesListScreen(
     onOpenService: (String) -> Unit,
     vm: ServiceDetailViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val ui by vm.ui.collectAsStateWithLifecycle()
     var bookingService by remember { mutableStateOf<LokipsService?>(null) }
@@ -63,6 +62,41 @@ fun ServicesListScreen(
         ui.toast?.let { toast.show(it); vm.consumeToast() }
     }
 
+    ServicesListContent(
+        onBack = onBack,
+        onOpenService = onOpenService,
+        onPrimary = { service ->
+            // srv-4's "Apply Now →" opens the detail (its track section); other
+            // services open the booking sheet directly, matching web onBookNow.
+            if (service.id == "srv-4") onOpenService(service.id) else bookingService = service
+        },
+    )
+
+    bookingService?.let { svc ->
+        ServiceBookingSheet(
+            service = svc,
+            vm = vm,
+            onDismiss = { bookingService = null },
+            onBooked = { bookingService = null },
+        )
+    }
+}
+
+/**
+ * STATELESS services list body — the "Services" top bar plus the scrollable
+ * catalog of [ServiceCard]s (mirror of web `Services.tsx`). Stateless so the
+ * screenshot test can render it directly. [onPrimary] receives the tapped
+ * service so the VM-bound shell can route srv-4 to detail vs. open the sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ServicesListContent(
+    services: List<LokipsService> = LokipsService.all,
+    onBack: () -> Unit = {},
+    onOpenService: (String) -> Unit = {},
+    onPrimary: (LokipsService) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
             title = { Text("Services", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
@@ -74,28 +108,15 @@ fun ServicesListScreen(
         HorizontalDivider(color = colors.border)
 
         LazyColumn(Modifier.fillMaxSize()) {
-            items(LokipsService.all, key = { it.id }) { service ->
+            items(services, key = { it.id }) { service ->
                 ServiceCard(
                     service = service,
                     onViewDetails = { onOpenService(service.id) },
-                    onPrimary = {
-                        // srv-4's "Apply Now →" opens the detail (its track section); other
-                        // services open the booking sheet directly, matching web onBookNow.
-                        if (service.id == "srv-4") onOpenService(service.id) else bookingService = service
-                    },
+                    onPrimary = { onPrimary(service) },
                 )
                 HorizontalDivider(color = colors.border)
             }
         }
-    }
-
-    bookingService?.let { svc ->
-        ServiceBookingSheet(
-            service = svc,
-            vm = vm,
-            onDismiss = { bookingService = null },
-            onBooked = { bookingService = null },
-        )
     }
 }
 

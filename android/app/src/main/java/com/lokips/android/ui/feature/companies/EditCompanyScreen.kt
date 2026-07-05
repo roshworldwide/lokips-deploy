@@ -108,52 +108,86 @@ fun EditCompanyScreen(
             return@Column
         }
 
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
-        ) {
-            Section("Identity") {
-                Labeled("Company name") {
-                    LokipsTextField(ui.name, vm::setName, placeholder = "Company name", imeAction = ImeAction.Next)
-                }
-                Labeled("Tagline") {
-                    LokipsTextField(ui.tagline, vm::setTagline, placeholder = "Tagline", imeAction = ImeAction.Next)
-                }
-                Labeled("Industry") {
-                    LokipsTextField(ui.industry, vm::setIndustry, placeholder = "Industry", imeAction = ImeAction.Next)
-                }
-                Labeled("Size") {
-                    LokipsTextField(ui.size, vm::setSize, placeholder = "Size", imeAction = ImeAction.Next)
-                }
-            }
+        EditCompanyContent(
+            ui = ui,
+            onName = vm::setName,
+            onTagline = vm::setTagline,
+            onIndustry = vm::setIndustry,
+            onSize = vm::setSize,
+            onCountry = vm::setCountry,
+            onCity = vm::setCity,
+            onAddress = vm::setAddress,
+            onDescription = vm::setDescription,
+            onWebsite = vm::setWebsite,
+        )
+    }
+}
 
-            Section("Location") {
-                Labeled("Country") {
-                    LokipsTextField(ui.country, vm::setCountry, placeholder = "Country", imeAction = ImeAction.Next)
-                }
-                Labeled("City") {
-                    LokipsTextField(ui.city, vm::setCity, placeholder = "City", imeAction = ImeAction.Next)
-                }
-                Labeled("Address") {
-                    LokipsTextField(ui.address, vm::setAddress, placeholder = "Address")
-                }
-            }
+/**
+ * Stateless edit-company form body. Takes a hydrated [EditCompanyViewModel.UiState]
+ * plus field-setter lambdas — zero VM/repo access — so it can be Roborazzi-rendered
+ * with a mock, fully-populated state.
+ */
+@Composable
+internal fun EditCompanyContent(
+    ui: EditCompanyViewModel.UiState,
+    onName: (String) -> Unit = {},
+    onTagline: (String) -> Unit = {},
+    onIndustry: (String) -> Unit = {},
+    onSize: (String) -> Unit = {},
+    onCountry: (String) -> Unit = {},
+    onCity: (String) -> Unit = {},
+    onAddress: (String) -> Unit = {},
+    onDescription: (String) -> Unit = {},
+    onWebsite: (String) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
 
-            Section("Details") {
-                Labeled("Description") {
-                    LokipsTextField(ui.description, vm::setDescription, placeholder = "Description", singleLine = false)
-                }
-                Labeled("Website") {
-                    LokipsTextField(
-                        ui.website, vm::setWebsite,
-                        placeholder = "Website", keyboardType = KeyboardType.Uri,
-                    )
-                }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Section("Identity") {
+            Labeled("Company name") {
+                LokipsTextField(ui.name, onName, placeholder = "Company name", imeAction = ImeAction.Next)
             }
-
-            ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
-            Box(Modifier.size(12.dp))
+            Labeled("Tagline") {
+                LokipsTextField(ui.tagline, onTagline, placeholder = "Tagline", imeAction = ImeAction.Next)
+            }
+            Labeled("Industry") {
+                LokipsTextField(ui.industry, onIndustry, placeholder = "Industry", imeAction = ImeAction.Next)
+            }
+            Labeled("Size") {
+                LokipsTextField(ui.size, onSize, placeholder = "Size", imeAction = ImeAction.Next)
+            }
         }
+
+        Section("Location") {
+            Labeled("Country") {
+                LokipsTextField(ui.country, onCountry, placeholder = "Country", imeAction = ImeAction.Next)
+            }
+            Labeled("City") {
+                LokipsTextField(ui.city, onCity, placeholder = "City", imeAction = ImeAction.Next)
+            }
+            Labeled("Address") {
+                LokipsTextField(ui.address, onAddress, placeholder = "Address")
+            }
+        }
+
+        Section("Details") {
+            Labeled("Description") {
+                LokipsTextField(ui.description, onDescription, placeholder = "Description", singleLine = false)
+            }
+            Labeled("Website") {
+                LokipsTextField(
+                    ui.website, onWebsite,
+                    placeholder = "Website", keyboardType = KeyboardType.Uri,
+                )
+            }
+        }
+
+        ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+        Box(Modifier.size(12.dp))
     }
 }
 

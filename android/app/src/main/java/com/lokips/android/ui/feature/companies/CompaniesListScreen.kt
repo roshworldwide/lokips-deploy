@@ -60,20 +60,43 @@ fun CompaniesListScreen(
     onOpenDrawer: () -> Unit,
     viewModel: CompaniesListViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+
+    CompaniesListContent(
+        companies = ui.companies,
+        isLoading = ui.isLoading,
+        onOpenCompany = onOpenCompany,
+        onCreateCompany = onCreateCompany,
+        onOpenDrawer = onOpenDrawer,
+    )
+}
+
+/**
+ * Stateless companies-list body. Takes the owned-companies list + event lambdas
+ * as params — zero VM/repo access — so it can be Roborazzi-rendered with mock
+ * [Company] rows.
+ */
+@Composable
+internal fun CompaniesListContent(
+    companies: List<Company>,
+    isLoading: Boolean,
+    onOpenCompany: (String) -> Unit,
+    onCreateCompany: () -> Unit,
+    onOpenDrawer: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         CompaniesTopBar(onOpenDrawer = onOpenDrawer, onCreateCompany = onCreateCompany)
         HorizontalDivider(color = colors.border)
 
         when {
-            ui.isLoading && ui.companies.isEmpty() -> Box(
+            isLoading && companies.isEmpty() -> Box(
                 Modifier.fillMaxSize(),
                 Alignment.Center,
             ) { CircularProgressIndicator(color = colors.blue) }
 
-            ui.companies.isEmpty() -> EmptyStateView(
+            companies.isEmpty() -> EmptyStateView(
                 icon = Icons.Outlined.Business,
                 title = "No companies yet",
                 message = "Create your company profile to surface it to clients and collaborators.",
@@ -84,13 +107,13 @@ fun CompaniesListScreen(
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 item {
                     Text(
-                        "Your companies (${ui.companies.size})".uppercase(),
+                        "Your companies (${companies.size})".uppercase(),
                         style = LokipsType.sans(12, FontWeight.SemiBold),
                         color = colors.muted,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
                     )
                 }
-                items(ui.companies, key = { it.id }) { company ->
+                items(companies, key = { it.id }) { company ->
                     CompanyRow(company = company, onClick = { onOpenCompany(company.id) })
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 72.dp))
                 }
