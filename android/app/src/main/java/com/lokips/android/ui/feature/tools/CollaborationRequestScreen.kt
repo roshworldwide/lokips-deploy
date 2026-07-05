@@ -59,58 +59,83 @@ fun CollaborationRequestScreen(
     onSent: () -> Unit,
     vm: CollaborationRequestViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     var message by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(colors.background)) {
-            SheetBar(
-                title = "Collaborate",
-                actionLabel = "Send",
-                actionEnabled = !isSubmitting,
-                isLoading = isSubmitting,
-                onCancel = onDismiss,
-                onAction = {
-                    isSubmitting = true
-                    error = null
-                    vm.submit(
-                        toolId = tool.id,
-                        message = message.trim().takeIf { it.isNotEmpty() },
-                        onSuccess = { isSubmitting = false; onSent() },
-                        onError = { isSubmitting = false; error = it },
-                    )
-                },
-            )
+        CollaborationRequestContent(
+            tool = tool,
+            message = message,
+            onMessageChange = { message = it },
+            isSubmitting = isSubmitting,
+            error = error,
+            onCancel = onDismiss,
+            onSend = {
+                isSubmitting = true
+                error = null
+                vm.submit(
+                    toolId = tool.id,
+                    message = message.trim().takeIf { it.isNotEmpty() },
+                    onSuccess = { isSubmitting = false; onSent() },
+                    onError = { isSubmitting = false; error = it },
+                )
+            },
+        )
+    }
+}
 
+/**
+ * STATELESS collaboration-request sheet body (the [Dialog] wrapper stays in the
+ * screen). All inputs arrive as params so the screenshot test renders it directly.
+ */
+@Composable
+internal fun CollaborationRequestContent(
+    tool: Tool,
+    message: String,
+    onMessageChange: (String) -> Unit,
+    isSubmitting: Boolean,
+    error: String?,
+    onCancel: () -> Unit,
+    onSend: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        SheetBar(
+            title = "Collaborate",
+            actionLabel = "Send",
+            actionEnabled = !isSubmitting,
+            isLoading = isSubmitting,
+            onCancel = onCancel,
+            onAction = onSend,
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Tool summary
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Tool summary
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
-                        .border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(tool.name, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
-                    if (tool.tagline.isNotEmpty()) {
-                        Text(tool.tagline, fontSize = 14.sp, fontFamily = InterFamily, color = colors.muted)
-                    }
+                Text(tool.name, style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink)
+                if (tool.tagline.isNotEmpty()) {
+                    Text(tool.tagline, fontSize = 14.sp, fontFamily = InterFamily, color = colors.muted)
                 }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("YOUR MESSAGE", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
-                    SheetTextArea(
-                        value = message,
-                        onValueChange = { message = it },
-                        placeholder = "Why you'd be a great collaborator (optional)",
-                    )
-                }
-
-                error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
             }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("YOUR MESSAGE", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+                SheetTextArea(
+                    value = message,
+                    onValueChange = onMessageChange,
+                    placeholder = "Why you'd be a great collaborator (optional)",
+                )
+            }
+
+            error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
         }
     }
 }

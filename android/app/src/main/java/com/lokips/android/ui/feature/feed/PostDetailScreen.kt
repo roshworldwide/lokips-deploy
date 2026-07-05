@@ -70,10 +70,44 @@ fun PostDetailScreen(
     onOpenHashtag: (String) -> Unit,
     viewModel: PostDetailViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     LaunchedEffect(postId) { viewModel.load(postId) }
     val post by viewModel.post.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+
+    PostDetailContent(
+        post = post,
+        ui = ui,
+        onBack = onBack,
+        onOpenProfile = onOpenProfile,
+        onOpenHashtag = onOpenHashtag,
+        onRetry = viewModel::retry,
+        onRetryReplies = viewModel::retryReplies,
+        onLoadMoreReplies = viewModel::loadMoreReplies,
+        onSubmitReply = { viewModel.submitReply(it) },
+        onSubmitNestedReply = { text, parentId -> viewModel.submitReply(text, parentReplyId = parentId) },
+        onToggleReplyLike = viewModel::toggleReplyLike,
+        onDeleteReply = viewModel::deleteReply,
+    )
+}
+
+/** Stateless body of [PostDetailScreen] — full post + threaded replies + composer. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PostDetailContent(
+    post: Post?,
+    ui: PostDetailViewModel.UiState,
+    onBack: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onRetry: () -> Unit,
+    onRetryReplies: () -> Unit,
+    onLoadMoreReplies: () -> Unit,
+    onSubmitReply: (String) -> Unit,
+    onSubmitNestedReply: (String, String) -> Unit,
+    onToggleReplyLike: (String) -> Unit,
+    onDeleteReply: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
     val currentUserId = LocalCurrentUser.current?.id
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -103,7 +137,7 @@ fun PostDetailScreen(
                         ui.repliesError != null && ui.replies.isEmpty() -> item {
                             FeedErrorView(
                                 message = ui.repliesError!!,
-                                onRetry = viewModel::retryReplies,
+                                onRetry = onRetryReplies,
                                 modifier = Modifier.padding(16.dp),
                             )
                         }
@@ -125,16 +159,16 @@ fun PostDetailScreen(
                                         (currentUserId == reply.userId || currentUserId == p.userId),
                                     onOpenProfile = onOpenProfile,
                                     onOpenHashtag = onOpenHashtag,
-                                    onLike = { viewModel.toggleReplyLike(reply.id) },
-                                    onDelete = { viewModel.deleteReply(reply.id) },
-                                    onSubmitNested = { viewModel.submitReply(it, parentReplyId = reply.id) },
+                                    onLike = { onToggleReplyLike(reply.id) },
+                                    onDelete = { onDeleteReply(reply.id) },
+                                    onSubmitNested = { onSubmitNestedReply(it, reply.id) },
                                 )
                             }
                             if (ui.hasMoreReplies) {
                                 item {
                                     LoadMoreRepliesRow(
                                         isLoading = ui.isLoadingMoreReplies,
-                                        onClick = viewModel::loadMoreReplies,
+                                        onClick = onLoadMoreReplies,
                                     )
                                 }
                             }
@@ -144,7 +178,7 @@ fun PostDetailScreen(
 
                 ReplyComposer(
                     isSubmitting = ui.isSubmitting,
-                    onSubmit = { viewModel.submitReply(it) },
+                    onSubmit = onSubmitReply,
                 )
             }
 
@@ -159,7 +193,7 @@ fun PostDetailScreen(
             ui.loadError != null -> Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                 FeedErrorView(
                     message = ui.loadError!!,
-                    onRetry = viewModel::retry,
+                    onRetry = onRetry,
                     modifier = Modifier.padding(16.dp),
                 )
             }

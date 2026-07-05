@@ -87,15 +87,7 @@ fun ComposePostScreen(
     clubId: String? = null,
     viewModel: ComposePostViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
-    val toast = LocalToastController.current
-    val currentUser = LocalCurrentUser.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    var showCode by remember { mutableStateOf(false) }
-    var showEmoji by remember { mutableStateOf(false) }
-    var showReplyMenu by remember { mutableStateOf(false) }
-    var showSchedule by remember { mutableStateOf(false) }
-    var showLocation by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { viewModel.pickImage(it) }
@@ -104,7 +96,63 @@ fun ComposePostScreen(
         uri?.let { viewModel.pickVideo(it) }
     }
 
-    val canSubmit = ui.text.length <= viewModel.charLimit &&
+    ComposePostContent(
+        ui = ui,
+        charLimit = viewModel.charLimit,
+        onClose = onClose,
+        onSubmit = { viewModel.submit(clubId = clubId, onDone = onClose) },
+        onSetText = viewModel::setText,
+        onAppendText = viewModel::appendText,
+        onSetReplyPermission = viewModel::setReplyPermission,
+        onRemoveImage = viewModel::removeImage,
+        onAddThreadPost = viewModel::addThreadPost,
+        onRemoveThreadPost = viewModel::removeThreadPost,
+        onUpdateThreadPost = viewModel::updateThreadPost,
+        onSetScheduledAt = viewModel::setScheduledAt,
+        onClearSchedule = viewModel::clearSchedule,
+        onSetLocation = viewModel::setLocation,
+        onClearLocation = viewModel::clearLocation,
+        onPickImage = {
+            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onPickVideo = {
+            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        },
+    )
+}
+
+/** Stateless body of [ComposePostScreen] — composer, toolbar, reply-audience + dialogs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ComposePostContent(
+    ui: ComposePostViewModel.UiState,
+    charLimit: Int,
+    onClose: () -> Unit,
+    onSubmit: () -> Unit,
+    onSetText: (String) -> Unit,
+    onAppendText: (String) -> Unit,
+    onSetReplyPermission: (ReplyPermission) -> Unit,
+    onRemoveImage: () -> Unit,
+    onAddThreadPost: () -> Unit,
+    onRemoveThreadPost: (Int) -> Unit,
+    onUpdateThreadPost: (Int, String) -> Unit,
+    onSetScheduledAt: (Long?) -> Unit,
+    onClearSchedule: () -> Unit,
+    onSetLocation: (String?) -> Unit,
+    onClearLocation: () -> Unit,
+    onPickImage: () -> Unit,
+    onPickVideo: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
+    val currentUser = LocalCurrentUser.current
+    var showCode by remember { mutableStateOf(false) }
+    var showEmoji by remember { mutableStateOf(false) }
+    var showReplyMenu by remember { mutableStateOf(false) }
+    var showSchedule by remember { mutableStateOf(false) }
+    var showLocation by remember { mutableStateOf(false) }
+
+    val canSubmit = ui.text.length <= charLimit &&
         (ui.text.trim().isNotEmpty() || ui.uploadedImageUrl != null || ui.uploadedVideoUrl != null) &&
         !ui.uploading && !ui.isSubmitting
 
@@ -129,7 +177,7 @@ fun ComposePostScreen(
                         .padding(end = 12.dp)
                         .clip(RoundedCornerShape(50))
                         .background(if (canSubmit) colors.blue else colors.blueDisabled)
-                        .clickable(enabled = canSubmit) { viewModel.submit(clubId = clubId, onDone = onClose) }
+                        .clickable(enabled = canSubmit) { onSubmit() }
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 ) {
                     if (ui.isSubmitting) {
@@ -158,7 +206,7 @@ fun ComposePostScreen(
                     }
                     BasicTextField(
                         value = ui.text,
-                        onValueChange = viewModel::setText,
+                        onValueChange = onSetText,
                         textStyle = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, color = colors.ink),
                         cursorBrush = SolidColor(colors.blue),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
@@ -177,7 +225,7 @@ fun ComposePostScreen(
                         }
                         BasicTextField(
                             value = tp.content,
-                            onValueChange = { viewModel.updateThreadPost(index, it) },
+                            onValueChange = { onUpdateThreadPost(index, it) },
                             textStyle = TextStyle(fontFamily = InterFamily, fontSize = 18.sp, color = colors.ink),
                             cursorBrush = SolidColor(colors.blue),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp),
@@ -187,7 +235,7 @@ fun ComposePostScreen(
                         Icons.Filled.Close,
                         "Remove thread post",
                         tint = colors.muted,
-                        modifier = Modifier.size(16.dp).clickable { viewModel.removeThreadPost(index) },
+                        modifier = Modifier.size(16.dp).clickable { onRemoveThreadPost(index) },
                     )
                 }
             }
@@ -211,7 +259,7 @@ fun ComposePostScreen(
                             .padding(8.dp)
                             .clip(RoundedCornerShape(50))
                             .background(Color.Black.copy(alpha = 0.6f))
-                            .clickable { viewModel.removeImage() }
+                            .clickable { onRemoveImage() }
                             .padding(6.dp),
                     ) {
                         Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(14.dp))
@@ -225,14 +273,12 @@ fun ComposePostScreen(
 
             // Toolbar
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ToolbarIcon(Icons.Outlined.Image) {
-                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
+                ToolbarIcon(Icons.Outlined.Image) { onPickImage() }
                 ToolbarIcon(if (ui.uploadedVideoUrl != null) Icons.Filled.Videocam else Icons.Outlined.Videocam) {
-                    videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    onPickVideo()
                 }
                 ToolbarIcon(Icons.Outlined.Poll) { toast.show("Polls coming soon") }
-                ToolbarIcon(Icons.Filled.Add) { viewModel.addThreadPost() }
+                ToolbarIcon(Icons.Filled.Add) { onAddThreadPost() }
                 Box {
                     ToolbarIcon(Icons.Outlined.Mood) { showEmoji = true }
                     DropdownMenu(expanded = showEmoji, onDismissRequest = { showEmoji = false }) {
@@ -242,7 +288,7 @@ fun ComposePostScreen(
                                     Text(
                                         e,
                                         fontSize = 22.sp,
-                                        modifier = Modifier.clickable { viewModel.appendText(e) }.padding(8.dp),
+                                        modifier = Modifier.clickable { onAppendText(e) }.padding(8.dp),
                                     )
                                 }
                             }
@@ -266,7 +312,7 @@ fun ComposePostScreen(
                     Box(Modifier.weight(1f))
                     Icon(
                         Icons.Filled.Close, "Remove schedule", tint = colors.blue,
-                        modifier = Modifier.size(14.dp).clickable { viewModel.clearSchedule() },
+                        modifier = Modifier.size(14.dp).clickable { onClearSchedule() },
                     )
                 }
             }
@@ -277,7 +323,7 @@ fun ComposePostScreen(
                     Box(Modifier.weight(1f))
                     Icon(
                         Icons.Filled.Close, "Remove location", tint = colors.blue,
-                        modifier = Modifier.size(14.dp).clickable { viewModel.clearLocation() },
+                        modifier = Modifier.size(14.dp).clickable { onClearLocation() },
                     )
                 }
             }
@@ -302,16 +348,16 @@ fun ComposePostScreen(
                                     }
                                 },
                                 leadingIcon = { Icon(Icons.Outlined.Public, null, tint = colors.blue, modifier = Modifier.size(20.dp)) },
-                                onClick = { viewModel.setReplyPermission(p); showReplyMenu = false },
+                                onClick = { onSetReplyPermission(p); showReplyMenu = false },
                             )
                         }
                     }
                 }
                 Box(Modifier.weight(1f))
                 Text(
-                    "${ui.text.length}/${viewModel.charLimit}",
+                    "${ui.text.length}/$charLimit",
                     style = LokipsType.sans(13),
-                    color = if (ui.text.length > viewModel.charLimit) colors.error else colors.muted,
+                    color = if (ui.text.length > charLimit) colors.error else colors.muted,
                 )
             }
         }
@@ -320,7 +366,7 @@ fun ComposePostScreen(
     if (showCode) {
         CodeEditorDialog(
             onDismiss = { showCode = false },
-            onAdd = { lang, code -> viewModel.appendText("\n```$lang\n$code\n```\n"); showCode = false },
+            onAdd = { lang, code -> onAppendText("\n```$lang\n$code\n```\n"); showCode = false },
         )
     }
 
@@ -329,7 +375,7 @@ fun ComposePostScreen(
         DatePickerDialog(
             onDismissRequest = { showSchedule = false },
             confirmButton = {
-                TextButton(onClick = { viewModel.setScheduledAt(dateState.selectedDateMillis); showSchedule = false }) {
+                TextButton(onClick = { onSetScheduledAt(dateState.selectedDateMillis); showSchedule = false }) {
                     Text("Schedule", color = colors.blue)
                 }
             },
@@ -355,7 +401,7 @@ fun ComposePostScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.setLocation(loc); showLocation = false }) { Text("Add", color = colors.blue) }
+                TextButton(onClick = { onSetLocation(loc); showLocation = false }) { Text("Add", color = colors.blue) }
             },
             dismissButton = {
                 TextButton(onClick = { showLocation = false }) { Text("Cancel", color = colors.muted) }

@@ -123,11 +123,58 @@ fun ToolsListScreen(
     onOpenManage: () -> Unit,
     viewModel: ToolsListViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val context = LocalContext.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var showVoice by remember { mutableStateOf(false) }
 
+    Box(Modifier.fillMaxSize()) {
+        ToolsListContent(
+            ui = ui,
+            categories = viewModel.categories,
+            onQueryChange = viewModel::onQueryChange,
+            onSubmit = viewModel::submitSearch,
+            onSelectSuggestion = viewModel::selectSuggestion,
+            onCategorySelect = viewModel::onCategorySelect,
+            onOpenTool = onOpenTool,
+            onToggleLike = viewModel::toggleLike,
+            onShare = { shareTool(context, viewModel, it) },
+            onOpenDrawer = onOpenDrawer,
+            onPublish = onPublish,
+            onOpenManage = onOpenManage,
+            onVoice = { showVoice = true },
+        )
+
+        if (showVoice) {
+            VoiceSearchOverlay(
+                onResult = { transcript -> viewModel.setQueryAndSubmit(transcript) },
+                onDismiss = { showVoice = false },
+            )
+        }
+    }
+}
+
+/**
+ * STATELESS marketplace body — top bar, search capsule, category chips and the
+ * browse/search/empty content. All data + events arrive as params (no VM /
+ * context / voice access), so the screenshot test renders it directly.
+ */
+@Composable
+internal fun ToolsListContent(
+    ui: ToolsListViewModel.UiState,
+    categories: List<String>,
+    onQueryChange: (String) -> Unit = {},
+    onSubmit: () -> Unit = {},
+    onSelectSuggestion: (String) -> Unit = {},
+    onCategorySelect: (String) -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
+    onToggleLike: (Tool) -> Unit = {},
+    onShare: (Tool) -> Unit = {},
+    onOpenDrawer: () -> Unit = {},
+    onPublish: () -> Unit = {},
+    onOpenManage: () -> Unit = {},
+    onVoice: () -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
             ToolsTopBar(onOpenDrawer = onOpenDrawer, onPublish = onPublish)
@@ -135,19 +182,19 @@ fun ToolsListScreen(
             SearchRow(
                 query = ui.query,
                 suggestions = ui.suggestions,
-                categories = viewModel.categories,
+                categories = categories,
                 category = ui.category,
-                onQueryChange = viewModel::onQueryChange,
-                onSubmit = viewModel::submitSearch,
-                onSelectSuggestion = viewModel::selectSuggestion,
-                onCategorySelect = viewModel::onCategorySelect,
+                onQueryChange = onQueryChange,
+                onSubmit = onSubmit,
+                onSelectSuggestion = onSelectSuggestion,
+                onCategorySelect = onCategorySelect,
                 onOpenManage = onOpenManage,
-                onVoice = { showVoice = true },
+                onVoice = onVoice,
             )
             CategoryChips(
-                categories = viewModel.categories,
+                categories = categories,
                 category = ui.category,
-                onSelect = viewModel::onCategorySelect,
+                onSelect = onCategorySelect,
             )
             HorizontalDivider(color = colors.border)
 
@@ -158,7 +205,7 @@ fun ToolsListScreen(
                     Alignment.Center,
                 ) { CircularProgressIndicator(color = colors.blue) }
 
-                searching -> SearchContent(ui = ui, onOpenTool = onOpenTool, onToggleLike = viewModel::toggleLike, onShare = { shareTool(context, viewModel, it) })
+                searching -> SearchContent(ui = ui, onOpenTool = onOpenTool, onToggleLike = onToggleLike, onShare = onShare)
 
                 ui.tools.isEmpty() -> EmptyStateView(
                     icon = Icons.Outlined.Search,
@@ -171,16 +218,9 @@ fun ToolsListScreen(
                         title = if (ui.category.isEmpty()) "All Tools" else "${ui.category} Tools",
                         count = ui.tools.size,
                     )
-                    ToolsGrid(ui.tools, onOpenTool, viewModel::toggleLike, { shareTool(context, viewModel, it) })
+                    ToolsGrid(ui.tools, onOpenTool, onToggleLike, onShare)
                 }
             }
-        }
-
-        if (showVoice) {
-            VoiceSearchOverlay(
-                onResult = { transcript -> viewModel.setQueryAndSubmit(transcript) },
-                onDismiss = { showVoice = false },
-            )
         }
     }
 }

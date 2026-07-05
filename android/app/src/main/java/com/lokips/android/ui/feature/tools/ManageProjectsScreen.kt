@@ -119,73 +119,26 @@ fun ManageProjectsScreen(
     // Publish/make‑offline confirm dialog: the tool + intended new "live" state.
     var moveTarget by remember { mutableStateOf<Pair<Tool, Boolean>?>(null) }
 
-    val collaboratorsByTool = ui.collabs?.collaboratorsByTool ?: emptyMap()
-
-    Column(Modifier.fillMaxSize().background(colors.background)) {
-        TopAppBar(
-            title = { Text("Manage Projects", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-            navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-            },
-            actions = {
-                // Web renders a labelled "New Project" button; mirror the wording.
-                Row(
-                    modifier = Modifier.clickable { onPublish() }.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(Icons.Filled.Add, null, tint = colors.blue, modifier = Modifier.size(18.dp))
-                    Text("New Project", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.blue)
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
-        )
-
-        val live = ui.myTools.filter { it.isPublished }
-        val offline = ui.myTools.filter { !it.isPublished }
-        SegmentedTabs(
-            selected = ui.tab,
-            liveCount = live.size,
-            offlineCount = offline.size,
-            requestCount = ui.collabs?.incoming?.size ?: 0,
-            versionCount = ui.pendingVersions.size,
-            collabCount = ui.collabs?.collaborating?.size ?: 0,
-            onSelect = vm::selectTab,
-        )
-        HorizontalDivider(color = colors.border)
-
-        if (ui.isLoading && ui.myTools.isEmpty() && ui.collabs == null) {
-            Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
-                CircularProgressIndicator(color = colors.blue)
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                when (ui.tab) {
-                    ManageTab.LIVE -> ownedToolsTab(
-                        tools = live, live = true, collaboratorsByTool = collaboratorsByTool,
-                        onOpenTool = onOpenTool, onEditTool = onEditTool, onPublish = onPublish,
-                        onMove = { moveTarget = it to false }, onDelete = { deleteTarget = it },
-                        onRemoveCollaborator = { toolId, c ->
-                            vm.removeCollaborator(toolId, c.requestId) { toast.show("Collaborator removed") }
-                        },
-                        onOpenCollaboration = onOpenCollaboration,
-                    )
-                    ManageTab.OFFLINE -> ownedToolsTab(
-                        tools = offline, live = false, collaboratorsByTool = collaboratorsByTool,
-                        onOpenTool = onOpenTool, onEditTool = onEditTool, onPublish = onPublish,
-                        onMove = { moveTarget = it to true }, onDelete = { deleteTarget = it },
-                        onRemoveCollaborator = { toolId, c ->
-                            vm.removeCollaborator(toolId, c.requestId) { toast.show("Collaborator removed") }
-                        },
-                        onOpenCollaboration = onOpenCollaboration,
-                    )
-                    ManageTab.REQUESTS -> requestsTab(ui.collabs?.incoming ?: emptyList(), onOpenTool, vm, toast)
-                    ManageTab.VERSIONS -> versionsTab(ui.pendingVersions, ui.versionHistory, vm, toast)
-                    ManageTab.COLLAB -> collabTab(ui.collabs?.collaborating ?: emptyList(), ui.myUploadsByTool, onOpenTool, onExplore, onUpload = { uploadFor = it })
-                }
-            }
-        }
-    }
+    ManageProjectsContent(
+        ui = ui,
+        onBack = onBack,
+        onPublish = onPublish,
+        onOpenTool = onOpenTool,
+        onEditTool = onEditTool,
+        onExplore = onExplore,
+        onOpenCollaboration = onOpenCollaboration,
+        onSelectTab = vm::selectTab,
+        onMove = { tool, toLive -> moveTarget = tool to toLive },
+        onDelete = { deleteTarget = it },
+        onRemoveCollaborator = { toolId, c ->
+            vm.removeCollaborator(toolId, c.requestId) { toast.show("Collaborator removed") }
+        },
+        onAccept = { req -> vm.accept(req) { toast.show("Accepted collaboration from ${req.requester.name}") } },
+        onReject = { req -> vm.reject(req) { toast.show("Declined request from ${req.requester.name}") } },
+        onApproveVersion = { v -> vm.approve(v) { toast.show("Update approved") } },
+        onRejectVersion = { v -> vm.rejectVersion(v) { toast.show("Update rejected") } },
+        onUpload = { uploadFor = it },
+    )
 
     uploadFor?.let { tool ->
         UploadVersionSheet(
@@ -253,6 +206,98 @@ fun ManageProjectsScreen(
     }
 }
 
+/**
+ * STATELESS Manage-Projects body — top bar, tab strip and the tabbed list.
+ * Confirmation dialogs + the upload sheet stay in the screen (driven by its own
+ * state); this raises [onMove]/[onDelete]/[onUpload] etc. as callbacks, so the
+ * screenshot test renders it directly with a mock [ManageProjectsViewModel.UiState].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ManageProjectsContent(
+    ui: ManageProjectsViewModel.UiState,
+    onBack: () -> Unit = {},
+    onPublish: () -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
+    onEditTool: (String) -> Unit = {},
+    onExplore: () -> Unit = {},
+    onOpenCollaboration: (String) -> Unit = {},
+    onSelectTab: (ManageTab) -> Unit = {},
+    onMove: (Tool, Boolean) -> Unit = { _, _ -> },
+    onDelete: (Tool) -> Unit = {},
+    onRemoveCollaborator: (String, ToolCollaborator) -> Unit = { _, _ -> },
+    onAccept: (IncomingCollabRequest) -> Unit = {},
+    onReject: (IncomingCollabRequest) -> Unit = {},
+    onApproveVersion: (ToolVersion) -> Unit = {},
+    onRejectVersion: (ToolVersion) -> Unit = {},
+    onUpload: (Tool) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
+    val collaboratorsByTool = ui.collabs?.collaboratorsByTool ?: emptyMap()
+
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        TopAppBar(
+            title = { Text("Manage Projects", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+            },
+            actions = {
+                // Web renders a labelled "New Project" button; mirror the wording.
+                Row(
+                    modifier = Modifier.clickable { onPublish() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Filled.Add, null, tint = colors.blue, modifier = Modifier.size(18.dp))
+                    Text("New Project", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.blue)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+        )
+
+        val live = ui.myTools.filter { it.isPublished }
+        val offline = ui.myTools.filter { !it.isPublished }
+        SegmentedTabs(
+            selected = ui.tab,
+            liveCount = live.size,
+            offlineCount = offline.size,
+            requestCount = ui.collabs?.incoming?.size ?: 0,
+            versionCount = ui.pendingVersions.size,
+            collabCount = ui.collabs?.collaborating?.size ?: 0,
+            onSelect = onSelectTab,
+        )
+        HorizontalDivider(color = colors.border)
+
+        if (ui.isLoading && ui.myTools.isEmpty() && ui.collabs == null) {
+            Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                CircularProgressIndicator(color = colors.blue)
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                when (ui.tab) {
+                    ManageTab.LIVE -> ownedToolsTab(
+                        tools = live, live = true, collaboratorsByTool = collaboratorsByTool,
+                        onOpenTool = onOpenTool, onEditTool = onEditTool, onPublish = onPublish,
+                        onMove = { onMove(it, false) }, onDelete = { onDelete(it) },
+                        onRemoveCollaborator = onRemoveCollaborator,
+                        onOpenCollaboration = onOpenCollaboration,
+                    )
+                    ManageTab.OFFLINE -> ownedToolsTab(
+                        tools = offline, live = false, collaboratorsByTool = collaboratorsByTool,
+                        onOpenTool = onOpenTool, onEditTool = onEditTool, onPublish = onPublish,
+                        onMove = { onMove(it, true) }, onDelete = { onDelete(it) },
+                        onRemoveCollaborator = onRemoveCollaborator,
+                        onOpenCollaboration = onOpenCollaboration,
+                    )
+                    ManageTab.REQUESTS -> requestsTab(ui.collabs?.incoming ?: emptyList(), onOpenTool, onAccept, onReject)
+                    ManageTab.VERSIONS -> versionsTab(ui.pendingVersions, ui.versionHistory, onApproveVersion, onRejectVersion)
+                    ManageTab.COLLAB -> collabTab(ui.collabs?.collaborating ?: emptyList(), ui.myUploadsByTool, onOpenTool, onExplore, onUpload = onUpload)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Tabs (LazyListScope extensions)
 
 private fun androidx.compose.foundation.lazy.LazyListScope.ownedToolsTab(
@@ -303,8 +348,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.ownedToolsTab(
 private fun androidx.compose.foundation.lazy.LazyListScope.requestsTab(
     reqs: List<IncomingCollabRequest>,
     onOpenTool: (String) -> Unit,
-    vm: ManageProjectsViewModel,
-    toast: com.lokips.android.ui.components.ToastController,
+    onAccept: (IncomingCollabRequest) -> Unit,
+    onReject: (IncomingCollabRequest) -> Unit,
 ) {
     if (reqs.isEmpty()) {
         item {
@@ -320,8 +365,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.requestsTab(
             RequestRow(
                 req,
                 onOpenProject = { onOpenTool(req.toolId) },
-                onAccept = { vm.accept(req) { toast.show("Accepted collaboration from ${req.requester.name}") } },
-                onReject = { vm.reject(req) { toast.show("Declined request from ${req.requester.name}") } },
+                onAccept = { onAccept(req) },
+                onReject = { onReject(req) },
             )
             HorizontalDivider(color = LokipsTheme.colors.border)
         }
@@ -331,8 +376,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.requestsTab(
 private fun androidx.compose.foundation.lazy.LazyListScope.versionsTab(
     pending: List<ToolVersion>,
     history: List<ToolVersion>,
-    vm: ManageProjectsViewModel,
-    toast: com.lokips.android.ui.components.ToastController,
+    onApprove: (ToolVersion) -> Unit,
+    onRejectVersion: (ToolVersion) -> Unit,
 ) {
     if (pending.isEmpty() && history.isEmpty()) {
         item {
@@ -349,8 +394,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.versionsTab(
             items(pending, key = { it.id }) { v ->
                 VersionRow(
                     v, showActions = true,
-                    onApprove = { vm.approve(v) { toast.show("Update approved") } },
-                    onReject = { vm.rejectVersion(v) { toast.show("Update rejected") } },
+                    onApprove = { onApprove(v) },
+                    onReject = { onRejectVersion(v) },
                 )
                 HorizontalDivider(color = LokipsTheme.colors.border)
             }

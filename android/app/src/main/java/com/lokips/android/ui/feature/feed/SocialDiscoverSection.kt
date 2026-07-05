@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +36,14 @@ fun SocialDiscoverSection(
     onOpenHashtag: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DiscoverViewModel = hiltViewModel(),
+    // Null under inspection/screenshot rendering so the section renders without a Hilt host.
+    viewModel: DiscoverViewModel? =
+        if (androidx.compose.ui.platform.LocalInspectionMode.current) null
+        else hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
-    val suggested by viewModel.suggested.collectAsStateWithLifecycle()
-    val followed by viewModel.followed.collectAsStateWithLifecycle()
+    val suggested = viewModel?.suggested?.collectAsStateWithLifecycle()?.value ?: emptyList()
+    val followed = viewModel?.followed?.collectAsStateWithLifecycle()?.value ?: emptySet()
     val trending = remember(posts) { computeTrending(posts) }
 
     Column(
@@ -75,7 +77,7 @@ fun SocialDiscoverSection(
                         user = user,
                         isFollowing = user.id in followed,
                         onOpenProfile = { onOpenProfile(user.username) },
-                        onToggleFollow = { viewModel.toggleFollow(user) },
+                        onToggleFollow = { viewModel?.toggleFollow(user) },
                     )
                 }
             }

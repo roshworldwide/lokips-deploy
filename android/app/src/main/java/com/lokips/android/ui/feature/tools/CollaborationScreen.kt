@@ -87,11 +87,28 @@ fun CollaborationScreen(
     onBack: () -> Unit,
     vm: CollaborationViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     LaunchedEffect(toolId) { vm.load(toolId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val comingSoon = { toast.show("Library management is coming soon") }
+    CollaborationContent(
+        ui = ui,
+        onBack = onBack,
+        onComingSoon = { toast.show("Library management is coming soon") },
+    )
+}
+
+/**
+ * STATELESS collaboration-management body — all data arrives via [ui] and the
+ * single [onComingSoon] side-effect, so the screenshot test renders it directly.
+ */
+@Composable
+internal fun CollaborationContent(
+    ui: CollaborationViewModel.UiState,
+    onBack: () -> Unit,
+    onComingSoon: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val comingSoon = onComingSoon
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         // Header

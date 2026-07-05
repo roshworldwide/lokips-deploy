@@ -142,6 +142,44 @@ fun PublishToolScreen(
         return
     }
 
+    var bannerUri by remember { mutableStateOf<Uri?>(null) }
+    val bannerPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) bannerUri = uri }
+
+    PublishToolContent(
+        isCompany = vm.isCompany,
+        error = ui.error,
+        isSubmitting = ui.isSubmitting,
+        bannerUri = bannerUri,
+        onPickBanner = { bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onBack = onBack,
+        onDismissError = vm::dismissError,
+        onCreate = vm::create,
+    )
+}
+
+/**
+ * STATELESS Publish-tool form body. The banner picker launcher stays in the
+ * screen (passed as [onPickBanner]); every other form field is local view state.
+ * VM-derived flags ([isCompany]/[error]/[isSubmitting]) and the [onCreate] submit
+ * hook are params, so the screenshot test renders it directly without a Hilt host.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PublishToolContent(
+    isCompany: Boolean,
+    error: String?,
+    isSubmitting: Boolean,
+    bannerUri: Uri?,
+    onPickBanner: () -> Unit,
+    onBack: () -> Unit = {},
+    onDismissError: () -> Unit = {},
+    onCreate: (String, String, String, String, String, String?, Int, List<String>, Uri?, Boolean) -> Unit =
+        { _, _, _, _, _, _, _, _, _, _ -> },
+) {
+    val colors = LokipsTheme.colors
+
     // Form state
     var listingLive by remember { mutableStateOf(true) }
     var name by remember { mutableStateOf("") }
@@ -149,7 +187,6 @@ fun PublishToolScreen(
     var customCategory by remember { mutableStateOf("") }
     var tagline by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var bannerUri by remember { mutableStateOf<Uri?>(null) }
     var websiteUrl by remember { mutableStateOf("") }
     var techStacks by remember { mutableStateOf("") }
     var contactEmail by remember { mutableStateOf("") }
@@ -159,25 +196,21 @@ fun PublishToolScreen(
     var price by remember { mutableStateOf("") }
     var keywords by remember { mutableStateOf("") }
 
-    val bannerPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) bannerUri = uri }
-
-    val canSubmit = name.trim().isNotEmpty() && !ui.isSubmitting
+    val canSubmit = name.trim().isNotEmpty() && !isSubmitting
 
     fun submit() {
         val keywordList = keywords.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        vm.create(
-            name = name.trim(),
-            tagline = tagline.trim(),
-            description = description.trim(),
-            category = category,
-            customCategory = customCategory.trim(),
-            websiteUrl = websiteUrl.trim().ifEmpty { null },
-            priceInr = if (isFree) 0 else price.filter { it.isDigit() }.toIntOrNull() ?: 0,
-            tags = keywordList.take(5),
-            imageUri = bannerUri,
-            isPublished = listingLive,
+        onCreate(
+            name.trim(),
+            tagline.trim(),
+            description.trim(),
+            category,
+            customCategory.trim(),
+            websiteUrl.trim().ifEmpty { null },
+            if (isFree) 0 else price.filter { it.isDigit() }.toIntOrNull() ?: 0,
+            keywordList.take(5),
+            bannerUri,
+            listingLive,
         )
     }
 
@@ -213,7 +246,7 @@ fun PublishToolScreen(
             }
 
             // Duplicate / error banner — Publish.tsx:240-268.
-            ui.error?.let { message ->
+            error?.let { message ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -231,7 +264,7 @@ fun PublishToolScreen(
                     )
                     Icon(
                         Icons.Filled.Close, "Dismiss", tint = colors.error,
-                        modifier = Modifier.size(18.dp).clickable { vm.dismissError() },
+                        modifier = Modifier.size(18.dp).clickable { onDismissError() },
                     )
                 }
             }
@@ -299,7 +332,7 @@ fun PublishToolScreen(
                         .background(colors.hover)
                         .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                         .clickable {
-                            bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            onPickBanner()
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -331,9 +364,9 @@ fun PublishToolScreen(
                     style = LokipsType.sans(12), color = colors.muted,
                 )
                 FieldDivider()
-                FieldLabel(if (vm.isCompany) "Libraries Upload (Optional)" else "Libraries Upload *")
+                FieldLabel(if (isCompany) "Libraries Upload (Optional)" else "Libraries Upload *")
                 Text(
-                    if (vm.isCompany)
+                    if (isCompany)
                         "Upload code libraries to enable collaboration requests"
                     else
                         "Required — upload your code libraries or project files",
@@ -388,7 +421,7 @@ fun PublishToolScreen(
             }
 
             LokipsPillButton(
-                text = if (ui.isSubmitting) "Publishing…" else "Publish to Lokips",
+                text = if (isSubmitting) "Publishing…" else "Publish to Lokips",
                 onClick = { submit() },
                 enabled = canSubmit,
                 fontSize = 16,

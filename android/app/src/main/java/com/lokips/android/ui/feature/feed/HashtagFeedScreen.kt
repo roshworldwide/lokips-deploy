@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.ui.components.EmptyStateView
@@ -77,7 +78,6 @@ fun HashtagFeedScreen(
     onOpenTool: (String) -> Unit = {},
     viewModel: HashtagFeedViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     LaunchedEffect(tag) { viewModel.load(tag) }
 
     val posts by viewModel.posts.collectAsStateWithLifecycle()
@@ -87,6 +87,46 @@ fun HashtagFeedScreen(
     val people by viewModel.people.collectAsStateWithLifecycle()
     val peopleLoading by viewModel.peopleLoading.collectAsStateWithLifecycle()
     val followed by viewModel.followed.collectAsStateWithLifecycle()
+
+    HashtagFeedContent(
+        tag = tag,
+        posts = posts,
+        postsLoading = postsLoading,
+        tools = tools,
+        toolsLoading = toolsLoading,
+        people = people,
+        peopleLoading = peopleLoading,
+        followed = followed,
+        onBack = onBack,
+        onOpenPost = onOpenPost,
+        onOpenProfile = onOpenProfile,
+        onOpenHashtag = onOpenHashtag,
+        onOpenTool = onOpenTool,
+        onSubmitQuery = { viewModel.load(it, force = true) },
+        onToggleFollow = { viewModel.toggleFollow(it) },
+    )
+}
+
+/** Stateless body of [HashtagFeedScreen] — search field, three tabs, sort pills, results. */
+@Composable
+internal fun HashtagFeedContent(
+    tag: String,
+    posts: List<Post>,
+    postsLoading: Boolean,
+    tools: List<Tool>,
+    toolsLoading: Boolean,
+    people: List<User>,
+    peopleLoading: Boolean,
+    followed: Set<String>,
+    onBack: () -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onOpenTool: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
+    onToggleFollow: (User) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     var query by remember(tag) { mutableStateOf(tag) }
     var activeTab by remember { mutableStateOf(HashtagTab.POSTS) }
@@ -145,7 +185,7 @@ fun HashtagFeedScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
                             keyboard?.hide()
-                            if (query.isNotBlank()) viewModel.load(query, force = true)
+                            if (query.isNotBlank()) onSubmitQuery(query)
                         }),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -227,7 +267,7 @@ fun HashtagFeedScreen(
                             user = user,
                             isFollowing = user.id in followed,
                             onOpenProfile = { onOpenProfile(user.username) },
-                            onToggleFollow = { viewModel.toggleFollow(user) },
+                            onToggleFollow = { onToggleFollow(user) },
                         )
                         HorizontalDivider(color = colors.border)
                     }

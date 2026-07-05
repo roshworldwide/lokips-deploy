@@ -83,11 +83,43 @@ fun EditToolScreen(
     onSaved: () -> Unit,
     vm: EditToolViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     LaunchedEffect(toolId) { vm.load(toolId, onDenied = onBack) }
+
+    EditToolContent(
+        ui = ui,
+        onBack = onBack,
+        onSave = { vm.save { toast.show("Tool updated successfully!"); onSaved() } },
+        onNameChange = vm::setName,
+        onDescriptionChange = vm::setDescription,
+        onCategoryChange = vm::setCategory,
+        onWebsiteChange = vm::setWebsite,
+        onPriceChange = vm::setPrice,
+        onTagsChange = vm::setTags,
+    )
+}
+
+/**
+ * STATELESS Edit-Tool form body. Takes the hydrated [EditToolViewModel.UiState]
+ * plus field-setter lambdas — zero VM/repo access — so it can be Roborazzi-rendered
+ * with a mock, fully-populated state.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditToolContent(
+    ui: EditToolViewModel.UiState,
+    onBack: () -> Unit = {},
+    onSave: () -> Unit = {},
+    onNameChange: (String) -> Unit = {},
+    onDescriptionChange: (String) -> Unit = {},
+    onCategoryChange: (String) -> Unit = {},
+    onWebsiteChange: (String) -> Unit = {},
+    onPriceChange: (String) -> Unit = {},
+    onTagsChange: (String) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -124,22 +156,22 @@ fun EditToolScreen(
             Text("Tool Information", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
 
             EditField("Tool Name") {
-                EditInput(ui.name, vm::setName, "Enter tool name")
+                EditInput(ui.name, onNameChange, "Enter tool name")
             }
             EditField("Description") {
-                EditInput(ui.description, vm::setDescription, "Describe your tool", singleLine = false, minHeight = 130.dp)
+                EditInput(ui.description, onDescriptionChange, "Describe your tool", singleLine = false, minHeight = 130.dp)
             }
             EditField("Category") {
-                CategoryDropdown(ui.category, vm::setCategory)
+                CategoryDropdown(ui.category, onCategoryChange)
             }
             EditField("Website URL") {
-                EditInput(ui.websiteUrl, vm::setWebsite, "https://example.com", capitalize = false, keyboardType = KeyboardType.Uri)
+                EditInput(ui.websiteUrl, onWebsiteChange, "https://example.com", capitalize = false, keyboardType = KeyboardType.Uri)
             }
             EditField("Price") {
-                EditInput(ui.price, vm::setPrice, "Free or ₹999", capitalize = false)
+                EditInput(ui.price, onPriceChange, "Free or ₹999", capitalize = false)
             }
             EditField("Tags (comma-separated)") {
-                EditInput(ui.tags, vm::setTags, "AI, Machine Learning, NLP", capitalize = false)
+                EditInput(ui.tags, onTagsChange, "AI, Machine Learning, NLP", capitalize = false)
             }
 
             ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
@@ -153,7 +185,7 @@ fun EditToolScreen(
                 )
                 LokipsPillButton(
                     text = if (ui.isSaving) "Saving…" else "Save Changes",
-                    onClick = { vm.save { toast.show("Tool updated successfully!"); onSaved() } },
+                    onClick = onSave,
                     enabled = !ui.isSaving,
                     modifier = Modifier.weight(1f),
                 )

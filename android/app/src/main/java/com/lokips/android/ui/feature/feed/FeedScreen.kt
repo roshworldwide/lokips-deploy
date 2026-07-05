@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.R
+import com.lokips.android.data.model.Post
+import com.lokips.android.store.FeedStore
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.PostCardSkeleton
 import com.lokips.android.ui.theme.LokipsTheme
@@ -76,9 +78,45 @@ fun FeedScreen(
     onOpenHashtag: (String) -> Unit,
     viewModel: FeedViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
+
+    FeedContent(
+        posts = posts,
+        tab = tab,
+        onOpenDrawer = onOpenDrawer,
+        unreadNotifications = unreadNotifications,
+        onOpenNotifications = onOpenNotifications,
+        onOpenSearch = onOpenSearch,
+        onOpenCompose = onOpenCompose,
+        onOpenWebNetwork = onOpenWebNetwork,
+        onOpenPost = onOpenPost,
+        onOpenProfile = onOpenProfile,
+        onOpenHashtag = onOpenHashtag,
+        onRefresh = { viewModel.refresh() },
+        onLoadMore = { viewModel.loadMore() },
+    )
+}
+
+/** Stateless body of [FeedScreen] — header, tab pills, feed list + compose FAB. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FeedContent(
+    posts: List<Post>,
+    tab: FeedStore.TabState,
+    onOpenDrawer: () -> Unit,
+    unreadNotifications: Int,
+    onOpenNotifications: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenCompose: () -> Unit,
+    onOpenWebNetwork: () -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -88,7 +126,7 @@ fun FeedScreen(
 
             PullToRefreshBox(
                 isRefreshing = tab.isRefreshing,
-                onRefresh = { viewModel.refresh() },
+                onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -105,7 +143,7 @@ fun FeedScreen(
                             FeedErrorView(
                                 message = tab.error?.message ?: "Failed to load feed.",
                                 isRetrying = tab.isRefreshing,
-                                onRetry = { viewModel.refresh() },
+                                onRetry = onRefresh,
                                 modifier = Modifier.padding(16.dp),
                             )
                         }
@@ -128,7 +166,7 @@ fun FeedScreen(
                                     onOpenHashtag = onOpenHashtag,
                                 )
                                 if (post.id == posts.lastOrNull()?.id) {
-                                    LaunchedEffect(post.id) { viewModel.loadMore() }
+                                    LaunchedEffect(post.id) { onLoadMore() }
                                 }
                             }
                             when {
@@ -152,12 +190,12 @@ fun FeedScreen(
                                     FeedErrorView(
                                         message = "Could not load more: ${tab.error?.message ?: "Failed to load feed."}",
                                         isRetrying = tab.isLoading,
-                                        onRetry = { viewModel.loadMore() },
+                                        onRetry = onLoadMore,
                                         modifier = Modifier.padding(16.dp),
                                     )
                                 }
                                 // End of feed — "You're all caught up".
-                                !tab.hasMore -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = { viewModel.refresh() }) }
+                                !tab.hasMore -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = onRefresh) }
                             }
                         }
                     }
