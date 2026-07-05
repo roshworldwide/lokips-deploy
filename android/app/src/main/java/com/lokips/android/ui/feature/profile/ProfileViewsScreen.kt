@@ -72,11 +72,22 @@ fun ProfileViewsScreen(
     onOpenProfile: (String) -> Unit,
     viewModel: ProfileViewsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     LaunchedEffect(userId) { viewModel.load(userId) }
     val views by viewModel.views.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
+    ProfileViewsContent(views = views, loading = loading, onBack = onBack, onOpenProfile = onOpenProfile)
+}
 
+/** Stateless profile-views body — Roborazzi-renderable with mock visits. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileViewsContent(
+    views: List<ProfileVisit>,
+    loading: Boolean,
+    onBack: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
             title = { Text("Profile views", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },

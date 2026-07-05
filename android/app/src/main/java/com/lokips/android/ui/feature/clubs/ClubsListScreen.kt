@@ -88,8 +88,39 @@ fun ClubsListScreen(
     onOpenDrawer: () -> Unit,
     viewModel: ClubsListViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    ClubsListContent(
+        ui = ui,
+        categories = viewModel.categories,
+        onOpenClub = onOpenClub,
+        onCreateClub = onCreateClub,
+        onManageClub = onManageClub,
+        onOpenDrawer = onOpenDrawer,
+        onQueryChange = viewModel::onQueryChange,
+        onCategorySelect = viewModel::onCategorySelect,
+        onToggleJoin = viewModel::toggleJoin,
+        onRetry = viewModel::load,
+    )
+}
+
+/**
+ * Stateless clubs-browse body. Takes the [ClubsListViewModel.UiState] plus event
+ * lambdas — zero VM/repo access — so it can be Roborazzi-rendered with a mock list.
+ */
+@Composable
+internal fun ClubsListContent(
+    ui: ClubsListViewModel.UiState,
+    categories: List<String>,
+    onOpenClub: (String) -> Unit,
+    onCreateClub: () -> Unit,
+    onManageClub: (String) -> Unit,
+    onOpenDrawer: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onCategorySelect: (String) -> Unit,
+    onToggleJoin: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         ClubsTopBar(
@@ -101,13 +132,13 @@ fun ClubsListScreen(
 
         SearchField(
             query = ui.query,
-            onQueryChange = viewModel::onQueryChange,
-            onClear = { viewModel.onQueryChange("") },
+            onQueryChange = onQueryChange,
+            onClear = { onQueryChange("") },
         )
         CategoryChips(
-            categories = viewModel.categories,
+            categories = categories,
             category = ui.category,
-            onSelect = viewModel::onCategorySelect,
+            onSelect = onCategorySelect,
         )
         HorizontalDivider(color = colors.border)
 
@@ -119,7 +150,7 @@ fun ClubsListScreen(
 
             ui.error != null && ui.clubs.isEmpty() -> ErrorState(
                 message = ui.error!!,
-                onRetry = viewModel::load,
+                onRetry = onRetry,
             )
 
             ui.clubs.isEmpty() -> Column(Modifier.fillMaxSize()) {
@@ -139,7 +170,7 @@ fun ClubsListScreen(
                     ClubRow(
                         club = club,
                         onClick = { onOpenClub(club.id) },
-                        onToggleJoin = { viewModel.toggleJoin(club.id) },
+                        onToggleJoin = { onToggleJoin(club.id) },
                     )
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 70.dp))
                 }

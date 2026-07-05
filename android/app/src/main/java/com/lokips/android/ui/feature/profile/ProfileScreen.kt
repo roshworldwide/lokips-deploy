@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Job
+import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UserType
@@ -102,15 +103,72 @@ fun ProfileScreen(
     onBack: (() -> Unit)? = null,
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(username) { viewModel.load(username) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val reposts by viewModel.reposts.collectAsStateWithLifecycle()
+    ProfileContent(
+        username = username,
+        ui = ui,
+        posts = posts,
+        reposts = reposts,
+        currentUserId = viewModel.currentUserId,
+        onOpenPost = onOpenPost,
+        onOpenProfile = onOpenProfile,
+        onOpenHashtag = onOpenHashtag,
+        onOpenFollowers = onOpenFollowers,
+        onOpenFollowing = onOpenFollowing,
+        onOpenProfileViews = onOpenProfileViews,
+        onOpenEdit = onOpenEdit,
+        onOpenJob = onOpenJob,
+        onOpenManageProjects = onOpenManageProjects,
+        onOpenPublishTool = onOpenPublishTool,
+        onCreatePost = onCreatePost,
+        onPostJob = onPostJob,
+        onOpenDrawer = onOpenDrawer,
+        onBack = onBack,
+        onFollow = viewModel::toggleFollow,
+        onVerify = { viewModel.verify { msg -> toast.show(msg) } },
+        onMessage = { scope.launch { viewModel.openConversation()?.let(onOpenConversation) } },
+        onSelectTab = viewModel::selectTab,
+        onLoadMorePosts = viewModel::loadMorePosts,
+    )
+}
+
+/** Stateless profile body — Roborazzi-renderable with a mock [ProfileViewModel.UiState] + posts. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileContent(
+    username: String,
+    ui: ProfileViewModel.UiState,
+    posts: List<Post>,
+    reposts: List<Post>,
+    currentUserId: String?,
+    onOpenPost: (String) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
+    onOpenHashtag: (String) -> Unit = {},
+    onOpenFollowers: (String) -> Unit = {},
+    onOpenFollowing: (String) -> Unit = {},
+    onOpenProfileViews: (String) -> Unit = {},
+    onOpenEdit: () -> Unit = {},
+    onOpenJob: (String) -> Unit = {},
+    onOpenManageProjects: () -> Unit = {},
+    onOpenPublishTool: () -> Unit = {},
+    onCreatePost: () -> Unit = {},
+    onPostJob: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    onFollow: () -> Unit = {},
+    onVerify: () -> Unit = {},
+    onMessage: () -> Unit = {},
+    onSelectTab: (ProfileTab) -> Unit = {},
+    onLoadMorePosts: () -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
     val user = ui.user
-    val isSelf = user != null && user.id == viewModel.currentUserId
+    val isSelf = user != null && user.id == currentUserId
     val isCompany = user?.type == UserType.COMPANY
     // Private gate: viewer is neither owner nor a follower of a private account.
     val locked = user?.isPrivate == true && !isSelf && !ui.isFollowing
@@ -140,8 +198,8 @@ fun ProfileScreen(
                 // Tabs visible for this profile: About Us only for companies.
                 val tabs = ProfileTab.entries.filter { it != ProfileTab.ABOUT || isCompany }
                 LazyColumn(Modifier.fillMaxSize()) {
-                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = viewModel::toggleFollow, onVerify = { viewModel.verify { msg -> toast.show(msg) } }, onMessage = { scope.launch { viewModel.openConversation()?.let(onOpenConversation) } }) }
-                    item { ProfileTabBar(ui.tab, tabs, ui.jobs.size, viewModel::selectTab) }
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onVerify = onVerify, onMessage = onMessage) }
+                    item { ProfileTabBar(ui.tab, tabs, ui.jobs.size, onSelectTab) }
 
                     when (ui.tab) {
                         ProfileTab.POSTS -> {
@@ -159,11 +217,11 @@ fun ProfileScreen(
                             } else {
                                 items(posts, key = { it.id }) { post ->
                                     PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
-                                    if (post.id == posts.lastOrNull()?.id) LaunchedEffect(post.id) { viewModel.loadMorePosts() }
+                                    if (post.id == posts.lastOrNull()?.id) LaunchedEffect(post.id) { onLoadMorePosts() }
                                 }
                             }
                         }
-                        ProfileTab.PROJECTS -> projectsTab(ui.projects, isSelf, ui.isFollowing, user.username, onOpenManageProjects, onOpenPublishTool, onFollow = viewModel::toggleFollow)
+                        ProfileTab.PROJECTS -> projectsTab(ui.projects, isSelf, ui.isFollowing, user.username, onOpenManageProjects, onOpenPublishTool, onFollow = onFollow)
                         ProfileTab.REPOSTS -> {
                             if (reposts.isEmpty()) {
                                 item { EmptyStateView(Icons.Outlined.MailOutline, "No reposts yet.", message = "Posts they reposted will show up here.", modifier = Modifier.padding(top = 32.dp)) }

@@ -242,302 +242,30 @@ fun CreateClubScreen(
         )
         HorizontalDivider(color = colors.border)
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Spacer(Modifier.height(4.dp))
-
-            // Header
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Create Your Club", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink)
-                Text(
-                    "Build a community around your passion",
-                    style = LokipsType.sans(14),
-                    color = colors.muted,
-                )
-            }
-
-            // ---- STEP 1: Basic Information ----
-            SectionLabel("STEP 1: Basic Information")
-
-            Labeled("Club Name", required = true) {
-                LokipsTextField(ui.name, viewModel::setName, placeholder = "Enter club name", imeAction = ImeAction.Next)
-                CharCount(ui.name.length, 50)
-                if (ui.name.isNotEmpty()) {
-                    val v = validateClubName(ui.name)
-                    if (!v.valid) InlineError(v.message)
-                }
-            }
-
-            Labeled(
-                "Club ID",
-                required = true,
-                hint = "(unique, cannot be changed later)",
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("@", style = LokipsType.sans(18), color = colors.muted, modifier = Modifier.padding(end = 8.dp))
-                    Box(Modifier.weight(1f)) {
-                        LokipsTextField(ui.clubId, viewModel::setClubId, placeholder = "club-id", imeAction = ImeAction.Next)
-                    }
-                }
-                if (ui.clubId.isNotEmpty()) {
-                    when {
-                        ui.clubIdChecking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(color = colors.muted, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Checking availability...", style = LokipsType.sans(13), color = colors.muted)
-                        }
-                        !validateClubId(ui.clubId).valid -> InlineError(validateClubId(ui.clubId).message)
-                        ui.clubIdAvailable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Check, null, tint = colors.blue, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Available", style = LokipsType.sans(13), color = colors.blue)
-                        }
-                        ui.clubIdAvailable == false -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Close, null, tint = colors.error, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Already taken. Try:", style = LokipsType.sans(13), color = colors.error)
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ui.clubIdSuggestions.forEach { s ->
-                                    Text(
-                                        "@$s",
-                                        style = LokipsType.sans(13, FontWeight.SemiBold),
-                                        color = colors.blue,
-                                        modifier = Modifier.clickable { viewModel.applyClubIdSuggestion(s) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Labeled("Description", required = true) {
-                MultilineField(
-                    ui.description,
-                    viewModel::setDescription,
-                    placeholder = "Describe your club's purpose and what members can expect...",
-                )
-                CharCount(ui.description.length, 500)
-            }
-
-            Labeled("Category", required = true) {
-                PickerField(
-                    value = ui.category,
-                    placeholder = "Select a category",
-                    options = CLUB_CATEGORIES,
-                    onSelect = viewModel::setCategory,
-                )
-            }
-
-            Labeled("Tags (optional)", hint = "— max 5 tags") {
-                TagInputField(
-                    value = ui.tagInput,
-                    onValueChange = { v ->
-                        if (v.endsWith(",") || v.endsWith("\n")) {
-                            addTag(v.dropLast(1))
-                        } else {
-                            viewModel.setTagInput(v)
-                        }
-                    },
-                    onSubmit = { addTag(ui.tagInput) },
-                )
-                if (ui.tags.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ui.tags.forEach { tag ->
-                            Row(
-                                Modifier
-                                    .clip(LokipsShapes.pill)
-                                    .background(colors.blue.copy(alpha = 0.1f))
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(tag, style = LokipsType.sans(13), color = colors.blue)
-                                Spacer(Modifier.width(6.dp))
-                                Icon(
-                                    Icons.Filled.Close,
-                                    "Remove $tag",
-                                    tint = colors.blue,
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clickable { viewModel.setTags(ui.tags - tag) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ---- STEP 2: Club Appearance ----
-            SectionLabel("STEP 2: Club Appearance")
-
-            Labeled("Club Avatar") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(colors.surface)
-                            .border(1.dp, colors.border, CircleShape)
-                            .clickable {
-                                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (!ui.avatarUrl.isNullOrBlank()) {
-                            UserAvatar(ui.name.ifBlank { "Club" }, ui.avatarUrl, size = 64.dp)
-                        } else {
-                            Icon(Icons.Filled.Upload, "Upload avatar", tint = colors.muted, modifier = Modifier.size(22.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Click to upload club icon", style = LokipsType.sans(14), color = colors.ink)
-                        Text("Recommended: 200x200px, JPG/PNG", style = LokipsType.sans(12), color = colors.muted)
-                    }
-                }
-            }
-
-            Labeled("Banner Image") {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clip(LokipsShapes.card)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, LokipsShapes.card)
-                        .clickable {
-                            bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!ui.bannerUrl.isNullOrBlank()) {
-                        AsyncImage(ui.bannerUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Filled.Upload, "Upload banner", tint = colors.muted, modifier = Modifier.size(22.dp))
-                            Text("Click to upload banner", style = LokipsType.sans(13), color = colors.muted)
-                            Text("Recommended: 1500x500px", style = LokipsType.sans(12), color = colors.muted)
-                        }
-                    }
-                }
-            }
-
-            // ---- STEP 3: Privacy & Access ----
-            SectionLabel("STEP 3: Privacy & Access")
-
-            Labeled("Club Visibility") {
-                VisibilityOption(
-                    selected = !ui.isPrivate,
-                    icon = Icons.Filled.Public,
-                    title = "Public Club",
-                    bullets = listOf(
-                        "Anyone can see the club page and read all posts",
-                        "Member list is only visible to Owner and Admins",
-                        "Anyone can join instantly by clicking \"Join\" (no approval)",
-                        "Only joined members can create posts in the club",
-                        "Non-members can see posts but CANNOT post, like, comment, or repost",
-                    ),
-                    onClick = { viewModel.setVisibilityPrivate(false) },
-                )
-                Spacer(Modifier.height(10.dp))
-                VisibilityOption(
-                    selected = ui.isPrivate,
-                    icon = Icons.Filled.Lock,
-                    title = "Private Club",
-                    bullets = listOf(
-                        "Only approved members can see posts",
-                        "Member list is only visible to Owner and Admins",
-                        "Users must request to join — Owner/Admin approves or denies",
-                        "Non-members see ONLY: club name, avatar, description, member count, and a message: \"This club is private. Request to join to see posts.\"",
-                        "Once approved, members can see posts and create posts",
-                    ),
-                    onClick = { viewModel.setVisibilityPrivate(true) },
-                )
-            }
-
-            // ---- STEP 4: Rules & Guidelines (Required) ----
-            SectionLabel("STEP 4: Rules & Guidelines (Required)")
-
-            Labeled("Club Rules", required = true) {
-                MultilineField(
-                    ui.rules,
-                    viewModel::setRules,
-                    placeholder = "Set rules for your community. Example:\n1. Be respectful to all members\n2. No spam or self-promotion\n3. Stay on topic\n4. No hate speech or harassment",
-                    minHeight = 120.dp,
-                )
-                CharCount(ui.rules.length, 1000)
-                if (ui.rules.isNotEmpty()) {
-                    val v = validateRules(ui.rules)
-                    if (!v.valid) InlineError(v.message)
-                }
-                Text(
-                    "Good rules help maintain a healthy community. Include guidelines on behavior, content, and what's not allowed.",
-                    style = LokipsType.sans(12),
-                    color = colors.muted,
-                )
-            }
-
-            Labeled("Location (Optional)") {
-                PickerField(
-                    value = ui.location,
-                    placeholder = "Global",
-                    options = CLUB_LOCATIONS,
-                    onSelect = viewModel::setLocation,
-                )
-                Text(
-                    "Options: Global, Asia, Europe, North America, etc.",
-                    style = LokipsType.sans(12),
-                    color = colors.muted,
-                )
-            }
-
-            Labeled("Website URL (Optional)") {
-                LokipsTextField(
-                    ui.website,
-                    viewModel::setWebsite,
-                    placeholder = "https://",
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done,
-                )
-            }
-
-            HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 6.dp))
-
-            // Footer: guidelines + actions
-            Text(
-                "By creating a club, you agree to our Community Guidelines",
-                style = LokipsType.sans(12),
-                color = colors.muted,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            ui.error?.let {
-                Text(it, style = LokipsType.sans(13), color = colors.error, modifier = Modifier.fillMaxWidth())
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LokipsPillButton(
-                    text = "Cancel",
-                    onClick = requestCancel,
-                    kind = PillKind.OUTLINE,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(Modifier.weight(1f)) {
-                    LokipsPillButton(
-                        text = if (ui.isSubmitting) "Creating..." else "Create Club",
-                        onClick = viewModel::submit,
-                        enabled = viewModel.canSubmit(ui) && !ui.isSubmitting,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-        }
+        CreateClubContent(
+            ui = ui,
+            canSubmit = viewModel.canSubmit(ui),
+            onSetName = viewModel::setName,
+            onSetClubId = viewModel::setClubId,
+            onApplyClubIdSuggestion = viewModel::applyClubIdSuggestion,
+            onSetDescription = viewModel::setDescription,
+            onSetCategory = viewModel::setCategory,
+            onSetTagInput = viewModel::setTagInput,
+            onAddTag = { addTag(it) },
+            onRemoveTag = { tag -> viewModel.setTags(ui.tags - tag) },
+            onPickAvatar = {
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onPickBanner = {
+                bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onSetVisibilityPrivate = viewModel::setVisibilityPrivate,
+            onSetRules = viewModel::setRules,
+            onSetLocation = viewModel::setLocation,
+            onSetWebsite = viewModel::setWebsite,
+            onCancel = requestCancel,
+            onSubmit = viewModel::submit,
+        )
     }
 
     // Discard dialog
@@ -596,6 +324,328 @@ fun CreateClubScreen(
             },
         )
     }
+}
+
+/**
+ * Stateless create-club form body — everything below the top bar (STEP 1-4
+ * fields, appearance uploads, privacy options and footer actions). Takes the
+ * [CreateClubViewModel.UiState] plus event lambdas so it can be Roborazzi-rendered.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CreateClubContent(
+    ui: CreateClubViewModel.UiState,
+    canSubmit: Boolean,
+    onSetName: (String) -> Unit,
+    onSetClubId: (String) -> Unit,
+    onApplyClubIdSuggestion: (String) -> Unit,
+    onSetDescription: (String) -> Unit,
+    onSetCategory: (String) -> Unit,
+    onSetTagInput: (String) -> Unit,
+    onAddTag: (String) -> Unit,
+    onRemoveTag: (String) -> Unit,
+    onPickAvatar: () -> Unit,
+    onPickBanner: () -> Unit,
+    onSetVisibilityPrivate: (Boolean) -> Unit,
+    onSetRules: (String) -> Unit,
+    onSetLocation: (String) -> Unit,
+    onSetWebsite: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Spacer(Modifier.height(4.dp))
+
+            // Header
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Create Your Club", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink)
+                Text(
+                    "Build a community around your passion",
+                    style = LokipsType.sans(14),
+                    color = colors.muted,
+                )
+            }
+
+            // ---- STEP 1: Basic Information ----
+            SectionLabel("STEP 1: Basic Information")
+
+            Labeled("Club Name", required = true) {
+                LokipsTextField(ui.name, onSetName, placeholder = "Enter club name", imeAction = ImeAction.Next)
+                CharCount(ui.name.length, 50)
+                if (ui.name.isNotEmpty()) {
+                    val v = validateClubName(ui.name)
+                    if (!v.valid) InlineError(v.message)
+                }
+            }
+
+            Labeled(
+                "Club ID",
+                required = true,
+                hint = "(unique, cannot be changed later)",
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("@", style = LokipsType.sans(18), color = colors.muted, modifier = Modifier.padding(end = 8.dp))
+                    Box(Modifier.weight(1f)) {
+                        LokipsTextField(ui.clubId, onSetClubId, placeholder = "club-id", imeAction = ImeAction.Next)
+                    }
+                }
+                if (ui.clubId.isNotEmpty()) {
+                    when {
+                        ui.clubIdChecking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(color = colors.muted, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Checking availability...", style = LokipsType.sans(13), color = colors.muted)
+                        }
+                        !validateClubId(ui.clubId).valid -> InlineError(validateClubId(ui.clubId).message)
+                        ui.clubIdAvailable == true -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Check, null, tint = colors.blue, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Available", style = LokipsType.sans(13), color = colors.blue)
+                        }
+                        ui.clubIdAvailable == false -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Close, null, tint = colors.error, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Already taken. Try:", style = LokipsType.sans(13), color = colors.error)
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ui.clubIdSuggestions.forEach { s ->
+                                    Text(
+                                        "@$s",
+                                        style = LokipsType.sans(13, FontWeight.SemiBold),
+                                        color = colors.blue,
+                                        modifier = Modifier.clickable { onApplyClubIdSuggestion(s) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Labeled("Description", required = true) {
+                MultilineField(
+                    ui.description,
+                    onSetDescription,
+                    placeholder = "Describe your club's purpose and what members can expect...",
+                )
+                CharCount(ui.description.length, 500)
+            }
+
+            Labeled("Category", required = true) {
+                PickerField(
+                    value = ui.category,
+                    placeholder = "Select a category",
+                    options = CLUB_CATEGORIES,
+                    onSelect = onSetCategory,
+                )
+            }
+
+            Labeled("Tags (optional)", hint = "— max 5 tags") {
+                TagInputField(
+                    value = ui.tagInput,
+                    onValueChange = { v ->
+                        if (v.endsWith(",") || v.endsWith("\n")) {
+                            onAddTag(v.dropLast(1))
+                        } else {
+                            onSetTagInput(v)
+                        }
+                    },
+                    onSubmit = { onAddTag(ui.tagInput) },
+                )
+                if (ui.tags.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ui.tags.forEach { tag ->
+                            Row(
+                                Modifier
+                                    .clip(LokipsShapes.pill)
+                                    .background(colors.blue.copy(alpha = 0.1f))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(tag, style = LokipsType.sans(13), color = colors.blue)
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    Icons.Filled.Close,
+                                    "Remove $tag",
+                                    tint = colors.blue,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable { onRemoveTag(tag) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- STEP 2: Club Appearance ----
+            SectionLabel("STEP 2: Club Appearance")
+
+            Labeled("Club Avatar") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(colors.surface)
+                            .border(1.dp, colors.border, CircleShape)
+                            .clickable { onPickAvatar() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!ui.avatarUrl.isNullOrBlank()) {
+                            UserAvatar(ui.name.ifBlank { "Club" }, ui.avatarUrl, size = 64.dp)
+                        } else {
+                            Icon(Icons.Filled.Upload, "Upload avatar", tint = colors.muted, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Click to upload club icon", style = LokipsType.sans(14), color = colors.ink)
+                        Text("Recommended: 200x200px, JPG/PNG", style = LokipsType.sans(12), color = colors.muted)
+                    }
+                }
+            }
+
+            Labeled("Banner Image") {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .clip(LokipsShapes.card)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, LokipsShapes.card)
+                        .clickable { onPickBanner() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!ui.bannerUrl.isNullOrBlank()) {
+                        AsyncImage(ui.bannerUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Filled.Upload, "Upload banner", tint = colors.muted, modifier = Modifier.size(22.dp))
+                            Text("Click to upload banner", style = LokipsType.sans(13), color = colors.muted)
+                            Text("Recommended: 1500x500px", style = LokipsType.sans(12), color = colors.muted)
+                        }
+                    }
+                }
+            }
+
+            // ---- STEP 3: Privacy & Access ----
+            SectionLabel("STEP 3: Privacy & Access")
+
+            Labeled("Club Visibility") {
+                VisibilityOption(
+                    selected = !ui.isPrivate,
+                    icon = Icons.Filled.Public,
+                    title = "Public Club",
+                    bullets = listOf(
+                        "Anyone can see the club page and read all posts",
+                        "Member list is only visible to Owner and Admins",
+                        "Anyone can join instantly by clicking \"Join\" (no approval)",
+                        "Only joined members can create posts in the club",
+                        "Non-members can see posts but CANNOT post, like, comment, or repost",
+                    ),
+                    onClick = { onSetVisibilityPrivate(false) },
+                )
+                Spacer(Modifier.height(10.dp))
+                VisibilityOption(
+                    selected = ui.isPrivate,
+                    icon = Icons.Filled.Lock,
+                    title = "Private Club",
+                    bullets = listOf(
+                        "Only approved members can see posts",
+                        "Member list is only visible to Owner and Admins",
+                        "Users must request to join — Owner/Admin approves or denies",
+                        "Non-members see ONLY: club name, avatar, description, member count, and a message: \"This club is private. Request to join to see posts.\"",
+                        "Once approved, members can see posts and create posts",
+                    ),
+                    onClick = { onSetVisibilityPrivate(true) },
+                )
+            }
+
+            // ---- STEP 4: Rules & Guidelines (Required) ----
+            SectionLabel("STEP 4: Rules & Guidelines (Required)")
+
+            Labeled("Club Rules", required = true) {
+                MultilineField(
+                    ui.rules,
+                    onSetRules,
+                    placeholder = "Set rules for your community. Example:\n1. Be respectful to all members\n2. No spam or self-promotion\n3. Stay on topic\n4. No hate speech or harassment",
+                    minHeight = 120.dp,
+                )
+                CharCount(ui.rules.length, 1000)
+                if (ui.rules.isNotEmpty()) {
+                    val v = validateRules(ui.rules)
+                    if (!v.valid) InlineError(v.message)
+                }
+                Text(
+                    "Good rules help maintain a healthy community. Include guidelines on behavior, content, and what's not allowed.",
+                    style = LokipsType.sans(12),
+                    color = colors.muted,
+                )
+            }
+
+            Labeled("Location (Optional)") {
+                PickerField(
+                    value = ui.location,
+                    placeholder = "Global",
+                    options = CLUB_LOCATIONS,
+                    onSelect = onSetLocation,
+                )
+                Text(
+                    "Options: Global, Asia, Europe, North America, etc.",
+                    style = LokipsType.sans(12),
+                    color = colors.muted,
+                )
+            }
+
+            Labeled("Website URL (Optional)") {
+                LokipsTextField(
+                    ui.website,
+                    onSetWebsite,
+                    placeholder = "https://",
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                )
+            }
+
+            HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 6.dp))
+
+            // Footer: guidelines + actions
+            Text(
+                "By creating a club, you agree to our Community Guidelines",
+                style = LokipsType.sans(12),
+                color = colors.muted,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            ui.error?.let {
+                Text(it, style = LokipsType.sans(13), color = colors.error, modifier = Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LokipsPillButton(
+                    text = "Cancel",
+                    onClick = onCancel,
+                    kind = PillKind.OUTLINE,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.weight(1f)) {
+                    LokipsPillButton(
+                        text = if (ui.isSubmitting) "Creating..." else "Create Club",
+                        onClick = onSubmit,
+                        enabled = canSubmit && !ui.isSubmitting,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
 }
 
 @Composable

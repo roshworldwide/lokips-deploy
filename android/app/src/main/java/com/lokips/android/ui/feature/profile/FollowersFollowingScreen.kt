@@ -168,12 +168,35 @@ fun FollowersFollowingScreen(
     onOpenProfile: (String) -> Unit,
     viewModel: FollowersFollowingViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     LaunchedEffect(username) { viewModel.load(username) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    FollowersFollowingContent(
+        ui = ui,
+        showRequests = viewModel.showRequestsTab(),
+        canSee = viewModel.canSeeLists(),
+        initialTab = initialTab,
+        onBack = onBack,
+        onOpenProfile = onOpenProfile,
+        onAccept = viewModel::accept,
+        onDecline = viewModel::decline,
+    )
+}
+
+/** Stateless followers/following/requests body — Roborazzi-renderable with a mock [FollowersFollowingViewModel.UiState]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FollowersFollowingContent(
+    ui: FollowersFollowingViewModel.UiState,
+    showRequests: Boolean,
+    canSee: Boolean,
+    initialTab: FollowTab,
+    onBack: () -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
+    onAccept: (User) -> Unit = {},
+    onDecline: (User) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
     val owner = ui.profileUser
-    val showRequests = viewModel.showRequestsTab()
-    val canSee = viewModel.canSeeLists()
 
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
     // Fall back to Followers if the Requests tab isn't available.
@@ -258,8 +281,8 @@ fun FollowersFollowingScreen(
                                         trailing = {
                                             RequestActions(
                                                 busy = ui.busy.contains(req.id),
-                                                onAccept = { viewModel.accept(req) },
-                                                onDecline = { viewModel.decline(req) },
+                                                onAccept = { onAccept(req) },
+                                                onDecline = { onDecline(req) },
                                             )
                                         },
                                     )
