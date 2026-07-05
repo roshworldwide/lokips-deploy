@@ -94,7 +94,7 @@ fun JobCreditsScreen(
 
         val credits = ui.credits
         when {
-            credits != null -> Content(
+            credits != null -> JobCreditsContent(
                 credits = credits,
                 quantity = quantity,
                 purchasingKind = ui.purchasingKind,
@@ -119,8 +119,13 @@ fun JobCreditsScreen(
     }
 }
 
+/**
+ * STATELESS credits body — balances, benefit lists, the buy section, and the
+ * "how it works" block. All data arrives via params so the screenshot test can
+ * render it directly with a mock [JobCredits] (no VM / Hilt host).
+ */
 @Composable
-private fun Content(
+internal fun JobCreditsContent(
     credits: JobCredits,
     quantity: Int,
     purchasingKind: JobCreditKind?,

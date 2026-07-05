@@ -90,11 +90,58 @@ fun JobsListScreen(
     onOpenManage: () -> Unit = {},
     viewModel: JobsListViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val ui by viewModel.ui.collectAsStateWithLifecycle()
 
     var applyingJob by remember { mutableStateOf<Job?>(null) }
 
+    JobsListContent(
+        ui = ui,
+        onQueryChange = viewModel::onQueryChange,
+        onClearFilters = viewModel::clearFilters,
+        onToggleHot = viewModel::toggleHot,
+        onToggleMode = viewModel::toggleMode,
+        onToggleType = viewModel::toggleType,
+        onOpenDrawer = onOpenDrawer,
+        onPostJob = onPostJob,
+        onOpenCredits = onOpenCredits,
+        onOpenManage = onOpenManage,
+        onOpenJob = onOpenJob,
+        onApply = { applyingJob = it },
+    )
+
+    // Inline quick-apply — mirrors the web JobCard "Apply →" that opens the apply flow
+    // directly from the feed. Hosts the same sheet [JobDetailScreen] uses.
+    applyingJob?.let { job ->
+        ApplyJobScreen(
+            job = job,
+            onDismiss = { applyingJob = null },
+            onApplied = { applyingJob = null },
+            onOpenCredits = onOpenCredits,
+        )
+    }
+}
+
+/**
+ * STATELESS Jobs-list body — top bar + search + filter chips + the job rows. All
+ * data arrives via [ui] and every action is a callback, so the screenshot test can
+ * render it directly with a mock [JobsListViewModel.UiState] (no VM / Hilt host).
+ */
+@Composable
+internal fun JobsListContent(
+    ui: JobsListViewModel.UiState,
+    onQueryChange: (String) -> Unit,
+    onClearFilters: () -> Unit,
+    onToggleHot: () -> Unit,
+    onToggleMode: (JobMode) -> Unit,
+    onToggleType: (JobType) -> Unit,
+    onOpenDrawer: () -> Unit,
+    onPostJob: () -> Unit,
+    onOpenCredits: () -> Unit,
+    onOpenManage: () -> Unit,
+    onOpenJob: (String) -> Unit,
+    onApply: (Job) -> Unit,
+) {
+    val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         JobsTopBar(
             onOpenDrawer = onOpenDrawer,
@@ -103,15 +150,15 @@ fun JobsListScreen(
             onOpenManage = onOpenManage,
         )
 
-        SearchField(query = ui.query, onQueryChange = viewModel::onQueryChange)
+        SearchField(query = ui.query, onQueryChange = onQueryChange)
         FilterChips(
             modeFilter = ui.modeFilter,
             typeFilter = ui.typeFilter,
             hotOnly = ui.hotOnly,
-            onAll = viewModel::clearFilters,
-            onToggleHot = viewModel::toggleHot,
-            onToggleMode = viewModel::toggleMode,
-            onToggleType = viewModel::toggleType,
+            onAll = onClearFilters,
+            onToggleHot = onToggleHot,
+            onToggleMode = onToggleMode,
+            onToggleType = onToggleType,
         )
         HorizontalDivider(color = colors.border)
 
@@ -134,23 +181,12 @@ fun JobsListScreen(
                         job = job,
                         showApplyButton = !ui.isCompany,
                         onClick = { onOpenJob(job.id) },
-                        onApply = { applyingJob = job },
+                        onApply = { onApply(job) },
                     )
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                 }
             }
         }
-    }
-
-    // Inline quick-apply — mirrors the web JobCard "Apply →" that opens the apply flow
-    // directly from the feed. Hosts the same sheet [JobDetailScreen] uses.
-    applyingJob?.let { job ->
-        ApplyJobScreen(
-            job = job,
-            onDismiss = { applyingJob = null },
-            onApplied = { applyingJob = null },
-            onOpenCredits = onOpenCredits,
-        )
     }
 }
 

@@ -74,10 +74,39 @@ fun ManageWorkScreen(
     onOpenApplications: (String) -> Unit,
     vm: ManageWorkViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
 
+    ManageWorkContent(
+        tab = ui.tab,
+        myJobs = ui.myJobs,
+        appliedJobs = ui.appliedJobs,
+        isCompany = ui.isCompany,
+        isLoading = ui.isLoading,
+        onBack = onBack,
+        onSelectTab = vm::selectTab,
+        onOpenApplications = onOpenApplications,
+    )
+}
+
+/**
+ * STATELESS Manage-Work body — top bar, the Posts/Applied tab chips, and whichever
+ * list the selected tab shows. All data arrives via params so the screenshot test
+ * can render it directly with mock jobs (no VM / Hilt host).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ManageWorkContent(
+    tab: ManageWorkViewModel.Tab,
+    myJobs: List<Job>,
+    appliedJobs: List<ManageWorkViewModel.AppliedItem>,
+    isCompany: Boolean,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onSelectTab: (ManageWorkViewModel.Tab) -> Unit,
+    onOpenApplications: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
             title = { Text("Manage Work", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
@@ -93,27 +122,27 @@ fun ManageWorkScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TabChip(
-                label = "My Job Posts (${ui.myJobs.size})",
-                isOn = ui.tab == ManageWorkViewModel.Tab.POSTS,
-                onClick = { vm.selectTab(ManageWorkViewModel.Tab.POSTS) },
+                label = "My Job Posts (${myJobs.size})",
+                isOn = tab == ManageWorkViewModel.Tab.POSTS,
+                onClick = { onSelectTab(ManageWorkViewModel.Tab.POSTS) },
             )
-            if (!ui.isCompany) {
+            if (!isCompany) {
                 TabChip(
-                    label = "Applied Jobs (${ui.appliedJobs.size})",
-                    isOn = ui.tab == ManageWorkViewModel.Tab.APPLIED,
-                    onClick = { vm.selectTab(ManageWorkViewModel.Tab.APPLIED) },
+                    label = "Applied Jobs (${appliedJobs.size})",
+                    isOn = tab == ManageWorkViewModel.Tab.APPLIED,
+                    onClick = { onSelectTab(ManageWorkViewModel.Tab.APPLIED) },
                 )
             }
         }
         HorizontalDivider(color = colors.border)
 
         when {
-            ui.isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 
-            ui.tab == ManageWorkViewModel.Tab.POSTS -> {
-                if (ui.myJobs.isEmpty()) {
+            tab == ManageWorkViewModel.Tab.POSTS -> {
+                if (myJobs.isEmpty()) {
                     EmptyStateView(
                         icon = Icons.Outlined.WorkOutline,
                         title = "No jobs posted yet",
@@ -121,7 +150,7 @@ fun ManageWorkScreen(
                     )
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(ui.myJobs, key = { it.id }) { job ->
+                        items(myJobs, key = { it.id }) { job ->
                             MyPostRow(job = job, onClick = { onOpenApplications(job.id) })
                             HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                         }
@@ -130,7 +159,7 @@ fun ManageWorkScreen(
             }
 
             else -> {
-                if (ui.appliedJobs.isEmpty()) {
+                if (appliedJobs.isEmpty()) {
                     EmptyStateView(
                         icon = Icons.Outlined.WorkOutline,
                         title = "No applications yet",
@@ -138,7 +167,7 @@ fun ManageWorkScreen(
                     )
                 } else {
                     LazyColumn(Modifier.fillMaxSize()) {
-                        items(ui.appliedJobs, key = { it.jobId }) { app ->
+                        items(appliedJobs, key = { it.jobId }) { app ->
                             AppliedRow(app = app)
                             HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                         }

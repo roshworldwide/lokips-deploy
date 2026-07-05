@@ -85,6 +85,50 @@ fun ApplyJobScreen(
 
     LaunchedEffect(job.id) { vm.load() }
 
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ApplyJobContent(
+            name = ui.name,
+            email = ui.email,
+            credits = ui.credits,
+            isSubmitting = ui.isSubmitting,
+            error = ui.error,
+            onCancel = onDismiss,
+            onSubmit = { coverNote, isHot ->
+                vm.submit(
+                    jobId = job.id,
+                    coverNote = coverNote,
+                    isHot = isHot,
+                    onSuccess = {
+                        toast.show("Application sent", Icons.Filled.LocalFireDepartment, colors.success)
+                        onApplied()
+                        onDismiss()
+                    },
+                )
+            },
+            onOpenCredits = onOpenCredits,
+        )
+    }
+}
+
+/**
+ * STATELESS apply-form body — identity block + all form fields + the Hot-Apply
+ * toggle. Session-derived [name]/[email] and the [credits] balance arrive as params;
+ * the free-text form fields are local view state. The screenshot test renders this
+ * directly (no VM / Hilt host).
+ */
+@Composable
+internal fun ApplyJobContent(
+    name: String,
+    email: String,
+    credits: JobCredits?,
+    isSubmitting: Boolean,
+    error: String?,
+    onCancel: () -> Unit,
+    onSubmit: (coverNote: String, isHot: Boolean) -> Unit,
+    onOpenCredits: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+
     // Full apply form — mirrors the web ApplyJobPage fields. The backend `/apply`
     // endpoint only persists coverNote + isHot, so (like the web) the extra fields
     // are collected for the candidate to review; `whyInterested` becomes the coverNote.
@@ -97,37 +141,25 @@ fun ApplyJobScreen(
     var coverLetter by remember { mutableStateOf("") }
     var applyAsHot by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(colors.background)) {
-            SheetBar(
-                title = "Apply",
-                actionLabel = "Send",
-                actionEnabled = whyInterested.isNotBlank() && !ui.isSubmitting,
-                isLoading = ui.isSubmitting,
-                onCancel = onDismiss,
-                onAction = {
-                    vm.submit(
-                        jobId = job.id,
-                        coverNote = whyInterested.trim().ifEmpty { coverLetter.trim() },
-                        isHot = applyAsHot,
-                        onSuccess = {
-                            toast.show("Application sent", Icons.Filled.LocalFireDepartment, colors.success)
-                            onApplied()
-                            onDismiss()
-                        },
-                    )
-                },
-            )
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        SheetBar(
+            title = "Apply",
+            actionLabel = "Send",
+            actionEnabled = whyInterested.isNotBlank() && !isSubmitting,
+            isLoading = isSubmitting,
+            onCancel = onCancel,
+            onAction = { onSubmit(whyInterested.trim().ifEmpty { coverLetter.trim() }, applyAsHot) },
+        )
 
-            Column(
+        Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 // Identity — sent with the application.
                 Section(footer = "Profile details are sent with your application.") {
-                    LabeledRow("Full name", ui.name)
+                    LabeledRow("Full name", name)
                     HairLine()
-                    LabeledRow("Email", ui.email)
+                    LabeledRow("Email", email)
                 }
 
                 Section(header = "Phone number") {
@@ -169,7 +201,7 @@ fun ApplyJobScreen(
                 }
 
                 // Hot Apply
-                val hotApps = ui.credits?.hotApps ?: 0
+                val hotApps = credits?.hotApps ?: 0
                 Section(footer = "Hot applications sort to the top of the publisher's inbox.") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -177,7 +209,7 @@ fun ApplyJobScreen(
                                 Icon(Icons.Filled.LocalFireDepartment, null, tint = HotOrange, modifier = Modifier.size(16.dp))
                                 Text("Hot Apply", style = LokipsType.sans(15, FontWeight.SemiBold), color = HotOrange)
                             }
-                            ui.credits?.let {
+                            credits?.let {
                                 Text("${it.hotApps} credits left", fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
                             }
                         }
@@ -203,10 +235,9 @@ fun ApplyJobScreen(
                     }
                 }
 
-                ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+                error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
             }
         }
-    }
 }
 
 /** Grouped section with an optional header / footer — mirrors iOS Form `Section`. */

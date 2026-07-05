@@ -82,10 +82,63 @@ fun PostJobScreen(
     onOpenCredits: () -> Unit = {},
     vm: PostJobViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
-
     LaunchedEffect(Unit) { vm.load() }
+    val ui by vm.ui.collectAsStateWithLifecycle()
+
+    PostJobContent(
+        credits = ui.credits,
+        isSubmitting = ui.isSubmitting,
+        error = ui.error,
+        onBack = onBack,
+        onOpenCredits = onOpenCredits,
+        onAskAiDescription = { toast.show("AI JD generation is coming soon", Icons.Outlined.AutoAwesome, HotOrange) },
+        onSubmit = { title, company, location, mode, type, salary, experience, description, skillsRaw, postAsHot ->
+            vm.submit(
+                title = title,
+                company = company,
+                location = location,
+                mode = mode,
+                type = type,
+                salary = salary,
+                experience = experience,
+                description = description,
+                skillsRaw = skillsRaw,
+                postAsHot = postAsHot,
+                onSuccess = { toast.show(if (postAsHot) "🔥 Hot job posted" else "Job posted"); onBack() },
+            )
+        },
+    )
+}
+
+/**
+ * STATELESS Post-a-Job body — top bar with the Post action + the full multi-section
+ * form. The credit balance arrives via [credits]; all free-text fields are local view
+ * state. The screenshot test renders this directly (no VM / Hilt host).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PostJobContent(
+    credits: JobCredits?,
+    isSubmitting: Boolean,
+    error: String?,
+    onBack: () -> Unit,
+    onOpenCredits: () -> Unit,
+    onAskAiDescription: () -> Unit,
+    onSubmit: (
+        title: String,
+        company: String,
+        location: String,
+        mode: JobMode,
+        type: JobType,
+        salary: String,
+        experience: String,
+        description: String,
+        skillsRaw: String,
+        postAsHot: Boolean,
+    ) -> Unit,
+) {
+    val colors = LokipsTheme.colors
 
     var title by remember { mutableStateOf("") }
     var company by remember { mutableStateOf("") }
@@ -104,9 +157,8 @@ fun PostJobScreen(
     var website by remember { mutableStateOf("") }
     var postAsHot by remember { mutableStateOf(false) }
 
-    val ui by vm.ui.collectAsStateWithLifecycle()
     val canSubmit = title.trim().length >= 3
-    val hotJobs = ui.credits?.hotJobs ?: 0
+    val hotJobs = credits?.hotJobs ?: 0
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -116,7 +168,7 @@ fun PostJobScreen(
             },
             actions = {
                 Box(Modifier.padding(end = 12.dp)) {
-                    if (ui.isSubmitting) {
+                    if (isSubmitting) {
                         CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     } else {
                         Text(
@@ -124,18 +176,9 @@ fun PostJobScreen(
                             style = LokipsType.sans(16, FontWeight.Bold),
                             color = if (canSubmit) colors.blue else colors.muted,
                             modifier = Modifier.clickable(enabled = canSubmit) {
-                                vm.submit(
-                                    title = title,
-                                    company = company,
-                                    location = location,
-                                    mode = mode,
-                                    type = type,
-                                    salary = salary,
-                                    experience = experience,
-                                    description = description,
-                                    skillsRaw = skillsRaw,
-                                    postAsHot = postAsHot,
-                                    onSuccess = { toast.show(if (postAsHot) "🔥 Hot job posted" else "Job posted"); onBack() },
+                                onSubmit(
+                                    title, company, location, mode, type,
+                                    salary, experience, description, skillsRaw, postAsHot,
                                 )
                             },
                         )
@@ -187,7 +230,7 @@ fun PostJobScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(HotOrange)
-                            .clickable { toast.show("AI JD generation is coming soon", Icons.Outlined.AutoAwesome, HotOrange) }
+                            .clickable { onAskAiDescription() }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -274,7 +317,7 @@ fun PostJobScreen(
                 }
             }
 
-            ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
+            error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
         }
     }
 }

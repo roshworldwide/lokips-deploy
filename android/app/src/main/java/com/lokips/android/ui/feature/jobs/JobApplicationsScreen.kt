@@ -77,14 +77,42 @@ fun JobApplicationsScreen(
     onOpenProfile: (String) -> Unit,
     vm: JobApplicationsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     LaunchedEffect(jobId) { vm.load(jobId) }
     val ui by vm.ui.collectAsStateWithLifecycle()
 
+    JobApplicationsContent(
+        applications = ui.applications,
+        isLoading = ui.isLoading,
+        updating = ui.updating,
+        onBack = onBack,
+        onAskAi = { toast.show("AI screening is coming soon", Icons.Outlined.AutoAwesome, HotOrange) },
+        onOpenProfile = onOpenProfile,
+        onSetStatus = { app, status -> vm.setStatus(app, status) { toast.show("Couldn't update status. Try again.") } },
+    )
+}
+
+/**
+ * STATELESS applications-inbox body — top bar, status filter chips, and the applicant
+ * rows with their status controls. All data arrives via params so the screenshot test
+ * can render it directly with mock [JobApplicationRow]s (no VM / Hilt host).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun JobApplicationsContent(
+    applications: List<JobApplicationRow>,
+    isLoading: Boolean,
+    updating: String?,
+    onBack: () -> Unit,
+    onAskAi: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onSetStatus: (JobApplicationRow, JobApplicationStatus) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+
     // Status filter — null = "All Applications" (web filter buttons row).
     var filter by remember { mutableStateOf<JobApplicationStatus?>(null) }
-    val filtered = ui.applications.filter { filter == null || it.status == filter }
+    val filtered = applications.filter { filter == null || it.status == filter }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -99,7 +127,7 @@ fun JobApplicationsScreen(
                         .padding(end = 12.dp)
                         .clip(RoundedCornerShape(50))
                         .background(HotOrange)
-                        .clickable { toast.show("AI screening is coming soon", Icons.Outlined.AutoAwesome, HotOrange) }
+                        .clickable { onAskAi() }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -111,17 +139,17 @@ fun JobApplicationsScreen(
         )
         HorizontalDivider(color = colors.border)
 
-        if (ui.applications.isNotEmpty()) {
+        if (applications.isNotEmpty()) {
             StatusFilterRow(selected = filter, onSelect = { filter = it })
             HorizontalDivider(color = colors.border)
         }
 
         when {
-            ui.isLoading && ui.applications.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            isLoading && applications.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 
-            ui.applications.isEmpty() -> EmptyStateView(
+            applications.isEmpty() -> EmptyStateView(
                 icon = Icons.Outlined.Inbox,
                 title = "No applications yet",
                 message = "When candidates apply, they'll show up here.",
@@ -150,9 +178,9 @@ fun JobApplicationsScreen(
                         ApplicantRow(app = app, onClick = { onOpenProfile(app.username) })
                         StatusControls(
                             app = app,
-                            updating = ui.updating == app.applicantId,
-                            enabled = ui.updating == null,
-                            onSetStatus = { status -> vm.setStatus(app, status) { toast.show("Couldn't update status. Try again.") } },
+                            updating = updating == app.applicantId,
+                            enabled = updating == null,
+                            onSetStatus = { status -> onSetStatus(app, status) },
                         )
                     }
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
