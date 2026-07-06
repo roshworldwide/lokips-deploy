@@ -235,7 +235,7 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
-    /** Toggle save on a reply — backend-backed (`POST/DELETE /replies/:id/save`), optimistic. */
+    /** Toggle save on a reply — backend-backed (`POST /replies/:id/save`, single toggle), optimistic. */
     fun toggleReplySave(replyId: String) {
         if (replyId.startsWith("temp-")) return
         val current = _ui.value.replies.find { it.id == replyId } ?: return
