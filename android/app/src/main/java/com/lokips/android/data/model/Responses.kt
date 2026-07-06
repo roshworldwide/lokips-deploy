@@ -33,6 +33,10 @@ data class IsLikedResponse(val isLiked: Boolean)
 @Serializable
 data class IsRepostedResponse(val isReposted: Boolean)
 
+/** `{ isSaved }` — POST `/replies/:id/save` (single toggle, like the like/repost ones). */
+@Serializable
+data class IsSavedResponse(val isSaved: Boolean)
+
 /** `{ isSaved }` — POST `/innovation/ideas/:id/save` (iOS `ToggleSavedResponse`). */
 @Serializable
 data class ToggleSavedResponse(val isSaved: Boolean)

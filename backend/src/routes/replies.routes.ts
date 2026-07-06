@@ -45,19 +45,25 @@ function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
 
   const likeCounts = new Map<string, number>();
   const repostCounts = new Map<string, number>();
+  const saveCounts = new Map<string, number>();
   const liked = new Set<string>();
   const reposted = new Set<string>();
+  const saved = new Set<string>();
   if (ids.length) {
     const ph = ids.map(() => '?').join(',');
     for (const r of db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_likes WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids) as
       | { reply_id: string; c: number }[]) likeCounts.set(r.reply_id, r.c);
     for (const r of db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_reposts WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids) as
       | { reply_id: string; c: number }[]) repostCounts.set(r.reply_id, r.c);
+    for (const r of db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_saves WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids) as
+      | { reply_id: string; c: number }[]) saveCounts.set(r.reply_id, r.c);
     if (viewerId) {
       for (const r of db.prepare(`SELECT reply_id FROM reply_likes WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids) as
         | { reply_id: string }[]) liked.add(r.reply_id);
       for (const r of db.prepare(`SELECT reply_id FROM reply_reposts WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids) as
         | { reply_id: string }[]) reposted.add(r.reply_id);
+      for (const r of db.prepare(`SELECT reply_id FROM reply_saves WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids) as
+        | { reply_id: string }[]) saved.add(r.reply_id);
     }
   }
 
@@ -79,8 +85,10 @@ function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       createdAt: r.created_at,
       likes: likeCounts.get(r.id) ?? 0,
       reposts: repostCounts.get(r.id) ?? 0,
+      saves: saveCounts.get(r.id) ?? 0,
       isLiked: liked.has(r.id),
       isReposted: reposted.has(r.id),
+      isSaved: saved.has(r.id),
     };
   });
 }
@@ -213,6 +221,21 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!r) throw NotFound('reply not found');
     db.prepare('INSERT INTO reply_reposts (reply_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
     return { isReposted: true };
+  });
+
+  app.post('/replies/:id/save', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const { id } = parseParams(req, ReplyIdParam);
+    const db = getDb();
+    const exists = db.prepare('SELECT 1 FROM reply_saves WHERE reply_id = ? AND user_id = ?').get(id, userId);
+    if (exists) {
+      db.prepare('DELETE FROM reply_saves WHERE reply_id = ? AND user_id = ?').run(id, userId);
+      return { isSaved: false };
+    }
+    const r = db.prepare('SELECT 1 FROM replies WHERE id = ?').get(id);
+    if (!r) throw NotFound('reply not found');
+    db.prepare('INSERT INTO reply_saves (reply_id, user_id, saved_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
+    return { isSaved: true };
   });
 
   app.post('/replies/:id/hide', { preHandler: requireUser }, async (req) => {

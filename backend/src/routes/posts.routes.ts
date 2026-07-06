@@ -71,13 +71,30 @@ function loadCounts(postIds: string[]): Map<string, Counts> {
 }
 
 function loadAuthors(userIds: string[]) {
-  const map = new Map<string, { name: string; username: string; avatar: string | null }>();
+  const map = new Map<
+    string,
+    { name: string; username: string; avatar: string | null; openToWork: boolean; isHiring: boolean }
+  >();
   if (userIds.length === 0) return map;
   const ph = userIds.map(() => '?').join(',');
   const rows = getDb()
-    .prepare(`SELECT id, name, username, avatar_url FROM users WHERE id IN (${ph})`)
-    .all(...userIds) as { id: string; name: string; username: string; avatar_url: string | null }[];
-  for (const r of rows) map.set(r.id, { name: r.name, username: r.username, avatar: r.avatar_url });
+    .prepare(`SELECT id, name, username, avatar_url, open_to_work, is_hiring FROM users WHERE id IN (${ph})`)
+    .all(...userIds) as {
+    id: string;
+    name: string;
+    username: string;
+    avatar_url: string | null;
+    open_to_work: number;
+    is_hiring: number;
+  }[];
+  for (const r of rows)
+    map.set(r.id, {
+      name: r.name,
+      username: r.username,
+      avatar: r.avatar_url,
+      openToWork: !!r.open_to_work,
+      isHiring: !!r.is_hiring,
+    });
   return map;
 }
 

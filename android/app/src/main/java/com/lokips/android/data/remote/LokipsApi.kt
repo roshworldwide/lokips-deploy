@@ -31,6 +31,7 @@ import com.lokips.android.data.model.InnovationIdeaListEnvelope
 import com.lokips.android.data.model.IsFollowingResponse
 import com.lokips.android.data.model.IsLikedResponse
 import com.lokips.android.data.model.IsRepostedResponse
+import com.lokips.android.data.model.IsSavedResponse
 import com.lokips.android.data.model.JobApplicationListEnvelope
 import com.lokips.android.data.model.JobApplicationRowListEnvelope
 import com.lokips.android.data.model.JobCredits
@@ -314,6 +315,9 @@ interface LokipsApi {
 
     @POST("replies/{replyId}/repost")
     suspend fun toggleReplyRepost(@Path("replyId") replyId: String): IsRepostedResponse
+
+    @POST("replies/{replyId}/save")
+    suspend fun toggleReplySave(@Path("replyId") replyId: String): IsSavedResponse
 
     @POST("replies/{replyId}/hide")
     suspend fun hideReply(@Path("replyId") replyId: String): Response<Unit>

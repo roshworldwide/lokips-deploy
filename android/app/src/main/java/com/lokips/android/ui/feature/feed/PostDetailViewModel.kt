@@ -235,6 +235,28 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    /** Toggle save on a reply — backend-backed (`POST/DELETE /replies/:id/save`), optimistic. */
+    fun toggleReplySave(replyId: String) {
+        if (replyId.startsWith("temp-")) return
+        val current = _ui.value.replies.find { it.id == replyId } ?: return
+        val optimistic = current.copy(
+            isSaved = !current.isSaved,
+            saves = maxOf(0, current.saves + if (current.isSaved) -1 else 1),
+        )
+        _ui.update { st -> st.copy(replies = st.replies.map { if (it.id == replyId) optimistic else it }) }
+        viewModelScope.launch {
+            runCatching { replyRepository.toggleSave(replyId) }
+                .onSuccess { isSaved ->
+                    _ui.update { st ->
+                        st.copy(replies = st.replies.map { if (it.id == replyId) it.copy(isSaved = isSaved) else it })
+                    }
+                }
+                .onFailure {
+                    _ui.update { st -> st.copy(replies = st.replies.map { if (it.id == replyId) current else it }) }
+                }
+        }
+    }
+
     fun deleteReply(replyId: String) {
         val before = _ui.value.replies
         _ui.update { st -> st.copy(replies = st.replies.filterNot { it.id == replyId }) }

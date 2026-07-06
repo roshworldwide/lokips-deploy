@@ -17,6 +17,8 @@ data class Post(
     val authorName: String,
     val authorHandle: String,
     val authorAvatar: String? = null,
+    val authorOpenToWork: Boolean = false,
+    val authorIsHiring: Boolean = false,
 
     val content: String,
     val media: List<String>,

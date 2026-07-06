@@ -32,6 +32,10 @@ class ReplyRepository @Inject constructor(
     suspend fun toggleRepost(replyId: String): Boolean =
         apiCall(json) { api.toggleReplyRepost(replyId).isReposted }
 
+    /** Toggle save — single POST toggle; server returns the resulting state. */
+    suspend fun toggleSave(replyId: String): Boolean =
+        apiCall(json) { api.toggleReplySave(replyId).isSaved }
+
     suspend fun hide(replyId: String) {
         apiCall(json) { api.hideReply(replyId) }
     }

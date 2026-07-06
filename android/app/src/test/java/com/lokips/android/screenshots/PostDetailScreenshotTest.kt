@@ -119,6 +119,7 @@ class PostDetailScreenshotTest {
                         onSubmitNestedReply = { _, _ -> },
                         onToggleReplyLike = {},
                         onToggleReplyRepost = {},
+                        onToggleReplySave = {},
                         onDeleteReply = {},
                     )
                 }

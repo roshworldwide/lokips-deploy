@@ -95,6 +95,7 @@ fun PostDetailScreen(
         onSubmitNestedReply = { text, parentId -> viewModel.submitReply(text, parentReplyId = parentId) },
         onToggleReplyLike = viewModel::toggleReplyLike,
         onToggleReplyRepost = viewModel::toggleReplyRepost,
+        onToggleReplySave = viewModel::toggleReplySave,
         onDeleteReply = viewModel::deleteReply,
     )
 }
@@ -115,6 +116,7 @@ internal fun PostDetailContent(
     onSubmitNestedReply: (String, String) -> Unit,
     onToggleReplyLike: (String) -> Unit,
     onToggleReplyRepost: (String) -> Unit,
+    onToggleReplySave: (String) -> Unit,
     onDeleteReply: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
@@ -171,6 +173,7 @@ internal fun PostDetailContent(
                                     onOpenHashtag = onOpenHashtag,
                                     onLike = { onToggleReplyLike(reply.id) },
                                     onRepost = { onToggleReplyRepost(reply.id) },
+                                    onSave = { onToggleReplySave(reply.id) },
                                     onDelete = { onDeleteReply(reply.id) },
                                     onSubmitNested = { onSubmitNestedReply(it, reply.id) },
                                 )
@@ -358,6 +361,7 @@ private fun ReplyRow(
     onOpenHashtag: (String) -> Unit,
     onLike: () -> Unit,
     onRepost: () -> Unit,
+    onSave: () -> Unit,
     onDelete: () -> Unit,
     onSubmitNested: (String) -> Unit,
 ) {
@@ -366,10 +370,6 @@ private fun ReplyRow(
     val indent = 16.dp + (depth * 32).dp
     var showReplyBox by remember(reply.id) { mutableStateOf(false) }
     var nestedText by remember(reply.id) { mutableStateOf("") }
-    // BACKEND-GAP: replies have no save/bookmark endpoint (backend exposes only
-    // /replies/:id/like and /replies/:id/repost) and no `isSaved` field on the
-    // Reply model — so Save is an optimistic, local-only toggle for x.com parity.
-    var isSaved by remember(reply.id) { mutableStateOf(false) }
     val canReplyHere = !isPending && !isFailed && depth < 4
 
     Column {
@@ -457,13 +457,14 @@ private fun ReplyRow(
                             context.startActivity(Intent.createChooser(send, null))
                         },
                     )
-                    // Save / bookmark — BACKEND-GAP: local-only optimistic toggle.
+                    // Save / bookmark — backend-backed (POST/DELETE /replies/:id/save).
                     ReplyAction(
-                        icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        icon = if (reply.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         count = null,
-                        tint = if (isSaved) colors.blue else colors.muted,
+                        tint = if (reply.isSaved) colors.blue else colors.muted,
                         contentDescription = "Save",
-                        onClick = { isSaved = !isSaved },
+                        enabled = !isPending,
+                        onClick = onSave,
                     )
                     // Delete — reply owner or post author only (existing affordance).
                     if (canDelete && !isPending) {

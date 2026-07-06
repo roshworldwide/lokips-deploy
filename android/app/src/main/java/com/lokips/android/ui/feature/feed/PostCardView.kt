@@ -40,6 +40,7 @@ import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.components.workRingColor
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -127,6 +128,7 @@ private fun Header(
             name = post.authorName,
             imageUrl = post.authorAvatar,
             size = 40.dp,
+            ringColor = workRingColor(post.authorOpenToWork, post.authorIsHiring),
             modifier = Modifier.clickable(noRipple, null) { onOpenProfile(post.authorHandle) },
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {

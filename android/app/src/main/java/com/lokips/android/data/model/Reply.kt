@@ -27,8 +27,10 @@ data class Reply(
 
     val likes: Int,
     val reposts: Int,
+    val saves: Int = 0,
     val isLiked: Boolean = false,
     val isReposted: Boolean = false,
+    val isSaved: Boolean = false,
 ) {
     /**
      * A node in the visual reply tree built by [tree]. Top-level replies are
