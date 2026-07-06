@@ -69,7 +69,9 @@ import com.lokips.android.data.model.SearchScope
 import com.lokips.android.data.model.SearchTool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
+import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.data.repository.SearchRepository
+import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
@@ -99,6 +101,7 @@ fun SearchScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    onOpenJob: (String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -130,6 +133,7 @@ fun SearchScreen(
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
+        onOpenJob = onOpenJob,
         cachePosts = { feedStore.cache(it) },
     )
 }
@@ -155,6 +159,7 @@ internal fun SearchContent(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    onOpenJob: (String) -> Unit = {},
     cachePosts: (List<Post>) -> Unit,
 ) {
     val colors = LokipsTheme.colors
@@ -184,6 +189,7 @@ internal fun SearchContent(
             onOpenPost = onOpenPost,
             onOpenProfile = onOpenProfile,
             onOpenHashtag = onOpenHashtag,
+            onOpenJob = onOpenJob,
             cachePosts = cachePosts,
         )
     }
@@ -304,19 +310,22 @@ private fun ResultsList(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    onOpenJob: (String) -> Unit,
     cachePosts: (List<Post>) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     val trimmed = ui.query.trim()
 
     when {
-        // ── Landing (no query): Recent · Trending · News ──────────────────────
+        // ── Landing (no query): Recent · Jobs · News ──────────────────────────
         trimmed.isEmpty() -> LandingContent(
             recents = ui.recents,
+            jobs = ui.landingJobs,
             onTapRecent = onTapRecent,
             onRemoveRecent = onRemoveRecent,
             onClearRecents = onClearRecents,
             onOpenProfile = onOpenProfile,
+            onOpenJob = onOpenJob,
         )
 
         // ── Active query: scoped results ──────────────────────────────────────
@@ -407,7 +416,7 @@ private fun ResultsList(
                         if (ui.shouldShow(SearchScope.JOBS)) {
                             ui.results.jobs?.takeIf { it.isNotEmpty() }?.let { jobs ->
                                 item { SectionHeader("Work") }
-                                items(jobs, key = { "j-${it.id}" }) { JobRow(it) }
+                                items(jobs, key = { "j-${it.id}" }) { JobRow(it, onOpenJob) }
                             }
                         }
                     }
@@ -420,10 +429,12 @@ private fun ResultsList(
 @Composable
 private fun LandingContent(
     recents: List<String>,
+    jobs: List<SearchJob>,
     onTapRecent: (String) -> Unit,
     onRemoveRecent: (String) -> Unit,
     onClearRecents: () -> Unit,
     onOpenProfile: (String) -> Unit,
+    onOpenJob: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     LazyColumn(Modifier.fillMaxSize()) {
@@ -462,18 +473,11 @@ private fun LandingContent(
             }
         }
 
-        // ── Trending (web SearchPage:282-310) — no trending source yet, so the
-        //    empty copy is what web itself renders at runtime. ──────────────────
-        item { SectionHeader("Trending") }
-        item {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("No trending topics currently", style = LokipsType.sans(15), color = colors.muted)
-                Text("Trending topics appear as people post", style = LokipsType.sans(12), color = colors.muted)
-            }
+        // ── Jobs (product: the idle landing surfaces recent Work in place of the
+        //    trending/hashtag list). Sourced from JobRepository via the ViewModel. ─
+        if (jobs.isNotEmpty()) {
+            item { SectionHeader("Jobs") }
+            items(jobs, key = { "lj-${it.id}" }) { job -> JobRow(job, onOpenJob) }
         }
 
         // ── News (web SearchPage:312-350) — static editorial feed, same as web ──
@@ -666,11 +670,15 @@ private fun ClubRow(club: SearchClub) {
 }
 
 @Composable
-private fun JobRow(job: SearchJob) {
+private fun JobRow(job: SearchJob, onOpenJob: (String) -> Unit) {
     val colors = LokipsTheme.colors
+    val subtitle = listOfNotNull(job.company, job.location).joinToString(" · ")
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier
+                .fillMaxWidth()
+                .clickable { onOpenJob(job.id) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -682,11 +690,9 @@ private fun JobRow(job: SearchJob) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(job.title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                Text(
-                    listOfNotNull(job.company, job.location).joinToString(" · "),
-                    style = LokipsType.sans(13),
-                    color = colors.muted,
-                )
+                if (subtitle.isNotEmpty()) {
+                    Text(subtitle, style = LokipsType.sans(13), color = colors.muted)
+                }
             }
         }
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
@@ -826,6 +832,8 @@ private fun NewsRow(post: NewsPost, onOpenProfile: (String) -> Unit) {
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
+    private val toolRepository: ToolRepository,
+    private val jobRepository: JobRepository,
     private val followRepository: FollowRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -837,6 +845,8 @@ class SearchViewModel @Inject constructor(
         val results: SearchResults = SearchResults(),
         val isSearching: Boolean = false,
         val recents: List<String> = emptyList(),
+        /** Recent Work rows shown on the idle landing (replaces the trending list). */
+        val landingJobs: List<SearchJob> = emptyList(),
         /** Per-user follow state, keyed by user id (default = not following). */
         val followState: Map<String, Boolean> = emptyMap(),
         val error: ApiError? = null,
@@ -851,6 +861,25 @@ class SearchViewModel @Inject constructor(
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var searchJob: Job? = null
+
+    init {
+        loadLandingJobs()
+    }
+
+    /** A few recent jobs for the idle landing (web replaces trending with Work). */
+    private fun loadLandingJobs() {
+        viewModelScope.launch {
+            val jobs = runCatching { jobRepository.list(limit = 8) }
+                .getOrDefault(emptyList())
+                .map {
+                    SearchJob(
+                        id = it.id, title = it.title, company = it.company, location = it.location,
+                        mode = it.mode?.name?.lowercase(), type = it.type?.name?.lowercase(),
+                    )
+                }
+            _ui.update { it.copy(landingJobs = jobs) }
+        }
+    }
 
     fun onQueryChange(query: String) {
         _ui.update { it.copy(query = query) }
@@ -922,9 +951,54 @@ class SearchViewModel @Inject constructor(
 
     private suspend fun performSearch(query: String, scope: SearchScope) {
         _ui.update { it.copy(isSearching = true) }
+        // Keyword shared by the tool/job filters (web strips '#': query.replace('#','')).
+        val keyword = query.removePrefix("#")
         try {
-            val r = searchRepository.search(query, scope = scope)
-            _ui.update { it.copy(results = r, error = null) }
+            // People / Posts / Hashtags / Clubs come from the unified /search endpoint.
+            // Web Network + Work are sourced from their own repositories so they match
+            // the web filters exactly (/search omits tool category and job description).
+            val needsBase = scope != SearchScope.TOOLS && scope != SearchScope.JOBS
+            val base = if (needsBase) searchRepository.search(query, scope = scope) else SearchResults()
+
+            val tools: List<SearchTool>? =
+                if (scope == SearchScope.ALL || scope == SearchScope.TOOLS) {
+                    runCatching { toolRepository.list(query = keyword, limit = 20) }
+                        .getOrDefault(emptyList())
+                        .filter {
+                            it.name.contains(keyword, ignoreCase = true) ||
+                                it.description.contains(keyword, ignoreCase = true) ||
+                                it.tagline.contains(keyword, ignoreCase = true) ||
+                                it.category?.contains(keyword, ignoreCase = true) == true
+                        }
+                        .map {
+                            SearchTool(
+                                id = it.id, name = it.name, slug = it.slug, tagline = it.tagline,
+                                category = it.category, imageUrl = it.image, priceInr = it.priceInr,
+                            )
+                        }
+                } else {
+                    null
+                }
+
+            val jobs: List<SearchJob>? =
+                if (scope == SearchScope.ALL || scope == SearchScope.JOBS) {
+                    runCatching { jobRepository.list(query = keyword, limit = 20) }
+                        .getOrDefault(emptyList())
+                        .filter {
+                            it.title.contains(keyword, ignoreCase = true) ||
+                                it.description.contains(keyword, ignoreCase = true)
+                        }
+                        .map {
+                            SearchJob(
+                                id = it.id, title = it.title, company = it.company, location = it.location,
+                                mode = it.mode?.name?.lowercase(), type = it.type?.name?.lowercase(),
+                            )
+                        }
+                } else {
+                    null
+                }
+
+            _ui.update { it.copy(results = base.copy(tools = tools, jobs = jobs), error = null) }
         } catch (e: ApiError) {
             _ui.update { it.copy(error = e) }
         } finally {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,23 +19,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.User
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
- * Trending + Who-to-follow cards atop the Social feed — port of iOS
- * `SocialDiscoverSection`. Trending is derived from the feed's hashtags.
+ * Compact "Who to follow" card — a few suggested users with a Follow action.
+ * Port of the iOS `SocialDiscoverSection` who-to-follow card.
+ *
+ * In the Android Social feed this is interleaved after every 10th post (see
+ * `FeedScreen`), not shown once at the top. Trending is intentionally NOT part of
+ * the feed — it lives only in the Search section.
  */
 @Composable
-fun SocialDiscoverSection(
-    posts: List<Post>,
-    onOpenHashtag: (String) -> Unit,
+fun WhoToFollowCard(
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
-    // Null under inspection/screenshot rendering so the section renders without a Hilt host.
+    // Null under inspection/screenshot rendering so the card renders without a Hilt host.
     viewModel: DiscoverViewModel? =
         if (androidx.compose.ui.platform.LocalInspectionMode.current) null
         else hiltViewModel(),
@@ -44,30 +44,10 @@ fun SocialDiscoverSection(
     val colors = LokipsTheme.colors
     val suggested = viewModel?.suggested?.collectAsStateWithLifecycle()?.value ?: emptyList()
     val followed = viewModel?.followed?.collectAsStateWithLifecycle()?.value ?: emptySet()
-    val trending = remember(posts) { computeTrending(posts) }
 
     Column(
         modifier = modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        DiscoverCard("Trending") {
-            if (trending.isEmpty()) {
-                Text("No trending topics currently", style = LokipsType.sans(14), color = colors.muted)
-            } else {
-                trending.forEach { (tag, count) ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenHashtag(tag) },
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
-                    ) {
-                        Text("#$tag", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                        Text("$count ${if (count == 1) "post" else "posts"}", style = LokipsType.sans(12), color = colors.muted)
-                    }
-                }
-            }
-        }
-
         DiscoverCard("Who to follow") {
             if (suggested.isEmpty()) {
                 Text("No suggestions right now", style = LokipsType.sans(14), color = colors.muted)
@@ -134,15 +114,4 @@ private fun SuggestionRow(
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
-}
-
-private fun computeTrending(posts: List<Post>): List<Pair<String, Int>> {
-    val counts = mutableMapOf<String, Int>()
-    for (post in posts) {
-        for (raw in post.hashtags) {
-            val tag = raw.removePrefix("#")
-            if (tag.isNotEmpty()) counts[tag] = (counts[tag] ?: 0) + 1
-        }
-    }
-    return counts.entries.sortedByDescending { it.value }.take(5).map { it.key to it.value }
 }

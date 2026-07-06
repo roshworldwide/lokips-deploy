@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.lokips.android.ui.feature.companies.CreateCompanyScreen
 import kotlinx.serialization.Serializable
 
 // Signed-out flow destinations — local, type-safe routes (kotlinx.serialization).
@@ -11,6 +12,7 @@ import kotlinx.serialization.Serializable
 @Serializable private data object LoginRoute
 @Serializable private data object SignupRoute
 @Serializable private data object ForgotPasswordRoute
+@Serializable private data object CreateCompanyRoute
 
 /**
  * The signed-out auth flow — a self-contained nested NavHost the root gate shows
@@ -19,18 +21,17 @@ import kotlinx.serialization.Serializable
  *
  *   landing → login → forgot-password
  *           → signup
+ *           → create-company   (the landing's "Company" pill)
  *
- * Login and Signup "close" by popping back to the landing. On successful sign-in /
- * sign-up the [SessionManager] phase flips to `SignedIn` and the parent gate swaps
- * this whole composable out — so there is nothing to navigate to here on success.
- *
- * [onCreateCompany] is surfaced for the landing's "Company" pill (the company
- * wizard is wired by the parent; defaults to a no-op).
+ * Login/Signup/CreateCompany "close" by popping back to the landing. On a
+ * successful sign-in / sign-up / company sign-up the [SessionManager] phase flips
+ * to `SignedIn` and the parent gate swaps this whole composable out — so there is
+ * nothing to navigate to here on success. Company account signup goes through the
+ * same [CreateCompanyScreen] wizard the app uses post-login (it calls
+ * `signUp(type = COMPANY)`), so a new company can register straight from Auth.
  */
 @Composable
-fun AuthFlow(
-    onCreateCompany: () -> Unit = {},
-) {
+fun AuthFlow() {
     val navController = rememberNavController()
 
     NavHost(navController = navController, startDestination = LandingRoute) {
@@ -38,7 +39,7 @@ fun AuthFlow(
             AuthLandingScreen(
                 onCreateAccount = { navController.navigate(SignupRoute) },
                 onSignIn = { navController.navigate(LoginRoute) },
-                onCreateCompany = onCreateCompany,
+                onCreateCompany = { navController.navigate(CreateCompanyRoute) },
             )
         }
         composable<LoginRoute> {
@@ -57,6 +58,14 @@ fun AuthFlow(
         }
         composable<ForgotPasswordRoute> {
             ForgotPasswordScreen(onClose = { navController.popBackStack() })
+        }
+        composable<CreateCompanyRoute> {
+            // On success the wizard's signUp() flips the phase to SignedIn and the
+            // root gate swaps AuthFlow out, so onCreated just needs to pop safely.
+            CreateCompanyScreen(
+                onBack = { navController.popBackStack() },
+                onCreated = { navController.popBackStack() },
+            )
         }
     }
 }

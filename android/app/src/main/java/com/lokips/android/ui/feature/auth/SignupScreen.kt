@@ -285,6 +285,7 @@ internal fun SignupContent(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                BrandLogo(size = 56.dp)
                 Text(heading, style = LokipsType.sans(30, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(bottom = 8.dp))
 
                 when (step) {

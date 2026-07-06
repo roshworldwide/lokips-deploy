@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -130,9 +129,6 @@ internal fun FeedContent(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    if (!(tab.isRefreshing && posts.isEmpty())) {
-                        item { SocialDiscoverSection(posts, onOpenHashtag, onOpenProfile) }
-                    }
                     when {
                         tab.isRefreshing && posts.isEmpty() -> items(5) {
                             PostCardSkeleton()
@@ -158,15 +154,24 @@ internal fun FeedContent(
                             )
                         }
                         else -> {
-                            items(posts, key = { it.id }) { post ->
-                                PostCardView(
-                                    post = post,
-                                    onOpenDetail = { onOpenPost(it.id) },
-                                    onOpenProfile = onOpenProfile,
-                                    onOpenHashtag = onOpenHashtag,
-                                )
-                                if (post.id == posts.lastOrNull()?.id) {
-                                    LaunchedEffect(post.id) { onLoadMore() }
+                            posts.forEachIndexed { index, post ->
+                                item(key = post.id) {
+                                    PostCardView(
+                                        post = post,
+                                        onOpenDetail = { onOpenPost(it.id) },
+                                        onOpenProfile = onOpenProfile,
+                                        onOpenHashtag = onOpenHashtag,
+                                    )
+                                    if (post.id == posts.lastOrNull()?.id) {
+                                        LaunchedEffect(post.id) { onLoadMore() }
+                                    }
+                                }
+                                // "Who to follow" is interleaved after every 10th post (10, 20, 30, …),
+                                // rather than shown once at the top of the feed.
+                                if ((index + 1) % 10 == 0) {
+                                    item(key = "who-to-follow-$index") {
+                                        WhoToFollowCard(onOpenProfile = onOpenProfile)
+                                    }
                                 }
                             }
                             when {

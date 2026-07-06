@@ -213,6 +213,28 @@ class PostDetailViewModel @Inject constructor(
         }
     }
 
+    /** Toggle repost on a reply — backend-backed (`POST /replies/:id/repost`), optimistic. */
+    fun toggleReplyRepost(replyId: String) {
+        if (replyId.startsWith("temp-")) return
+        val current = _ui.value.replies.find { it.id == replyId } ?: return
+        val optimistic = current.copy(
+            isReposted = !current.isReposted,
+            reposts = maxOf(0, current.reposts + if (current.isReposted) -1 else 1),
+        )
+        _ui.update { st -> st.copy(replies = st.replies.map { if (it.id == replyId) optimistic else it }) }
+        viewModelScope.launch {
+            runCatching { replyRepository.toggleRepost(replyId) }
+                .onSuccess { isReposted ->
+                    _ui.update { st ->
+                        st.copy(replies = st.replies.map { if (it.id == replyId) it.copy(isReposted = isReposted) else it })
+                    }
+                }
+                .onFailure {
+                    _ui.update { st -> st.copy(replies = st.replies.map { if (it.id == replyId) current else it }) }
+                }
+        }
+    }
+
     fun deleteReply(replyId: String) {
         val before = _ui.value.replies
         _ui.update { st -> st.copy(replies = st.replies.filterNot { it.id == replyId }) }

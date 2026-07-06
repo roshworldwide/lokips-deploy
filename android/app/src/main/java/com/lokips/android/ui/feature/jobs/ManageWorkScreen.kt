@@ -181,13 +181,15 @@ internal fun ManageWorkContent(
 @Composable
 private fun TabChip(label: String, isOn: Boolean, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
+    // Active = a soft, frosted brand-blue pill on the white ground (not a stark
+    // black/white flip); inactive = a light hover chip with muted text.
     Text(
         text = label,
         style = LokipsType.sans(13, FontWeight.SemiBold),
-        color = if (isOn) colors.background else colors.ink,
+        color = if (isOn) colors.blue else colors.muted,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (isOn) colors.ink else colors.hover)
+            .background(if (isOn) colors.blue.copy(alpha = 0.14f) else colors.hover)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 8.dp),
     )

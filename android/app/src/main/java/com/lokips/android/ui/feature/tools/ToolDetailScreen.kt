@@ -281,7 +281,7 @@ internal fun ToolDetailContent(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         HeaderSection(tool)
-        StatsRow(tool, onToggleLike, onShare, Modifier.padding(horizontal = 16.dp))
+        StatsRow(tool, onShare, Modifier.padding(horizontal = 16.dp))
         TagsRow(tool)
         ActionSection(tool, isOwner, onTryNow, onToggleLike, onToggleSave, onCollaborate)
         PricingCard(tool, onPurchase = onTryNow)
@@ -539,18 +539,17 @@ private fun Banner(tool: Tool) {
     }
 }
 
-/** Engagement counts — comments · likes · saves · share (web stats row). */
+/** Read-only engagement counts — comments · likes · share. The like/save ACTIONS
+ *  live once in [ActionSection]; this row is display-only and carries no save count. */
 @Composable
-private fun StatsRow(tool: Tool, onToggleLike: () -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
+private fun StatsRow(tool: Tool, onShare: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Stat(Icons.AutoMirrored.Outlined.Chat, tool.comments, colors.muted)
         Stat(
             if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             tool.likes, if (tool.isLiked) colors.like else colors.muted,
-            Modifier.clickable { onToggleLike() },
         )
-        Stat(Icons.Outlined.BookmarkBorder, tool.saves, colors.muted)
         Icon(Icons.Outlined.Share, "Share", tint = colors.muted, modifier = Modifier.size(15.dp).clickable { onShare() })
     }
 }

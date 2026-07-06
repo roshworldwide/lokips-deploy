@@ -1,5 +1,6 @@
 package com.lokips.android.ui.feature.feed
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,12 +18,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.RemoveRedEye
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,6 +94,7 @@ fun PostDetailScreen(
         onSubmitReply = { viewModel.submitReply(it) },
         onSubmitNestedReply = { text, parentId -> viewModel.submitReply(text, parentReplyId = parentId) },
         onToggleReplyLike = viewModel::toggleReplyLike,
+        onToggleReplyRepost = viewModel::toggleReplyRepost,
         onDeleteReply = viewModel::deleteReply,
     )
 }
@@ -105,6 +114,7 @@ internal fun PostDetailContent(
     onSubmitReply: (String) -> Unit,
     onSubmitNestedReply: (String, String) -> Unit,
     onToggleReplyLike: (String) -> Unit,
+    onToggleReplyRepost: (String) -> Unit,
     onDeleteReply: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
@@ -160,6 +170,7 @@ internal fun PostDetailContent(
                                     onOpenProfile = onOpenProfile,
                                     onOpenHashtag = onOpenHashtag,
                                     onLike = { onToggleReplyLike(reply.id) },
+                                    onRepost = { onToggleReplyRepost(reply.id) },
                                     onDelete = { onDeleteReply(reply.id) },
                                     onSubmitNested = { onSubmitNestedReply(it, reply.id) },
                                 )
@@ -346,13 +357,20 @@ private fun ReplyRow(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onLike: () -> Unit,
+    onRepost: () -> Unit,
     onDelete: () -> Unit,
     onSubmitNested: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    val context = LocalContext.current
     val indent = 16.dp + (depth * 32).dp
     var showReplyBox by remember(reply.id) { mutableStateOf(false) }
     var nestedText by remember(reply.id) { mutableStateOf("") }
+    // BACKEND-GAP: replies have no save/bookmark endpoint (backend exposes only
+    // /replies/:id/like and /replies/:id/repost) and no `isSaved` field on the
+    // Reply model — so Save is an optimistic, local-only toggle for x.com parity.
+    var isSaved by remember(reply.id) { mutableStateOf(false) }
+    val canReplyHere = !isPending && !isFailed && depth < 4
 
     Column {
         Row(
@@ -387,46 +405,75 @@ private fun ReplyRow(
                 }
                 HashtagText(content = reply.content, fontSize = 14, onHashtag = onOpenHashtag, onMention = onOpenProfile)
 
-                // Per-reply actions: Like · Reply · Delete
+                // Full first-class post action bar for every reply — mirrors the
+                // post's own PostActionsBar (web UniversalPostActions): comment ·
+                // repost · like · share · save · (delete). Compact icons + counts.
                 Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.clickable(enabled = !isPending) { onLike() },
-                    ) {
-                        Icon(
-                            if (reply.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            null,
-                            tint = if (reply.isLiked) colors.error else colors.muted,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            CompactNumber.format(reply.likes),
-                            style = LokipsType.sans(12),
-                            color = if (reply.isLiked) colors.error else colors.muted,
-                        )
-                    }
-                    if (!isPending && !isFailed && depth < 4) {
-                        Text(
-                            "Reply",
-                            style = LokipsType.sans(12, FontWeight.Medium),
-                            color = colors.muted,
-                            modifier = Modifier.clickable { showReplyBox = !showReplyBox },
-                        )
-                    }
+                    // Comment / reply — toggles the inline nested reply box.
+                    // (Reply has no reply-count field, so it renders icon-only.)
+                    ReplyAction(
+                        icon = Icons.AutoMirrored.Outlined.Comment,
+                        count = null,
+                        tint = colors.muted,
+                        contentDescription = "Reply",
+                        enabled = canReplyHere,
+                        onClick = { showReplyBox = !showReplyBox },
+                    )
+                    // Repost — backend-backed (POST /replies/:id/repost).
+                    ReplyAction(
+                        icon = Icons.Filled.Repeat,
+                        count = reply.reposts,
+                        tint = if (reply.isReposted) colors.success else colors.muted,
+                        contentDescription = "Repost",
+                        enabled = !isPending,
+                        onClick = onRepost,
+                    )
+                    // Like — backend-backed (POST /replies/:id/like).
+                    ReplyAction(
+                        icon = if (reply.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        count = reply.likes,
+                        tint = if (reply.isLiked) colors.like else colors.muted,
+                        contentDescription = "Like",
+                        enabled = !isPending,
+                        onClick = onLike,
+                    )
+                    // Share — local Android share sheet with a deep link to the
+                    // parent post (mirrors VideosScreen); no per-reply web route.
+                    ReplyAction(
+                        icon = Icons.Outlined.Share,
+                        count = null,
+                        tint = colors.muted,
+                        contentDescription = "Share",
+                        onClick = {
+                            val shareUrl = "https://lokips.com/#/social?post=${reply.postId}"
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareUrl)
+                            }
+                            context.startActivity(Intent.createChooser(send, null))
+                        },
+                    )
+                    // Save / bookmark — BACKEND-GAP: local-only optimistic toggle.
+                    ReplyAction(
+                        icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        count = null,
+                        tint = if (isSaved) colors.blue else colors.muted,
+                        contentDescription = "Save",
+                        onClick = { isSaved = !isSaved },
+                    )
+                    // Delete — reply owner or post author only (existing affordance).
                     if (canDelete && !isPending) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.clickable { onDelete() },
-                        ) {
-                            Icon(Icons.Filled.Delete, null, tint = colors.muted, modifier = Modifier.size(12.dp))
-                            Text("Delete", style = LokipsType.sans(12), color = colors.muted)
-                        }
+                        ReplyAction(
+                            icon = Icons.Filled.Delete,
+                            count = null,
+                            tint = colors.muted,
+                            contentDescription = "Delete",
+                            onClick = onDelete,
+                        )
                     }
                 }
 
@@ -448,6 +495,32 @@ private fun ReplyRow(
             }
         }
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = indent))
+    }
+}
+
+/** One compact icon(+count) action in a reply's action bar — reply-scale port of
+ *  PostActionsBar's private `Action`. */
+@Composable
+private fun ReplyAction(
+    icon: ImageVector,
+    count: Int?,
+    tint: Color,
+    contentDescription: String?,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(14.dp))
+        if (count != null) {
+            Text(CompactNumber.format(count), style = LokipsType.sans(12), color = tint)
+        }
     }
 }
 

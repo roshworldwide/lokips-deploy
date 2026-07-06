@@ -211,6 +211,7 @@ internal fun LoginContent(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                BrandLogo(size = 56.dp)
                 Text(
                     "Sign in to Lokips",
                     style = LokipsType.sans(30, FontWeight.Bold),

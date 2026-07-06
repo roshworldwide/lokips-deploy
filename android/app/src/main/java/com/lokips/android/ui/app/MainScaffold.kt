@@ -277,6 +277,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) },
                     onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenJob = { nav.navigate(JobDetailRoute(it)) },
                 )
             }
 

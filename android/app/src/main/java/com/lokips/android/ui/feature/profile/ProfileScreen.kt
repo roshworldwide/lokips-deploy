@@ -76,6 +76,7 @@ import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
+import com.lokips.android.ui.components.workRingColor
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -438,7 +439,12 @@ internal fun ProfileHeader(
             }
             Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
                 Box(Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)) {
-                    UserAvatar(user.name, user.avatar, size = 80.dp)
+                    UserAvatar(
+                        user.name,
+                        user.avatar,
+                        size = 80.dp,
+                        ringColor = workRingColor(user.openToWork, user.isHiring),
+                    )
                 }
             }
         }
