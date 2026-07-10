@@ -745,3 +745,20 @@ INSERT INTO schema_version (version, applied_at) VALUES
   (1,0),(2,0),(3,0),(4,0),(5,0),(6,0),(7,0),(8,0),
   (9,0),(10,0),(11,0),(12,0),(13,0),(14,0),(15,0),(16,0)
 ON CONFLICT DO NOTHING;
+
+-- ─── ROW LEVEL SECURITY (Supabase hardening) ─────────────────────────────────
+-- Supabase auto-exposes the `public` schema through PostgREST, and the anon key
+-- is public/embeddable. Enabling RLS with NO policies makes the auto-API expose
+-- NOTHING to the anon/authenticated roles (default-deny). This backend connects
+-- as the `postgres` role — which has BYPASSRLS on Supabase — so it is unaffected;
+-- authorization stays enforced in the application layer, exactly as before.
+-- Idempotent (re-enabling is a no-op) and covers every current + future table in
+-- `public`. If you ever want to serve a table via PostgREST directly, add an
+-- explicit policy for it.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;

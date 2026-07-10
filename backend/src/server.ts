@@ -9,7 +9,7 @@ import { ZodError } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { env, corsOrigins } from './env.js';
-import { initDb } from './db.js';
+import { initDb, closeDb } from './db.js';
 import { AppError } from './lib/errors.js';
 
 import authRoutes from './routes/auth.routes.js';
@@ -174,6 +174,25 @@ if (isMain) {
     .then(async (app) => {
       await app.listen({ port: env.PORT, host: env.HOST });
       app.log.info(`lokips backend listening on ${env.HOST}:${env.PORT}`);
+
+      // Graceful shutdown (Fly/Render send SIGTERM): drain in-flight requests,
+      // then close the Postgres pool so connections are released cleanly.
+      let closing = false;
+      const shutdown = (sig: string) => {
+        if (closing) return;
+        closing = true;
+        app.log.info(`${sig} received — shutting down`);
+        app
+          .close()
+          .then(() => closeDb())
+          .then(() => process.exit(0))
+          .catch((err) => {
+            app.log.error({ err }, 'error during shutdown');
+            process.exit(1);
+          });
+      };
+      process.on('SIGTERM', () => shutdown('SIGTERM'));
+      process.on('SIGINT', () => shutdown('SIGINT'));
     })
     .catch((err) => {
       console.error('failed to start server', err);
