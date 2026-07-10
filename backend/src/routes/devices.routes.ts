@@ -40,14 +40,14 @@ const routes: FastifyPluginAsync = async (app) => {
     // was previously bound to a different user (rare, but possible if a
     // device hands phone to someone else and they sign in), this rebinds
     // it to the current user — exactly what we want.
-    db.prepare(
+    await db.prepare(
       `INSERT INTO devices (user_id, apns_token, platform, created_at, last_seen_at)
-       VALUES (@userId, @apnsToken, @platform, @now, @now)
-       ON CONFLICT(apns_token) DO UPDATE SET
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (apns_token) DO UPDATE SET
          user_id = excluded.user_id,
          platform = excluded.platform,
          last_seen_at = excluded.last_seen_at`,
-    ).run({ userId, apnsToken, platform, now });
+    ).run(userId, apnsToken, platform, now, now);
 
     return { ok: true };
   });
@@ -55,7 +55,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/unregister', { preHandler: requireUser }, async (req) => {
     const { apnsToken } = parseBody(req, UnregisterBody);
     const userId = currentUserId(req);
-    getDb()
+    await getDb()
       .prepare('DELETE FROM devices WHERE user_id = ? AND apns_token = ?')
       .run(userId, apnsToken);
     return { ok: true };

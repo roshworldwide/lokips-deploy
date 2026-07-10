@@ -64,20 +64,20 @@ type ToolRow = {
   updated_at: number;
 };
 
-function decorateTool(row: ToolRow, viewerId: string | null) {
+async function decorateTool(row: ToolRow, viewerId: string | null) {
   const db = getDb();
-  const owner = db.prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(row.owner_id) as
+  const owner = (await db.prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(row.owner_id)) as
     | { id: string; name: string; username: string; avatar_url: string | null }
     | undefined;
-  const tags = (db.prepare('SELECT tag FROM tool_tags WHERE tool_id = ?').all(row.id) as { tag: string }[]).map((r) => r.tag);
-  const likes = (db.prepare('SELECT COUNT(*) AS c FROM tool_likes WHERE tool_id = ?').get(row.id) as { c: number }).c;
-  const saves = (db.prepare('SELECT COUNT(*) AS c FROM tool_saves WHERE tool_id = ?').get(row.id) as { c: number }).c;
-  const comments = (db.prepare('SELECT COUNT(*) AS c FROM tool_comments WHERE tool_id = ?').get(row.id) as { c: number }).c;
+  const tags = ((await db.prepare('SELECT tag FROM tool_tags WHERE tool_id = ?').all(row.id)) as { tag: string }[]).map((r) => r.tag);
+  const likes = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_likes WHERE tool_id = ?').get(row.id)) as { c: number }).c;
+  const saves = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_saves WHERE tool_id = ?').get(row.id)) as { c: number }).c;
+  const comments = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_comments WHERE tool_id = ?').get(row.id)) as { c: number }).c;
   let isLiked = false;
   let isSaved = false;
   if (viewerId) {
-    isLiked = !!db.prepare('SELECT 1 FROM tool_likes WHERE tool_id = ? AND user_id = ?').get(row.id, viewerId);
-    isSaved = !!db.prepare('SELECT 1 FROM tool_saves WHERE tool_id = ? AND user_id = ?').get(row.id, viewerId);
+    isLiked = !!(await db.prepare('SELECT 1 FROM tool_likes WHERE tool_id = ? AND user_id = ?').get(row.id, viewerId));
+    isSaved = !!(await db.prepare('SELECT 1 FROM tool_saves WHERE tool_id = ? AND user_id = ?').get(row.id, viewerId));
   }
   return {
     id: row.id,
@@ -111,11 +111,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, CreateToolBody);
     const db = getDb();
     let slug = slugify(body.name);
-    if (db.prepare('SELECT 1 FROM tools WHERE slug = ?').get(slug)) slug = `${slug}-${Date.now().toString(36)}`;
+    if (await db.prepare('SELECT 1 FROM tools WHERE slug = ?').get(slug)) slug = `${slug}-${Date.now().toString(36)}`;
     const id = makeId('tol');
     const now = Date.now();
-    db.transaction(() => {
-      db.prepare(
+    await db.transaction(async () => {
+      await db.prepare(
         `INSERT INTO tools (id, owner_id, name, slug, tagline, description, category, image_url, website_url, price_inr, is_published, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
@@ -133,12 +133,12 @@ const routes: FastifyPluginAsync = async (app) => {
         now,
         now,
       );
-      const ins = db.prepare('INSERT OR IGNORE INTO tool_tags (tool_id, tag) VALUES (?, ?)');
-      for (const t of body.tags) ins.run(id, t);
+      const ins = db.prepare('INSERT INTO tool_tags (tool_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
+      for (const t of body.tags) await ins.run(id, t);
     })();
-    const row = db.prepare('SELECT * FROM tools WHERE id = ?').get(id) as ToolRow;
+    const row = (await db.prepare('SELECT * FROM tools WHERE id = ?').get(id)) as ToolRow;
     reply.code(201);
-    return { tool: decorateTool(row, userId) };
+    return { tool: await decorateTool(row, userId) };
   });
 
   app.get('/', { preHandler: optionalUser }, async (req) => {
@@ -155,21 +155,21 @@ const routes: FastifyPluginAsync = async (app) => {
       params.push(q.category);
     }
     if (q.q) {
-      where += ' AND (name LIKE ? OR tagline LIKE ? OR description LIKE ?)';
+      where += ' AND (name ILIKE ? OR tagline ILIKE ? OR description ILIKE ?)';
       const like = `%${q.q.replace(/[%_]/g, '')}%`;
       params.push(like, like, like);
     }
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(`SELECT * FROM tools WHERE ${where} ORDER BY created_at DESC LIMIT ?`)
-      .all(...params, q.limit) as ToolRow[];
-    return { tools: rows.map((r) => decorateTool(r, tryCurrentUserId(req))) };
+      .all(...params, q.limit)) as ToolRow[];
+    return { tools: await Promise.all(rows.map((r) => decorateTool(r, tryCurrentUserId(req)))) };
   });
 
   // GET /saved — viewer's saved tools. MUST be declared before /:id below,
   // otherwise Fastify routes /saved → handler with id="saved".
   app.get('/saved', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT t.* FROM tools t
          JOIN tool_saves ts ON ts.tool_id = t.id
@@ -177,8 +177,8 @@ const routes: FastifyPluginAsync = async (app) => {
          ORDER BY ts.saved_at DESC
          LIMIT 200`,
       )
-      .all(userId) as ToolRow[];
-    return { tools: rows.map((r) => decorateTool(r, userId)) };
+      .all(userId)) as ToolRow[];
+    return { tools: await Promise.all(rows.map((r) => decorateTool(r, userId))) };
   });
 
   // GET /collaborations/me — everything the Manage Projects page needs:
@@ -190,42 +190,42 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const db = getDb();
 
-    const incomingRows = db
+    const incomingRows = (await db
       .prepare(
-        `SELECT cr.id AS requestId, cr.tool_id AS toolId, cr.message, cr.created_at AS createdAt,
-                t.name AS toolName,
-                u.id AS requesterId, u.name AS requesterName, u.username AS requesterHandle, u.avatar_url AS requesterAvatar
+        `SELECT cr.id AS "requestId", cr.tool_id AS "toolId", cr.message, cr.created_at AS "createdAt",
+                t.name AS "toolName",
+                u.id AS "requesterId", u.name AS "requesterName", u.username AS "requesterHandle", u.avatar_url AS "requesterAvatar"
            FROM tool_collaboration_requests cr
            JOIN tools t ON t.id = cr.tool_id
            JOIN users u ON u.id = cr.requester_id
           WHERE t.owner_id = ? AND cr.status = 'pending'
           ORDER BY cr.created_at DESC`,
       )
-      .all(userId) as {
+      .all(userId)) as {
       requestId: string; toolId: string; message: string | null; createdAt: number; toolName: string;
       requesterId: string; requesterName: string; requesterHandle: string; requesterAvatar: string | null;
     }[];
 
-    const collaboratingRows = db
+    const collaboratingRows = (await db
       .prepare(
         `SELECT t.* FROM tools t
            JOIN tool_collaboration_requests cr ON cr.tool_id = t.id
           WHERE cr.requester_id = ? AND cr.status = 'accepted'
           ORDER BY t.created_at DESC`,
       )
-      .all(userId) as ToolRow[];
+      .all(userId)) as ToolRow[];
 
-    const acceptedRows = db
+    const acceptedRows = (await db
       .prepare(
-        `SELECT cr.id AS requestId, cr.tool_id AS toolId,
-                u.id AS userId, u.name AS userName, u.username AS userHandle, u.avatar_url AS userAvatar
+        `SELECT cr.id AS "requestId", cr.tool_id AS "toolId",
+                u.id AS "userId", u.name AS "userName", u.username AS "userHandle", u.avatar_url AS "userAvatar"
            FROM tool_collaboration_requests cr
            JOIN tools t ON t.id = cr.tool_id
            JOIN users u ON u.id = cr.requester_id
           WHERE t.owner_id = ? AND cr.status = 'accepted'
           ORDER BY cr.responded_at DESC`,
       )
-      .all(userId) as {
+      .all(userId)) as {
       requestId: string; toolId: string; userId: string; userName: string; userHandle: string; userAvatar: string | null;
     }[];
 
@@ -249,16 +249,16 @@ const routes: FastifyPluginAsync = async (app) => {
         createdAt: r.createdAt,
         requester: { id: r.requesterId, name: r.requesterName, username: r.requesterHandle, avatar: r.requesterAvatar },
       })),
-      collaborating: collaboratingRows.map((t) => decorateTool(t, userId)),
+      collaborating: await Promise.all(collaboratingRows.map((t) => decorateTool(t, userId))),
       collaboratorsByTool,
     };
   });
 
   app.get('/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
-    const row = getDb().prepare('SELECT * FROM tools WHERE id = ? OR slug = ?').get(id, id) as ToolRow | undefined;
+    const row = (await getDb().prepare('SELECT * FROM tools WHERE id = ? OR slug = ?').get(id, id)) as ToolRow | undefined;
     if (!row) throw NotFound('tool not found');
-    return { tool: decorateTool(row, tryCurrentUserId(req)) };
+    return { tool: await decorateTool(row, tryCurrentUserId(req)) };
   });
 
   app.patch('/:id', { preHandler: requireUser }, async (req) => {
@@ -266,7 +266,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, UpdateToolBody);
     const db = getDb();
-    const row = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const row = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!row) throw NotFound('tool not found');
     if (row.owner_id !== userId) throw Forbidden('not your tool');
 
@@ -289,30 +289,30 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push(`${col} = ?`);
       vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v);
     }
-    db.transaction(() => {
+    await db.transaction(async () => {
       if (sets.length) {
         sets.push('updated_at = ?');
         vals.push(Date.now());
-        db.prepare(`UPDATE tools SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+        await db.prepare(`UPDATE tools SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
       }
       if (body.tags) {
-        db.prepare('DELETE FROM tool_tags WHERE tool_id = ?').run(id);
-        const ins = db.prepare('INSERT OR IGNORE INTO tool_tags (tool_id, tag) VALUES (?, ?)');
-        for (const t of body.tags) ins.run(id, t);
+        await db.prepare('DELETE FROM tool_tags WHERE tool_id = ?').run(id);
+        const ins = db.prepare('INSERT INTO tool_tags (tool_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
+        for (const t of body.tags) await ins.run(id, t);
       }
     })();
-    const updated = db.prepare('SELECT * FROM tools WHERE id = ?').get(id) as ToolRow;
-    return { tool: decorateTool(updated, userId) };
+    const updated = (await db.prepare('SELECT * FROM tools WHERE id = ?').get(id)) as ToolRow;
+    return { tool: await decorateTool(updated, userId) };
   });
 
   app.delete('/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const row = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!row) throw NotFound('tool not found');
     if (row.owner_id !== userId) throw Forbidden('not your tool');
-    db.prepare('DELETE FROM tools WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM tools WHERE id = ?').run(id);
     return { ok: true };
   });
 
@@ -320,28 +320,28 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    if (!db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id)) throw NotFound('tool not found');
-    db.prepare('INSERT OR IGNORE INTO tool_likes (tool_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
+    if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
+    await db.prepare('INSERT INTO tool_likes (tool_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(id, userId, Date.now());
     return { isLiked: true };
   });
   app.delete('/:id/like', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    getDb().prepare('DELETE FROM tool_likes WHERE tool_id = ? AND user_id = ?').run(id, userId);
+    await getDb().prepare('DELETE FROM tool_likes WHERE tool_id = ? AND user_id = ?').run(id, userId);
     return { isLiked: false };
   });
   app.post('/:id/save', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    if (!db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id)) throw NotFound('tool not found');
-    db.prepare('INSERT OR IGNORE INTO tool_saves (tool_id, user_id, saved_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
+    if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
+    await db.prepare('INSERT INTO tool_saves (tool_id, user_id, saved_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(id, userId, Date.now());
     return { isSaved: true };
   });
   app.delete('/:id/save', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    getDb().prepare('DELETE FROM tool_saves WHERE tool_id = ? AND user_id = ?').run(id, userId);
+    await getDb().prepare('DELETE FROM tool_saves WHERE tool_id = ? AND user_id = ?').run(id, userId);
     return { isSaved: false };
   });
 
@@ -349,7 +349,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, ReportBody);
-    getDb()
+    await getDb()
       .prepare('INSERT INTO tool_reports (tool_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?)')
       .run(id, userId, body.reason, Date.now());
     return { ok: true };
@@ -357,13 +357,13 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/:id/comments', async (req) => {
     const { id } = parseParams(req, IdParam);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT c.id, c.content, c.created_at, u.id AS uid, u.name, u.username, u.avatar_url
          FROM tool_comments c JOIN users u ON u.id = c.user_id WHERE c.tool_id = ?
          ORDER BY c.created_at ASC LIMIT 200`,
       )
-      .all(id) as { id: string; content: string; created_at: number; uid: string; name: string; username: string; avatar_url: string | null }[];
+      .all(id)) as { id: string; content: string; created_at: number; uid: string; name: string; username: string; avatar_url: string | null }[];
     return {
       comments: rows.map((r) => ({
         id: r.id,
@@ -379,9 +379,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, CommentBody);
     const db = getDb();
-    if (!db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id)) throw NotFound('tool not found');
+    if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
     const cid = makeId('tcm');
-    db.prepare('INSERT INTO tool_comments (id, tool_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO tool_comments (id, tool_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)').run(
       cid,
       id,
       userId,
@@ -397,17 +397,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, CollabBody);
     const db = getDb();
-    const tool = db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id) as { owner_id: string; name: string } | undefined;
+    const tool = (await db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id)) as { owner_id: string; name: string } | undefined;
     if (!tool) throw NotFound('tool not found');
     if (tool.owner_id === userId) throw Forbidden('cannot collaborate on own tool');
     const reqId = makeId('col');
-    db.prepare(
+    await db.prepare(
       `INSERT INTO tool_collaboration_requests (id, tool_id, requester_id, message, created_at) VALUES (?, ?, ?, ?, ?)`,
     ).run(reqId, id, userId, body.message ?? null, Date.now());
-    const me = db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId) as
+    const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
       | { name: string; username: string; avatar_url: string | null }
       | undefined;
-    db.prepare(
+    await db.prepare(
       `INSERT INTO notifications (id, user_id, actor_id, type, tool_id, payload_json, created_at)
        VALUES (?, ?, ?, 'collaboration_request', ?, ?, ?)`,
     ).run(
@@ -439,10 +439,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id, requestId } = parseParams(req, CollabActionParam);
     const db = getDb();
-    const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const tool = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!tool) throw NotFound('tool not found');
     if (tool.owner_id !== userId) throw Forbidden('only the tool owner can accept');
-    const r = db
+    const r = await db
       .prepare("UPDATE tool_collaboration_requests SET status = 'accepted', responded_at = ? WHERE id = ? AND tool_id = ?")
       .run(Date.now(), requestId, id);
     if (r.changes === 0) throw NotFound('request not found');
@@ -453,10 +453,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id, requestId } = parseParams(req, CollabActionParam);
     const db = getDb();
-    const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const tool = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!tool) throw NotFound('tool not found');
     if (tool.owner_id !== userId) throw Forbidden('only the tool owner can reject');
-    const r = db
+    const r = await db
       .prepare("UPDATE tool_collaboration_requests SET status = 'rejected', responded_at = ? WHERE id = ? AND tool_id = ?")
       .run(Date.now(), requestId, id);
     if (r.changes === 0) throw NotFound('request not found');
@@ -464,11 +464,11 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   // ── Tool version submissions ─────────────────────────────────────────────────
-  function decorateVersion(v: {
+  async function decorateVersion(v: {
     id: string; tool_id: string; uploader_id: string; version: string; notes: string | null;
     file_url: string | null; status: string; created_at: number; responded_at: number | null;
   }) {
-    const u = getDb().prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(v.uploader_id) as
+    const u = (await getDb().prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(v.uploader_id)) as
       | { name: string; username: string; avatar_url: string | null } | undefined;
     return {
       id: v.id, toolId: v.tool_id, uploaderId: v.uploader_id, version: v.version, notes: v.notes,
@@ -481,14 +481,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const tool = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!tool) throw NotFound('tool not found');
     // Owner sees every submission; others see only their own.
     const rows =
       tool.owner_id === userId
-        ? db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? ORDER BY created_at DESC').all(id)
-        : db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? AND uploader_id = ? ORDER BY created_at DESC').all(id, userId);
-    return { versions: (rows as Parameters<typeof decorateVersion>[0][]).map(decorateVersion) };
+        ? await db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? ORDER BY created_at DESC').all(id)
+        : await db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? AND uploader_id = ? ORDER BY created_at DESC').all(id, userId);
+    return { versions: await Promise.all((rows as Parameters<typeof decorateVersion>[0][]).map(decorateVersion)) };
   });
 
   app.post('/:id/versions', { preHandler: requireUser }, async (req, reply) => {
@@ -496,25 +496,25 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, VersionBody);
     const db = getDb();
-    if (!db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id)) throw NotFound('tool not found');
+    if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
     const vid = makeId('tv');
-    db.prepare(
+    await db.prepare(
       `INSERT INTO tool_versions (id, tool_id, uploader_id, version, notes, file_url, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
     ).run(vid, id, userId, body.version, body.notes ?? null, body.fileUrl ?? null, Date.now());
-    const tool = db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id) as { owner_id: string; name: string };
+    const tool = (await db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id)) as { owner_id: string; name: string };
     if (tool.owner_id !== userId) {
-      const me = db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId) as
+      const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
         | { name: string; username: string; avatar_url: string | null } | undefined;
-      db.prepare(
+      await db.prepare(
         `INSERT INTO notifications (id, user_id, actor_id, type, tool_id, payload_json, created_at)
          VALUES (?, ?, ?, 'tool_version', ?, ?, ?)`,
       ).run(makeId('ntf'), tool.owner_id, userId, id, JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, toolName: tool.name, version: body.version, versionId: vid }), Date.now());
       void pushTo(tool.owner_id, { title: me?.name ?? 'A collaborator', body: `submitted v${body.version} for ${tool.name}`, type: 'tool_version', actorId: userId });
     }
-    const row = db.prepare('SELECT * FROM tool_versions WHERE id = ?').get(vid) as Parameters<typeof decorateVersion>[0];
+    const row = (await db.prepare('SELECT * FROM tool_versions WHERE id = ?').get(vid)) as Parameters<typeof decorateVersion>[0];
     reply.code(201);
-    return { version: decorateVersion(row) };
+    return { version: await decorateVersion(row) };
   });
 
   const respondToVersion = (status: 'approved' | 'rejected') =>
@@ -522,22 +522,22 @@ const routes: FastifyPluginAsync = async (app) => {
       const userId = currentUserId(req);
       const { id, versionId } = parseParams(req, VersionActionParam);
       const db = getDb();
-      const tool = db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id) as { owner_id: string } | undefined;
+      const tool = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
       if (!tool) throw NotFound('tool not found');
       if (tool.owner_id !== userId) throw Forbidden('only the tool owner can respond');
-      const v = db.prepare('SELECT * FROM tool_versions WHERE id = ? AND tool_id = ?').get(versionId, id) as
+      const v = (await db.prepare('SELECT * FROM tool_versions WHERE id = ? AND tool_id = ?').get(versionId, id)) as
         | Parameters<typeof decorateVersion>[0] | undefined;
       if (!v) throw NotFound('version not found');
-      db.transaction(() => {
-        db.prepare('UPDATE tool_versions SET status = ?, responded_at = ? WHERE id = ?').run(status, Date.now(), versionId);
-        if (status === 'approved') db.prepare('UPDATE tools SET updated_at = ? WHERE id = ?').run(Date.now(), id);
-        db.prepare(
+      await db.transaction(async () => {
+        await db.prepare('UPDATE tool_versions SET status = ?, responded_at = ? WHERE id = ?').run(status, Date.now(), versionId);
+        if (status === 'approved') await db.prepare('UPDATE tools SET updated_at = ? WHERE id = ?').run(Date.now(), id);
+        await db.prepare(
           `INSERT INTO notifications (id, user_id, actor_id, type, tool_id, payload_json, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ).run(makeId('ntf'), v.uploader_id, userId, status === 'approved' ? 'tool_version_approved' : 'tool_version_rejected', id, JSON.stringify({ version: v.version, versionId }), Date.now());
       })();
-      const updated = db.prepare('SELECT * FROM tool_versions WHERE id = ?').get(versionId) as Parameters<typeof decorateVersion>[0];
-      return { version: decorateVersion(updated) };
+      const updated = (await db.prepare('SELECT * FROM tool_versions WHERE id = ?').get(versionId)) as Parameters<typeof decorateVersion>[0];
+      return { version: await decorateVersion(updated) };
     };
 
   app.post('/:id/versions/:versionId/approve', { preHandler: requireUser }, respondToVersion('approved'));

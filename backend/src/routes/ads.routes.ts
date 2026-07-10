@@ -90,7 +90,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const body = parseBody(req, CreateCampaignBody);
     const id = makeId('adc');
-    getDb()
+    await getDb()
       .prepare(
         `INSERT INTO ad_campaigns (id, owner_id, type, sub_type, content_id, amount, duration_days, goal, website_url, billing_json, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -111,16 +111,16 @@ const routes: FastifyPluginAsync = async (app) => {
         'draft',
         Date.now(),
       );
-    const row = getDb().prepare('SELECT * FROM ad_campaigns WHERE id = ?').get(id) as CampaignRow;
+    const row = (await getDb().prepare('SELECT * FROM ad_campaigns WHERE id = ?').get(id)) as CampaignRow;
     reply.code(201);
     return { campaign: decorate(row) };
   });
 
   app.get('/campaigns', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare('SELECT * FROM ad_campaigns WHERE owner_id = ? ORDER BY created_at DESC LIMIT 200')
-      .all(userId) as CampaignRow[];
+      .all(userId)) as CampaignRow[];
     return { campaigns: rows.map(decorate) };
   });
 
@@ -129,7 +129,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, UpdateCampaignBody);
     const db = getDb();
-    const row = db.prepare('SELECT owner_id FROM ad_campaigns WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const row = (await db.prepare('SELECT owner_id FROM ad_campaigns WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!row) throw NotFound('campaign not found');
     if (row.owner_id !== userId) throw Forbidden('not your campaign');
     // A campaign can only be activated by paying for it (order fulfillment).
@@ -143,8 +143,8 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     }
-    if (sets.length) db.prepare(`UPDATE ad_campaigns SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-    const updated = db.prepare('SELECT * FROM ad_campaigns WHERE id = ?').get(id) as CampaignRow;
+    if (sets.length) await db.prepare(`UPDATE ad_campaigns SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    const updated = (await db.prepare('SELECT * FROM ad_campaigns WHERE id = ?').get(id)) as CampaignRow;
     return { campaign: decorate(updated) };
   });
 
@@ -154,11 +154,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const ins = db.prepare(
       'INSERT INTO ad_events (campaign_id, content_id, kind, action, ts) VALUES (?, ?, ?, ?, ?)',
     );
-    db.transaction(() => {
+    await db.transaction(async () => {
       for (const e of body.events) {
-        const exists = db.prepare('SELECT 1 FROM ad_campaigns WHERE id = ?').get(e.campaignId);
+        const exists = await db.prepare('SELECT 1 FROM ad_campaigns WHERE id = ?').get(e.campaignId);
         if (!exists) continue;
-        ins.run(e.campaignId, e.contentId ?? null, e.kind, e.action ?? null, e.ts ?? Date.now());
+        await ins.run(e.campaignId, e.contentId ?? null, e.kind, e.action ?? null, e.ts ?? Date.now());
       }
     })();
     return { ok: true, count: body.events.length };
@@ -168,11 +168,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT owner_id FROM ad_campaigns WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const row = (await db.prepare('SELECT owner_id FROM ad_campaigns WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!row) throw NotFound('campaign not found');
     if (row.owner_id !== userId) throw Forbidden('not your campaign');
-    const impressions = (db.prepare("SELECT COUNT(*) AS c FROM ad_events WHERE campaign_id = ? AND kind = 'impression'").get(id) as { c: number }).c;
-    const clicks = (db.prepare("SELECT COUNT(*) AS c FROM ad_events WHERE campaign_id = ? AND kind = 'click'").get(id) as { c: number }).c;
+    const impressions = ((await db.prepare("SELECT COUNT(*) AS c FROM ad_events WHERE campaign_id = ? AND kind = 'impression'").get(id)) as { c: number }).c;
+    const clicks = ((await db.prepare("SELECT COUNT(*) AS c FROM ad_events WHERE campaign_id = ? AND kind = 'click'").get(id)) as { c: number }).c;
     const ctr = impressions ? clicks / impressions : 0;
     return { impressions, clicks, ctr };
   });

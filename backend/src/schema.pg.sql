@@ -1,0 +1,747 @@
+-- Lokips backend schema — PostgreSQL port.
+--
+-- This single file recreates the FULL current schema as it exists after the
+-- SQLite baseline (schema.sql, version 1) plus all migrations 002–016 are
+-- applied. It is idempotent and safe to re-run.
+--
+-- Translation notes (SQLite -> PostgreSQL):
+--   * Boolean/flag columns stay `integer` (the app reads them as JS numbers and
+--     compares `= 1` / `= 0`), NOT native boolean.
+--   * Epoch-millisecond timestamps (Date.now()) are `bigint`.
+--   * `*_json` columns stay `text` (the app JSON.parse/stringify them).
+--   * `INTEGER PRIMARY KEY AUTOINCREMENT` -> `bigint GENERATED ALWAYS AS IDENTITY`.
+--   * Case-insensitive UNIQUE columns that were `COLLATE NOCASE` are `citext`.
+--   * Denormalized post-count triggers (migration 004) are plpgsql triggers.
+--   * Tables are ordered so every FK target is created before it is referenced.
+
+CREATE EXTENSION IF NOT EXISTS citext;
+
+-- ─── SCHEMA VERSION ──────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS schema_version (
+  version    integer PRIMARY KEY,
+  applied_at bigint NOT NULL
+);
+
+-- ─── USERS ───────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS users (
+  id                      text PRIMARY KEY,
+  name                    text NOT NULL,
+  username                citext NOT NULL UNIQUE,
+  email                   citext NOT NULL UNIQUE,
+  password_hash           text NOT NULL,
+  bio                     text NOT NULL DEFAULT '',
+  avatar_url              text,
+  banner_url              text,
+  type                    text NOT NULL DEFAULT 'individual' CHECK(type IN ('individual','company','club')),
+  is_verified             integer NOT NULL DEFAULT 0,
+  verified_at             bigint,
+  is_onboarded            integer NOT NULL DEFAULT 0,
+  allow_messages          integer NOT NULL DEFAULT 1,
+  email_verified          integer NOT NULL DEFAULT 0,
+  email_verified_at       bigint,
+  phone                   text,
+  phone_verified          integer NOT NULL DEFAULT 0,
+  joined_date             text NOT NULL,
+  created_at              bigint NOT NULL,
+  updated_at              bigint NOT NULL,
+  -- profile fields
+  tagline                 text,
+  industry                text,
+  company_size            text,
+  country                 text,
+  city                    text,
+  description             text,
+  "current_role"          text,   -- quoted: current_role is a reserved word in PostgreSQL
+  professional_company    text,
+  company_link            text,
+  website                 text,
+  location                text,
+  open_to_work            integer NOT NULL DEFAULT 0,
+  is_hiring               integer NOT NULL DEFAULT 0,
+  -- subscription
+  subscription_tier       text NOT NULL DEFAULT 'free' CHECK(subscription_tier IN ('free','portfolio','bureaucrat')),
+  subscription_started_at bigint,
+  -- migration 014_account_deletion
+  deleted_at              bigint,
+  -- migration 015_follow_requests
+  is_private              integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
+CREATE INDEX IF NOT EXISTS idx_users_email    ON users(email);
+-- migration 007_unique_verified_phone: only VERIFIED phones must be unique.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_verified_unique
+  ON users(phone) WHERE phone IS NOT NULL AND phone_verified = 1;
+
+CREATE TABLE IF NOT EXISTS user_interests (
+  user_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  interest text NOT NULL,
+  PRIMARY KEY (user_id, interest)
+);
+
+-- ─── EMAIL / PASSWORD VERIFICATION ───────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS email_verifications (
+  email      citext PRIMARY KEY,
+  code       text NOT NULL,
+  expires_at bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  token      text PRIMARY KEY,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at bigint NOT NULL,
+  used       integer NOT NULL DEFAULT 0,
+  -- migration 009_password_reset_code
+  code       text
+);
+
+-- ─── SESSIONS (migration 002) ────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS sessions (
+  id           text PRIMARY KEY,
+  user_id      text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   bigint NOT NULL,
+  last_seen_at bigint NOT NULL,
+  revoked_at   bigint,
+  user_agent   text
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, revoked_at);
+
+-- ─── PHONE OTPS (migration 008) ──────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS phone_otps (
+  user_id    text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  phone      text NOT NULL,
+  code       text NOT NULL,
+  attempts   integer NOT NULL DEFAULT 0,
+  expires_at bigint NOT NULL,
+  created_at bigint NOT NULL
+);
+
+-- ─── FOLLOWS ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS follows (
+  follower_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  followed_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  bigint NOT NULL,
+  PRIMARY KEY (follower_id, followed_id),
+  CHECK (follower_id <> followed_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follows_followed ON follows(followed_id);
+
+-- migration 015_follow_requests
+CREATE TABLE IF NOT EXISTS follow_requests (
+  requester_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   bigint NOT NULL,
+  PRIMARY KEY (requester_id, target_id),
+  CHECK (requester_id <> target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follow_requests_target ON follow_requests(target_id, created_at DESC);
+
+-- ─── CLUBS (created before posts/notifications which reference clubs) ─────────
+CREATE TABLE IF NOT EXISTS clubs (
+  id                text PRIMARY KEY,
+  name              text NOT NULL,
+  slug              citext NOT NULL UNIQUE,
+  description       text NOT NULL DEFAULT '',
+  category          text,
+  is_private        integer NOT NULL DEFAULT 0,
+  requires_approval integer NOT NULL DEFAULT 0,
+  owner_id          text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  avatar_url        text,
+  banner_url        text,
+  activity_level    text NOT NULL DEFAULT 'medium' CHECK(activity_level IN ('high','medium','low')),
+  is_verified       integer NOT NULL DEFAULT 0,
+  created_at        bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS club_members (
+  club_id   text NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+  user_id   text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role      text NOT NULL DEFAULT 'member' CHECK(role IN ('member','admin','owner')),
+  status    text NOT NULL DEFAULT 'active' CHECK(status IN ('active','pending','banned')),
+  joined_at bigint NOT NULL,
+  PRIMARY KEY (club_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_club_members_user ON club_members(user_id);
+
+CREATE TABLE IF NOT EXISTS club_tags (
+  club_id text NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+  tag     text NOT NULL,
+  PRIMARY KEY (club_id, tag)
+);
+
+-- ─── TOOLS (created before posts/notifications which reference tools) ─────────
+CREATE TABLE IF NOT EXISTS tools (
+  id           text PRIMARY KEY,
+  owner_id     text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name         text NOT NULL,
+  slug         citext NOT NULL UNIQUE,
+  tagline      text NOT NULL DEFAULT '',
+  description  text NOT NULL DEFAULT '',
+  category     text,
+  image_url    text,
+  website_url  text,
+  price_inr    integer NOT NULL DEFAULT 0,
+  is_published integer NOT NULL DEFAULT 0,
+  created_at   bigint NOT NULL,
+  updated_at   bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tools_owner ON tools(owner_id);
+
+CREATE TABLE IF NOT EXISTS tool_tags (
+  tool_id text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  tag     text NOT NULL,
+  PRIMARY KEY (tool_id, tag)
+);
+
+CREATE TABLE IF NOT EXISTS tool_likes (
+  tool_id    text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (tool_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS tool_saves (
+  tool_id  text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  user_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  saved_at bigint NOT NULL,
+  PRIMARY KEY (tool_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS tool_comments (
+  id         text PRIMARY KEY,
+  tool_id    text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content    text NOT NULL,
+  created_at bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tool_reports (
+  id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tool_id      text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  reporter_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason       text NOT NULL,
+  created_at   bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tool_collaboration_requests (
+  id            text PRIMARY KEY,
+  tool_id       text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  requester_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message       text,
+  status        text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+  created_at    bigint NOT NULL,
+  responded_at  bigint
+);
+
+-- migration 011_tool_versions
+CREATE TABLE IF NOT EXISTS tool_versions (
+  id           text PRIMARY KEY,
+  tool_id      text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  uploader_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  version      text NOT NULL,
+  notes        text,
+  file_url     text,
+  status       text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  created_at   bigint NOT NULL,
+  responded_at bigint
+);
+CREATE INDEX IF NOT EXISTS idx_tool_versions_tool ON tool_versions(tool_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tool_versions_uploader ON tool_versions(uploader_id, created_at DESC);
+
+-- ─── CONVERSATIONS / MESSAGES ────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS conversations (
+  id              text PRIMARY KEY,
+  created_at      bigint NOT NULL,
+  last_message_at bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversation_participants (
+  conversation_id text NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id         text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  unread_count    integer NOT NULL DEFAULT 0,
+  joined_at       bigint NOT NULL,
+  PRIMARY KEY (conversation_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cp_user ON conversation_participants(user_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id              text PRIMARY KEY,
+  conversation_id text NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  sender_id       text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body            text NOT NULL DEFAULT '',
+  media_url       text,
+  document_json   text,
+  reply_to        text REFERENCES messages(id) ON DELETE SET NULL,
+  created_at      bigint NOT NULL,
+  read_at         bigint
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
+
+-- ─── POSTS ───────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS posts (
+  id                text PRIMARY KEY,
+  user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content           text NOT NULL DEFAULT '',
+  media_json        text NOT NULL DEFAULT '[]',
+  media_type        text,
+  hashtags_json     text NOT NULL DEFAULT '[]',
+  club_id           text REFERENCES clubs(id) ON DELETE SET NULL,
+  thread_id         text,
+  parent_id         text,
+  is_thread_head    integer NOT NULL DEFAULT 1,
+  reply_permission  text NOT NULL DEFAULT 'everyone' CHECK(reply_permission IN ('everyone','following','mentioned','verified')),
+  created_at        bigint NOT NULL,
+  deleted_at        bigint,
+  -- migration 004_post_counts: denormalized engagement counts (trigger-maintained)
+  likes_count       integer NOT NULL DEFAULT 0,
+  reposts_count     integer NOT NULL DEFAULT 0,
+  replies_count     integer NOT NULL DEFAULT 0,
+  shares_count      integer NOT NULL DEFAULT 0,
+  impressions_count integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_user    ON posts(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_club    ON posts(club_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_thread  ON posts(thread_id);
+
+CREATE TABLE IF NOT EXISTS post_likes (
+  post_id    text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_post_likes_user ON post_likes(user_id);
+
+CREATE TABLE IF NOT EXISTS post_saves (
+  post_id  text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  saved_at bigint NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_post_saves_user ON post_saves(user_id, saved_at DESC);
+
+CREATE TABLE IF NOT EXISTS post_reposts (
+  post_id    text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_post_reposts_user ON post_reposts(user_id);
+
+CREATE TABLE IF NOT EXISTS post_shares (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  post_id    text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id    text REFERENCES users(id) ON DELETE SET NULL,
+  channel    text,
+  created_at bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS post_impressions (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  post_id    text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id    text REFERENCES users(id) ON DELETE SET NULL,
+  ts         bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_post_impressions_post ON post_impressions(post_id, ts);
+
+-- migration 005_post_hashtags
+CREATE TABLE IF NOT EXISTS post_hashtags (
+  post_id text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  tag     text NOT NULL,
+  PRIMARY KEY (post_id, tag)
+);
+CREATE INDEX IF NOT EXISTS idx_post_hashtags_tag ON post_hashtags(tag);
+
+-- ─── REPLIES ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS replies (
+  id                   text PRIMARY KEY,
+  post_id              text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  parent_reply_id      text REFERENCES replies(id) ON DELETE CASCADE,
+  user_id              text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content              text NOT NULL,
+  mentioned_users_json text NOT NULL DEFAULT '[]',
+  is_hidden            integer NOT NULL DEFAULT 0,
+  hidden_by            text REFERENCES users(id) ON DELETE SET NULL,
+  created_at           bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_replies_post   ON replies(post_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_replies_parent ON replies(parent_reply_id);
+
+CREATE TABLE IF NOT EXISTS reply_likes (
+  reply_id   text NOT NULL REFERENCES replies(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (reply_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS reply_reposts (
+  reply_id   text NOT NULL REFERENCES replies(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (reply_id, user_id)
+);
+
+-- reply_saves (baseline + migration 016_reply_saves; identical definition)
+CREATE TABLE IF NOT EXISTS reply_saves (
+  reply_id   text NOT NULL REFERENCES replies(id) ON DELETE CASCADE,
+  user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  saved_at   bigint NOT NULL,
+  PRIMARY KEY (reply_id, user_id)
+);
+
+-- ─── CLUB POST REPORTS (references posts, created after posts) ────────────────
+CREATE TABLE IF NOT EXISTS club_post_reports (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  club_id     text NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+  post_id     text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  reporter_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason      text,
+  created_at  bigint NOT NULL
+);
+
+-- ─── NOTIFICATIONS (references posts, tools, clubs, conversations) ───────────
+CREATE TABLE IF NOT EXISTS notifications (
+  id              text PRIMARY KEY,
+  user_id         text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id        text REFERENCES users(id) ON DELETE SET NULL,
+  type            text NOT NULL,
+  post_id         text REFERENCES posts(id) ON DELETE CASCADE,
+  tool_id         text REFERENCES tools(id) ON DELETE CASCADE,
+  club_id         text REFERENCES clubs(id) ON DELETE CASCADE,
+  conversation_id text REFERENCES conversations(id) ON DELETE CASCADE,
+  payload_json    text NOT NULL DEFAULT '{}',
+  is_read         integer NOT NULL DEFAULT 0,
+  created_at      bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, created_at DESC);
+
+-- ─── DEVICES (APNs / FCM tokens for push notifications) ──────────────────────
+CREATE TABLE IF NOT EXISTS devices (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id       text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  apns_token    text NOT NULL UNIQUE,
+  platform      text NOT NULL CHECK (platform IN ('ios','android')),
+  created_at    bigint NOT NULL,
+  last_seen_at  bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
+
+-- ─── JOBS ────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS jobs (
+  id           text PRIMARY KEY,
+  publisher_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title        text NOT NULL,
+  company      text,
+  location     text,
+  mode         text,
+  type         text,
+  salary       text,
+  experience   text,
+  skills_json  text NOT NULL DEFAULT '[]',
+  tags_json    text NOT NULL DEFAULT '[]',
+  description  text NOT NULL DEFAULT '',
+  is_hot       integer NOT NULL DEFAULT 0,
+  hot_until    bigint,
+  created_at   bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_publisher ON jobs(publisher_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS job_credits (
+  user_id              text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  hot_jobs_remaining   integer NOT NULL DEFAULT 0,
+  hot_apps_remaining   integer NOT NULL DEFAULT 0,
+  updated_at           bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS job_applications (
+  job_id       text NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  applicant_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cover_note   text,
+  status       text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','shortlisted','accepted','rejected')),
+  is_hot       integer NOT NULL DEFAULT 0,
+  applied_at   bigint NOT NULL,
+  PRIMARY KEY (job_id, applicant_id)
+);
+CREATE INDEX IF NOT EXISTS idx_job_apps_job       ON job_applications(job_id, applied_at DESC);
+CREATE INDEX IF NOT EXISTS idx_job_apps_applicant ON job_applications(applicant_id, applied_at DESC);
+
+-- ─── COMPANIES ───────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS companies (
+  id          text PRIMARY KEY,
+  owner_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        citext NOT NULL UNIQUE,
+  industry    text,
+  size        text,
+  website     text,
+  country     text,
+  city        text,
+  address     text,
+  description text NOT NULL DEFAULT '',
+  tagline     text,
+  avatar_url  text,
+  banner_url  text,
+  verified    integer NOT NULL DEFAULT 0,
+  created_at  bigint NOT NULL
+);
+
+-- ─── ADS ─────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS ad_campaigns (
+  id            text PRIMARY KEY,
+  owner_id      text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type          text NOT NULL,
+  sub_type      text,
+  content_id    text,
+  amount        integer NOT NULL DEFAULT 0,
+  duration_days integer NOT NULL DEFAULT 0,
+  goal          text,
+  website_url   text,
+  billing_json  text NOT NULL DEFAULT '{}',
+  status        text NOT NULL DEFAULT 'active' CHECK(status IN ('active','paused','completed','draft')),
+  created_at    bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ad_campaigns_owner ON ad_campaigns(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ad_events (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  campaign_id text NOT NULL REFERENCES ad_campaigns(id) ON DELETE CASCADE,
+  content_id  text,
+  kind        text NOT NULL CHECK(kind IN ('impression','click')),
+  action      text,
+  ts          bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ad_events_campaign ON ad_events(campaign_id, ts);
+
+-- ─── SUPPORT ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id         text PRIMARY KEY,
+  user_id    text REFERENCES users(id) ON DELETE SET NULL,
+  type       text NOT NULL,
+  subject    text NOT NULL,
+  message    text NOT NULL,
+  status     text NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed','in_progress')),
+  created_at bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_callbacks (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    text REFERENCES users(id) ON DELETE SET NULL,
+  name       text NOT NULL,
+  phone      text NOT NULL,
+  note       text,
+  created_at bigint NOT NULL
+);
+
+-- ─── INNOVATION IDEAS ────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS innovation_ideas (
+  id         text PRIMARY KEY,
+  author_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title      text NOT NULL,
+  body       text NOT NULL DEFAULT '',
+  tags_json  text NOT NULL DEFAULT '[]',
+  created_at bigint NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS innovation_saves (
+  idea_id  text NOT NULL REFERENCES innovation_ideas(id) ON DELETE CASCADE,
+  user_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  saved_at bigint NOT NULL,
+  PRIMARY KEY (idea_id, user_id)
+);
+
+-- ─── PROFILE VIEWS ───────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS profile_views (
+  id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  viewer_id text REFERENCES users(id) ON DELETE SET NULL,
+  viewed_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ts        bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_profile_views_viewed ON profile_views(viewed_id, ts DESC);
+
+-- ─── PAYOUTS / BANKING ───────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS payouts (
+  id              text PRIMARY KEY,
+  user_id         text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount          integer NOT NULL,
+  status          text NOT NULL DEFAULT 'processing' CHECK(status IN ('processing','completed','failed')),
+  requested_at    bigint NOT NULL,
+  completed_at    bigint,
+  bank_name       text,
+  account_last4   text
+);
+
+CREATE TABLE IF NOT EXISTS banking_details (
+  user_id        text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  holder_name    text NOT NULL,
+  account_last4  text NOT NULL,
+  account_number text NOT NULL,
+  ifsc           text NOT NULL,
+  bank_name      text NOT NULL,
+  pan            text,
+  upi_id         text,
+  verified       integer NOT NULL DEFAULT 0,
+  verified_at    bigint,
+  updated_at     bigint NOT NULL
+);
+
+-- ─── ORDERS + PAYMENT EVENTS (migration 010) ─────────────────────────────────
+CREATE TABLE IF NOT EXISTS orders (
+  id                text PRIMARY KEY,
+  user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind              text NOT NULL,                 -- premium | job_credits | ads | service
+  ref_json          text NOT NULL DEFAULT '{}',    -- kind-specific params
+  amount_inr        integer NOT NULL,
+  currency          text NOT NULL DEFAULT 'INR',
+  provider          text NOT NULL,                 -- razorpay | dev
+  provider_order_id text,
+  status            text NOT NULL DEFAULT 'created'
+                      CHECK(status IN ('created','paid','failed','refunded')),
+  created_at        bigint NOT NULL,
+  paid_at           bigint
+);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_provider ON orders(provider_order_id);
+
+CREATE TABLE IF NOT EXISTS payment_events (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  order_id          text REFERENCES orders(id) ON DELETE SET NULL,
+  provider_event_id text,
+  kind              text,
+  payload_json      text NOT NULL DEFAULT '{}',
+  created_at        bigint NOT NULL
+);
+-- Idempotency: a given provider event is processed at most once.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_events_eventid
+  ON payment_events(provider_event_id) WHERE provider_event_id IS NOT NULL;
+
+-- ─── FUND LISTINGS (migration 012) ───────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS fund_listings (
+  id                    text PRIMARY KEY,
+  publisher_id          text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  company_name          text NOT NULL,
+  tagline               text,
+  description           text NOT NULL DEFAULT '',
+  funding_type          text NOT NULL,
+  funding_stage         text,
+  funding_amount        text NOT NULL DEFAULT '',
+  business_stage        text NOT NULL DEFAULT 'MVP',
+  industry              text,
+  revenue               text,
+  ebitda                text,
+  valuation             text,
+  number_of_directors   text,
+  team_size             text,
+  founded_year          text,
+  website               text,
+  pitch_deck            text,
+  address               text,
+  contact_email         text,
+  contact_phone         text,
+  tags_json             text NOT NULL DEFAULT '[]',
+  views                 integer NOT NULL DEFAULT 0,
+  interested_users_json text NOT NULL DEFAULT '[]',
+  status                text NOT NULL DEFAULT 'active' CHECK(status IN ('active','inactive')),
+  created_at            bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fund_listings_publisher ON fund_listings(publisher_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_fund_listings_created ON fund_listings(created_at DESC);
+
+-- ─── SERVICE BOOKINGS (migration 013) ────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS service_bookings (
+  id          text PRIMARY KEY,
+  user_id     text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  service_id  text NOT NULL,
+  form_json   text NOT NULL DEFAULT '{}',
+  amount_inr  integer NOT NULL DEFAULT 0,
+  order_id    text REFERENCES orders(id) ON DELETE SET NULL,
+  status      text NOT NULL DEFAULT 'pending'
+                CHECK(status IN ('pending','paid','completed','cancelled')),
+  created_at  bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_service_bookings_user ON service_bookings(user_id, created_at DESC);
+
+-- ─── DENORMALIZED POST COUNTS — TRIGGERS (migration 004) ─────────────────────
+-- Each engagement table bumps the matching posts.*_count on INSERT and
+-- decrements it (floored at 0) on DELETE. GREATEST(0, …) replaces SQLite MAX(0,…).
+
+CREATE OR REPLACE FUNCTION fn_post_likes_count() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE posts SET likes_count = likes_count + 1 WHERE id = NEW.post_id;
+  ELSIF (TG_OP = 'DELETE') THEN
+    UPDATE posts SET likes_count = GREATEST(0, likes_count - 1) WHERE id = OLD.post_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_post_likes_count ON post_likes;
+CREATE TRIGGER trg_post_likes_count
+  AFTER INSERT OR DELETE ON post_likes
+  FOR EACH ROW EXECUTE FUNCTION fn_post_likes_count();
+
+CREATE OR REPLACE FUNCTION fn_post_reposts_count() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE posts SET reposts_count = reposts_count + 1 WHERE id = NEW.post_id;
+  ELSIF (TG_OP = 'DELETE') THEN
+    UPDATE posts SET reposts_count = GREATEST(0, reposts_count - 1) WHERE id = OLD.post_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_post_reposts_count ON post_reposts;
+CREATE TRIGGER trg_post_reposts_count
+  AFTER INSERT OR DELETE ON post_reposts
+  FOR EACH ROW EXECUTE FUNCTION fn_post_reposts_count();
+
+CREATE OR REPLACE FUNCTION fn_replies_count() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE posts SET replies_count = replies_count + 1 WHERE id = NEW.post_id;
+  ELSIF (TG_OP = 'DELETE') THEN
+    UPDATE posts SET replies_count = GREATEST(0, replies_count - 1) WHERE id = OLD.post_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_replies_count ON replies;
+CREATE TRIGGER trg_replies_count
+  AFTER INSERT OR DELETE ON replies
+  FOR EACH ROW EXECUTE FUNCTION fn_replies_count();
+
+CREATE OR REPLACE FUNCTION fn_post_shares_count() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE posts SET shares_count = shares_count + 1 WHERE id = NEW.post_id;
+  ELSIF (TG_OP = 'DELETE') THEN
+    UPDATE posts SET shares_count = GREATEST(0, shares_count - 1) WHERE id = OLD.post_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_post_shares_count ON post_shares;
+CREATE TRIGGER trg_post_shares_count
+  AFTER INSERT OR DELETE ON post_shares
+  FOR EACH ROW EXECUTE FUNCTION fn_post_shares_count();
+
+CREATE OR REPLACE FUNCTION fn_post_impressions_count() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE posts SET impressions_count = impressions_count + 1 WHERE id = NEW.post_id;
+  ELSIF (TG_OP = 'DELETE') THEN
+    UPDATE posts SET impressions_count = GREATEST(0, impressions_count - 1) WHERE id = OLD.post_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_post_impressions_count ON post_impressions;
+CREATE TRIGGER trg_post_impressions_count
+  AFTER INSERT OR DELETE ON post_impressions
+  FOR EACH ROW EXECUTE FUNCTION fn_post_impressions_count();
+
+-- ─── SCHEMA VERSION SEED ─────────────────────────────────────────────────────
+-- Mark the DB as already at the latest version (1 baseline + migrations 2..16)
+-- so the app's migration runner sees nothing to apply. applied_at is 0 because
+-- a real timestamp is irrelevant for a fresh install.
+INSERT INTO schema_version (version, applied_at) VALUES
+  (1,0),(2,0),(3,0),(4,0),(5,0),(6,0),(7,0),(8,0),
+  (9,0),(10,0),(11,0),(12,0),(13,0),(14,0),(15,0),(16,0)
+ON CONFLICT DO NOTHING;

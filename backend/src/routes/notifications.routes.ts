@@ -57,7 +57,7 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const sql = `SELECT * FROM notifications WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`;
     params.push(q.limit);
-    const rows = db.prepare(sql).all(...params) as NotifRow[];
+    const rows = (await db.prepare(sql).all(...params)) as NotifRow[];
     const nextCursor =
       rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
     return {
@@ -79,23 +79,23 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/unread-count', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    const row = getDb()
+    const row = (await getDb()
       .prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0')
-      .get(me) as { c: number };
+      .get(me)) as { c: number };
     return { count: row.c };
   });
 
   app.post('/:id/read', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    const r = getDb().prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(id, me);
+    const r = await getDb().prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(id, me);
     if (r.changes === 0) throw NotFound('notification not found');
     return { ok: true };
   });
 
   app.post('/read-all', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    getDb().prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0').run(me);
+    await getDb().prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0').run(me);
     return { ok: true };
   });
 };

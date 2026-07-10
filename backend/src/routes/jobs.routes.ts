@@ -57,10 +57,10 @@ type JobRow = {
   created_at: number;
 };
 
-function decorateJob(row: JobRow) {
-  const pub = getDb()
+async function decorateJob(row: JobRow) {
+  const pub = (await getDb()
     .prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?')
-    .get(row.publisher_id) as { id: string; name: string; username: string; avatar_url: string | null } | undefined;
+    .get(row.publisher_id)) as { id: string; name: string; username: string; avatar_url: string | null } | undefined;
   return {
     id: row.id,
     title: row.title,
@@ -83,13 +83,13 @@ function decorateJob(row: JobRow) {
   };
 }
 
-function getCredits(userId: string) {
+async function getCredits(userId: string) {
   const db = getDb();
-  let row = db.prepare('SELECT hot_jobs_remaining, hot_apps_remaining FROM job_credits WHERE user_id = ?').get(userId) as
+  let row = (await db.prepare('SELECT hot_jobs_remaining, hot_apps_remaining FROM job_credits WHERE user_id = ?').get(userId)) as
     | { hot_jobs_remaining: number; hot_apps_remaining: number }
     | undefined;
   if (!row) {
-    db.prepare('INSERT INTO job_credits (user_id, hot_jobs_remaining, hot_apps_remaining, updated_at) VALUES (?, 0, 0, ?)').run(
+    await db.prepare('INSERT INTO job_credits (user_id, hot_jobs_remaining, hot_apps_remaining, updated_at) VALUES (?, 0, 0, ?)').run(
       userId,
       Date.now(),
     );
@@ -104,7 +104,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, CreateJobBody);
     const id = makeId('job');
     const now = Date.now();
-    getDb()
+    await getDb()
       .prepare(
         `INSERT INTO jobs (id, publisher_id, title, company, location, mode, type, salary, experience, skills_json, tags_json, description, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -124,9 +124,9 @@ const routes: FastifyPluginAsync = async (app) => {
         body.description,
         now,
       );
-    const row = getDb().prepare('SELECT * FROM jobs WHERE id = ?').get(id) as JobRow;
+    const row = (await getDb().prepare('SELECT * FROM jobs WHERE id = ?').get(id)) as JobRow;
     reply.code(201);
-    return { job: decorateJob(row) };
+    return { job: await decorateJob(row) };
   });
 
   app.get('/jobs', { preHandler: optionalUser }, async (req) => {
@@ -146,21 +146,21 @@ const routes: FastifyPluginAsync = async (app) => {
       params.push(q.type);
     }
     if (q.q) {
-      where += ' AND (title LIKE ? OR company LIKE ? OR description LIKE ?)';
+      where += ' AND (title ILIKE ? OR company ILIKE ? OR description ILIKE ?)';
       const like = `%${q.q.replace(/[%_]/g, '')}%`;
       params.push(like, like, like);
     }
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY is_hot DESC, created_at DESC LIMIT ?`)
-      .all(...params, q.limit) as JobRow[];
-    return { jobs: rows.map(decorateJob) };
+      .all(...params, q.limit)) as JobRow[];
+    return { jobs: await Promise.all(rows.map(decorateJob)) };
   });
 
   app.get('/jobs/:id', async (req) => {
     const { id } = parseParams(req, IdParam);
-    const row = getDb().prepare('SELECT * FROM jobs WHERE id = ?').get(id) as JobRow | undefined;
+    const row = (await getDb().prepare('SELECT * FROM jobs WHERE id = ?').get(id)) as JobRow | undefined;
     if (!row) throw NotFound('job not found');
-    return { job: decorateJob(row) };
+    return { job: await decorateJob(row) };
   });
 
   app.patch('/jobs/:id', { preHandler: requireUser }, async (req) => {
@@ -168,7 +168,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, UpdateJobBody);
     const db = getDb();
-    const row = db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const row = (await db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!row) throw NotFound('job not found');
     if (row.publisher_id !== userId) throw Forbidden('not your job');
     const M: Record<string, string> = {
@@ -194,19 +194,19 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     }
-    if (sets.length) db.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-    const updated = db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as JobRow;
-    return { job: decorateJob(updated) };
+    if (sets.length) await db.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    const updated = (await db.prepare('SELECT * FROM jobs WHERE id = ?').get(id)) as JobRow;
+    return { job: await decorateJob(updated) };
   });
 
   app.delete('/jobs/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const row = (await db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!row) throw NotFound('job not found');
     if (row.publisher_id !== userId) throw Forbidden('not your job');
-    db.prepare('DELETE FROM jobs WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM jobs WHERE id = ?').run(id);
     return { ok: true };
   });
 
@@ -214,14 +214,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const row = (await db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!row) throw NotFound('job not found');
     if (row.publisher_id !== userId) throw Forbidden('not your job');
-    const credits = getCredits(userId);
+    const credits = await getCredits(userId);
     if (credits.hot_jobs_remaining <= 0) throw BadRequest('no hot job credits — buy more first');
-    db.transaction(() => {
-      db.prepare('UPDATE jobs SET is_hot = 1, hot_until = ? WHERE id = ?').run(Date.now() + 1000 * 60 * 60 * 24 * 7, id);
-      db.prepare('UPDATE job_credits SET hot_jobs_remaining = hot_jobs_remaining - 1, updated_at = ? WHERE user_id = ?').run(
+    await db.transaction(async () => {
+      await db.prepare('UPDATE jobs SET is_hot = 1, hot_until = ? WHERE id = ?').run(Date.now() + 1000 * 60 * 60 * 24 * 7, id);
+      await db.prepare('UPDATE job_credits SET hot_jobs_remaining = hot_jobs_remaining - 1, updated_at = ? WHERE user_id = ?').run(
         Date.now(),
         userId,
       );
@@ -231,7 +231,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/me/job-credits', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const c = getCredits(userId);
+    const c = await getCredits(userId);
     return { hotJobs: c.hot_jobs_remaining, hotApps: c.hot_apps_remaining, prices: { hotJob: HOT_JOB_PRICE, hotApp: HOT_APP_PRICE } };
   });
 
@@ -264,20 +264,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, ApplyBody);
     const db = getDb();
-    const job = db.prepare('SELECT id, publisher_id FROM jobs WHERE id = ?').get(id) as { id: string; publisher_id: string } | undefined;
+    const job = (await db.prepare('SELECT id, publisher_id FROM jobs WHERE id = ?').get(id)) as { id: string; publisher_id: string } | undefined;
     if (!job) throw NotFound('job not found');
     if (job.publisher_id === userId) throw BadRequest('cannot apply to your own job');
-    const existing = db.prepare('SELECT 1 FROM job_applications WHERE job_id = ? AND applicant_id = ?').get(id, userId);
+    const existing = await db.prepare('SELECT 1 FROM job_applications WHERE job_id = ? AND applicant_id = ?').get(id, userId);
     if (existing) throw BadRequest('already applied');
     if (body.isHot) {
-      const credits = getCredits(userId);
+      const credits = await getCredits(userId);
       if (credits.hot_apps_remaining <= 0) throw BadRequest('no hot application credits — buy more first');
-      db.transaction(() => {
-        db.prepare('INSERT INTO job_applications (job_id, applicant_id, cover_note, is_hot, applied_at) VALUES (?, ?, ?, 1, ?)').run(id, userId, body.coverNote ?? null, Date.now());
-        db.prepare('UPDATE job_credits SET hot_apps_remaining = hot_apps_remaining - 1, updated_at = ? WHERE user_id = ?').run(Date.now(), userId);
+      await db.transaction(async () => {
+        await db.prepare('INSERT INTO job_applications (job_id, applicant_id, cover_note, is_hot, applied_at) VALUES (?, ?, ?, 1, ?)').run(id, userId, body.coverNote ?? null, Date.now());
+        await db.prepare('UPDATE job_credits SET hot_apps_remaining = hot_apps_remaining - 1, updated_at = ? WHERE user_id = ?').run(Date.now(), userId);
       })();
     } else {
-      db.prepare('INSERT INTO job_applications (job_id, applicant_id, cover_note, applied_at) VALUES (?, ?, ?, ?)').run(id, userId, body.coverNote ?? null, Date.now());
+      await db.prepare('INSERT INTO job_applications (job_id, applicant_id, cover_note, applied_at) VALUES (?, ?, ?, ?)').run(id, userId, body.coverNote ?? null, Date.now());
     }
     reply.code(201);
     return { ok: true, status: 'pending' };
@@ -286,7 +286,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.delete('/jobs/:id/apply', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    getDb().prepare('DELETE FROM job_applications WHERE job_id = ? AND applicant_id = ?').run(id, userId);
+    await getDb().prepare('DELETE FROM job_applications WHERE job_id = ? AND applicant_id = ?').run(id, userId);
     return { ok: true };
   });
 
@@ -294,17 +294,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const job = db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const job = (await db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!job) throw NotFound('job not found');
     if (job.publisher_id !== userId) throw Forbidden('not your job');
-    const rows = db.prepare(`
+    const rows = (await db.prepare(`
       SELECT ja.applicant_id, ja.status, ja.is_hot, ja.applied_at, ja.cover_note,
              u.name, u.username, u.avatar_url
       FROM job_applications ja
       JOIN users u ON u.id = ja.applicant_id
       WHERE ja.job_id = ?
       ORDER BY ja.is_hot DESC, ja.applied_at ASC
-    `).all(id) as any[];
+    `).all(id)) as any[];
     return {
       applications: rows.map((r) => ({
         applicantId: r.applicant_id,
@@ -329,25 +329,25 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id, applicantId } = parseParams(req, ApplicantParam);
     const { status } = parseBody(req, ApplicationStatusBody);
     const db = getDb();
-    const job = db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const job = (await db.prepare('SELECT publisher_id FROM jobs WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!job) throw NotFound('job not found');
     if (job.publisher_id !== userId) throw Forbidden('not your job');
-    const existing = db
+    const existing = await db
       .prepare('SELECT 1 FROM job_applications WHERE job_id = ? AND applicant_id = ?')
       .get(id, applicantId);
     if (!existing) throw NotFound('application not found');
-    db.prepare('UPDATE job_applications SET status = ? WHERE job_id = ? AND applicant_id = ?').run(status, id, applicantId);
+    await db.prepare('UPDATE job_applications SET status = ? WHERE job_id = ? AND applicant_id = ?').run(status, id, applicantId);
     return { ok: true, status };
   });
 
   app.get('/me/applications', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const rows = getDb().prepare(`
+    const rows = (await getDb().prepare(`
       SELECT job_id, status, is_hot, applied_at
       FROM job_applications
       WHERE applicant_id = ?
       ORDER BY applied_at DESC
-    `).all(userId) as any[];
+    `).all(userId)) as any[];
     return {
       applications: rows.map((r) => ({
         jobId: r.job_id,

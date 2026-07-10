@@ -44,7 +44,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/orders/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    const o = getDb().prepare('SELECT * FROM orders WHERE id = ?').get(id) as OrderRow | undefined;
+    const o = (await getDb().prepare('SELECT * FROM orders WHERE id = ?').get(id)) as OrderRow | undefined;
     if (!o) throw NotFound('order not found');
     if (o.user_id !== userId) throw Forbidden('not your order');
     return { order: publicOrder(o) };
@@ -67,7 +67,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const db = getDb();
     // Idempotency guard: a duplicate provider event id is rejected by the unique index.
     try {
-      db.prepare(
+      await db.prepare(
         'INSERT INTO payment_events (order_id, provider_event_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?)',
       ).run(null, eventId, event.event ?? null, JSON.stringify(event), Date.now());
     } catch {
@@ -78,12 +78,12 @@ const routes: FastifyPluginAsync = async (app) => {
       event.payload?.payment?.entity?.order_id ?? event.payload?.order?.entity?.id ?? null;
     const isPaid = event.event === 'payment.captured' || event.event === 'order.paid';
     if (providerOrderId && isPaid) {
-      const order = db.prepare('SELECT id FROM orders WHERE provider_order_id = ?').get(providerOrderId) as
+      const order = (await db.prepare('SELECT id FROM orders WHERE provider_order_id = ?').get(providerOrderId)) as
         | { id: string }
         | undefined;
       if (order) {
-        markPaidAndFulfill(order.id);
-        if (eventId) db.prepare('UPDATE payment_events SET order_id = ? WHERE provider_event_id = ?').run(order.id, eventId);
+        await markPaidAndFulfill(order.id);
+        if (eventId) await db.prepare('UPDATE payment_events SET order_id = ? WHERE provider_event_id = ?').run(order.id, eventId);
       }
     }
     return { ok: true };

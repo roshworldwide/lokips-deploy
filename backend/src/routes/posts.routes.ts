@@ -37,7 +37,7 @@ const ByUserParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
 type Counts = { likes: number; reposts: number; comments: number; shares: number; impressions: number };
 
-function loadCounts(postIds: string[]): Map<string, Counts> {
+async function loadCounts(postIds: string[]): Promise<Map<string, Counts>> {
   const out = new Map<string, Counts>();
   if (postIds.length === 0) return out;
   const db = getDb();
@@ -45,12 +45,12 @@ function loadCounts(postIds: string[]): Map<string, Counts> {
   // Read the denormalized counters maintained by triggers (one query instead of
   // five GROUP BY scans per page). Signature unchanged for callers.
   const ph = postIds.map(() => '?').join(',');
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT id, likes_count, reposts_count, replies_count, shares_count, impressions_count
          FROM posts WHERE id IN (${ph})`,
     )
-    .all(...postIds) as {
+    .all(...postIds)) as {
     id: string;
     likes_count: number;
     reposts_count: number;
@@ -70,16 +70,16 @@ function loadCounts(postIds: string[]): Map<string, Counts> {
   return out;
 }
 
-function loadAuthors(userIds: string[]) {
+async function loadAuthors(userIds: string[]) {
   const map = new Map<
     string,
     { name: string; username: string; avatar: string | null; openToWork: boolean; isHiring: boolean }
   >();
   if (userIds.length === 0) return map;
   const ph = userIds.map(() => '?').join(',');
-  const rows = getDb()
+  const rows = (await getDb()
     .prepare(`SELECT id, name, username, avatar_url, open_to_work, is_hiring FROM users WHERE id IN (${ph})`)
-    .all(...userIds) as {
+    .all(...userIds)) as {
     id: string;
     name: string;
     username: string;
@@ -98,32 +98,32 @@ function loadAuthors(userIds: string[]) {
   return map;
 }
 
-function loadViewerState(viewerId: string | null, postIds: string[]) {
+async function loadViewerState(viewerId: string | null, postIds: string[]) {
   const out = new Map<string, { isLiked: boolean; isReposted: boolean; isSaved: boolean }>();
   for (const id of postIds) out.set(id, { isLiked: false, isReposted: false, isSaved: false });
   if (!viewerId || postIds.length === 0) return out;
   const ph = postIds.map(() => '?').join(',');
   const db = getDb();
-  for (const r of db.prepare(`SELECT post_id FROM post_likes WHERE user_id = ? AND post_id IN (${ph})`).all(viewerId, ...postIds) as { post_id: string }[]) {
+  for (const r of (await db.prepare(`SELECT post_id FROM post_likes WHERE user_id = ? AND post_id IN (${ph})`).all(viewerId, ...postIds)) as { post_id: string }[]) {
     const v = out.get(r.post_id);
     if (v) v.isLiked = true;
   }
-  for (const r of db.prepare(`SELECT post_id FROM post_reposts WHERE user_id = ? AND post_id IN (${ph})`).all(viewerId, ...postIds) as { post_id: string }[]) {
+  for (const r of (await db.prepare(`SELECT post_id FROM post_reposts WHERE user_id = ? AND post_id IN (${ph})`).all(viewerId, ...postIds)) as { post_id: string }[]) {
     const v = out.get(r.post_id);
     if (v) v.isReposted = true;
   }
-  for (const r of db.prepare(`SELECT post_id FROM post_saves WHERE user_id = ? AND post_id IN (${ph})`).all(viewerId, ...postIds) as { post_id: string }[]) {
+  for (const r of (await db.prepare(`SELECT post_id FROM post_saves WHERE user_id = ? AND post_id IN (${ph})`).all(viewerId, ...postIds)) as { post_id: string }[]) {
     const v = out.get(r.post_id);
     if (v) v.isSaved = true;
   }
   return out;
 }
 
-export function decoratePosts(rows: PostRow[], viewerId: string | null) {
+export async function decoratePosts(rows: PostRow[], viewerId: string | null) {
   const ids = rows.map((r) => r.id);
-  const counts = loadCounts(ids);
-  const authors = loadAuthors([...new Set(rows.map((r) => r.user_id))]);
-  const state = loadViewerState(viewerId, ids);
+  const counts = await loadCounts(ids);
+  const authors = await loadAuthors([...new Set(rows.map((r) => r.user_id))]);
+  const state = await loadViewerState(viewerId, ids);
   return rows.map((r) =>
     publicPost(
       r,
@@ -144,12 +144,12 @@ const routes: FastifyPluginAsync = async (app) => {
     const db = getDb();
 
     if (body.clubId) {
-      const member = db.prepare("SELECT 1 FROM club_members WHERE club_id = ? AND user_id = ? AND status = 'active'").get(body.clubId, userId);
+      const member = await db.prepare("SELECT 1 FROM club_members WHERE club_id = ? AND user_id = ? AND status = 'active'").get(body.clubId, userId);
       if (!member) throw Forbidden('not a club member');
     }
 
-    db.transaction(() => {
-      db.prepare(
+    await db.transaction(async () => {
+      await db.prepare(
         `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
@@ -166,20 +166,20 @@ const routes: FastifyPluginAsync = async (app) => {
         body.replyPermission,
         now,
       );
-      const insTag = db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag) VALUES (?, ?)');
-      for (const t of hashtags) insTag.run(id, t);
+      const insTag = db.prepare('INSERT INTO post_hashtags (post_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
+      for (const t of hashtags) await insTag.run(id, t);
     })();
 
-    const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as PostRow;
+    const row = (await db.prepare('SELECT * FROM posts WHERE id = ?').get(id)) as PostRow;
     reply.code(201);
-    return { post: decoratePosts([row], userId)[0] };
+    return { post: (await decoratePosts([row], userId))[0] };
   });
 
   app.get('/posts/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
-    const row = getDb().prepare('SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL').get(id) as PostRow | undefined;
+    const row = (await getDb().prepare('SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL').get(id)) as PostRow | undefined;
     if (!row) throw NotFound('post not found');
-    return { post: decoratePosts([row], tryCurrentUserId(req))[0] };
+    return { post: (await decoratePosts([row], tryCurrentUserId(req)))[0] };
   });
 
   app.patch('/posts/:id', { preHandler: requireUser }, async (req) => {
@@ -187,7 +187,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, UpdatePostBody);
     const db = getDb();
-    const row = db.prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL').get(id) as { user_id: string } | undefined;
+    const row = (await db.prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL').get(id)) as { user_id: string } | undefined;
     if (!row) throw NotFound('post not found');
     if (row.user_id !== userId) throw Forbidden('not your post');
     const sets: string[] = [];
@@ -206,26 +206,26 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push('reply_permission = ?');
       vals.push(body.replyPermission);
     }
-    db.transaction(() => {
-      if (sets.length > 0) db.prepare(`UPDATE posts SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    await db.transaction(async () => {
+      if (sets.length > 0) await db.prepare(`UPDATE posts SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
       if (newHashtags) {
-        db.prepare('DELETE FROM post_hashtags WHERE post_id = ?').run(id);
-        const insTag = db.prepare('INSERT OR IGNORE INTO post_hashtags (post_id, tag) VALUES (?, ?)');
-        for (const t of newHashtags) insTag.run(id, t);
+        await db.prepare('DELETE FROM post_hashtags WHERE post_id = ?').run(id);
+        const insTag = db.prepare('INSERT INTO post_hashtags (post_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
+        for (const t of newHashtags) await insTag.run(id, t);
       }
     })();
-    const updated = db.prepare('SELECT * FROM posts WHERE id = ?').get(id) as PostRow;
-    return { post: decoratePosts([updated], userId)[0] };
+    const updated = (await db.prepare('SELECT * FROM posts WHERE id = ?').get(id)) as PostRow;
+    return { post: (await decoratePosts([updated], userId))[0] };
   });
 
   app.delete('/posts/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(id) as { user_id: string } | undefined;
+    const row = (await db.prepare('SELECT user_id FROM posts WHERE id = ?').get(id)) as { user_id: string } | undefined;
     if (!row) throw NotFound('post not found');
     if (row.user_id !== userId) throw Forbidden('not your post');
-    db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
+    await db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(Date.now(), id);
     return { ok: true };
   });
 
@@ -239,11 +239,11 @@ const routes: FastifyPluginAsync = async (app) => {
       where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(`SELECT * FROM posts WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
-      .all(...params, q.limit) as PostRow[];
+      .all(...params, q.limit)) as PostRow[];
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
-    return { posts: decoratePosts(rows, viewer), nextCursor: next };
+    return { posts: await decoratePosts(rows, viewer), nextCursor: next };
   });
 
   app.get('/feed/following', { preHandler: requireUser }, async (req) => {
@@ -256,20 +256,20 @@ const routes: FastifyPluginAsync = async (app) => {
       where += ' AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM posts p JOIN follows f ON f.followed_id = p.user_id
          WHERE ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`,
       )
-      .all(...params, q.limit) as PostRow[];
+      .all(...params, q.limit)) as PostRow[];
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
-    return { posts: decoratePosts(rows, me), nextCursor: next };
+    return { posts: await decoratePosts(rows, me), nextCursor: next };
   });
 
   app.get('/feed/trending', { preHandler: optionalUser }, async (req) => {
     const q = parseQuery(req, Cursor);
     const since = Date.now() - 1000 * 60 * 60 * 48; // 48h
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT p.*,
                 (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) * 1
@@ -279,8 +279,8 @@ const routes: FastifyPluginAsync = async (app) => {
          WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ?
          ORDER BY score DESC, p.created_at DESC LIMIT ?`,
       )
-      .all(since, q.limit) as PostRow[];
-    return { posts: decoratePosts(rows, tryCurrentUserId(req)) };
+      .all(since, q.limit)) as PostRow[];
+    return { posts: await decoratePosts(rows, tryCurrentUserId(req)) };
   });
 
   app.get('/posts/by-user/:userId', { preHandler: optionalUser }, async (req) => {
@@ -293,52 +293,52 @@ const routes: FastifyPluginAsync = async (app) => {
       where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(`SELECT * FROM posts WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
-      .all(...params, q.limit) as PostRow[];
+      .all(...params, q.limit)) as PostRow[];
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
-    return { posts: decoratePosts(rows, tryCurrentUserId(req)), nextCursor: next };
+    return { posts: await decoratePosts(rows, tryCurrentUserId(req)), nextCursor: next };
   });
 
   // Posts a user has reposted (web Profile "Reposts" tab). Ordered by repost time.
   app.get('/posts/reposts-by-user/:userId', { preHandler: optionalUser }, async (req) => {
     const { userId } = parseParams(req, ByUserParam);
     const q = parseQuery(req, Cursor);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM post_reposts r
            JOIN posts p ON p.id = r.post_id
           WHERE r.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
           ORDER BY r.created_at DESC LIMIT ?`,
       )
-      .all(userId, q.limit) as PostRow[];
-    return { posts: decoratePosts(rows, tryCurrentUserId(req)), nextCursor: null };
+      .all(userId, q.limit)) as PostRow[];
+    return { posts: await decoratePosts(rows, tryCurrentUserId(req)), nextCursor: null };
   });
 
   app.get('/posts/by-hashtag/:tag', { preHandler: optionalUser }, async (req) => {
     const { tag } = parseParams(req, HashtagParam);
     const q = parseQuery(req, Cursor);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM posts p
            JOIN post_hashtags h ON h.post_id = p.id
           WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
           ORDER BY p.created_at DESC LIMIT ?`,
       )
-      .all(tag.toLowerCase(), q.limit) as PostRow[];
-    return { posts: decoratePosts(rows, tryCurrentUserId(req)) };
+      .all(tag.toLowerCase(), q.limit)) as PostRow[];
+    return { posts: await decoratePosts(rows, tryCurrentUserId(req)) };
   });
 
   app.get('/posts/saved', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const q = parseQuery(req, Cursor);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM posts p JOIN post_saves s ON s.post_id = p.id
          WHERE s.user_id = ? AND p.deleted_at IS NULL ORDER BY s.saved_at DESC LIMIT ?`,
       )
-      .all(me, q.limit) as PostRow[];
-    return { posts: decoratePosts(rows, me) };
+      .all(me, q.limit)) as PostRow[];
+    return { posts: await decoratePosts(rows, me) };
   });
 };
 

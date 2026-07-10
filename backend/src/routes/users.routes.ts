@@ -49,7 +49,7 @@ const COL_MAP: Record<string, string> = {
   country: 'country',
   city: 'city',
   description: 'description',
-  currentRole: 'current_role',
+  currentRole: '"current_role"',
   professionalCompany: 'professional_company',
   companyLink: 'company_link',
   website: 'website',
@@ -64,15 +64,15 @@ const COL_MAP: Record<string, string> = {
   allowMessages: 'allow_messages',
 };
 
-function loadExtras(userId: string) {
+async function loadExtras(userId: string) {
   const db = getDb();
   return {
-    followers: (db.prepare('SELECT COUNT(*) AS c FROM follows WHERE followed_id = ?').get(userId) as { c: number }).c,
-    following: (db.prepare('SELECT COUNT(*) AS c FROM follows WHERE follower_id = ?').get(userId) as { c: number }).c,
-    interests: (db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId) as { interest: string }[]).map(
+    followers: ((await db.prepare('SELECT COUNT(*) AS c FROM follows WHERE followed_id = ?').get(userId)) as { c: number }).c,
+    following: ((await db.prepare('SELECT COUNT(*) AS c FROM follows WHERE follower_id = ?').get(userId)) as { c: number }).c,
+    interests: ((await db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as { interest: string }[]).map(
       (r) => r.interest,
     ),
-    followingList: (db.prepare('SELECT followed_id AS id FROM follows WHERE follower_id = ?').all(userId) as { id: string }[]).map(
+    followingList: ((await db.prepare('SELECT followed_id AS id FROM follows WHERE follower_id = ?').all(userId)) as { id: string }[]).map(
       (r) => r.id,
     ),
   };
@@ -82,15 +82,15 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/search', async (req) => {
     const q = parseQuery(req, SearchQuery);
     const like = `%${q.q.replace(/[%_]/g, '')}%`;
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT * FROM users
-         WHERE username LIKE ? OR name LIKE ?
+         WHERE username ILIKE ? OR name ILIKE ?
          ORDER BY is_verified DESC, name ASC
          LIMIT ?`,
       )
-      .all(like, like, q.limit) as UserRow[];
-    return { users: rows.map((r) => publicUser(r, loadExtras(r.id))) };
+      .all(like, like, q.limit)) as UserRow[];
+    return { users: await Promise.all(rows.map(async (r) => publicUser(r, await loadExtras(r.id)))) };
   });
 
   app.patch('/me', { preHandler: requireUser }, async (req) => {
@@ -107,20 +107,20 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push(`${col} = ?`);
       vals.push(typeof val === 'boolean' ? (val ? 1 : 0) : val);
     }
-    db.transaction(() => {
+    await db.transaction(async () => {
       if (sets.length > 0) {
         sets.push('updated_at = ?');
         vals.push(Date.now());
-        db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, userId);
+        await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, userId);
       }
       if (body.interests) {
-        db.prepare('DELETE FROM user_interests WHERE user_id = ?').run(userId);
-        const ins = db.prepare('INSERT OR IGNORE INTO user_interests (user_id, interest) VALUES (?, ?)');
-        for (const i of body.interests) ins.run(userId, i);
+        await db.prepare('DELETE FROM user_interests WHERE user_id = ?').run(userId);
+        const ins = db.prepare('INSERT INTO user_interests (user_id, interest) VALUES (?, ?) ON CONFLICT DO NOTHING');
+        for (const i of body.interests) await ins.run(userId, i);
       }
     })();
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow;
-    return { user: publicUser(row, loadExtras(userId)) };
+    const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
+    return { user: publicUser(row, await loadExtras(userId)) };
   });
 
   // DELETE /users/me — account deletion (Apple Guideline 5.1.1(v)).
@@ -131,14 +131,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const db = getDb();
     const now = Date.now();
-    db.prepare(
+    await db.prepare(
       `UPDATE users
          SET deleted_at = ?, name = 'Deleted account', bio = '',
              email = ?, username = ?, avatar_url = NULL, banner_url = NULL,
              phone = NULL, phone_verified = 0, is_verified = 0, updated_at = ?
        WHERE id = ?`,
     ).run(now, `deleted+${userId}@deleted.lokips`, `deleted_${userId}`, now, userId);
-    revokeAllSessions(userId);
+    await revokeAllSessions(userId);
     reply.code(204);
   });
 
@@ -147,7 +147,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // self-grant it (premium subscriptions become paid-gated in Phase 3).
     const userId = currentUserId(req);
     const db = getDb();
-    const u = db.prepare('SELECT subscription_tier FROM users WHERE id = ?').get(userId) as
+    const u = (await db.prepare('SELECT subscription_tier FROM users WHERE id = ?').get(userId)) as
       | { subscription_tier: string }
       | undefined;
     if (!u) throw Unauthorized('account no longer exists');
@@ -155,22 +155,22 @@ const routes: FastifyPluginAsync = async (app) => {
       throw Forbidden('the verified badge requires a paid plan — upgrade in Premium first');
     }
     const now = Date.now();
-    db.prepare('UPDATE users SET is_verified = 1, verified_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
-    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow;
-    return { user: publicUser(row, loadExtras(userId)) };
+    await db.prepare('UPDATE users SET is_verified = 1, verified_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
+    const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
+    return { user: publicUser(row, await loadExtras(userId)) };
   });
 
   app.get('/:id/profile-views', { preHandler: requireUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const me = currentUserId(req);
     if (id !== me) throw Forbidden('cannot view others’ profile views');
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT pv.ts, u.id, u.name, u.username, u.avatar_url
          FROM profile_views pv LEFT JOIN users u ON u.id = pv.viewer_id
          WHERE pv.viewed_id = ? ORDER BY pv.ts DESC LIMIT 100`,
       )
-      .all(id) as { ts: number; id: string | null; name: string | null; username: string | null; avatar_url: string | null }[];
+      .all(id)) as { ts: number; id: string | null; name: string | null; username: string | null; avatar_url: string | null }[];
     return {
       views: rows.map((r) => ({
         ts: r.ts,
@@ -183,7 +183,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/:username', { preHandler: optionalUser }, async (req) => {
     const { username } = parseParams(req, UsernameParam);
     const db = getDb();
-    const row = db.prepare('SELECT * FROM users WHERE username = ?').get(username) as UserRow | undefined;
+    const row = (await db.prepare('SELECT * FROM users WHERE username = ?').get(username)) as UserRow | undefined;
     if (!row) throw NotFound('user not found');
 
     const viewer = tryCurrentUserId(req);
@@ -191,7 +191,7 @@ const routes: FastifyPluginAsync = async (app) => {
       // Cap to at most one recorded view per viewer/viewed per hour.
       const now = Date.now();
       const oneHourAgo = now - 1000 * 60 * 60;
-      db.prepare(
+      await db.prepare(
         `INSERT INTO profile_views (viewer_id, viewed_id, ts)
            SELECT ?, ?, ?
            WHERE NOT EXISTS (
@@ -199,7 +199,7 @@ const routes: FastifyPluginAsync = async (app) => {
            )`,
       ).run(viewer, row.id, now, viewer, row.id, oneHourAgo);
     }
-    return { user: publicUser(row, loadExtras(row.id)) };
+    return { user: publicUser(row, await loadExtras(row.id)) };
   });
 };
 

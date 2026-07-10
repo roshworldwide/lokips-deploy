@@ -9,7 +9,7 @@ import { ZodError } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { env, corsOrigins } from './env.js';
-import { getDb } from './db.js';
+import { initDb } from './db.js';
 import { AppError } from './lib/errors.js';
 
 import authRoutes from './routes/auth.routes.js';
@@ -47,8 +47,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
   });
 
-  // Initialize SQLite eagerly so a bad DB fails fast at boot.
-  getDb();
+  // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
+  await initDb();
   mkdirSync(resolve(process.cwd(), env.UPLOAD_DIR), { recursive: true });
 
   // CSP is intentionally OFF here: this process is a JSON API, not an HTML

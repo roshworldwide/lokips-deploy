@@ -56,8 +56,8 @@ const COLS: Record<string, string> = {
   contactEmail: 'contact_email', contactPhone: 'contact_phone',
 };
 
-function decorate(r: Row, viewerId: string | null) {
-  const pub = getDb().prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(r.publisher_id) as
+async function decorate(r: Row, viewerId: string | null) {
+  const pub = (await getDb().prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(r.publisher_id)) as
     | { id: string; name: string; username: string; avatar_url: string | null }
     | undefined;
   const interested = JSON.parse(r.interested_users_json) as string[];
@@ -101,7 +101,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, FundingBody);
     const id = makeId('fnd');
     const db = getDb();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO fund_listings
         (id, publisher_id, company_name, tagline, description, funding_type, funding_stage, funding_amount,
          business_stage, industry, revenue, ebitda, valuation, number_of_directors, team_size, founded_year,
@@ -114,9 +114,9 @@ const routes: FastifyPluginAsync = async (app) => {
       body.website ?? null, body.pitchDeck ?? null, body.address ?? null, body.contactEmail ?? null, body.contactPhone ?? null,
       JSON.stringify(body.tags), Date.now(),
     );
-    const row = db.prepare('SELECT * FROM fund_listings WHERE id = ?').get(id) as Row;
+    const row = (await db.prepare('SELECT * FROM fund_listings WHERE id = ?').get(id)) as Row;
     reply.code(201);
-    return { listing: decorate(row, userId) };
+    return { listing: await decorate(row, userId) };
   });
 
   app.get('/', { preHandler: optionalUser }, async (req) => {
@@ -132,23 +132,24 @@ const routes: FastifyPluginAsync = async (app) => {
       params.push(q.fundingType);
     }
     if (q.q) {
-      where += ' AND (company_name LIKE ? OR description LIKE ?)';
+      where += ' AND (company_name ILIKE ? OR description ILIKE ?)';
       const like = `%${q.q.replace(/[%_]/g, '')}%`;
       params.push(like, like);
     }
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(`SELECT * FROM fund_listings WHERE ${where} ORDER BY created_at DESC LIMIT ?`)
-      .all(...params, q.limit) as Row[];
-    return { listings: rows.map((r) => decorate(r, tryCurrentUserId(req))) };
+      .all(...params, q.limit)) as Row[];
+    const viewerId = tryCurrentUserId(req);
+    return { listings: await Promise.all(rows.map((r) => decorate(r, viewerId))) };
   });
 
   app.get('/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT * FROM fund_listings WHERE id = ?').get(id) as Row | undefined;
+    const row = (await db.prepare('SELECT * FROM fund_listings WHERE id = ?').get(id)) as Row | undefined;
     if (!row) throw NotFound('listing not found');
-    db.prepare('UPDATE fund_listings SET views = views + 1 WHERE id = ?').run(id);
-    return { listing: decorate(row, tryCurrentUserId(req)) };
+    await db.prepare('UPDATE fund_listings SET views = views + 1 WHERE id = ?').run(id);
+    return { listing: await decorate(row, tryCurrentUserId(req)) };
   });
 
   app.patch('/:id', { preHandler: requireUser }, async (req) => {
@@ -156,7 +157,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, UpdateFundingBody);
     const db = getDb();
-    const row = db.prepare('SELECT publisher_id FROM fund_listings WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const row = (await db.prepare('SELECT publisher_id FROM fund_listings WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!row) throw NotFound('listing not found');
     if (row.publisher_id !== userId) throw Forbidden('not your listing');
     const sets: string[] = [];
@@ -172,19 +173,19 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     }
-    if (sets.length) db.prepare(`UPDATE fund_listings SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-    const updated = db.prepare('SELECT * FROM fund_listings WHERE id = ?').get(id) as Row;
-    return { listing: decorate(updated, userId) };
+    if (sets.length) await db.prepare(`UPDATE fund_listings SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    const updated = (await db.prepare('SELECT * FROM fund_listings WHERE id = ?').get(id)) as Row;
+    return { listing: await decorate(updated, userId) };
   });
 
   app.delete('/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
-    const row = db.prepare('SELECT publisher_id FROM fund_listings WHERE id = ?').get(id) as { publisher_id: string } | undefined;
+    const row = (await db.prepare('SELECT publisher_id FROM fund_listings WHERE id = ?').get(id)) as { publisher_id: string } | undefined;
     if (!row) throw NotFound('listing not found');
     if (row.publisher_id !== userId) throw Forbidden('not your listing');
-    db.prepare('DELETE FROM fund_listings WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM fund_listings WHERE id = ?').run(id);
     return { ok: true };
   });
 
@@ -194,7 +195,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     parseBody(req, InterestBody);
     const db = getDb();
-    const row = db.prepare('SELECT publisher_id, interested_users_json, company_name FROM fund_listings WHERE id = ?').get(id) as
+    const row = (await db.prepare('SELECT publisher_id, interested_users_json, company_name FROM fund_listings WHERE id = ?').get(id)) as
       | { publisher_id: string; interested_users_json: string; company_name: string }
       | undefined;
     if (!row) throw NotFound('listing not found');
@@ -202,10 +203,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const interested = new Set(JSON.parse(row.interested_users_json) as string[]);
     interested.add(userId);
-    db.prepare('UPDATE fund_listings SET interested_users_json = ? WHERE id = ?').run(JSON.stringify([...interested]), id);
+    await db.prepare('UPDATE fund_listings SET interested_users_json = ? WHERE id = ?').run(JSON.stringify([...interested]), id);
 
     // Find-or-create a 1:1 conversation with the publisher (mirrors messages route).
-    const existing = db
+    const existing = (await db
       .prepare(
         `SELECT c.id FROM conversations c
          JOIN conversation_participants a ON a.conversation_id = c.id AND a.user_id = ?
@@ -213,16 +214,16 @@ const routes: FastifyPluginAsync = async (app) => {
          WHERE (SELECT COUNT(*) FROM conversation_participants WHERE conversation_id = c.id) = 2
          LIMIT 1`,
       )
-      .get(userId, row.publisher_id) as { id: string } | undefined;
+      .get(userId, row.publisher_id)) as { id: string } | undefined;
     if (existing) return { conversationId: existing.id, created: false };
 
     const cid = makeId('cnv');
     const now = Date.now();
-    db.transaction(() => {
-      db.prepare('INSERT INTO conversations (id, created_at, last_message_at) VALUES (?, ?, ?)').run(cid, now, now);
+    await db.transaction(async () => {
+      await db.prepare('INSERT INTO conversations (id, created_at, last_message_at) VALUES (?, ?, ?)').run(cid, now, now);
       const ins = db.prepare('INSERT INTO conversation_participants (conversation_id, user_id, joined_at) VALUES (?, ?, ?)');
-      ins.run(cid, userId, now);
-      ins.run(cid, row.publisher_id, now);
+      await ins.run(cid, userId, now);
+      await ins.run(cid, row.publisher_id, now);
     })();
     return { conversationId: cid, created: true };
   });
