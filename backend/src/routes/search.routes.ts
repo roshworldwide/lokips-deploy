@@ -25,50 +25,50 @@ const routes: FastifyPluginAsync = async (app) => {
     const out: Record<string, unknown> = {};
 
     if (q.type === 'all' || q.type === 'users') {
-      const rows = db
-        .prepare('SELECT * FROM users WHERE username LIKE ? OR name LIKE ? ORDER BY is_verified DESC LIMIT ?')
-        .all(like, like, q.limit) as UserRow[];
+      const rows = (await db
+        .prepare('SELECT * FROM users WHERE username ILIKE ? OR name ILIKE ? ORDER BY is_verified DESC LIMIT ?')
+        .all(like, like, q.limit)) as UserRow[];
       out.users = rows.map((r) => publicUser(r));
     }
     if (q.type === 'all' || q.type === 'posts') {
-      const rows = db
+      const rows = (await db
         .prepare(
-          'SELECT * FROM posts WHERE deleted_at IS NULL AND content LIKE ? ORDER BY created_at DESC LIMIT ?',
+          'SELECT * FROM posts WHERE deleted_at IS NULL AND content ILIKE ? ORDER BY created_at DESC LIMIT ?',
         )
-        .all(like, q.limit) as PostRow[];
-      out.posts = decoratePosts(rows, viewer);
+        .all(like, q.limit)) as PostRow[];
+      out.posts = await decoratePosts(rows, viewer);
     }
     if (q.type === 'all' || q.type === 'hashtags') {
-      const rows = db
+      const rows = (await db
         .prepare(
           `SELECT p.* FROM posts p
              JOIN post_hashtags h ON h.post_id = p.id
             WHERE h.tag = ? AND p.deleted_at IS NULL
             ORDER BY p.created_at DESC LIMIT ?`,
         )
-        .all(tag, q.limit) as PostRow[];
-      out.hashtagPosts = decoratePosts(rows, viewer);
+        .all(tag, q.limit)) as PostRow[];
+      out.hashtagPosts = await decoratePosts(rows, viewer);
       out.hashtag = tag;
     }
     if (q.type === 'all' || q.type === 'tools') {
-      out.tools = db
+      out.tools = await db
         .prepare(
           `SELECT id, name, slug, tagline, category, image_url, price_inr FROM tools
-           WHERE is_published = 1 AND (name LIKE ? OR tagline LIKE ? OR description LIKE ?)
+           WHERE is_published = 1 AND (name ILIKE ? OR tagline ILIKE ? OR description ILIKE ?)
            ORDER BY created_at DESC LIMIT ?`,
         )
         .all(like, like, like, q.limit);
     }
     if (q.type === 'all' || q.type === 'clubs') {
-      out.clubs = db
+      out.clubs = await db
         .prepare(
-          'SELECT id, name, slug, description, category, avatar_url FROM clubs WHERE name LIKE ? OR description LIKE ? LIMIT ?',
+          'SELECT id, name, slug, description, category, avatar_url FROM clubs WHERE name ILIKE ? OR description ILIKE ? LIMIT ?',
         )
         .all(like, like, q.limit);
     }
     if (q.type === 'all' || q.type === 'jobs') {
-      out.jobs = db
-        .prepare('SELECT id, title, company, location, mode, type FROM jobs WHERE title LIKE ? OR company LIKE ? LIMIT ?')
+      out.jobs = await db
+        .prepare('SELECT id, title, company, location, mode, type FROM jobs WHERE title ILIKE ? OR company ILIKE ? LIMIT ?')
         .all(like, like, q.limit);
     }
 

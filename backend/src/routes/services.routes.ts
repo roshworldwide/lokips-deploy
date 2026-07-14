@@ -48,21 +48,21 @@ const routes: FastifyPluginAsync = async (app) => {
     const now = Date.now();
     // Free services complete immediately; paid services start 'pending' until paid.
     const initialStatus = amount <= 0 ? 'completed' : 'pending';
-    db.prepare(
+    await db.prepare(
       `INSERT INTO service_bookings (id, user_id, service_id, form_json, amount_inr, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, userId, body.serviceId, JSON.stringify(body.form), amount, initialStatus, now);
 
     if (amount <= 0) {
-      const row = db.prepare('SELECT * FROM service_bookings WHERE id = ?').get(id) as BookingRow;
+      const row = (await db.prepare('SELECT * FROM service_bookings WHERE id = ?').get(id)) as BookingRow;
       reply.code(201);
       return { booking: decorate(row), razorpay: null };
     }
 
     // Paid: create an order; the dev provider auto-settles → fulfill marks booking paid.
     const { order, keyId } = await createOrder(userId, 'service_booking', { serviceId: body.serviceId, bookingId: id });
-    db.prepare('UPDATE service_bookings SET order_id = ? WHERE id = ?').run(order.id, id);
-    const row = db.prepare('SELECT * FROM service_bookings WHERE id = ?').get(id) as BookingRow;
+    await db.prepare('UPDATE service_bookings SET order_id = ? WHERE id = ?').run(order.id, id);
+    const row = (await db.prepare('SELECT * FROM service_bookings WHERE id = ?').get(id)) as BookingRow;
     reply.code(201);
     return {
       booking: decorate(row),
@@ -76,16 +76,16 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/bookings/me', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare('SELECT * FROM service_bookings WHERE user_id = ? ORDER BY created_at DESC LIMIT 200')
-      .all(userId) as BookingRow[];
+      .all(userId)) as BookingRow[];
     return { bookings: rows.map(decorate) };
   });
 
   app.get('/bookings/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    const row = getDb().prepare('SELECT * FROM service_bookings WHERE id = ?').get(id) as BookingRow | undefined;
+    const row = (await getDb().prepare('SELECT * FROM service_bookings WHERE id = ?').get(id)) as BookingRow | undefined;
     if (!row) throw NotFound('booking not found');
     if (row.user_id !== userId) throw Forbidden('not your booking');
     return { booking: decorate(row) };

@@ -16,9 +16,9 @@ const SubscribeBody = z
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/me', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const row = getDb()
+    const row = (await getDb()
       .prepare('SELECT subscription_tier, subscription_started_at FROM users WHERE id = ?')
-      .get(userId) as { subscription_tier: string; subscription_started_at: number | null };
+      .get(userId)) as { subscription_tier: string; subscription_started_at: number | null };
     return {
       tier: row.subscription_tier,
       startedAt: row.subscription_started_at,
@@ -52,7 +52,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post('/cancel', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    getDb()
+    await getDb()
       .prepare("UPDATE users SET subscription_tier = 'free', subscription_started_at = NULL, updated_at = ? WHERE id = ?")
       .run(Date.now(), userId);
     return { ok: true, tier: 'free' };

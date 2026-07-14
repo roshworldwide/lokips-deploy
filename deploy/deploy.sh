@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Idempotent deploy for the Lokips API stack. Run on the VPS (or via SSH).
+# Idempotent deploy for the self-hosted VPS option (backend + Caddy). The database
+# is external (Supabase Postgres) — set DATABASE_URL in deploy/.env.production.
+# For a fully-managed deploy, prefer Fly.io/Render (see deploy/SUPABASE_DEPLOY.md).
 #   ./deploy/deploy.sh            # build + (re)start backend + caddy
-#   ./deploy/deploy.sh --backup   # also start the Litestream backup sidecar
 #   ./deploy/deploy.sh --pull     # git pull first, then deploy
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 COMPOSE="docker compose -f deploy/docker-compose.prod.yml"
-PROFILES=""
 
 for arg in "$@"; do
   case "$arg" in
-    --backup) PROFILES="--profile backup" ;;
     --pull)   echo "▶ git pull"; git pull --ff-only ;;
     *) echo "unknown arg: $arg"; exit 1 ;;
   esac
@@ -26,8 +25,7 @@ echo "▶ Validating compose config"
 $COMPOSE config >/dev/null
 
 echo "▶ Building + starting"
-# shellcheck disable=SC2086
-$COMPOSE $PROFILES up -d --build --remove-orphans
+$COMPOSE up -d --build --remove-orphans
 
 echo "▶ Waiting for backend health"
 for _ in $(seq 1 30); do
