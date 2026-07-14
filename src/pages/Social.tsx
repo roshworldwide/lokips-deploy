@@ -658,21 +658,27 @@ export default function Social() {
         </div>
       )}
 
-      {/* Header with Tabs - MOVED OUTSIDE RefreshableContent to prevent overlap */}
-      {/* On mobile: NOT sticky — scrolls with page (sits just below fixed header via paddingTop on main).
-         On desktop (lg): sticky top-0 so tabs stay visible when sidebar scrolls. */}
+      {/* Header with Tabs. On mobile it scrolls with the feed (NOT sticky) so
+         it never overlaps the first post; on desktop it's sticky so the tabs
+         stay visible while the sidebar column scrolls. */}
       <div className="lg:sticky lg:top-0 z-40 bg-background border-b border-border">
         <div className="relative flex items-center p-3">
           {/* Centred pill tabs */}
           <div className="flex items-center justify-center gap-2 flex-1">
+            {/* Active pill uses an explicit sRGB background (the resolved
+                --primary) instead of the `bg-primary` oklch utility + a CSS
+                transition. iOS WKWebView failed to repaint the transitioned
+                oklch background on tab switch, leaving white text on a white
+                pill (the tab looked like it vanished). An inline solid color
+                paints reliably everywhere. */}
             <button
               onClick={() => setActiveTab('social')}
-              className={`px-6 py-2 rounded-full font-medium transition-all ${
+              className={`px-6 py-2 rounded-full font-medium ${
                 activeTab === 'social'
-                  ? 'bg-primary shadow-sm'
+                  ? 'shadow-sm'
                   : 'text-muted-foreground hover:bg-muted/50'
               }`}
-              style={activeTab === 'social' ? { color: '#FFFFFF' } : {}}
+              style={activeTab === 'social' ? { backgroundColor: '#296cd8', color: '#FFFFFF', transform: 'translateZ(0)', WebkitTransform: 'translateZ(0)' } : {}}
             >
               Social
             </button>
@@ -681,12 +687,12 @@ export default function Social() {
                 setActiveTab('marketplace');
                 navigate(ROUTE_PATHS.AI_NETWORK);
               }}
-              className={`px-6 py-2 rounded-full font-medium transition-all ${
+              className={`px-6 py-2 rounded-full font-medium ${
                 activeTab === 'marketplace'
-                  ? 'bg-primary shadow-sm'
+                  ? 'shadow-sm'
                   : 'text-muted-foreground hover:bg-muted/50'
               }`}
-              style={activeTab === 'marketplace' ? { color: '#FFFFFF' } : {}}
+              style={activeTab === 'marketplace' ? { backgroundColor: '#296cd8', color: '#FFFFFF', transform: 'translateZ(0)', WebkitTransform: 'translateZ(0)' } : {}}
             >
               Web Network
             </button>

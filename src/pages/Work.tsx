@@ -5,7 +5,21 @@ import { useAuth } from '@/hooks/useAuth';
 import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { useJobs } from '@/hooks/useJobs';
-import { createJob, normalizeMode, normalizeJobType, displayMode, displayJobType, applyToJob, fetchMyApplications, type ApiJob } from '@/lib/api/jobs';
+import {
+  createJob,
+  normalizeMode,
+  normalizeJobType,
+  displayMode,
+  displayJobType,
+  applyToJob,
+  fetchMyApplications,
+  fetchJobApplications,
+  updateApplicationStatus,
+  fetchJobCredits,
+  type ApiJob,
+  type PublisherJobApplication,
+} from '@/lib/api/jobs';
+import { purchase } from '@/lib/payments';
 import { apiErrorMessage } from '@/lib/apiClient';
 
 // Animated Search Bar Component
@@ -120,25 +134,42 @@ function LuxuryPage({ onBack, currentUser }: { onBack: () => void; currentUser: 
   const [hotAppQty, setHotAppQty] = useState(1);
   const [successMsg, setSuccessMsg] = useState('');
 
-  const saveCredits = (newCredits: { hotJobs: number; hotApps: number }) => {
-    localStorage.setItem('lokips_luxury_' + currentUser?.id, JSON.stringify(newCredits));
-    setCredits(newCredits);
+  // Source of truth is the backend (order-gated credits), not localStorage.
+  useEffect(() => {
+    fetchJobCredits()
+      .then((c) => setCredits({ hotJobs: c.hotJobs, hotApps: c.hotApps }))
+      .catch(() => {});
+  }, []);
+
+  const flash = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg(''), 3000);
   };
 
-  const handleBuyHotJobs = () => {
-    const newCredits = { ...credits, hotJobs: credits.hotJobs + hotJobQty };
-    saveCredits(newCredits);
+  const handleBuyHotJobs = async () => {
     setBuyingHotJob(false);
-    setSuccessMsg(`✅ ${hotJobQty} Hot Job credit${hotJobQty > 1 ? 's' : ''} added!`);
-    setTimeout(() => setSuccessMsg(''), 3000);
+    try {
+      const r = await purchase('job_credits', { creditKind: 'hot_job', quantity: hotJobQty }, { name: currentUser?.name, email: currentUser?.email });
+      if (!r.paid) return;
+      const c = await fetchJobCredits();
+      setCredits({ hotJobs: c.hotJobs, hotApps: c.hotApps });
+      flash(`✅ ${hotJobQty} Hot Job credit${hotJobQty > 1 ? 's' : ''} added!`);
+    } catch (e) {
+      flash((e as Error).message || 'Purchase failed');
+    }
   };
 
-  const handleBuyHotApps = () => {
-    const newCredits = { ...credits, hotApps: credits.hotApps + hotAppQty };
-    saveCredits(newCredits);
+  const handleBuyHotApps = async () => {
     setBuyingHotApp(false);
-    setSuccessMsg(`✅ ${hotAppQty} Hot Application credit${hotAppQty > 1 ? 's' : ''} added!`);
-    setTimeout(() => setSuccessMsg(''), 3000);
+    try {
+      const r = await purchase('job_credits', { creditKind: 'hot_app', quantity: hotAppQty }, { name: currentUser?.name, email: currentUser?.email });
+      if (!r.paid) return;
+      const c = await fetchJobCredits();
+      setCredits({ hotJobs: c.hotJobs, hotApps: c.hotApps });
+      flash(`✅ ${hotAppQty} Hot Application credit${hotAppQty > 1 ? 's' : ''} added!`);
+    } catch (e) {
+      flash((e as Error).message || 'Purchase failed');
+    }
   };
 
   return (
@@ -496,8 +527,7 @@ function JobDetailPage({ job, onBack, onApply, showApplyButton, hasApplied }: {
           }}>
             <span style={{ fontSize: 18 }}>🔥</span>
             <div>
-              <div style={{ fontWeight: 800, fontSize: 13, letterSpacing: '0.05em' }}>HOT JOB</div>
-              <div style={{ fontSize: 11, opacity: 0.85 }}>This listing is boosted — priority visibility</div>
+              <div style={{ fontWeight: 800, fontSize: 13, letterSpacing: '0.05em' }}>Hot Job</div>
             </div>
           </div>
         )}
@@ -649,10 +679,10 @@ function JobDetailPage({ job, onBack, onApply, showApplyButton, hasApplied }: {
 }
 
 // Apply Job Page Component
-function ApplyJobPage({ job, onBack, onSubmit, currentUser }: { 
-  job: Job; 
-  onBack: () => void; 
-  onSubmit: (application: any) => void;
+function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
+  job: Job;
+  onBack: () => void;
+  onSubmit: (application: any) => Promise<{ ok: boolean; error?: string }> | void;
   currentUser: any;
 }) {
   const [formData, setFormData] = useState({
@@ -668,6 +698,8 @@ function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
     resumeFileName: '',
   });
   const [showSuccess, setShowSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [applyAsHot, setApplyAsHot] = useState(false);
 
   const luxuryCredits = (() => {
@@ -676,8 +708,9 @@ function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
     } catch { return { hotJobs: 0, hotApps: 0 }; }
   })();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
 
     if (!formData.fullName || !formData.email || !formData.whyInterested) {
       alert('Please fill in required fields: Full Name, Email, and Why are you interested');
@@ -717,7 +750,14 @@ function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
       localStorage.setItem('lokips_luxury_' + currentUser?.id, JSON.stringify(updated));
     }
 
-    onSubmit(application);
+    setSubmitting(true);
+    setSubmitError(null);
+    const result = await Promise.resolve(onSubmit(application));
+    setSubmitting(false);
+    if (result && result.ok === false) {
+      setSubmitError(result.error || 'Could not submit your application.');
+      return;
+    }
     setShowSuccess(true);
   };
 
@@ -956,15 +996,25 @@ function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
           </div>
         </div>
 
+        {/* Error banner */}
+        {submitError && (
+          <div className="rounded-xl border border-red-300 bg-red-50 text-red-700 px-4 py-3 text-sm">
+            {submitError}
+          </div>
+        )}
+
         {/* Submit Button */}
         <button
           type="submit"
+          disabled={submitting}
           className={`w-full py-4 rounded-full font-bold text-lg transition-all ${applyAsHot
             ? 'bg-gradient-to-r from-purple-500 to-indigo-500 text-white hover:opacity-90'
             : 'bg-primary text-primary-foreground hover:bg-primary/90'
-          }`}
+          } ${submitting ? 'opacity-60 cursor-not-allowed' : ''}`}
         >
-          {applyAsHot ? '⚡ Submit as Hot Application' : 'Submit Application'}
+          {submitting
+            ? 'Submitting…'
+            : applyAsHot ? '⚡ Submit as Hot Application' : 'Submit Application'}
         </button>
       </form>
     </div>
@@ -982,9 +1032,52 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
   const [selectedJobForApplicants, setSelectedJobForApplicants] = useState<Job | null>(null);
   const [selectedApplication, setSelectedApplication] = useState<any>(null);
   const [applicationFilter, setApplicationFilter] = useState<'all' | 'shortlisted' | 'rejected' | 'accepted'>('all');
+  const [jobApplicants, setJobApplicants] = useState<PublisherJobApplication[]>([]);
+  const [applicantsLoading, setApplicantsLoading] = useState(false);
+  const [applicantsError, setApplicantsError] = useState<string | null>(null);
+  const [statusPending, setStatusPending] = useState<string | null>(null);
 
   // Get user's posted jobs
   const myJobs = jobs.filter(j => j.publisherId === currentUser?.id);
+
+  // Load applicants from the backend whenever a job is selected.
+  useEffect(() => {
+    if (!selectedJobForApplicants) {
+      setJobApplicants([]);
+      setApplicantsError(null);
+      return;
+    }
+    let cancelled = false;
+    setApplicantsLoading(true);
+    setApplicantsError(null);
+    fetchJobApplications(selectedJobForApplicants.id)
+      .then((apps) => { if (!cancelled) setJobApplicants(apps); })
+      .catch((e: any) => { if (!cancelled) setApplicantsError(e?.message || 'Failed to load applicants'); })
+      .finally(() => { if (!cancelled) setApplicantsLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedJobForApplicants?.id]);
+
+  // Update an applicant's status via the API and reflect in local state.
+  const setApplicantStatus = async (
+    applicantId: string,
+    status: 'shortlisted' | 'accepted' | 'rejected',
+  ) => {
+    if (!selectedJobForApplicants) return;
+    setStatusPending(applicantId);
+    try {
+      await updateApplicationStatus(selectedJobForApplicants.id, applicantId, status);
+      setJobApplicants((prev) => prev.map((a) =>
+        a.applicantId === applicantId ? { ...a, status } : a,
+      ));
+      setSelectedApplication((cur: any) =>
+        cur && cur.applicantId === applicantId ? { ...cur, status } : cur,
+      );
+    } catch (err: any) {
+      alert(err?.message || 'Could not update application status');
+    } finally {
+      setStatusPending(null);
+    }
+  };
 
   // Get user's applications
   const myApplications = JSON.parse(localStorage.getItem('lokips_job_applications') || '[]')
@@ -1012,7 +1105,7 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
               </button>
               <div className="flex-1">
                 <h1 className="text-xl font-bold">{selectedJobForApplicants.title}</h1>
-                <p className="text-sm text-muted-foreground">{selectedJobForApplicants.applicants.length} applicants</p>
+                <p className="text-sm text-muted-foreground">{jobApplicants.length} applicants</p>
               </div>
               <button
                 onClick={() => {
@@ -1072,22 +1165,42 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
 
         <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
           {(() => {
-            const filteredApplicants = selectedJobForApplicants.applicants
-              .filter((applicant: any) => {
+            if (applicantsLoading) {
+              return <div className="text-center py-20 text-muted-foreground">Loading applicants…</div>;
+            }
+            if (applicantsError) {
+              return <div className="text-center py-20 text-red-600">{applicantsError}</div>;
+            }
+            const normalizeStatus = (s: string | undefined) =>
+              s === 'rejected' ? 'rejected' : s === 'accepted' ? 'accepted' : s === 'shortlisted' ? 'shortlisted' : 'pending';
+            const filteredApplicants = jobApplicants
+              .map((a) => ({
+                applicantId: a.applicantId,
+                name: a.name,
+                email: '',
+                appliedAt: a.appliedAt,
+                isHotApplication: a.isHot,
+                status: normalizeStatus(a.status),
+                whyInterested: a.coverNote ?? '',
+                coverLetter: a.coverNote ?? '',
+                avatar: a.avatar,
+                username: a.username,
+              }))
+              .filter((applicant) => {
                 if (applicationFilter === 'all') return true;
                 return applicant.status === applicationFilter;
               })
               // Sort: Hot Applications first
-              .sort((a: any, b: any) => (b.isHotApplication ? 1 : 0) - (a.isHotApplication ? 1 : 0));
-            
-            if (selectedJobForApplicants.applicants.length === 0) {
+              .sort((a, b) => (b.isHotApplication ? 1 : 0) - (a.isHotApplication ? 1 : 0));
+
+            if (jobApplicants.length === 0) {
               return (
                 <div className="text-center py-20">
                   <p className="text-muted-foreground">No applicants yet</p>
                 </div>
               );
             }
-            
+
             if (filteredApplicants.length === 0) {
               return (
                 <div className="text-center py-20">
@@ -1095,10 +1208,9 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
                 </div>
               );
             }
-            
+
             return filteredApplicants.map((applicant: any, idx: number) => {
-              const fullApp = JSON.parse(localStorage.getItem('lokips_job_applications') || '[]')
-                .find((a: any) => a.id === applicant.applicationId);
+              const fullApp = applicant;
               
               return (
                 <div key={idx} className={`border rounded-xl p-5 hover:shadow-md transition-shadow ${applicant.isHotApplication ? 'border-purple-400 bg-purple-50/30 dark:bg-purple-950/20' : 'border-border'}`}>
@@ -1243,17 +1355,42 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex gap-2 mb-6 max-w-md">
-            <button className="px-6 py-2 border border-green-600 text-green-600 rounded-full text-sm font-medium hover:bg-green-50 transition-colors">
-              Accept
-            </button>
-            <button className="px-6 py-2 border border-yellow-600 text-yellow-600 rounded-full text-sm font-medium hover:bg-yellow-50 transition-colors">
-              Shortlist
-            </button>
-            <button className="px-6 py-2 border border-red-600 text-red-600 rounded-full text-sm font-medium hover:bg-red-50 transition-colors">
-              Reject
-            </button>
+          <div className="flex gap-2 mb-2 max-w-md flex-wrap">
+            {(() => {
+              const aid = selectedApplication.applicantId;
+              const busy = statusPending === aid;
+              const cur = selectedApplication.status;
+              const baseBtn = 'px-6 py-2 border rounded-full text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+              return (
+                <>
+                  <button
+                    disabled={busy || cur === 'accepted'}
+                    onClick={() => setApplicantStatus(aid, 'accepted')}
+                    className={`${baseBtn} border-green-600 text-green-600 hover:bg-green-50 ${cur === 'accepted' ? 'bg-green-50' : ''}`}
+                  >
+                    {cur === 'accepted' ? '✓ Accepted' : 'Accept'}
+                  </button>
+                  <button
+                    disabled={busy || cur === 'shortlisted'}
+                    onClick={() => setApplicantStatus(aid, 'shortlisted')}
+                    className={`${baseBtn} border-yellow-600 text-yellow-600 hover:bg-yellow-50 ${cur === 'shortlisted' ? 'bg-yellow-50' : ''}`}
+                  >
+                    {cur === 'shortlisted' ? '✓ Shortlisted' : 'Shortlist'}
+                  </button>
+                  <button
+                    disabled={busy || cur === 'rejected'}
+                    onClick={() => setApplicantStatus(aid, 'rejected')}
+                    className={`${baseBtn} border-red-600 text-red-600 hover:bg-red-50 ${cur === 'rejected' ? 'bg-red-50' : ''}`}
+                  >
+                    {cur === 'rejected' ? '✓ Rejected' : 'Reject'}
+                  </button>
+                </>
+              );
+            })()}
           </div>
+          {statusPending === selectedApplication.applicantId && (
+            <div className="text-xs text-muted-foreground mb-4">Updating…</div>
+          )}
 
           {/* Details Sections */}
           <div className="space-y-4">
@@ -2137,8 +2274,10 @@ export default function Work() {
 
   const hasApplied = (jobId: string) => appliedJobIds.has(jobId);
 
-  const handleApplyJob = async (application: any) => {
-    if (appliedJobIds.has(application.jobId)) return;
+  const handleApplyJob = async (application: any): Promise<{ ok: boolean; error?: string }> => {
+    if (appliedJobIds.has(application.jobId)) {
+      return { ok: false, error: 'You have already applied to this job.' };
+    }
     // Optimistic update
     setAppliedJobIds((prev) => new Set([...prev, application.jobId]));
     try {
@@ -2146,9 +2285,11 @@ export default function Work() {
         coverNote: application.whyInterested || application.coverLetter || undefined,
         isHot: application.isHotApplication || false,
       });
-    } catch {
+    } catch (err: any) {
       // Rollback optimistic update on failure
       setAppliedJobIds((prev) => { const s = new Set(prev); s.delete(application.jobId); return s; });
+      const msg = err?.message || 'Could not submit your application. Please try again.';
+      return { ok: false, error: msg };
     }
 
     // Create notification for job poster (local — no notifications API needed here)
@@ -2174,6 +2315,7 @@ export default function Work() {
       notifications.unshift(notification);
       localStorage.setItem('lokips_notifications', JSON.stringify(notifications));
     }
+    return { ok: true };
   };
 
   // Show different views
@@ -2215,9 +2357,10 @@ export default function Work() {
         job={selectedJob}
         onBack={() => setView('detail')}
         onSubmit={(application) => {
+          // Fire-and-forget the API call. ApplyJobPage handles its own
+          // success modal; switching the parent view here would unmount the
+          // child before the modal could render.
           handleApplyJob(application);
-          // After applying, go back to detail view (not feed)
-          setView('detail');
         }}
         currentUser={user}
       />

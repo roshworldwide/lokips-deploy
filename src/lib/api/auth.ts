@@ -112,12 +112,23 @@ export async function completeOnboarding(payload: {
   return decorate(res.user);
 }
 
-export async function requestPasswordReset(identifier: string): Promise<{ ok: true; devToken?: string }> {
+export async function requestPasswordReset(
+  identifier: string,
+): Promise<{ ok: true; devToken?: string; devCode?: string }> {
   return apiPost('/auth/password-reset/request', { identifier });
 }
 
 export async function confirmPasswordReset(token: string, password: string): Promise<{ ok: true }> {
   return apiPost('/auth/password-reset/confirm', { token, password });
+}
+
+/** Reset using the 6-digit code from the email (in-app forgot-password flow). */
+export async function confirmPasswordResetCode(
+  identifier: string,
+  code: string,
+  password: string,
+): Promise<{ ok: true }> {
+  return apiPost('/auth/password-reset/confirm-code', { identifier, code, password });
 }
 
 export async function requestEmailVerification(email: string): Promise<{ ok: true; devCode?: string }> {
@@ -126,4 +137,25 @@ export async function requestEmailVerification(email: string): Promise<{ ok: tru
 
 export async function confirmEmailVerification(email: string, code: string): Promise<{ ok: true }> {
   return apiPost('/auth/email-verify/confirm', { email, code });
+}
+
+/** Request an SMS OTP for the logged-in user's phone (requires auth). */
+export async function requestPhoneVerification(phone: string): Promise<{ ok: true; devCode?: string }> {
+  return apiPost('/auth/phone-verify/request', { phone });
+}
+
+/** Confirm the OTP; on success the backend sets phone + phoneVerified and returns the user. */
+export async function confirmPhoneVerification(phone: string, code: string): Promise<{ ok: true; user: ApiUser }> {
+  const res = await apiPost<{ ok: true; user: ApiUser }>('/auth/phone-verify/confirm', { phone, code });
+  return { ok: res.ok, user: decorate(res.user) };
+}
+
+export async function logoutAll(): Promise<void> {
+  try {
+    await apiPost('/auth/logout-all');
+  } catch {
+    /* ignore */
+  } finally {
+    setAuthToken(null);
+  }
 }

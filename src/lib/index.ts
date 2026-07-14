@@ -74,10 +74,14 @@ export interface User {
   followingList?: string[];
 }
 
-export type AIToolCategory = 
-  | 'LLM' | 'Computer Vision' | 'Audio' | 'NLP' | 'Code' | 'Automation' 
-  | 'Data Analytics' | 'Chatbots' | 'Speech Recognition' | 'Sentiment Analysis'
-  | 'Predictive Analytics' | 'RPA' | 'API' | 'Research' | 'Other';
+/**
+ * Tool category string. Historically a small enum (LLM, Computer Vision, …);
+ * now any string from the TAAFT taxonomy in `lib/toolCategories.ts`, plus a
+ * free-text 'Other' value. Kept as `string` so the taxonomy can grow without
+ * having to mass-update demo data — see `isKnownToolCategory()` for runtime
+ * validation.
+ */
+export type AIToolCategory = string;
 
 export interface AITool {
   id: string;
@@ -741,10 +745,11 @@ export const FileFingerprint = {
       return [];
     }
 
-    const allTools = [
-      ...(() => { try { return JSON.parse(localStorage.getItem('lokips_user_tools') || '[]'); } catch { return []; } })(),
-      ...(() => { try { return JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]'); } catch { return []; } })(),
-    ];
+    // The fingerprint DB (lokips_file_fingerprints) is the source of truth for
+    // duplicate detection; published tools now live in the backend, so we no
+    // longer aggregate them from localStorage here (this only enriched the
+    // violation message metadata).
+    const allTools: any[] = [];
 
     const violations: any[] = [];
 

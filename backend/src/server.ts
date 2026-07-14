@@ -9,7 +9,7 @@ import { ZodError } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { env, corsOrigins } from './env.js';
-import { getDb } from './db.js';
+import { initDb, closeDb } from './db.js';
 import { AppError } from './lib/errors.js';
 
 import authRoutes from './routes/auth.routes.js';
@@ -32,6 +32,10 @@ import innovationRoutes from './routes/innovation.routes.js';
 import uploadsRoutes from './routes/uploads.routes.js';
 import searchRoutes from './routes/search.routes.js';
 import payoutsRoutes from './routes/payouts.routes.js';
+import devicesRoutes from './routes/devices.routes.js';
+import paymentsRoutes from './routes/payments.routes.js';
+import fundingRoutes from './routes/funding.routes.js';
+import servicesRoutes from './routes/services.routes.js';
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -43,14 +47,21 @@ export async function buildServer(): Promise<FastifyInstance> {
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
   });
 
-  // Initialize SQLite eagerly so a bad DB fails fast at boot.
-  getDb();
+  // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
+  await initDb();
   mkdirSync(resolve(process.cwd(), env.UPLOAD_DIR), { recursive: true });
 
+  // CSP is intentionally OFF here: this process is a JSON API, not an HTML
+  // origin, so a Content-Security-Policy on its responses protects nothing. The
+  // web app's CSP is delivered by the static host (see Phase 5 / vercel.json).
+  // Helmet's other headers (HSTS, nosniff, frameguard, etc.) still apply.
   await app.register(helmet, { contentSecurityPolicy: false });
+  // Production CORS allowlist comes from CORS_ORIGIN and MUST include the web
+  // origins, e.g. https://lokips.com,https://www.lokips.com. Native iOS uses
+  // URLSession (no Origin header → allowed by the `!origin` branch below).
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true); // server-to-server / curl
+      if (!origin) return cb(null, true); // server-to-server / curl / native apps
       cb(null, corsOrigins.includes(origin));
     },
     credentials: true,
@@ -98,6 +109,10 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(uploadsRoutes, { prefix: '/uploads' });
       await api.register(searchRoutes, { prefix: '/search' });
       await api.register(payoutsRoutes, { prefix: '/payouts' });
+      await api.register(devicesRoutes, { prefix: '/devices' });
+      await api.register(paymentsRoutes, { prefix: '/payments' });
+      await api.register(fundingRoutes, { prefix: '/funding' });
+      await api.register(servicesRoutes, { prefix: '/services' });
     },
     { prefix: '/api/v1' },
   );
@@ -159,6 +174,25 @@ if (isMain) {
     .then(async (app) => {
       await app.listen({ port: env.PORT, host: env.HOST });
       app.log.info(`lokips backend listening on ${env.HOST}:${env.PORT}`);
+
+      // Graceful shutdown (Fly/Render send SIGTERM): drain in-flight requests,
+      // then close the Postgres pool so connections are released cleanly.
+      let closing = false;
+      const shutdown = (sig: string) => {
+        if (closing) return;
+        closing = true;
+        app.log.info(`${sig} received — shutting down`);
+        app
+          .close()
+          .then(() => closeDb())
+          .then(() => process.exit(0))
+          .catch((err) => {
+            app.log.error({ err }, 'error during shutdown');
+            process.exit(1);
+          });
+      };
+      process.on('SIGTERM', () => shutdown('SIGTERM'));
+      process.on('SIGINT', () => shutdown('SIGINT'));
     })
     .catch((err) => {
       console.error('failed to start server', err);

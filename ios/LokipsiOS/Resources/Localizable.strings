@@ -1,0 +1,15 @@
+// Lokips iOS — English strings.
+// Single-language for v1; structure is set up for future localization.
+
+// Auth
+"auth.landing.tagline" = "It Starts Here";
+"auth.landing.cta_signin" = "Sign in";
+"auth.landing.cta_signup" = "Create account";
+"auth.login.title" = "Sign in to Lokips";
+"auth.signup.title" = "Create your account";
+"auth.forgot.title" = "Find your account";
+
+// Errors
+"error.network" = "Couldn't reach Lokips. Check your connection.";
+"error.unauthorized" = "Your session has expired. Please sign in again.";
+"error.unknown" = "Something went wrong. Please try again.";

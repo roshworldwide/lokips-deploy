@@ -1,46 +1,253 @@
-import Database, { type Database as DB } from 'better-sqlite3';
-import { readFileSync, mkdirSync } from 'node:fs';
+/**
+ * Postgres data layer (Supabase-compatible).
+ *
+ * Ported from better-sqlite3. To keep the ~429 existing call sites intact, this
+ * exposes the SAME shape as the old synchronous driver — `getDb().prepare(sql)`
+ * with `.get()/.all()/.run()` and `db.transaction(fn)()` — except every method
+ * is now ASYNC (Postgres has no synchronous driver). The per-call-site change is
+ * therefore just adding `await`.
+ *
+ * Two pieces of machinery live here so the rest of the codebase stays clean:
+ *   1. `toPg()` rewrites SQLite positional `?` placeholders to Postgres `$1..$n`.
+ *   2. An AsyncLocalStorage carries the active transaction client, so a plain
+ *      `getDb().prepare(...).run(...)` inside a `db.transaction(...)` body
+ *      automatically runs on the transaction connection.
+ */
+import { Pool, types, type PoolClient, type QueryResult } from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+// Parse Postgres int8 (bigint) as a JS number rather than the default string.
+// This codebase stores epoch-millis timestamps and all counts/sums as integers
+// that comfortably fit in a JS safe integer (< 2^53), and reads them back as
+// numbers (matching better-sqlite3). Without this, COUNT(*)/SUM() and every
+// *_at column would surface as strings and break arithmetic + JSON output.
+types.setTypeParser(20, (v) => parseInt(v, 10));
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from './env.js';
+import { runMigrations } from './migrations/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCHEMA_PATH = resolve(__dirname, './schema.sql');
-const SCHEMA_VERSION = 1;
+const SCHEMA_PG_PATH = resolve(__dirname, './schema.pg.sql');
 
-let _db: DB | null = null;
-
-export function getDb(): DB {
-  if (_db) return _db;
-  const dbFile = resolve(process.cwd(), env.DB_PATH);
-  mkdirSync(dirname(dbFile), { recursive: true });
-  const db = new Database(dbFile);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
-  db.pragma('synchronous = NORMAL');
-  _db = db;
-  migrate(db);
-  return db;
-}
-
-function migrate(db: DB): void {
-  const sql = readFileSync(SCHEMA_PATH, 'utf-8');
-  db.exec(sql);
-  const row = db
-    .prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1')
-    .get() as { version: number } | undefined;
-  if (!row || row.version < SCHEMA_VERSION) {
-    db.prepare(
-      'INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (?, ?)',
-    ).run(SCHEMA_VERSION, Date.now());
+// ─── ? → $n placeholder translation ─────────────────────────────────────────
+// SQLite binds positionally with `?`; Postgres uses `$1..$n`. Every `?` that is
+// not inside a single-quoted string, double-quoted identifier, or dollar-quote
+// is a placeholder. (Our queries never contain a literal `?` inside a string,
+// but the tokenizer is defensive anyway.)
+export function toPg(sql: string): string {
+  let out = '';
+  let i = 0;
+  let n = 0;
+  const len = sql.length;
+  while (i < len) {
+    const ch = sql[i];
+    if (ch === "'") {
+      out += ch;
+      i++;
+      while (i < len) {
+        out += sql[i];
+        if (sql[i] === "'") {
+          if (sql[i + 1] === "'") {
+            out += sql[i + 1];
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      i++;
+      while (i < len) {
+        out += sql[i];
+        if (sql[i] === '"') {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === '$') {
+      const m = /^\$[A-Za-z0-9_]*\$/.exec(sql.slice(i));
+      if (m) {
+        const tag = m[0];
+        const end = sql.indexOf(tag, i + tag.length);
+        const stop = end === -1 ? len : end + tag.length;
+        out += sql.slice(i, stop);
+        i = stop;
+        continue;
+      }
+    }
+    if (ch === '?') {
+      n++;
+      out += '$' + n;
+      i++;
+      continue;
+    }
+    out += ch;
+    i++;
   }
+  return out;
 }
 
-/** Open an isolated in-memory DB (used for tests). */
-export function openMemoryDb(): DB {
-  const db = new Database(':memory:');
-  db.pragma('foreign_keys = ON');
-  const sql = readFileSync(SCHEMA_PATH, 'utf-8');
-  db.exec(sql);
-  return db;
+// ─── Connection pool ────────────────────────────────────────────────────────
+let _pool: Pool | null = null;
+
+/** SSL is required for Supabase/managed hosts, but off for a local cluster. */
+function sslConfig(): { rejectUnauthorized: boolean } | undefined {
+  if (env.PGSSL === false) return undefined;
+  try {
+    const host = new URL(env.DATABASE_URL).hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return undefined;
+  } catch {
+    /* fall through */
+  }
+  return { rejectUnauthorized: false };
+}
+
+function pool(): Pool {
+  if (!_pool) {
+    _pool = new Pool({
+      connectionString: env.DATABASE_URL,
+      ssl: sslConfig(),
+      max: env.PG_POOL_MAX,
+    });
+  }
+  return _pool;
+}
+
+// The active transaction client, if we're inside db.transaction(...).
+const txStore = new AsyncLocalStorage<PoolClient>();
+
+function query(text: string, values?: unknown[]): Promise<QueryResult> {
+  const client = txStore.getStore();
+  if (client) return client.query(text, values as unknown[] | undefined);
+  return pool().query(text, values as unknown[] | undefined);
+}
+
+// ─── better-sqlite3-shaped async facade ─────────────────────────────────────
+export interface RunResult {
+  changes: number;
+  lastInsertRowid: number;
+}
+
+export interface Stmt {
+  get<T = any>(...args: unknown[]): Promise<T | undefined>;
+  all<T = any>(...args: unknown[]): Promise<T[]>;
+  run(...args: unknown[]): Promise<RunResult>;
+}
+
+export interface Db {
+  prepare(sql: string): Stmt;
+  /** Run raw SQL (DDL / multi-statement). No placeholder translation. */
+  exec(sql: string): Promise<void>;
+  /**
+   * Mirror of better-sqlite3's `db.transaction(fn)` → returns a function that,
+   * when awaited, runs `fn` inside BEGIN/COMMIT (ROLLBACK on throw). Nested
+   * calls join the outer transaction.
+   */
+  transaction<A extends unknown[]>(
+    fn: (...args: A) => void | Promise<void>,
+  ): (...args: A) => Promise<void>;
+}
+
+function makeStmt(sql: string): Stmt {
+  const text = toPg(sql);
+  return {
+    async get<T = any>(...args: unknown[]): Promise<T | undefined> {
+      const r = await query(text, args);
+      return r.rows[0] as T | undefined;
+    },
+    async all<T = any>(...args: unknown[]): Promise<T[]> {
+      const r = await query(text, args);
+      return r.rows as T[];
+    },
+    async run(...args: unknown[]): Promise<RunResult> {
+      const r = await query(text, args);
+      return { changes: r.rowCount ?? 0, lastInsertRowid: 0 };
+    },
+  };
+}
+
+const dbFacade: Db = {
+  prepare(sql: string): Stmt {
+    return makeStmt(sql);
+  },
+  async exec(sql: string): Promise<void> {
+    // Simple-query protocol (no values) so multi-statement DDL + dollar-quoted
+    // plpgsql bodies run as one batch.
+    const client = txStore.getStore();
+    if (client) await client.query(sql);
+    else await pool().query(sql);
+  },
+  transaction<A extends unknown[]>(fn: (...args: A) => void | Promise<void>) {
+    return async (...args: A): Promise<void> => {
+      if (txStore.getStore()) {
+        // Already in a transaction — just run inline (no nested BEGIN).
+        await fn(...args);
+        return;
+      }
+      const client = await pool().connect();
+      try {
+        await client.query('BEGIN');
+        await txStore.run(client, async () => {
+          await fn(...args);
+        });
+        await client.query('COMMIT');
+      } catch (e) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          /* ignore rollback failure */
+        }
+        throw e;
+      } finally {
+        client.release();
+      }
+    };
+  },
+};
+
+/** The database handle. Synchronous to obtain; every query on it is async. */
+export function getDb(): Db {
+  return dbFacade;
+}
+
+// ─── Schema lifecycle ───────────────────────────────────────────────────────
+let _initialized = false;
+
+/**
+ * Apply the consolidated Postgres schema (idempotent) and run any pending
+ * forward migrations. Call once at server startup before listening, and in
+ * test setup. Safe to call repeatedly.
+ */
+export async function initDb(): Promise<void> {
+  if (_initialized) return;
+  const sql = readFileSync(SCHEMA_PG_PATH, 'utf-8');
+  await dbFacade.exec(sql);
+  await runMigrations(dbFacade);
+  _initialized = true;
+}
+
+/** Test helper: drop everything and re-apply the schema for an isolated run. */
+export async function resetSchema(): Promise<void> {
+  await dbFacade.exec('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+  _initialized = false;
+  await initDb();
+}
+
+/** Close the pool (graceful shutdown / test teardown). */
+export async function closeDb(): Promise<void> {
+  if (_pool) {
+    await _pool.end();
+    _pool = null;
+    _initialized = false;
+  }
 }

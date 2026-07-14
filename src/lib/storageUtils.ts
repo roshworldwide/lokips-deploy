@@ -100,7 +100,10 @@ export function runStorageCleanup() {
     // 1. Strip large base64 images from posts (videos + image media > 100KB)
     cleanLargeMediaFromPosts();
 
-    // 2. Strip large base64 images from tools (banner/logo > 100KB)
+    // 2. LEGACY quota-cleanup helper: strip large base64 images from any tool
+    //    rows still left in localStorage from before the backend migration.
+    //    These keys are no longer a source of truth (tools live in the backend);
+    //    this only frees quota for leftover rows.
     cleanLargeImagesFromTools('lokips_user_tools');
     cleanLargeImagesFromTools('lokips_offline_tools');
     cleanLargeImagesFromTools('lokips_tools');

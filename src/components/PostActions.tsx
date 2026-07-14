@@ -301,11 +301,6 @@ export function PostActions({
         onClick={handleShare}
       >
         <Share2 className={iconSizes[size]} />
-        {showCounts && variant === 'default' && (
-          <span className={textSizes[size]}>
-            {formatCompactNumber(localShares)}
-          </span>
-        )}
       </Button>
 
       {/* Save Button - Only show in detailed views */}

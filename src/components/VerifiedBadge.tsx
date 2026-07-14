@@ -190,11 +190,9 @@ export function PortfolioPage({ username }: { username: string }) {
     );
   }
 
-  const allToolsSrc = [
-    ...JSON.parse(localStorage.getItem('lokips_user_tools') || '[]'),
-    ...JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]'),
-    ...JSON.parse(localStorage.getItem('lokips_tools') || '[]'),
-  ];
+  // NOTE: PortfolioPage is currently unused (no importers). Tools are served by
+  // the backend now; this legacy localStorage source is intentionally empty.
+  const allToolsSrc: any[] = [];
   const userTools = allToolsSrc
     .filter((t: any) => (t.publisherId || t.userId || t.sellerId) === user.id)
     .sort((a: any, b: any) => (b.impressions || 0) - (a.impressions || 0))

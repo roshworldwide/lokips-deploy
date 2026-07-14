@@ -1,11 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Crown, Check, Sparkles, Zap, TrendingUp, Users, Building2, Ticket, Pizza, Train, Lock } from 'lucide-react';
+import { Crown, Check, Sparkles, Users, Building2, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SEO } from '@/components/SEO';
 import { useNavigate } from 'react-router-dom';
 import { SubscriptionBadge } from '@/components/VerifiedBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchPremiumStatus, subscribeTier, cancelSubscription } from '@/lib/api/premium';
+import { completePayment } from '@/lib/payments';
+import {
+  TIER_BENEFITS,
+  COMPARE_ROWS,
+  getTierSpec,
+  type AccountKind,
+} from '@/lib/subscriptionTiers';
 
 type BillingCycle = 'monthly' | 'yearly';
 type SubscriptionType = 'individual' | 'group';
@@ -95,11 +102,19 @@ export default function Premium() {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await subscribeTier(tier);
-      const now = Date.now();
-      setCurrentTier(tier);
-      setSubStartDate(now);
-      setSuccessTier(tier);
+      // Creates a (server-priced) order; dev auto-settles, prod opens Razorpay.
+      const order = await subscribeTier(tier, subscriptionType, billingCycle);
+      const result = await completePayment(order, {
+        name: user?.name,
+        email: user?.email,
+        description: `Lokips ${tier} (${billingCycle})`,
+      });
+      if (result.paid) {
+        const now = Date.now();
+        setCurrentTier(tier);
+        setSubStartDate(now);
+        setSuccessTier(tier);
+      }
     } catch (e) {
       console.error('Failed to apply subscription:', e);
     } finally {
@@ -217,6 +232,16 @@ export default function Premium() {
 
   const portfolioBtn = getPortfolioButtonState();
   const bureaucratBtn = getBureaucratButtonState();
+
+  // ── Feature lists per account kind (PDF specs) ─────────────────────────────
+  // `subscriptionType` is the *viewer choice*: an individual can still preview
+  // the Company plans (behind a blur prompting them to create a Company
+  // account). The benefits shown must match the chosen view, not the user.
+  const accountKind: AccountKind = subscriptionType === 'group' ? 'company' : 'individual';
+  const freeSpec = getTierSpec(accountKind, 'free');
+  const portfolioSpec = getTierSpec(accountKind, 'portfolio');
+  const bureaucratSpec = getTierSpec(accountKind, 'bureaucrat');
+  const compareRows = COMPARE_ROWS[accountKind];
 
   // ── Pricing helpers ────────────────────────────────────────────────────────
   const portfolioPricing = {
@@ -368,10 +393,10 @@ export default function Premium() {
             style={{ filter: !isCompany && subscriptionType === 'group' ? 'blur(4px)' : 'none' }}
           >
 
-            {/* ── Free Plan ── */}
+            {/* ── Basic (Free) Plan ── */}
             <div className="border border-border rounded-2xl p-8 bg-card hover:shadow-lg transition-shadow flex flex-col h-full">
               <div className="mb-6">
-                <h3 className="text-2xl font-bold mb-4">Free</h3>
+                <h3 className="text-2xl font-bold mb-4">{freeSpec.label}</h3>
                 <div className="mb-2">
                   <div className="text-5xl font-bold">₹0</div>
                   <div className="text-sm text-muted-foreground mt-1">per month</div>
@@ -385,22 +410,12 @@ export default function Premium() {
                 {currentTier === 'free' ? 'Current Plan' : 'Free Plan'}
               </Button>
               <div className="space-y-4 flex-1">
-                <div className="flex items-start gap-3">
-                  <Check className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
-                  <span className="text-base">Standard visibility</span>
-                </div>
-                <div className="flex items-start gap-3">
-                  <Check className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
-                  <span className="text-base">5 collaborations</span>
-                </div>
-                <div className="flex items-start gap-3">
-                  <Check className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
-                  <span className="text-base">10 tools/libraries</span>
-                </div>
-                <div className="flex items-start gap-3">
-                  <Check className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
-                  <span className="text-base">1 club ownership</span>
-                </div>
+                {freeSpec.features.map((f) => (
+                  <div key={f} className="flex items-start gap-3">
+                    <Check className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-0.5" />
+                    <span className="text-base">{f}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -463,26 +478,12 @@ export default function Premium() {
               )}
 
               <div className="space-y-4 mb-6 flex-1">
-                {[
-                  'Increased visibility', 'Early payout & eligibility',
-                  'Access to advertisement', 'No ads on social page',
-                  'Save photos/videos', '20 collaborations',
-                  'Unlimited tools/libraries', '5 clubs ownership',
-                ].map(f => (
+                {portfolioSpec.features.map((f) => (
                   <div key={f} className="flex items-start gap-3">
                     <Check className="w-5 h-5 text-blue-500 flex-shrink-0 mt-0.5" />
                     <span className="text-base">{f}</span>
                   </div>
                 ))}
-              </div>
-              <div className="pt-6 border-t border-border mt-auto">
-                <div className="text-xs font-semibold text-muted-foreground mb-3">ADD-ONS</div>
-                <div className="space-y-2.5 text-sm text-muted-foreground">
-                  <div className="flex items-center gap-2"><Ticket className="w-4 h-4" /><span>Free movie ticket</span></div>
-                  <div className="flex items-center gap-2"><Ticket className="w-4 h-4" /><span>Free concert ticket</span></div>
-                  <div className="flex items-center gap-2"><Train className="w-4 h-4" /><span>Free 24-hour metro ticket</span></div>
-                  <div className="text-[10px] italic mt-2">*T&C Apply</div>
-                </div>
               </div>
             </div>
 
@@ -541,27 +542,12 @@ export default function Premium() {
               )}
 
               <div className="space-y-4 mb-6 flex-1">
-                {[
-                  'Highest visibility', 'Rapid payout',
-                  'Access to advertisement', 'No ads on social page',
-                  'Save photos/videos', 'Unlimited collaborations',
-                  'Unlimited tools/libraries', 'Unlimited clubs',
-                ].map(f => (
+                {bureaucratSpec.features.map((f) => (
                   <div key={f} className="flex items-start gap-3">
                     <Check className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
                     <span className="text-base font-medium">{f}</span>
                   </div>
                 ))}
-              </div>
-              <div className="pt-6 border-t border-border mt-auto">
-                <div className="text-xs font-semibold text-muted-foreground mb-3">PREMIUM ADD-ONS</div>
-                <div className="space-y-2.5 text-sm text-muted-foreground">
-                  <div>Everything in Portfolio, plus:</div>
-                  <div className="flex items-center gap-2"><Pizza className="w-4 h-4" /><span>Pizza & drink on weekend (1 month)</span></div>
-                  <div className="flex items-center gap-2"><TrendingUp className="w-4 h-4" /><span>Trip to Bombay Stock Exchange</span></div>
-                  <div className="flex items-center gap-2"><Train className="w-4 h-4" /><span>One week free metro tickets</span></div>
-                  <div className="text-[10px] italic mt-2">*T&C Apply</div>
-                </div>
               </div>
             </div>
 
@@ -575,25 +561,23 @@ export default function Premium() {
 
         {/* Feature Comparison */}
         <div className="border border-border rounded-xl overflow-hidden">
-          <div className="bg-muted px-6 py-4">
-            <h3 className="font-semibold">Compare Plans</h3>
+          <div className="bg-muted px-6 py-4 flex items-center justify-between">
+            <h3 className="font-semibold">
+              Compare {accountKind === 'company' ? 'Company' : 'Individual'} Plans
+            </h3>
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 text-[10px] sm:text-xs font-semibold text-muted-foreground">
+              <div className="text-center">Basic</div>
+              <div className="text-center text-blue-600">Portfolio</div>
+              <div className="text-center text-red-600">Bureaucrat</div>
+            </div>
           </div>
           <div className="divide-y divide-border">
-            {[
-              { feature: 'Post Visibility', free: 'Standard', portfolio: 'Increased', bureaucrate: 'Highest' },
-              { feature: 'Payout Speed', free: 'Standard', portfolio: 'Early', bureaucrate: 'Rapid' },
-              { feature: 'Collaborations', free: '5', portfolio: '20', bureaucrate: 'Unlimited' },
-              { feature: 'Tools/Libraries', free: '10', portfolio: 'Unlimited', bureaucrate: 'Unlimited' },
-              { feature: 'Club Ownership', free: '1', portfolio: '5', bureaucrate: 'Unlimited' },
-              { feature: 'Advertisement', free: '—', portfolio: '✓', bureaucrate: '✓' },
-              { feature: 'No Ads', free: '—', portfolio: '✓', bureaucrate: '✓' },
-              { feature: 'Save Media', free: '—', portfolio: '✓', bureaucrate: '✓' },
-            ].map((row, index) => (
-              <div key={index} className="grid grid-cols-4 gap-4 px-6 py-3 text-sm">
+            {compareRows.map((row, index) => (
+              <div key={index} className="grid grid-cols-4 gap-2 sm:gap-4 px-3 sm:px-6 py-3 text-xs sm:text-sm">
                 <div className="font-medium">{row.feature}</div>
                 <div className={`text-center ${currentTier === 'free' ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>{row.free}</div>
                 <div className={`text-center text-blue-600 ${currentTier === 'portfolio' ? 'font-bold' : 'font-medium'}`}>{row.portfolio}</div>
-                <div className={`text-center text-red-600 ${currentTier === 'bureaucrat' ? 'font-bold' : 'font-semibold'}`}>{row.bureaucrate}</div>
+                <div className={`text-center text-red-600 ${currentTier === 'bureaucrat' ? 'font-bold' : 'font-semibold'}`}>{row.bureaucrat}</div>
               </div>
             ))}
           </div>

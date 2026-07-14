@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window/splash background — adapts via values-night (mirrors lokipsBackground). -->
+    <color name="lokips_background">#FFFFFFFF</color>
+    <!-- Adaptive launcher icon background — near-white backdrop behind the Lokips emblem. -->
+    <color name="ic_launcher_background">#FFF4F5F7</color>
+</resources>

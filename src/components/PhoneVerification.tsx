@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
-import type { User } from '@/lib/index';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
+import { requestPhoneVerification, confirmPhoneVerification } from '@/lib/api/auth';
+import { apiErrorMessage } from '@/lib/apiClient';
 import { COUNTRIES, DEFAULT_COUNTRY, isValidLengthFor, lengthHint, type Country } from '@/lib/phoneCountries';
 
 const GRACE_HOURS = 24;
@@ -123,7 +124,7 @@ export function PhoneVerifyBanner() {
 }
 
 export function PhoneVerificationBlock() {
-  const { user, updateProfile } = useAuth();
+  const { user } = useAuth();
 
   // Hooks first — never conditional. Render-gating happens at the bottom.
   const [step, setStep] = useState<'phone' | 'otp' | 'done'>('phone');
@@ -166,14 +167,12 @@ export function PhoneVerificationBlock() {
     }
     setBusy(true);
     try {
-      // Phone-uniqueness check is a Phase 4 deferred item — the local Fastify
-      // backend doesn't yet enforce a UNIQUE INDEX on verified phones. Skip
-      // the pre-check and rely on the backend's PATCH /users/me to reject
-      // duplicates once that endpoint is enhanced.
-      console.log(`[dev] OTP for ${e164}: 123123`);
+      // Request a real OTP. The backend rejects a number already verified by
+      // another account and enforces a UNIQUE INDEX on verified phones.
+      await requestPhoneVerification(e164);
       setStep('otp');
     } catch (err) {
-      setError((err as Error).message || 'Failed to send code');
+      setError(apiErrorMessage(err) || 'Failed to send code');
     } finally {
       setBusy(false);
     }
@@ -181,21 +180,19 @@ export function PhoneVerificationBlock() {
 
   async function verifyOtp() {
     const code = otp.join('');
-    if (code !== '123123') {
-      setError('Invalid OTP. (Hint: use 123123)');
+    if (code.length !== 6) {
+      setError('Enter the 6-digit code.');
       return;
     }
     setError('');
     setBusy(true);
     try {
-      // Persist the verified phone to the local Fastify backend.
-      // PATCH /users/me accepts `phone`; backend currently doesn't enforce
-      // verified-phone uniqueness (Phase 4 deferred item).
+      // Confirm the OTP; the backend sets phone + phoneVerified server-side.
       try {
-        await updateProfile({ phone: e164, phoneVerified: true } as Partial<User>);
+        await confirmPhoneVerification(e164, code);
       } catch (err) {
-        const msg = (err as { message?: string }).message;
-        if (msg?.toLowerCase().includes('phone')) {
+        const msg = apiErrorMessage(err);
+        if (msg?.toLowerCase().includes('phone') || msg?.toLowerCase().includes('in use')) {
           setError(msg);
           setStep('phone');
         } else {

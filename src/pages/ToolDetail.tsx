@@ -52,6 +52,17 @@ import { CommentThread } from '@/components/CommentThread';
 import { useAuth } from '@/hooks/useAuth';
 import { useRefresh } from '@/contexts/RefreshContext';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
+import { apiErrorMessage } from '@/lib/apiClient';
+import {
+  fetchTool,
+  fetchToolVersions,
+  createToolVersion,
+  fetchMyCollaborations,
+  adaptApiTool,
+  type ApiTool,
+  type ApiToolVersion,
+} from '@/lib/api/tools';
+import { uploadFile as uploadFileToServer } from '@/lib/api/users';
 
 // ─── Report Tool Modal ────────────────────────────────────────────────────────
 function ReportToolModal({ tool, onClose }: { tool: any; onClose: () => void }) {
@@ -215,36 +226,59 @@ const [showShareModal, setShowShareModal] = useState(false);
 const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | null>(null);
   // ── tick to force-recompute collaborationStatus after sending a request ──
   const [collaborationTick, setCollaborationTick] = useState(0);
-// ── Persist collaboration status from tool data ──
-  // Returns: 'none' | 'pending' | 'accepted' | 'declined'
+  // ── API-sourced collaboration + version state ──
+  const [apiTool, setApiTool] = useState<ApiTool | null>(null);
+  const [myVersions, setMyVersions] = useState<ApiToolVersion[]>([]);
+  const [amAcceptedCollaborator, setAmAcceptedCollaborator] = useState(false);
+  const [requestSentThisSession, setRequestSentThisSession] = useState(false);
+
+  // Fallback fetch for a freshly-published tool not yet in the RefreshContext list.
+  React.useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    fetchTool(id).then((t) => { if (!cancelled) setApiTool(t); }).catch(() => { if (!cancelled) setApiTool(null); });
+    return () => { cancelled = true; };
+  }, [id]);
+
+  // My version submissions (owner sees all; collaborators see only their own) +
+  // whether I'm an accepted collaborator. Re-runs after a request/upload (tick).
+  React.useEffect(() => {
+    if (!id || !currentUser) { setMyVersions([]); setAmAcceptedCollaborator(false); return; }
+    fetchToolVersions(id).then(setMyVersions).catch(() => setMyVersions([]));
+    fetchMyCollaborations().then((c) => setAmAcceptedCollaborator(c.collaborating.some((t) => t.id === id))).catch(() => {});
+  }, [id, currentUser, collaborationTick]);
+
+  // 'none' | 'pending' | 'accepted'
   const collaborationStatus = React.useMemo(() => {
     if (!currentUser || !id) return 'none';
-    for (const storageKey of ['lokips_user_tools', 'lokips_offline_tools', 'lokips_tools']) {
-      try {
-        const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        const t = tools.find((x: any) => x.id === id);
-        if (t?.collaborationRequests) {
-          const req = t.collaborationRequests.find((r: any) => r.userId === currentUser.id);
-          if (req) return req.status || 'pending';
-        }
-      } catch { /* ignore */ }
-    }
+    if (amAcceptedCollaborator) return 'accepted';
+    if (requestSentThisSession) return 'pending';
     return 'none';
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser, id, collaborationTick]);
+  }, [currentUser, id, amAcceptedCollaborator, requestSentThisSession]);
 
   const collaborationRequested = collaborationStatus !== 'none';
 
-  // Whether user already has a PENDING upload for this tool
-  const hasAlreadyUploaded = React.useMemo(() => {
-    if (!currentUser || !id) return false;
-    try {
-      const allUpdates = JSON.parse(localStorage.getItem('lokips_version_updates') || '[]');
-      return allUpdates.some((u: any) =>
-        u.toolId === id && u.uploadedBy === currentUser.id && u.status === 'pending'
-      );
-    } catch { return false; }
-  }, [currentUser, id]);
+  // Whether I already have a PENDING upload for this tool.
+  const hasAlreadyUploaded = React.useMemo(
+    () => myVersions.some((v) => v.status === 'pending'),
+    [myVersions],
+  );
+
+  // My versions grouped by uploader, in the upload shape the render expects.
+  const versionsByUploader = React.useMemo(() => {
+    const map: Record<string, any[]> = {};
+    for (const v of myVersions) {
+      (map[v.uploaderId] ??= []).push({
+        id: v.id,
+        fileName: v.fileUrl ? decodeURIComponent(v.fileUrl.split('/').pop() || 'attachment') : `Version ${v.version}`,
+        fileSize: '',
+        description: v.notes || '',
+        status: v.status,
+        uploadedAt: v.createdAt,
+      });
+    }
+    return map;
+  }, [myVersions]);
   // CRITICAL: Scroll to top when tool detail opens
   // ── One-time fingerprint migration for legacy projects ──
   React.useEffect(() => {
@@ -267,17 +301,14 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
 
   // Find the tool by ID - search in all tools (demo + user-published + refresh)
   const tool = useMemo(() => {
-    // Search in allTools from RefreshContext (includes demo, user-published, and refresh tools)
+    // Search in allTools from RefreshContext (includes demo + API tools).
     const foundTool = allTools.find(t => t.id === id);
-    
-    if (foundTool) {
-      console.log('✅ Found tool:', id, 'from allTools');
-      return foundTool;
-    }
-    
-    console.warn('⚠️ Tool not found:', id);
+    if (foundTool) return foundTool;
+    // Fallback to the directly-fetched API tool (e.g. freshly published, not yet
+    // in the RefreshContext list).
+    if (apiTool && apiTool.id === id) return adaptApiTool(apiTool) as typeof foundTool;
     return null;
-  }, [id, allTools]);
+  }, [id, allTools, apiTool]);
 
   // Find the seller/publisher - check both demoUsers and localStorage users
   const seller = useMemo(() => {
@@ -371,74 +402,41 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
     }
   };
 
-  const handleFileUpload = () => {
+  const handleFileUpload = async () => {
     if (!uploadFile) {
       alert('Please select a file');
       return;
     }
-
     if (!currentUser) {
       alert('Please log in to upload files');
       return;
     }
 
-    const publisherId = tool.publisherId || tool.userId;
+    try {
+      // 1) upload the file to /uploads, 2) create a pending version submission.
+      // The backend notifies the owner; approval/rejection happens in Manage Projects.
+      const fileUrl = await uploadFileToServer(uploadFile);
+      await createToolVersion(tool.id, {
+        version: `rev-${Date.now().toString(36)}`,
+        notes: uploadDescription || undefined,
+        fileUrl,
+      });
 
-    // Create version update entry
-    const update = {
-      id: `update-${Date.now()}`,
-      toolId: tool.id,
-      toolName: tool.name,
-      uploadedBy: currentUser.id,
-      uploadedByName: currentUser.name,
-      uploadedByAvatar: currentUser.avatar || null,
-      uploadedAt: new Date().toISOString(),
-      fileName: uploadFile.name,
-      fileSize: `${(uploadFile.size / 1024).toFixed(2)} KB`,
-      description: uploadDescription,
-      status: 'pending',
-    };
+      // Local anti-plagiarism fingerprint (kept; not a source of truth).
+      FileFingerprint.registerCollaborationFile(
+        tool.id,
+        tool.publisherId || tool.userId,
+        uploadFile,
+      ).catch(console.error);
 
-    // Save to version_updates
-    const allUpdates = JSON.parse(localStorage.getItem('lokips_version_updates') || '[]');
-    allUpdates.push(update);
-    localStorage.setItem('lokips_version_updates', JSON.stringify(allUpdates));
-
-    // ── Notify the PUBLISHER about the new file upload ──
-    if (publisherId) {
-      const notif = {
-        id: 'notif-upload-' + Date.now(),
-        type: 'collaboration_file_upload',
-        userId: currentUser.id,
-        userName: currentUser.name,
-        userAvatar: currentUser.avatar || null,
-        targetUserId: publisherId,
-        toolId: tool.id,
-        toolName: tool.name,
-        updateId: update.id,
-        fileName: uploadFile.name,
-        isRead: false,
-        createdAt: Date.now(),
-      };
-      const ownerNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${publisherId}`) || '[]');
-      ownerNotifs.unshift(notif);
-      localStorage.setItem(`lokips_notifications_${publisherId}`, JSON.stringify(ownerNotifs));
-      window.dispatchEvent(new CustomEvent('lokips-new-notification', { detail: notif }));
+      setUploadFile(null);
+      setUploadDescription('');
+      setShowUploadModal(false);
+      setCollaborationTick((t) => t + 1); // refresh myVersions / hasAlreadyUploaded
+      alert('File uploaded successfully! Waiting for owner approval.');
+    } catch (e) {
+      alert(apiErrorMessage(e));
     }
-
-    // ===== REGISTER FINGERPRINT for collaboration file =====
-    FileFingerprint.registerCollaborationFile(
-      tool.id,
-      publisherId || tool.publisherId,
-      uploadFile
-    ).catch(console.error);
-
-    // Reset form
-    setUploadFile(null);
-    setUploadDescription('');
-    setShowUploadModal(false);
-
-    alert('File uploaded successfully! Waiting for owner approval.');
   };
 
   if (!tool) {
@@ -1070,9 +1068,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                                 disabled={collaborationRequested}
                               >
                                 <UserPlus className="w-4 h-4 mr-2" />
-                                {collaborationStatus === 'pending' ? 'Request Sent' :
-                                 collaborationStatus === 'declined' ? 'Request Declined' :
-                                 'Request Collaboration'}
+                                {collaborationStatus === 'pending' ? 'Request Sent' : 'Request Collaboration'}
                               </Button>
                             );
                           } else {
@@ -1125,13 +1121,8 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                               const displayAvatar = userData?.avatar || collabAvatar || undefined;
                               const displayUsername = (userData as any)?.username || collabId;
 
-// Get this collaborator's uploads for this tool
-                              const collabUploads = (() => {
-                                try {
-                                  const all = JSON.parse(localStorage.getItem('lokips_version_updates') || '[]');
-                                  return all.filter((u: any) => u.toolId === tool.id && u.uploadedBy === collabId);
-                                } catch { return []; }
-                              })();
+                              // This collaborator's uploads, from the versions API.
+                              const collabUploads = versionsByUploader[collabId] || [];
                               const isExpanded = expandedCollaboratorId === collabId;
 
                               return (
@@ -1319,13 +1310,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     <div className="text-center">
                       <p className="text-lg font-bold">
                         {(() => {
-                          // Count actual tools published by this user
-                          const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-                          const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-                          const userTools = [...liveTools, ...offlineTools].filter((t: any) => 
-                            t.publisherId === tool.publisherId || t.userId === tool.userId
-                          );
-                          return userTools.length;
+                          // Count this user's tools from the loaded tool list (API + demo).
+                          const sellerId = tool.publisherId || tool.userId || (tool as any).sellerId;
+                          return allTools.filter((t: any) =>
+                            t.publisherId === sellerId || t.userId === sellerId || t.sellerId === sellerId,
+                          ).length;
                         })()}
                       </p>
                       <p className="text-xs text-muted-foreground">Tools Published</p>
@@ -1489,10 +1478,10 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         projectId={tool?.id}
         ownerId={tool?.publisherId || tool?.userId}
         mode={currentUser?.id === tool?.publisherId || currentUser?.id === tool?.userId ? 'invite' : 'request'}
-onSendRequest={(userId, message) => {
+onSendRequest={() => {
           const isOwner = currentUser?.id === tool?.publisherId || currentUser?.id === tool?.userId;
-          console.log(isOwner ? 'Sending invitation to:' : 'Sending collaboration request from:', userId, message);
-          // Bump tick so collaborationStatus useMemo recomputes immediately
+          // A collaborator just sent a request → reflect "pending" immediately.
+          if (!isOwner) setRequestSentThisSession(true);
           setCollaborationTick(t => t + 1);
           setShowCollaborationModal(false);
         }}

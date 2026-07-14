@@ -1,113 +1,104 @@
 # Lokips
 
-Production frontend for the Lokips social platform. React + TypeScript + Vite, backed by Supabase (Postgres, Auth, Storage, Realtime).
+A creator-economy super-app — X-style social feed + clubs + an AI-tools
+marketplace + jobs + ads + premium/payouts — across three surfaces that all talk
+to one backend.
 
-## Stack
+> **Architecture note:** Lokips runs on a self-hosted **Fastify + SQLite**
+> backend. An earlier Supabase migration was tried and reverted; any docs under
+> [`docs/legacy/`](docs/legacy/) describing Supabase are historical. The source
+> of truth is this README, [`BACKEND-DOCS.md`](BACKEND-DOCS.md), and the code.
 
-- **React 18** + **TypeScript** + **Vite**
-- **Tailwind CSS** + shadcn/ui
-- **Supabase** — Postgres database, Auth, Storage, and Realtime subscriptions
-- **TanStack Query** for client cache (used selectively)
+## Surfaces
 
-## Local development
-
-### 1. Prerequisites
-- Node 20+
-- A Supabase project (free tier works)
-
-### 2. Clone & install
-```bash
-git clone https://github.com/roshworldwide/lokips-official.git
-cd lokips-official
-npm install
-```
-
-### 3. Environment
-Copy the template and fill in the values from your Supabase Dashboard → Settings → API:
-```bash
-cp .env.example .env
-```
-
-| Var | Where | Visibility |
+| Surface | Stack | Location |
 |---|---|---|
-| `VITE_SUPABASE_URL` | Settings → API → Project URL | bundled to browser, safe |
-| `VITE_SUPABASE_ANON_KEY` | Settings → API → `anon` `public` key | bundled to browser, safe |
-| `SUPABASE_SERVICE_ROLE_KEY` | Settings → API → `service_role` `secret` key | **NEVER bundle, NEVER commit** — only used by Node scripts |
+| **Web** | React 18 + Vite + TypeScript + Tailwind v4 + shadcn, HashRouter | [`src/`](src/) |
+| **Backend** | Fastify 4 + better-sqlite3 (WAL) + Zod + JWT (HS256, 7d) | [`backend/`](backend/) |
+| **iOS** | Native SwiftUI (iOS 17), actor `HTTPClient`, Keychain JWT, XcodeGen | [`ios/`](ios/) |
 
-### 4. Apply the database schema
-Open Supabase Dashboard → SQL Editor → paste the entire contents of `supabase-schema.sql` → run. The script is idempotent, so it's safe to re-run.
+All three call the backend at `/api/v1` (web + iOS send the JWT as
+`Authorization: Bearer`). The web client lives in
+[`src/lib/apiClient.ts`](src/lib/apiClient.ts) + typed modules in
+[`src/lib/api/`](src/lib/api/).
 
-In Supabase Dashboard → Authentication → Settings, set **Confirm email = OFF** (matches the app's auto-verify behavior).
+## Backend
 
-### 5. Seed test data (optional)
+Fastify on port **4000**, prefix **`/api/v1`**. 38+ tables in
+[`backend/src/schema.sql`](backend/src/schema.sql) (idempotent baseline) plus
+ordered, idempotent migrations in
+[`backend/src/migrations/`](backend/src/migrations/). Serializers in
+[`backend/src/lib/serializers.ts`](backend/src/lib/serializers.ts). Provider
+interfaces (Razorpay / MSG91 / Resend) with dev + real impls in
+[`backend/src/providers/`](backend/src/providers/).
+
+Security: bcrypt passwords, **server-side sessions** (the JWT embeds a `sid`;
+logout revokes it), AES-256-GCM encryption for banking PII (masked on read),
+per-route rate limits, and env-validated startup that **refuses to boot without
+required secrets** in production.
+
 ```bash
-npm run seed
+cd backend
+npm install
+cp .env.example .env          # set JWT_SECRET + BANKING_ENC_KEY (>=32 chars each)
+npm run seed                  # optional: dev fixtures (NEVER in production)
+npm run dev                   # tsx watch on :4000
+npm test                      # Vitest + app.inject (in-memory DB)
 ```
-Creates 50 users (password `Lokips@2026`), 200 posts, 5 clubs, follows, likes, replies. Wipes existing data first.
 
-### 6. Run the app
+## Web
+
 ```bash
-npm run dev
-```
-Opens at http://localhost:8080.
-
-## Scripts
-
-| Command | What it does |
-|---|---|
-| `npm run dev` | Vite dev server with HMR |
-| `npm run build` | Production build to `dist/` |
-| `npm run preview` | Serve the built `dist/` locally |
-| `npm run lint` | ESLint |
-| `npm run seed` | Wipe + seed Supabase with realistic test data (needs `SUPABASE_SERVICE_ROLE_KEY`) |
-| `npm run stress-test` | Concurrent-load smoke test against the live Supabase project |
-
-## Deploying to Vercel
-
-Vercel auto-detects this repo as a Vite project. To deploy:
-
-1. **Push to GitHub** (already done if you cloned this repo).
-2. In [vercel.com/new](https://vercel.com/new), import `roshworldwide/lokips-official`.
-3. **Framework preset:** Vite (auto-detected).
-4. **Build command:** `npm run build` (auto-filled).
-5. **Output directory:** `dist` (auto-filled).
-6. **Environment variables** — add only the two `VITE_*` vars in Vercel's UI:
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-   ⚠️ Do NOT add `SUPABASE_SERVICE_ROLE_KEY` to Vercel. It's only needed locally for the seeder/stress-test, never in the browser bundle.
-7. Click **Deploy**.
-
-Subsequent pushes to `main` auto-deploy to production. Pushes to other branches create preview deployments.
-
-### Routing notes
-The app uses `HashRouter` (`#/social`, `#/profile/...`). All routing happens client-side; Vercel doesn't need any rewrite rules.
-
-### Custom domain
-Vercel → Project → Settings → Domains → add your domain. Update `redirectTo` in `requestPasswordReset` (`src/lib/api/auth.ts`) and any other absolute callback URLs to use the custom domain.
-
-## Project structure
-
-```
-src/
-  components/         shadcn + custom UI
-  contexts/           React contexts (auth, posts, replies, etc.)
-  hooks/              custom hooks (useAuth, useFeed, useInbox…)
-  lib/
-    api/              Supabase-backed API layer (replaces the old Fastify REST client)
-    supabaseClient.ts SDK initialization
-    seedSupabase.ts   Node-only DB seeder
-    stressTest.ts     Node-only concurrent-load test
-  pages/              route components
-supabase-schema.sql   Full Postgres schema + RLS + triggers (paste into SQL Editor)
+npm install
+npm run dev                   # Vite on :8080
+npm run typecheck             # tsc, 0 errors
+npm run build                 # typecheck + vite build → dist/  (<15 MB, code-split)
+npm test                      # Vitest smoke (apiClient, useAuth)
 ```
 
-## Architecture notes
+Set `VITE_API_URL` for non-local backends (e.g.
+`https://api.lokips.com/api/v1`). A production build missing it fails loudly
+rather than silently calling localhost. Security headers ship in
+[`vercel.json`](vercel.json).
 
-- **Auth flow:** `supabase.auth.signUp/signInWithPassword/signOut` in [src/lib/api/auth.ts](src/lib/api/auth.ts). On signup, a Postgres trigger (`handle_new_auth_user`) creates the `public.users` row from `auth.users`.
-- **RLS:** Every public table has Row Level Security enabled. Policies dereference the calling user via `public.current_user_id()` (a SECURITY DEFINER helper that maps `auth.uid()` → `public.users.id`).
-- **Notifications:** Postgres triggers create rows in `public.notifications` whenever someone likes/follows/replies. The frontend listens via Supabase Realtime in `useNotificationBell`.
-- **Realtime:** `messages`, `notifications`, and `conversation_participants` are added to the `supabase_realtime` publication so `useInbox` and `useNotificationBell` get live updates.
+## iOS
 
-## License
+Native SwiftUI app, generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
-Proprietary. © 2026 Lokips.
+```bash
+cd ios
+brew install xcodegen
+xcodegen                      # generates LokipsiOS.xcodeproj from project.yml
+open LokipsiOS.xcodeproj      # then ⌘R
+```
+
+Debug points at `http://localhost:4000/api/v1`; Release at
+`https://api.lokips.com/api/v1` (see `ios/project.yml`). Fastlane lanes live in
+`ios/fastlane/`.
+
+## Deploy
+
+Production runs on a small VPS with Docker Compose: **Caddy** (auto-HTTPS for
+`api.lokips.com`, serves `/uploads`) → **backend** → SQLite on a volume, with an
+optional **Litestream** S3 backup sidecar.
+
+```bash
+cp deploy/.env.production.example deploy/.env.production   # fill in secrets
+docker compose -f deploy/docker-compose.prod.yml config    # validate
+./deploy/deploy.sh                                         # build + start
+./deploy/smoke.sh https://api.lokips.com/api/v1            # verify end-to-end
+```
+
+Full instructions (DNS, backups/restore drill, secret rotation, APNs, MSG91 DLT,
+Razorpay webhook): [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
+
+## Repo layout
+
+```
+src/            web app (pages, components, hooks, lib/api adapters)
+backend/        Fastify API (routes, migrations, providers, lib, schema.sql)
+ios/            native SwiftUI app (project.yml, Features, Services, Stores)
+deploy/         docker-compose.prod.yml, Caddyfile, RUNBOOK, smoke.sh
+docs/legacy/    historical (pre-revert Supabase) docs — ignore
+HARDENING_PROGRESS.md   production-hardening sprint checklist
+```

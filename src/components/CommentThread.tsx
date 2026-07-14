@@ -97,32 +97,10 @@ const MOCK_COMMENTS: Comment[] = [
   },
 ];
 
-// Helper function to update tool's commentsCount in localStorage
-function updateToolCommentsCount(toolId: string, count: number) {
-  try {
-    // Update in lokips_user_tools (live tools)
-    const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-    const liveIndex = liveTools.findIndex((t: any) => t.id === toolId);
-    if (liveIndex !== -1) {
-      liveTools[liveIndex].commentsCount = count;
-      localStorage.setItem('lokips_user_tools', JSON.stringify(liveTools));
-      console.log('✅ Updated commentsCount in lokips_user_tools:', toolId, 'count:', count);
-    }
-    
-    // Update in lokips_offline_tools (offline tools)
-    const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-    const offlineIndex = offlineTools.findIndex((t: any) => t.id === toolId);
-    if (offlineIndex !== -1) {
-      offlineTools[offlineIndex].commentsCount = count;
-      localStorage.setItem('lokips_offline_tools', JSON.stringify(offlineTools));
-      console.log('✅ Updated commentsCount in lokips_offline_tools:', toolId, 'count:', count);
-    }
-    
-    // Dispatch event to refresh tool data in UI
-    window.dispatchEvent(new CustomEvent('tool-published'));
-  } catch (error) {
-    console.error('Error updating tool commentsCount:', error);
-  }
+// Tool comment counts are computed by the backend now; just nudge the UI to
+// refresh tool data after a comment changes (no localStorage source of truth).
+function updateToolCommentsCount(_toolId: string, _count: number) {
+  window.dispatchEvent(new CustomEvent('tool-published'));
 }
 
 export function CommentThread({
@@ -198,24 +176,18 @@ export function CommentThread({
     setNewComment('');
     setIsSubmitting(false);
     
-    // Create notification for tool owner
+    // Notify the owner of the commented item (no localStorage tool lookup — the
+    // owner id is passed in as a prop; tools are API-sourced now).
     try {
-      // Get tool data to find owner
-      const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-      const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-      const allTools = [...liveTools, ...offlineTools];
-      const tool = allTools.find((t: any) => t.id === postId);
-      
-      if (tool) {
-        const toolOwnerId = tool.sellerId || tool.publisherId || tool.userId;
+      if (postOwnerId && postOwnerId !== currentUser.id) {
         createToolNotification(
           'comment',
-          tool.id,
-          tool.name,
-          toolOwnerId,
+          postId,
+          'your post',
+          postOwnerId,
           currentUser.id,
           currentUser.name,
-          currentUser.avatar
+          currentUser.avatar,
         );
       }
     } catch (error) {

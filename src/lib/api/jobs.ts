@@ -40,13 +40,15 @@ export interface CreateJobPayload {
 
 export type UpdateJobPayload = Partial<CreateJobPayload>;
 
-export interface JobListQuery {
+// Object-literal type (not interface) so it carries an implicit string index
+// signature and is assignable to the `qs()` Record<string, …> param below.
+export type JobListQuery = {
   q?: string;
   mode?: 'remote' | 'hybrid' | 'onsite';
   type?: 'full_time' | 'part_time' | 'contract' | 'internship';
   publisherId?: string;
   limit?: number;
-}
+};
 
 export interface JobCredits {
   hotJobs: number;
@@ -143,4 +145,33 @@ export async function unapplyJob(id: string): Promise<{ ok: boolean }> {
 export async function fetchMyApplications(): Promise<JobApplication[]> {
   const r = await apiGet<{ applications: JobApplication[] }>('/me/applications');
   return r.applications;
+}
+
+export interface PublisherJobApplication {
+  applicantId: string;
+  name: string;
+  username: string;
+  avatar: string | null;
+  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected';
+  isHot: boolean;
+  coverNote: string | null;
+  appliedAt: number;
+}
+
+export async function fetchJobApplications(jobId: string): Promise<PublisherJobApplication[]> {
+  const r = await apiGet<{ applications: PublisherJobApplication[] }>(
+    `/jobs/${encodeURIComponent(jobId)}/applications`,
+  );
+  return r.applications;
+}
+
+export async function updateApplicationStatus(
+  jobId: string,
+  applicantId: string,
+  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected',
+): Promise<void> {
+  await apiPatch<{ ok: true; status: string }>(
+    `/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicantId)}`,
+    { status },
+  );
 }

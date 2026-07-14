@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { createCampaign, fetchCampaigns, fetchCampaignSummary, updateCampaign, type ApiCampaign, type CreateCampaignPayload } from '@/lib/api/ads';
+import { useAuth } from '@/hooks/useAuth';
+import { purchase } from '@/lib/payments';
+import { fetchTools } from '@/lib/api/tools';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Campaign {
@@ -127,6 +130,16 @@ function StepContentSelect({
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [hovered, setHovered] = useState('');
   const [expandedInfo, setExpandedInfo] = useState('');
+  // The user's published tools (for promoting in a Web Network campaign) come
+  // from the backend now.
+  const [publishedTools, setPublishedTools] = useState<any[]>([]);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    fetchTools({ ownerId: currentUser.id })
+      .then((ts) => setPublishedTools(ts.filter((t) => t.isPublished)))
+      .catch(() => setPublishedTools([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Web Network sub-type selection ──
   if (campaign.type === 'web_network' && !campaign.subType) {
@@ -321,13 +334,7 @@ function StepContentSelect({
         : 'Your tool will appear in the Trending and Recommended sections.';
     emptyMessage = 'You need to publish tools/projects on Web Network first.';
 
-    const allTools = JSON.parse(
-      localStorage.getItem('lokips_tools') ||
-      localStorage.getItem('lokips_web_network_tools') ||
-      localStorage.getItem('lokips_published_tools') ||
-      localStorage.getItem('lokips_user_tools') ||
-      '[]'
-    );
+    const allTools = publishedTools;
     contentItems = allTools
       .filter((t: any) => {
         const uid = t.publisherId || t.userId || t.authorId || t.creatorId || t.sellerId;
@@ -926,7 +933,8 @@ function StepBilling({
       const goal = campaign.goal && validGoals.includes(campaign.goal as typeof validGoals[number])
         ? (campaign.goal as CreateCampaignPayload['goal'])
         : undefined;
-      await createCampaign({
+      // Campaign is created as a draft; paying for the ads order activates it.
+      const created = await createCampaign({
         type: campaignType,
         subType,
         contentId: campaign.selectedContent?.id ?? undefined,
@@ -939,14 +947,18 @@ function StepBilling({
           email: campaign.billingEmail,
           gst: campaign.billingGst || undefined,
         },
-        status: 'active',
       });
+      const result = await purchase(
+        'ads',
+        { campaignId: created.id },
+        { name: campaign.billingName, email: campaign.billingEmail, description: `Lokips Ads — ${typeName}` },
+      );
+      if (result.paid) setShowSuccess(true);
     } catch (err) {
-      console.error('Failed to create campaign:', err);
+      console.error('Failed to create/pay for campaign:', err);
     } finally {
       setIsSubmitting(false);
     }
-    setShowSuccess(true);
   }
 
   return (
@@ -1077,10 +1089,8 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
             {campaign.subType ? ` — ${campaign.subType.replace(/_/g, ' ')}` : ''}
           </p>
           <p style={{ fontSize: 13, color: '#536471', margin: '0 0 10px' }}>
-            ₹{(total || campaign.totalCost || campaign.amount || 0).toLocaleString('en-IN')} •{' '}
-            {isBoost
-              ? `${campaign.duration} ${campaign.durationUnit || 'hours'}`
-              : `${campaign.duration} ${campaign.duration === 1 ? 'day' : 'days'}`}
+            ₹{(total || 0).toLocaleString('en-IN')} •{' '}
+            {`${campaign.durationDays} ${campaign.durationDays === 1 ? 'day' : 'days'}`}
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const, alignItems: 'center' }}>
             <span style={{
@@ -1118,28 +1128,10 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
           )}
         </div>
 
-        {/* Content preview */}
-        {campaign.selectedContent && (() => {
-          const c = campaign.selectedContent;
-          const name = c.name || c.authorName || c.companyName || 'Promoted Content';
-          const thumb = c.displayThumb || c.imageUrl || c.image || c.mediaUrl ||
-            (Array.isArray(c.images) && c.images[0]) || null;
-          const body = c.content || c.description || c.tagline || '';
-          return (
-            <div style={{ padding: 14, borderRadius: 12, border: '1px solid #EFF3F4' }}>
-              <p style={{ fontSize: 12, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Promoted Content</p>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                {thumb && (
-                  <img src={thumb} alt="" style={{ width: 56, height: 56, borderRadius: 8, objectFit: 'cover', flexShrink: 0 }} />
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ fontSize: 14, fontWeight: 700, color: '#0F1419', margin: '0 0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }}>{name}</p>
-                  {body && <p style={{ fontSize: 13, color: '#536471', margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden' }}>{body}</p>}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {/* NOTE: the rich "Promoted Content" preview block was removed here — it
+            read `campaign.selectedContent`, a field the API's ApiCampaign never
+            returns (only `contentId` is available), so the block was dead and
+            never rendered. Re-add behind a real content lookup if needed. */}
       </div>
     </div>
   );
@@ -1258,6 +1250,7 @@ function MyCampaignsPage({ onBack }: { onBack: () => void }) {
 // ─── Main: Ads Office ─────────────────────────────────────────────────────────
 export default function AdsOffice() {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [step, setStep] = useState(0);
   const [showMyCampaigns, setShowMyCampaigns] = useState(false);
@@ -1285,8 +1278,8 @@ export default function AdsOffice() {
       durationUnit: 'days',
       goal: '',
       websiteUrl: '',
-      billingName: currentUser.name || '',
-      billingEmail: currentUser.email || '',
+      billingName: user?.name || '',
+      billingEmail: user?.email || '',
       billingGst: '',
     });
     setStep(0);

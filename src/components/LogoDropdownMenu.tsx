@@ -204,9 +204,11 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                 </AnimatePresence>
               </div>
 
-              {/* Menu Items */}
+              {/* Menu Items. 'Settings & Privacy' is excluded here because it
+                  has its own dedicated row below — otherwise it appears twice
+                  (and the long label wrapped awkwardly at this text size). */}
               <div className="py-2">
-                {navigationItems.map((item, index) => {
+                {navigationItems.filter((item) => item.label !== 'Settings & Privacy').map((item, index) => {
                   // Handle "More" item — expand inline sub-menu
                   if (item.isMore) {
                     return (
@@ -270,14 +272,16 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                 })}
               </div>
 
-              {/* Settings & Privacy — left-aligned with icon, small text */}
+              {/* Settings & Privacy — same markup as the nav items above so it
+                  renders identically (the previous w-5/flex-shrink-0 icon was
+                  being stretched full-width, shoving the label off-screen). */}
               <div className="border-t border-border">
                 <button
                   onClick={() => { navigate(ROUTE_PATHS.SETTINGS); onClose(); }}
-                  className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                  className="flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 font-medium w-full text-left"
                 >
-                  <Settings className="w-5 h-5 flex-shrink-0" />
-                  <span className="text-sm font-medium">Settings &amp; Privacy</span>
+                  <Settings className="w-6 h-6 shrink-0" />
+                  <span className="text-base whitespace-nowrap">Settings &amp; Privacy</span>
                 </button>
               </div>
 

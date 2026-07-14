@@ -124,3 +124,21 @@
     display: none !important;
   }
 }
+
+/* ========================================
+   6. LUCIDE ICONS — never let the broad page-width rules stretch them
+   ========================================
+   The mobile "page container" rules elsewhere use very broad selectors like
+   [class*="settings"], [class*="dashboard"], [class*="finance"], [class*="help"]
+   to force page wrappers to full width. Those substrings also appear in lucide
+   icon class names (e.g. `lucide-settings`, `lucide-circle-help`,
+   `lucide-layout-dashboard`), so the icons were being blown up to 100% width,
+   shoving adjacent labels off-screen. lucide icons are square and already sized
+   by their w-/h- utility classes — keep width tied to height. */
+@media (max-width: 768px) {
+  svg.lucide {
+    width: auto !important;
+    max-width: none !important;
+    padding: 0 !important; /* the broad rule also adds 0 12px padding → 48px box */
+  }
+}

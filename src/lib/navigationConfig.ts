@@ -14,7 +14,6 @@ import {
   Play,
   BriefcaseBusiness,
   ConciergeBell,
-  Banknote,
   Wrench,
 } from 'lucide-react';
 import { ROUTE_PATHS } from '@/lib/index';
@@ -37,7 +36,6 @@ export const getNavigationItems = (username?: string): NavigationItem[] => [
   { icon: Bell, label: 'Notifications', path: ROUTE_PATHS.NOTIFICATIONS },
   { icon: BriefcaseBusiness, label: 'Work', path: '/work' },
   { icon: Wallet, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
-  { icon: Banknote, label: 'Finance Office', path: '/finance-office' },
   { icon: Wrench, label: 'Services', path: ROUTE_PATHS.SERVICES },
   { icon: Settings, label: 'Settings & Privacy', path: ROUTE_PATHS.SETTINGS },
   { icon: MoreHorizontal, label: 'More', path: '#', isMore: true }, // More menu with dropdown

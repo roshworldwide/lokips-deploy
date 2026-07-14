@@ -1,0 +1,39 @@
+import type { Db } from '../db.js';
+import type { Migration } from './helpers.js';
+
+/**
+ * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
+ * — which already encodes the original SQLite migrations 1..16. Add new Postgres
+ * migrations here as `{ version: 17, name, up }`. Each runs at most once, gated
+ * by the `schema_version` table, inside a transaction.
+ *
+ * The historical SQLite migration sources are preserved (unused) under
+ * `backend/migrations-sqlite-legacy/` for reference.
+ */
+const ALL: Migration[] = [
+  // e.g. m017Something,
+];
+ALL.sort((a, b) => a.version - b.version);
+
+/** The version the consolidated baseline schema ships at. */
+export const BASELINE_VERSION = 16;
+export const LATEST_VERSION = ALL.length ? ALL[ALL.length - 1].version : BASELINE_VERSION;
+
+export async function runMigrations(db: Db): Promise<void> {
+  const row = await db
+    .prepare('SELECT MAX(version) AS v FROM schema_version')
+    .get<{ v: number | null }>();
+  const cur = row?.v ?? 0;
+  for (const m of ALL) {
+    if (m.version <= cur) continue;
+    await db.transaction(async () => {
+      await m.up(db);
+      await db
+        .prepare(
+          `INSERT INTO schema_version (version, applied_at) VALUES (?, ?)
+           ON CONFLICT (version) DO UPDATE SET applied_at = EXCLUDED.applied_at`,
+        )
+        .run(m.version, Date.now());
+    })();
+  }
+}

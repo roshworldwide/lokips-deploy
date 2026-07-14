@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { updateTool } from '@/lib/api/tools';
 import { UniversalShareModal } from './UniversalShareModal';
 import { ReportPostModal } from './ReportPostModal';
 import { CommentModal } from './CommentModal';
@@ -266,35 +267,8 @@ export function AIToolCard({ tool }: { tool: AITool }) {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5 && !_sessionViewedTools.has(safeTool.id)) {
             _sessionViewedTools.add(safeTool.id);
             
-            // Increment impression count in localStorage
-            try {
-              // Check both live and offline tools
-              const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-              const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-              
-              const liveIndex = liveTools.findIndex((t: any) => t.id === safeTool.id);
-              const offlineIndex = offlineTools.findIndex((t: any) => t.id === safeTool.id);
-              
-              if (liveIndex !== -1) {
-                liveTools[liveIndex].impressions = (liveTools[liveIndex].impressions || 0) + 1;
-                localStorage.setItem('lokips_user_tools', JSON.stringify(liveTools));
-                console.log('👁️ Impression tracked for tool:', safeTool.id, 'new count:', liveTools[liveIndex].impressions);
-                
-                // Trigger tools reload event to update UI
-                window.dispatchEvent(new CustomEvent('lokips-tools-updated'));
-              } else if (offlineIndex !== -1) {
-                offlineTools[offlineIndex].impressions = (offlineTools[offlineIndex].impressions || 0) + 1;
-                localStorage.setItem('lokips_offline_tools', JSON.stringify(offlineTools));
-                console.log('👁️ Impression tracked for offline tool:', safeTool.id, 'new count:', offlineTools[offlineIndex].impressions);
-                
-                // Trigger tools reload event to update UI
-                window.dispatchEvent(new CustomEvent('lokips-tools-updated'));
-              } else {
-                console.warn('⚠️ Tool not found in localStorage:', safeTool.id, 'This is likely a demo tool');
-              }
-            } catch (error) {
-              console.error('Failed to track tool impression:', error);
-            }
+            // Tool impressions aren't backend-tracked (no tool-impression
+            // endpoint); the localStorage counter is gone with the migration.
           }
         });
       },
@@ -529,30 +503,18 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                       e.preventDefault();
                       e.stopPropagation();
                       setShowMoreOptions(false);
-                      // Handle publish to web network - move from offline to live
+                      // Publish (offline → live) via the backend.
                       if (confirm(`Publish "${safeTool.name}" to Web Network?`)) {
-                        try {
-                          // Remove from Offline (lokips_offline_tools)
-                          const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-                          const updatedOffline = offlineTools.filter((t: any) => t.id !== safeTool.id);
-                          localStorage.setItem('lokips_offline_tools', JSON.stringify(updatedOffline));
-                          
-                          // Add to Web Network (lokips_user_tools)
-                          const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-                          const toolToMove = { ...safeTool, listingType: 'live' };
-                          liveTools.push(toolToMove);
-                          localStorage.setItem('lokips_user_tools', JSON.stringify(liveTools));
-                          
-                          // Dispatch event to refresh the page
-                          window.dispatchEvent(new CustomEvent('tool-published'));
-                          
-                          alert('Tool published to Web Network');
-                          // Reload page to reflect changes
-                          window.location.reload();
-                        } catch (error) {
-                          console.error('Error publishing tool:', error);
-                          alert('Failed to publish tool. Please try again.');
-                        }
+                        updateTool(safeTool.id, { isPublished: true })
+                          .then(() => {
+                            window.dispatchEvent(new CustomEvent('tool-published'));
+                            alert('Tool published to Web Network');
+                            window.location.reload();
+                          })
+                          .catch((error) => {
+                            console.error('Error publishing tool:', error);
+                            alert('Failed to publish tool. Please try again.');
+                          });
                       }
                     }}
                     className="w-full px-4 py-3 text-left hover:bg-accent/50 transition-colors flex items-center gap-3 text-sm"
@@ -566,30 +528,18 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                       e.preventDefault();
                       e.stopPropagation();
                       setShowMoreOptions(false);
-                      // Handle offline project - move to profile
+                      // Move to offline (live → offline) via the backend.
                       if (confirm(`Move "${safeTool.name}" to offline (Profile)?`)) {
-                        try {
-                          // Remove from Web Network (lokips_user_tools)
-                          const liveTools = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-                          const updatedLive = liveTools.filter((t: any) => t.id !== safeTool.id);
-                          localStorage.setItem('lokips_user_tools', JSON.stringify(updatedLive));
-                          
-                          // Add to Offline (lokips_offline_tools)
-                          const offlineTools = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-                          const toolToMove = { ...safeTool, listingType: 'offline' };
-                          offlineTools.push(toolToMove);
-                          localStorage.setItem('lokips_offline_tools', JSON.stringify(offlineTools));
-                          
-                          // Dispatch event to refresh the page
-                          window.dispatchEvent(new CustomEvent('tool-published'));
-                          
-                          alert('Tool moved to offline (Profile section)');
-                          // Reload page to reflect changes
-                          window.location.reload();
-                        } catch (error) {
-                          console.error('Error moving tool to offline:', error);
-                          alert('Failed to move tool. Please try again.');
-                        }
+                        updateTool(safeTool.id, { isPublished: false })
+                          .then(() => {
+                            window.dispatchEvent(new CustomEvent('tool-published'));
+                            alert('Tool moved to offline (Profile section)');
+                            window.location.reload();
+                          })
+                          .catch((error) => {
+                            console.error('Error moving tool to offline:', error);
+                            alert('Failed to move tool. Please try again.');
+                          });
                       }
                     }}
                     className="w-full px-4 py-3 text-left hover:bg-accent/50 transition-colors flex items-center gap-3 text-sm"
@@ -725,13 +675,23 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   const location = useLocation();
   // Use author fields from post if available, otherwise lookup
   const postAny = post as any;
-  const authorName = post.authorName || postAny.author?.name || postAny.displayName || 
-                     postAny.userName || postAny.user?.name || postAny.name || 'Unknown';
-  const authorHandle = post.authorHandle || postAny.author?.handle || postAny.author?.username || 
-                       postAny.username || postAny.handle || postAny.user?.username || 
-                       postAny.user?.handle || 'unknown';
-  const authorAvatar = post.authorAvatar || postAny.author?.avatar || postAny.author?.profileImage || 
-                       postAny.avatar || postAny.user?.avatar || null;
+  // If this post belongs to the signed-in user, prefer their live profile data
+  // so a freshly-uploaded avatar / new display name shows on older posts too,
+  // instead of the stale snapshot that was baked into the post on creation.
+  const isOwnPost = !!currentUser?.id && (post.userId === currentUser.id || postAny.user?.id === currentUser.id);
+  const authorName = isOwnPost
+    ? (currentUser?.name || post.authorName || 'You')
+    : (post.authorName || postAny.author?.name || postAny.displayName ||
+       postAny.userName || postAny.user?.name || postAny.name || 'Unknown');
+  const authorHandle = isOwnPost
+    ? (currentUser?.username || post.authorHandle || 'you')
+    : (post.authorHandle || postAny.author?.handle || postAny.author?.username ||
+       postAny.username || postAny.handle || postAny.user?.username ||
+       postAny.user?.handle || 'unknown');
+  const authorAvatar = isOwnPost
+    ? (currentUser?.avatar || post.authorAvatar || null)
+    : (post.authorAvatar || postAny.author?.avatar || postAny.author?.profileImage ||
+       postAny.avatar || postAny.user?.avatar || null);
   
   // Calculate impressions once and memoize - STATIC, doesn't change with likes
   // Only depends on post ID to ensure consistency

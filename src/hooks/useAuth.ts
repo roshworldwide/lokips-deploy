@@ -14,7 +14,14 @@ import {
   apiPatch,
   clearAuthState,
   getAuthToken,
+  setAuthToken,
 } from '@/lib/apiClient';
+import {
+  getAccountToken,
+  patchAccountProfile,
+  removeAccount,
+  upsertAccount,
+} from '@/lib/multiAccountStore';
 
 /**
  * Auth hook backed by the local Fastify backend.
@@ -188,9 +195,17 @@ export const useAuth = () => {
   const signIn = useCallback(async (payload: LoginPayload): Promise<User> => {
     setIsLoading(true);
     try {
-      const { user: apiUser } = await apiLogin(payload);
+      const { user: apiUser, token } = await apiLogin(payload);
       const adapted = adaptApiUser(apiUser);
       writeCachedUser(adapted);
+      // Remember this account so it shows up in "Switch Account" later.
+      upsertAccount({
+        id: adapted.id,
+        name: adapted.name,
+        username: adapted.username,
+        avatar: adapted.avatar || null,
+        token,
+      });
       hydrateLastSuccessAt = Date.now(); // we just got fresh data, debounce future hydrates
       broadcast(adapted);
       return adapted;
@@ -202,9 +217,16 @@ export const useAuth = () => {
   const signUp = useCallback(async (payload: SignupPayload): Promise<User> => {
     setIsLoading(true);
     try {
-      const { user: apiUser } = await apiSignup(payload);
+      const { user: apiUser, token } = await apiSignup(payload);
       const adapted = adaptApiUser(apiUser);
       writeCachedUser(adapted);
+      upsertAccount({
+        id: adapted.id,
+        name: adapted.name,
+        username: adapted.username,
+        avatar: adapted.avatar || null,
+        token,
+      });
       hydrateLastSuccessAt = Date.now();
       broadcast(adapted);
       return adapted;
@@ -221,9 +243,13 @@ export const useAuth = () => {
   }, []);
 
   const logout = useCallback(async () => {
+    // Capture the id BEFORE we clear shared state — once we broadcast(null)
+    // the closure's `user` won't change but `sharedUser` will.
+    const leavingId = sharedUser?.id;
     try {
       await apiLogout();
     } finally {
+      if (leavingId) removeAccount(leavingId);
       clearAuthState();
       hydrateLastSuccessAt = 0;
       broadcast(null);
@@ -236,6 +262,27 @@ export const useAuth = () => {
         window.location.reload();
       }
     }
+  }, []);
+
+  /**
+   * Switch the active session to another previously-logged-in account.
+   * The full page reload that follows is the simplest way to reset every
+   * polling hook (inbox, chat, notifications), in-memory cache, and route
+   * state to that of the new user — see Issue 11.
+   */
+  const switchAccount = useCallback(async (targetUserId: string): Promise<boolean> => {
+    if (!targetUserId || sharedUser?.id === targetUserId) return false;
+    const token = getAccountToken(targetUserId);
+    if (!token) return false;
+    setAuthToken(token);
+    writeCachedUser(null);
+    hydrateLastSuccessAt = 0;
+    broadcast(null);
+    if (typeof window !== 'undefined') {
+      window.location.assign(window.location.origin + window.location.pathname + '#/');
+      window.location.reload();
+    }
+    return true;
   }, []);
 
   const updateProfile = useCallback(async (updates: Partial<User>) => {
@@ -257,6 +304,13 @@ export const useAuth = () => {
     const { user: apiUser } = await apiPatch<{ user: ApiUser }>('/users/me', body);
     const adapted = adaptApiUser(apiUser);
     writeCachedUser(adapted);
+    // Keep the multi-account row in sync so the Switch Account list shows
+    // the new avatar / name immediately, without waiting for the next login.
+    patchAccountProfile(adapted.id, {
+      name: adapted.name,
+      username: adapted.username,
+      avatar: adapted.avatar || null,
+    });
     hydrateLastSuccessAt = Date.now();
     broadcast(adapted);
   }, []);
@@ -274,6 +328,7 @@ export const useAuth = () => {
     signUp,
     login,
     logout,
+    switchAccount,
     updateProfile,
     isOwner,
     platformVersion: '2026.2.6-stable',

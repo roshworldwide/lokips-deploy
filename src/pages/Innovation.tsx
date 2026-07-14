@@ -7,6 +7,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
 import { motion, AnimatePresence } from 'framer-motion';
 import EmojiPicker from 'emoji-picker-react';
+import { fetchIdeas, createIdea, toggleSaveIdea, type ApiIdea } from '@/lib/api/innovation';
 interface InnovationIdea {
   id: string;
   userId: string;
@@ -16,6 +17,19 @@ interface InnovationIdea {
   content: string;
   timestamp: string;
   savedBy: string[];
+}
+// Adapt the backend idea shape to the UI shape (preserves all rendering).
+function adaptIdea(i: ApiIdea): InnovationIdea {
+  return {
+    id: i.id,
+    userId: i.author?.id ?? '',
+    userName: i.author?.name ?? 'Unknown',
+    userHandle: i.author?.username ?? 'unknown',
+    userAvatar: i.author?.avatar ?? null,
+    content: i.title,
+    timestamp: new Date(i.createdAt).toISOString(),
+    savedBy: [],
+  };
 }
 export default function Innovation() {
   const {
@@ -28,47 +42,41 @@ export default function Innovation() {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [savedIdeas, setSavedIdeas] = useState<string[]>([]);
 
-  // Load ideas from localStorage
+  // Load ideas from the backend.
   useEffect(() => {
-    const storedIdeas = JSON.parse(localStorage.getItem('lokips_innovation_ideas') || '[]');
-    setIdeas(storedIdeas);
-    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-    const userSavedIdeas = JSON.parse(localStorage.getItem(`lokips_saved_ideas_${currentUser.id}`) || '[]');
-    setSavedIdeas(userSavedIdeas);
+    fetchIdeas()
+      .then((list) => {
+        setIdeas(list.map(adaptIdea));
+        setSavedIdeas(list.filter((i) => i.isSaved).map((i) => i.id));
+      })
+      .catch(() => {});
   }, []);
-  const handlePostIdea = () => {
+  const handlePostIdea = async () => {
     if (!ideaContent.trim()) return;
     if (!user) {
       alert('Please log in to post an idea');
       return;
     }
-    const newIdea: InnovationIdea = {
-      id: `idea-${Date.now()}`,
-      userId: user.id,
-      userName: user.name,
-      userHandle: user.username,
-      userAvatar: user.avatar || null,
-      content: ideaContent,
-      timestamp: new Date().toISOString(),
-      savedBy: []
-    };
-    const updatedIdeas = [newIdea, ...ideas];
-    setIdeas(updatedIdeas);
-    localStorage.setItem('lokips_innovation_ideas', JSON.stringify(updatedIdeas));
-    setIdeaContent('');
-    setShowCreateModal(false);
-  };
-  const handleSaveIdea = (ideaId: string) => {
-    if (!user) return;
-    const isSaved = savedIdeas.includes(ideaId);
-    let updatedSaved: string[];
-    if (isSaved) {
-      updatedSaved = savedIdeas.filter(id => id !== ideaId);
-    } else {
-      updatedSaved = [...savedIdeas, ideaId];
+    try {
+      const created = await createIdea({ title: ideaContent.trim() });
+      setIdeas([adaptIdea(created), ...ideas]);
+      setIdeaContent('');
+      setShowCreateModal(false);
+    } catch {
+      alert('Could not post your idea. Please try again.');
     }
-    setSavedIdeas(updatedSaved);
-    localStorage.setItem(`lokips_saved_ideas_${user.id}`, JSON.stringify(updatedSaved));
+  };
+  const handleSaveIdea = async (ideaId: string) => {
+    if (!user) return;
+    // optimistic toggle, reconciled with the server response
+    const wasSaved = savedIdeas.includes(ideaId);
+    setSavedIdeas((prev) => (wasSaved ? prev.filter((id) => id !== ideaId) : [...prev, ideaId]));
+    try {
+      const r = await toggleSaveIdea(ideaId);
+      setSavedIdeas((prev) => (r.isSaved ? [...new Set([...prev, ideaId])] : prev.filter((id) => id !== ideaId)));
+    } catch {
+      setSavedIdeas((prev) => (wasSaved ? [...new Set([...prev, ideaId])] : prev.filter((id) => id !== ideaId)));
+    }
   };
   const handleSendMessage = (ideaUserId: string, ideaUserName: string, ideaUserHandle: string, ideaUserAvatar: string | null) => {
     if (!user) {

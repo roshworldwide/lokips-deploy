@@ -1,0 +1,137 @@
+/// APNs push helper. Two operating modes:
+///
+///   1. **Configured** — `APNS_KEY_PATH`, `APNS_KEY_ID`, `APNS_TEAM_ID` and
+///      `APNS_BUNDLE_ID` are all set in the env. We dynamically import the
+///      `apn` package, build a Provider once, and `pushTo(...)` actually
+///      sends notifications.
+///
+///   2. **Unconfigured** — at least one env var is missing. We log a single
+///      "push disabled" warning at startup and `pushTo(...)` is a no-op.
+///      This is the default for `npm run dev`; everything still works, just
+///      without push delivery. Lets contributors who don't have an Apple
+///      Developer account work on the rest of the app.
+///
+/// The package `apn` is loaded via dynamic import so the backend boots even
+/// when it isn't installed (e.g., fresh clone where `npm install` hasn't run
+/// yet). Failed import → unconfigured mode.
+
+import { getDb } from '../db.js';
+
+type PushPayload = {
+  title: string;
+  body: string;
+  type: string;
+  postId?: string | null;
+  conversationId?: string | null;
+  actorId?: string | null;
+};
+
+// Lazily-built provider. `any` because we don't want to ship apn's types as
+// a required dev dep when the package itself is optional.
+type AnyProvider = {
+  send: (note: unknown, token: string) => Promise<{ failed?: Array<{ status?: string }> }>;
+  shutdown?: () => void;
+};
+let provider: AnyProvider | null = null;
+let providerInitTried = false;
+let warnedDisabled = false;
+
+async function getProvider(): Promise<AnyProvider | null> {
+  if (providerInitTried) return provider;
+  providerInitTried = true;
+
+  const keyPath = process.env.APNS_KEY_PATH;
+  const keyId = process.env.APNS_KEY_ID;
+  const teamId = process.env.APNS_TEAM_ID;
+
+  if (!keyPath || !keyId || !teamId) {
+    if (!warnedDisabled) {
+      warnedDisabled = true;
+      console.warn('[pushNotify] APNS_* env vars missing — push notifications disabled. iOS clients can still register tokens.');
+    }
+    return null;
+  }
+
+  try {
+    // Dynamic import keeps the package optional. The `as any` is the price
+    // we pay for that; the apn types would otherwise propagate everywhere.
+    // `@ts-expect-error` is required because `apn` is intentionally not in
+    // package.json — install it (and remove this directive) to enable push.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // @ts-expect-error optional dep
+    const apn: any = await import('apn');
+    provider = new apn.Provider({
+      token: { key: keyPath, keyId, teamId },
+      production: process.env.NODE_ENV === 'production',
+    }) as AnyProvider;
+    console.log('[pushNotify] APNs provider initialized.');
+    return provider;
+  } catch (err) {
+    if (!warnedDisabled) {
+      warnedDisabled = true;
+      console.warn(
+        '[pushNotify] Failed to load `apn` package — push notifications disabled.',
+        '\n   Install with: cd backend && npm install apn',
+        '\n   Cause:', err instanceof Error ? err.message : String(err),
+      );
+    }
+    return null;
+  }
+}
+
+/// Fire-and-forget push to every registered device for `userId`. Errors are
+/// swallowed (logged in DEBUG) — the in-app `notifications` row is the
+/// canonical record, and the badge will catch up via polling even if APNs
+/// drops a push.
+export async function pushTo(userId: string, payload: PushPayload): Promise<void> {
+  const prov = await getProvider();
+  if (!prov) return;
+
+  const tokens = (await getDb()
+    .prepare('SELECT apns_token FROM devices WHERE user_id = ? AND platform = ?')
+    .all(userId, 'ios')) as Array<{ apns_token: string }>;
+  if (tokens.length === 0) return;
+
+  // Dynamic import twice would be wasteful; rely on Node's module cache.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // @ts-expect-error optional dep
+  const apn: any = await import('apn');
+
+  const unread = (
+    (await getDb()
+      .prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0')
+      .get(userId)) as { c: number }
+  ).c;
+
+  const topic = process.env.APNS_BUNDLE_ID || 'com.lokips.ios';
+
+  for (const { apns_token } of tokens) {
+    const note = new apn.Notification();
+    note.alert = { title: payload.title, body: payload.body };
+    note.topic = topic;
+    note.badge = unread;
+    note.payload = {
+      type: payload.type,
+      postId: payload.postId ?? null,
+      conversationId: payload.conversationId ?? null,
+      actorId: payload.actorId ?? null,
+    };
+    note.sound = 'default';
+    note.pushType = 'alert';
+
+    try {
+      const result = await prov.send(note, apns_token);
+      if (result?.failed?.length) {
+        const dead = result.failed[0]?.status;
+        if (dead === '410') {
+          // 410 Gone = token invalidated by Apple. Prune.
+          await getDb().prepare('DELETE FROM devices WHERE apns_token = ?').run(apns_token);
+        }
+      }
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.warn('[pushNotify] send failed:', err instanceof Error ? err.message : err);
+      }
+    }
+  }
+}

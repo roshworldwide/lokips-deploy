@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const CreateReplyBody = z
   .object({
@@ -28,7 +29,7 @@ type ReplyRow = {
   created_at: number;
 };
 
-function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
+async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   const ids = rows.map((r) => r.id);
   const userIds = [...new Set(rows.map((r) => r.user_id))];
   const db = getDb();
@@ -36,7 +37,7 @@ function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   const authors = new Map<string, { name: string; username: string; avatar: string | null }>();
   if (userIds.length) {
     const ph = userIds.map(() => '?').join(',');
-    for (const a of db.prepare(`SELECT id, name, username, avatar_url FROM users WHERE id IN (${ph})`).all(...userIds) as
+    for (const a of (await db.prepare(`SELECT id, name, username, avatar_url FROM users WHERE id IN (${ph})`).all(...userIds)) as
       | { id: string; name: string; username: string; avatar_url: string | null }[]) {
       authors.set(a.id, { name: a.name, username: a.username, avatar: a.avatar_url });
     }
@@ -44,19 +45,25 @@ function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
 
   const likeCounts = new Map<string, number>();
   const repostCounts = new Map<string, number>();
+  const saveCounts = new Map<string, number>();
   const liked = new Set<string>();
   const reposted = new Set<string>();
+  const saved = new Set<string>();
   if (ids.length) {
     const ph = ids.map(() => '?').join(',');
-    for (const r of db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_likes WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids) as
+    for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_likes WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
       | { reply_id: string; c: number }[]) likeCounts.set(r.reply_id, r.c);
-    for (const r of db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_reposts WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids) as
+    for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_reposts WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
       | { reply_id: string; c: number }[]) repostCounts.set(r.reply_id, r.c);
+    for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_saves WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
+      | { reply_id: string; c: number }[]) saveCounts.set(r.reply_id, r.c);
     if (viewerId) {
-      for (const r of db.prepare(`SELECT reply_id FROM reply_likes WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids) as
+      for (const r of (await db.prepare(`SELECT reply_id FROM reply_likes WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids)) as
         | { reply_id: string }[]) liked.add(r.reply_id);
-      for (const r of db.prepare(`SELECT reply_id FROM reply_reposts WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids) as
+      for (const r of (await db.prepare(`SELECT reply_id FROM reply_reposts WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids)) as
         | { reply_id: string }[]) reposted.add(r.reply_id);
+      for (const r of (await db.prepare(`SELECT reply_id FROM reply_saves WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids)) as
+        | { reply_id: string }[]) saved.add(r.reply_id);
     }
   }
 
@@ -78,8 +85,10 @@ function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       createdAt: r.created_at,
       likes: likeCounts.get(r.id) ?? 0,
       reposts: repostCounts.get(r.id) ?? 0,
+      saves: saveCounts.get(r.id) ?? 0,
       isLiked: liked.has(r.id),
       isReposted: reposted.has(r.id),
+      isSaved: saved.has(r.id),
     };
   });
 }
@@ -91,7 +100,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, CreateReplyBody);
     const db = getDb();
 
-    const post = db.prepare('SELECT user_id, reply_permission FROM posts WHERE id = ? AND deleted_at IS NULL').get(postId) as
+    const post = (await db.prepare('SELECT user_id, reply_permission FROM posts WHERE id = ? AND deleted_at IS NULL').get(postId)) as
       | { user_id: string; reply_permission: string }
       | undefined;
     if (!post) throw NotFound('post not found');
@@ -99,36 +108,36 @@ const routes: FastifyPluginAsync = async (app) => {
     // permission check
     if (post.reply_permission === 'following') {
       if (post.user_id !== userId) {
-        const ok = db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?').get(post.user_id, userId);
+        const ok = await db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?').get(post.user_id, userId);
         if (!ok) throw Forbidden('only people the author follows can reply');
       }
     } else if (post.reply_permission === 'verified') {
-      const v = db.prepare('SELECT is_verified FROM users WHERE id = ?').get(userId) as { is_verified: number } | undefined;
+      const v = (await db.prepare('SELECT is_verified FROM users WHERE id = ?').get(userId)) as { is_verified: number } | undefined;
       if (!v?.is_verified) throw Forbidden('only verified users can reply');
     } else if (post.reply_permission === 'mentioned') {
-      const me = db.prepare('SELECT username FROM users WHERE id = ?').get(userId) as { username: string } | undefined;
-      const post2 = db.prepare('SELECT content FROM posts WHERE id = ?').get(postId) as { content: string } | undefined;
+      const me = (await db.prepare('SELECT username FROM users WHERE id = ?').get(userId)) as { username: string } | undefined;
+      const post2 = (await db.prepare('SELECT content FROM posts WHERE id = ?').get(postId)) as { content: string } | undefined;
       if (post.user_id !== userId && (!me || !post2 || !post2.content.toLowerCase().includes(`@${me.username.toLowerCase()}`)))
         throw Forbidden('only mentioned users can reply');
     }
 
     if (body.parentReplyId) {
-      const parent = db.prepare('SELECT post_id FROM replies WHERE id = ?').get(body.parentReplyId) as { post_id: string } | undefined;
+      const parent = (await db.prepare('SELECT post_id FROM replies WHERE id = ?').get(body.parentReplyId)) as { post_id: string } | undefined;
       if (!parent || parent.post_id !== postId) throw NotFound('parent reply not found');
     }
 
     const id = makeId('rep');
     const now = Date.now();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO replies (id, post_id, parent_reply_id, user_id, content, mentioned_users_json, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(id, postId, body.parentReplyId ?? null, userId, body.content, JSON.stringify(body.mentionedUsers), now);
 
     if (post.user_id !== userId) {
-      const me = db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId) as
+      const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
         | { name: string; username: string; avatar_url: string | null }
         | undefined;
-      db.prepare(
+      await db.prepare(
         `INSERT INTO notifications (id, user_id, actor_id, type, post_id, payload_json, created_at)
          VALUES (?, ?, ?, 'reply', ?, ?, ?)`,
       ).run(
@@ -139,11 +148,18 @@ const routes: FastifyPluginAsync = async (app) => {
         JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, commentText: body.content.slice(0, 240) }),
         now,
       );
+      void pushTo(post.user_id, {
+        title: me?.name ?? 'Someone',
+        body: `replied: ${body.content.slice(0, 140)}`,
+        type: 'reply',
+        postId,
+        actorId: userId,
+      });
     }
 
-    const row = db.prepare('SELECT * FROM replies WHERE id = ?').get(id) as ReplyRow;
+    const row = (await db.prepare('SELECT * FROM replies WHERE id = ?').get(id)) as ReplyRow;
     reply.code(201);
-    return { reply: decorateReplies([row], userId)[0] };
+    return { reply: (await decorateReplies([row], userId))[0] };
   });
 
   app.get('/posts/:id/replies', { preHandler: optionalUser }, async (req) => {
@@ -156,9 +172,9 @@ const routes: FastifyPluginAsync = async (app) => {
       where += ' AND (created_at > ? OR (created_at = ? AND id > ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const topRows = getDb()
+    const topRows = (await getDb()
       .prepare(`SELECT * FROM replies WHERE ${where} ORDER BY created_at ASC, id ASC LIMIT ?`)
-      .all(...params, q.limit) as ReplyRow[];
+      .all(...params, q.limit)) as ReplyRow[];
     const nextCursor =
       topRows.length === q.limit ? encodeCursor(topRows[topRows.length - 1].created_at, topRows[topRows.length - 1].id) : null;
     // Eagerly include all nested replies for these top-level replies. The
@@ -167,28 +183,28 @@ const routes: FastifyPluginAsync = async (app) => {
     let nestedRows: ReplyRow[] = [];
     if (topRows.length > 0) {
       const ph = topRows.map(() => '?').join(',');
-      nestedRows = getDb()
+      nestedRows = (await getDb()
         .prepare(
           `SELECT * FROM replies WHERE post_id = ? AND parent_reply_id IN (${ph}) AND is_hidden = 0 ORDER BY created_at ASC LIMIT 1000`,
         )
-        .all(postId, ...topRows.map((r) => r.id)) as ReplyRow[];
+        .all(postId, ...topRows.map((r) => r.id))) as ReplyRow[];
     }
     const all = [...topRows, ...nestedRows];
-    return { replies: decorateReplies(all, tryCurrentUserId(req)), nextCursor };
+    return { replies: await decorateReplies(all, tryCurrentUserId(req)), nextCursor };
   });
 
   app.post('/replies/:id/like', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, ReplyIdParam);
     const db = getDb();
-    const exists = db.prepare('SELECT 1 FROM reply_likes WHERE reply_id = ? AND user_id = ?').get(id, userId);
+    const exists = await db.prepare('SELECT 1 FROM reply_likes WHERE reply_id = ? AND user_id = ?').get(id, userId);
     if (exists) {
-      db.prepare('DELETE FROM reply_likes WHERE reply_id = ? AND user_id = ?').run(id, userId);
+      await db.prepare('DELETE FROM reply_likes WHERE reply_id = ? AND user_id = ?').run(id, userId);
       return { isLiked: false };
     }
-    const r = db.prepare('SELECT 1 FROM replies WHERE id = ?').get(id);
+    const r = await db.prepare('SELECT 1 FROM replies WHERE id = ?').get(id);
     if (!r) throw NotFound('reply not found');
-    db.prepare('INSERT INTO reply_likes (reply_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
+    await db.prepare('INSERT INTO reply_likes (reply_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
     return { isLiked: true };
   });
 
@@ -196,26 +212,41 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, ReplyIdParam);
     const db = getDb();
-    const exists = db.prepare('SELECT 1 FROM reply_reposts WHERE reply_id = ? AND user_id = ?').get(id, userId);
+    const exists = await db.prepare('SELECT 1 FROM reply_reposts WHERE reply_id = ? AND user_id = ?').get(id, userId);
     if (exists) {
-      db.prepare('DELETE FROM reply_reposts WHERE reply_id = ? AND user_id = ?').run(id, userId);
+      await db.prepare('DELETE FROM reply_reposts WHERE reply_id = ? AND user_id = ?').run(id, userId);
       return { isReposted: false };
     }
-    const r = db.prepare('SELECT 1 FROM replies WHERE id = ?').get(id);
+    const r = await db.prepare('SELECT 1 FROM replies WHERE id = ?').get(id);
     if (!r) throw NotFound('reply not found');
-    db.prepare('INSERT INTO reply_reposts (reply_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
+    await db.prepare('INSERT INTO reply_reposts (reply_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
     return { isReposted: true };
+  });
+
+  app.post('/replies/:id/save', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const { id } = parseParams(req, ReplyIdParam);
+    const db = getDb();
+    const exists = await db.prepare('SELECT 1 FROM reply_saves WHERE reply_id = ? AND user_id = ?').get(id, userId);
+    if (exists) {
+      await db.prepare('DELETE FROM reply_saves WHERE reply_id = ? AND user_id = ?').run(id, userId);
+      return { isSaved: false };
+    }
+    const r = await db.prepare('SELECT 1 FROM replies WHERE id = ?').get(id);
+    if (!r) throw NotFound('reply not found');
+    await db.prepare('INSERT INTO reply_saves (reply_id, user_id, saved_at) VALUES (?, ?, ?)').run(id, userId, Date.now());
+    return { isSaved: true };
   });
 
   app.post('/replies/:id/hide', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, ReplyIdParam);
     const db = getDb();
-    const r = db.prepare('SELECT post_id FROM replies WHERE id = ?').get(id) as { post_id: string } | undefined;
+    const r = (await db.prepare('SELECT post_id FROM replies WHERE id = ?').get(id)) as { post_id: string } | undefined;
     if (!r) throw NotFound('reply not found');
-    const p = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(r.post_id) as { user_id: string } | undefined;
+    const p = (await db.prepare('SELECT user_id FROM posts WHERE id = ?').get(r.post_id)) as { user_id: string } | undefined;
     if (!p || p.user_id !== userId) throw Forbidden('only post author can hide replies');
-    db.prepare('UPDATE replies SET is_hidden = 1, hidden_by = ? WHERE id = ?').run(userId, id);
+    await db.prepare('UPDATE replies SET is_hidden = 1, hidden_by = ? WHERE id = ?').run(userId, id);
     return { ok: true };
   });
 
@@ -225,13 +256,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, ReplyIdParam);
     const db = getDb();
-    const r = db.prepare('SELECT user_id, post_id FROM replies WHERE id = ?').get(id) as
+    const r = (await db.prepare('SELECT user_id, post_id FROM replies WHERE id = ?').get(id)) as
       | { user_id: string; post_id: string }
       | undefined;
     if (!r) throw NotFound('reply not found');
-    const post = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(r.post_id) as { user_id: string } | undefined;
+    const post = (await db.prepare('SELECT user_id FROM posts WHERE id = ?').get(r.post_id)) as { user_id: string } | undefined;
     if (r.user_id !== userId && post?.user_id !== userId) throw Forbidden('not your reply');
-    db.prepare('DELETE FROM replies WHERE id = ?').run(id);
+    await db.prepare('DELETE FROM replies WHERE id = ?').run(id);
     return { ok: true };
   });
 };

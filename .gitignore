@@ -103,6 +103,7 @@ uploaded_files/
 temp_*.txt
 temp_*.tsx
 *.bak
+vite.config.ts.timestamp-*.mjs
 
 # --- Supabase local CLI artifacts ---
 supabase/.temp/
@@ -112,3 +113,4 @@ supabase/.branches/
 backend/data/
 backend/dist/
 backend/uploads/
+qa/

@@ -281,11 +281,6 @@ export function UniversalPostActions({
             onTouchEnd={handleShare}
           >
             <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
-            {showCounts && (
-              <span className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}>
-                {formatCompactNumber(interaction.sharesCount)}
-              </span>
-            )}
           </Button>
           
           {/* Share Dropdown */}

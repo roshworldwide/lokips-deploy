@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiDelete } from '@/lib/apiClient';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
@@ -266,12 +267,17 @@ export default function Settings() {
     toast({ title: 'Updated successfully' });
   }
 
-  function handleDeactivate() {
-    if (confirm('Are you sure? This will log you out and your profile will be hidden.')) {
-      localStorage.removeItem('lokips_current_user');
-      sessionStorage.clear();
-      navigate('/auth');
+  async function handleDeactivate() {
+    if (!confirm('Delete your account? This permanently deletes your Lokips account and logs you out everywhere. This cannot be undone.')) return;
+    try {
+      await apiDelete('/users/me');
+    } catch (e) {
+      console.warn('[settings] account deletion failed', e);
     }
+    logout();
+    localStorage.removeItem('lokips_current_user');
+    sessionStorage.clear();
+    navigate('/auth');
   }
 
   function handleLogout() {

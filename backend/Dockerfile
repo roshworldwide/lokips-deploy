@@ -4,9 +4,7 @@
 FROM node:20-alpine AS builder
 WORKDIR /app
 
-# better-sqlite3 needs a C toolchain to compile native bindings.
-RUN apk add --no-cache python3 make g++
-
+# Pure-JS deps (pg, @supabase/supabase-js) — no native toolchain needed.
 COPY package.json ./
 RUN npm install --no-audit --no-fund
 
@@ -27,16 +25,18 @@ RUN apk add --no-cache tini wget && \
 
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/src/schema.sql ./dist/schema.sql
+COPY --from=builder /app/src/schema.pg.sql ./dist/schema.pg.sql
 COPY package.json ./
 
-RUN mkdir -p /app/data /app/uploads && chown -R app:app /app
+# /app/uploads is only used when Supabase Storage is NOT configured (local-disk
+# fallback). On a stateless host it is ephemeral — configure SUPABASE_* for
+# durable media. DATABASE_URL (Postgres/Supabase) is provided at runtime.
+RUN mkdir -p /app/uploads && chown -R app:app /app
 USER app
 
 ENV NODE_ENV=production \
     PORT=4000 \
     HOST=0.0.0.0 \
-    DB_PATH=/app/data/lokips.db \
     UPLOAD_DIR=/app/uploads
 
 EXPOSE 4000

@@ -1,0 +1,594 @@
+package com.lokips.android.ui.feature.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.RemoveRedEye
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lokips.android.store.BlockedAccount
+import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.feature.auth.BrandLogo
+import com.lokips.android.ui.feature.auth.ForgotPasswordScreen
+import com.lokips.android.ui.feature.auth.PhoneVerifyScreen
+import com.lokips.android.ui.theme.LokipsShapes
+import com.lokips.android.ui.theme.LokipsTheme
+import com.lokips.android.ui.theme.LokipsType
+
+/** Settings categories — port of iOS `SettingsView.Category` (label + SF-symbol → MD icon). */
+private enum class SettingsCategory(val label: String, val icon: ImageVector) {
+    ACCOUNT("Account", Icons.Outlined.Settings),
+    PRIVACY("Privacy", Icons.Outlined.Shield),
+    NOTIFICATIONS("Notifications", Icons.Outlined.Notifications),
+    CONTENT("Content", Icons.Outlined.RemoveRedEye),
+    BLOCKED("Blocked", Icons.Filled.Group),
+    ABOUT("About", Icons.Outlined.Public),
+}
+
+private const val INFO_URL = "https://info.lokips.com"
+
+/**
+ * Settings & Privacy — a native rendering of iOS `SettingsView`: a horizontal
+ * category bar (Account · Privacy · Notifications · Content · Blocked · About)
+ * with the selected category's body below. Top bar shows the title and a back
+ * arrow. Nav (sign-out / change-password routing) is wired by the parent.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onSignOut: () -> Unit,
+    onChangePassword: () -> Unit = {},
+    onOpenHelpCentre: () -> Unit = {},
+    onOpenContactSupport: () -> Unit = {},
+    vm: SettingsViewModel = hiltViewModel(),
+) {
+    val colors = LokipsTheme.colors
+    val toast = LocalToastController.current
+    val uriHandler = LocalUriHandler.current
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val user = ui.user
+
+    var category by remember { mutableStateOf(SettingsCategory.ACCOUNT) }
+
+    // Account-tab inline state.
+    var editingName by remember { mutableStateOf(false) }
+    var nameDraft by remember { mutableStateOf("") }
+    var showPhoneVerify by remember { mutableStateOf(false) }
+    var showChangePassword by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().background(colors.background)) {
+        TopAppBar(
+            title = {
+                Text(
+                    "Settings & Privacy",
+                    style = LokipsType.sans(17, FontWeight.SemiBold),
+                    color = colors.ink,
+                    maxLines = 1,
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink)
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+        )
+
+        CategoryBar(selected = category, onSelect = { category = it })
+        HorizontalDivider(color = colors.border)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+        ) {
+            when (category) {
+                SettingsCategory.ACCOUNT -> SettingsAccountContent(
+                    username = user?.username ?: "",
+                    name = user?.name ?: "",
+                    email = user?.email ?: "Not set",
+                    phone = user?.phone ?: "Not set",
+                    phoneVerified = user?.phoneVerified == true,
+                    isDeleting = ui.isDeleting,
+                    editingName = editingName,
+                    nameDraft = nameDraft,
+                    onNameDraftChange = { nameDraft = it },
+                    onStartEditName = { nameDraft = user?.name ?: ""; editingName = true },
+                    onCancelEditName = { editingName = false },
+                    onSaveName = { vm.saveName(nameDraft); editingName = false },
+                    onVerifyPhone = { showPhoneVerify = true },
+                    onChangePassword = { onChangePassword(); showChangePassword = true },
+                    onDeleteAccount = { showDeleteConfirm = true },
+                )
+
+                SettingsCategory.PRIVACY -> PrivacyTab(
+                    isPrivate = user?.isPrivate == true,
+                    onSetPrivate = vm::setPrivate,
+                    store = vm.localSettings,
+                )
+
+                SettingsCategory.NOTIFICATIONS -> NotificationsTab(store = vm.localSettings)
+
+                // `key(ui.revision)` re-reads the non-observable local stores
+                // (muted words / blocked / muted) whenever a local mutation bumps the
+                // revision, so the lists below stay fresh.
+                SettingsCategory.CONTENT -> key(ui.revision) {
+                    ContentTab(
+                        interests = user?.interests.orEmpty().toSet(),
+                        onToggleInterest = vm::toggleInterest,
+                        mutedWords = vm.mutedWords.words.toList(),
+                        onAddMutedWord = vm::addMutedWord,
+                        onRemoveMutedWord = vm::removeMutedWord,
+                        store = vm.localSettings,
+                    )
+                }
+
+                SettingsCategory.BLOCKED -> key(ui.revision) {
+                    BlockedTab(
+                        blocked = vm.accountBlockStore.blocked,
+                        muted = vm.accountBlockStore.muted,
+                        onUnblock = { account ->
+                            vm.unblock(account)
+                            toast.show("Unblocked @${account.username}")
+                        },
+                        onUnmute = { account ->
+                            vm.unmute(account)
+                            toast.show("Unmuted @${account.username}")
+                        },
+                    )
+                }
+
+                SettingsCategory.ABOUT -> AboutTab(
+                    username = user?.username ?: "",
+                    onOpenLink = { uriHandler.openUri(INFO_URL) },
+                    onOpenHelpCentre = onOpenHelpCentre,
+                    onOpenContactSupport = onOpenContactSupport,
+                    onSignOut = onSignOut,
+                )
+            }
+        }
+    }
+
+    // MARK: - Phone verify (reuses the existing full-screen flow as a sheet/dialog).
+    if (showPhoneVerify) {
+        FullScreenSheet(onDismiss = { showPhoneVerify = false }) {
+            PhoneVerifyScreen(onDone = { showPhoneVerify = false })
+        }
+    }
+
+    // MARK: - Change password (reuses ForgotPasswordScreen → same reset endpoint).
+    // iOS presents ForgotPasswordView as a sheet here; we mirror that inline. The
+    // parent's `onChangePassword` already fired on tap (for analytics / its own
+    // routing) but the inline sheet is the default, so password change works even
+    // when the parent passes the default no-op.
+    if (showChangePassword) {
+        FullScreenSheet(onDismiss = { showChangePassword = false }) {
+            ForgotPasswordScreen(onClose = { showChangePassword = false })
+        }
+    }
+
+    // MARK: - Delete confirmation → deleteAccount() → onSignOut().
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete your account?", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+            text = {
+                Text(
+                    "This permanently deletes your Lokips account and signs you out everywhere. This can't be undone.",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    vm.deleteAccount(
+                        onDeleted = onSignOut,
+                        onError = { toast.show("Couldn't delete account. Try again.") },
+                    )
+                }) { Text("Delete account", color = colors.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel", color = colors.muted) }
+            },
+            containerColor = colors.surface,
+        )
+    }
+}
+
+// MARK: - Account content (STATELESS — the screenshot-test entry point)
+
+/**
+ * Account tab body, rendered from pure parameters so it can be captured headlessly
+ * by Roborazzi. Reads only [LokipsTheme]; all data + interactions are passed in.
+ *
+ * Shows: username (read-only), display-name row with inline edit, email
+ * (read-only), phone + Verify, password + Change, and the destructive
+ * "Deactivate your account" pill (with a spinner while [isDeleting]).
+ */
+@Composable
+internal fun SettingsAccountContent(
+    username: String,
+    name: String,
+    email: String,
+    phone: String,
+    phoneVerified: Boolean,
+    isDeleting: Boolean,
+    editingName: Boolean,
+    nameDraft: String,
+    onNameDraftChange: (String) -> Unit,
+    onStartEditName: () -> Unit,
+    onCancelEditName: () -> Unit,
+    onSaveName: () -> Unit,
+    onVerifyPhone: () -> Unit,
+    onChangePassword: () -> Unit,
+    onDeleteAccount: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LokipsTheme.colors
+    Column(modifier = modifier.fillMaxWidth()) {
+        SettingsHeading("Account", "Manage your account information and login details.")
+
+        InfoRow(label = "Username", value = "@$username", note = "Username cannot be changed")
+
+        // Display Name (inline edit)
+        SettingsDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Display Name", style = LokipsType.sans(15, FontWeight.Medium), color = colors.ink)
+                if (editingName) {
+                    NameEditField(draft = nameDraft, onDraftChange = onNameDraftChange)
+                } else {
+                    Text(name, style = LokipsType.sans(14), color = colors.muted)
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            if (editingName) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsPillButton("Cancel", onClick = onCancelEditName, muted = true)
+                    SettingsPillButton("Save", onClick = onSaveName)
+                }
+            } else {
+                SettingsPillButton("Edit", onClick = onStartEditName)
+            }
+        }
+
+        InfoRow(label = "Email", value = email, note = "Email cannot be changed once linked")
+
+        // Phone
+        SettingsDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Phone", style = LokipsType.sans(15, FontWeight.Medium), color = colors.ink)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(phone, style = LokipsType.sans(14), color = colors.muted)
+                    if (phoneVerified) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Outlined.Verified, null, tint = colors.blue, modifier = Modifier.size(13.dp))
+                            Text("Verified", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.blue)
+                        }
+                    }
+                }
+                if (!phoneVerified) {
+                    Text("Verify your phone to secure your account", style = LokipsType.sans(12), color = colors.muted)
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            if (!phoneVerified) {
+                SettingsFilledPill("Verify", onClick = onVerifyPhone)
+            }
+        }
+
+        // Password
+        SettingsDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Password", style = LokipsType.sans(15, FontWeight.Medium), color = colors.ink)
+                Text("••••••••", style = LokipsType.sans(14), color = colors.muted)
+            }
+            SettingsPillButton("Change", onClick = onChangePassword)
+        }
+        SettingsDivider()
+
+        // Deactivate (destructive)
+        Row(
+            modifier = Modifier
+                .padding(top = 28.dp)
+                .clip(LokipsShapes.pill)
+                .androidBorder(colors.error)
+                .clickable(enabled = !isDeleting) { onDeleteAccount() }
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isDeleting) {
+                CircularProgressIndicator(color = colors.error, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            }
+            Text("Deactivate your account", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.error)
+        }
+    }
+}
+
+// MARK: - Privacy tab
+
+@Composable
+private fun PrivacyTab(
+    isPrivate: Boolean,
+    onSetPrivate: (Boolean) -> Unit,
+    store: LocalSettingsStore,
+) {
+    var whoCanMessage by remember { mutableStateOf(store.whoCanMessage) }
+    var discoverability by remember { mutableStateOf(store.discoverability) }
+    var showLocation by remember { mutableStateOf(store.showLocation) }
+
+    Column {
+        SettingsHeading("Privacy & Safety")
+        ToggleRow(
+            "Private account",
+            "Only approved followers can see your posts and lists. New follows become requests.",
+            checked = isPrivate,
+            onCheckedChange = onSetPrivate,
+        )
+        SelectRow(
+            "Who can message you",
+            selection = whoCanMessage,
+            options = listOf("everyone" to "Everyone", "following" to "People you follow", "none" to "No one"),
+            onSelect = { whoCanMessage = it; store.whoCanMessage = it },
+        )
+        ToggleRow(
+            "Discoverability",
+            "Let others find you by email or phone",
+            checked = discoverability,
+            onCheckedChange = { discoverability = it; store.discoverability = it },
+        )
+        ToggleRow(
+            "Show location in posts",
+            "Add location information to your posts",
+            checked = showLocation,
+            onCheckedChange = { showLocation = it; store.showLocation = it },
+        )
+    }
+}
+
+// MARK: - Notifications tab
+
+@Composable
+private fun NotificationsTab(store: LocalSettingsStore) {
+    var push by remember { mutableStateOf(store.pushNotifications) }
+    var email by remember { mutableStateOf(store.emailNotifications) }
+    var likes by remember { mutableStateOf(store.notifyLikes) }
+    var comments by remember { mutableStateOf(store.notifyComments) }
+    var followers by remember { mutableStateOf(store.notifyFollowers) }
+    var mentions by remember { mutableStateOf(store.notifyMentions) }
+    var messages by remember { mutableStateOf(store.notifyMessages) }
+
+    Column {
+        SettingsHeading("Notification Preferences")
+        ToggleRow("Push notifications", "Receive push notifications on this device", checked = push) { push = it; store.pushNotifications = it }
+        ToggleRow("Email notifications", "Receive email updates about your activity", checked = email) { email = it; store.emailNotifications = it }
+        ToggleRow("Likes", "Notify when someone likes your post", checked = likes) { likes = it; store.notifyLikes = it }
+        ToggleRow("Comments", "Notify when someone comments on your post", checked = comments) { comments = it; store.notifyComments = it }
+        ToggleRow("New followers", "Notify when someone follows you", checked = followers) { followers = it; store.notifyFollowers = it }
+        ToggleRow("Mentions", "Notify when someone mentions you", checked = mentions) { mentions = it; store.notifyMentions = it }
+        ToggleRow("Direct messages", "Notify when you receive a message", checked = messages) { messages = it; store.notifyMessages = it }
+    }
+}
+
+// MARK: - Content tab
+
+@Composable
+private fun ContentTab(
+    interests: Set<String>,
+    onToggleInterest: (String) -> Unit,
+    mutedWords: List<String>,
+    onAddMutedWord: (String) -> Unit,
+    onRemoveMutedWord: (String) -> Unit,
+    store: LocalSettingsStore,
+) {
+    var showSensitive by remember { mutableStateOf(store.showSensitive) }
+
+    Column {
+        SettingsHeading("Content Preferences")
+        InterestsSection(selected = interests, onToggle = onToggleInterest)
+        ToggleRow(
+            "Sensitive content",
+            "Show posts that may contain sensitive content",
+            checked = showSensitive,
+            onCheckedChange = { showSensitive = it; store.showSensitive = it },
+        )
+        // Web Settings exposes no theme control (theme is applied silently); the
+        // Android app follows the system theme, so no selector is shown here.
+        MutedWordsSection(words = mutedWords, onAdd = onAddMutedWord, onRemove = onRemoveMutedWord)
+    }
+}
+
+// MARK: - Blocked tab
+
+@Composable
+private fun BlockedTab(
+    blocked: List<BlockedAccount>,
+    muted: List<BlockedAccount>,
+    onUnblock: (BlockedAccount) -> Unit,
+    onUnmute: (BlockedAccount) -> Unit,
+) {
+    Column {
+        SettingsHeading("Blocked & Muted")
+        AccountListSection(
+            title = "Blocked Accounts",
+            accounts = blocked,
+            actionLabel = "Unblock",
+            emptyText = "No blocked accounts.",
+            isMutedAction = false,
+            onAction = onUnblock,
+        )
+        AccountListSection(
+            title = "Muted Accounts",
+            accounts = muted,
+            actionLabel = "Unmute",
+            emptyText = "No muted accounts.",
+            isMutedAction = true,
+            onAction = onUnmute,
+            modifier = Modifier.padding(top = 24.dp),
+        )
+    }
+}
+
+// MARK: - About tab
+
+@Composable
+private fun AboutTab(
+    username: String,
+    onOpenLink: () -> Unit,
+    onOpenHelpCentre: () -> Unit,
+    onOpenContactSupport: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column {
+        SettingsHeading("About")
+
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BrandLogo(size = 64.dp)
+            Text("Lokips", style = LokipsType.sans(28, FontWeight.Bold), color = colors.ink)
+            Text("Version 1.0.0 (Beta)", style = LokipsType.sans(14), color = colors.muted)
+        }
+        SettingsDivider()
+
+        AboutLink("Terms of Service", onOpenLink)
+        AboutLink("Privacy Policy", onOpenLink)
+        AboutLink("Community Guidelines", onOpenLink)
+        AboutLink("Help Centre", onOpenHelpCentre)
+        AboutLink("Contact Support", onOpenContactSupport)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 28.dp)
+                .clip(LokipsShapes.pill)
+                .androidBorder(colors.error)
+                .clickable { onSignOut() }
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Log out @$username", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.error)
+        }
+    }
+}
+
+// MARK: - Category bar
+
+@Composable
+private fun CategoryBar(selected: SettingsCategory, onSelect: (SettingsCategory) -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SettingsCategory.entries.forEach { c ->
+            val sel = c == selected
+            Row(
+                modifier = Modifier
+                    .clip(LokipsShapes.input)
+                    .background(if (sel) colors.blue.copy(alpha = 0.1f) else Color.Transparent)
+                    .clickable { onSelect(c) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(c.icon, null, tint = if (sel) colors.blue else colors.ink, modifier = Modifier.size(15.dp))
+                Text(
+                    c.label,
+                    style = LokipsType.sans(15, if (sel) FontWeight.SemiBold else FontWeight.Normal),
+                    color = if (sel) colors.blue else colors.ink,
+                )
+            }
+        }
+    }
+}
+
+// MARK: - Helpers
+
+/** Capsule outline in the given color — small wrapper so the call sites read cleanly. */
+private fun Modifier.androidBorder(color: Color): Modifier =
+    this.border(1.dp, color, LokipsShapes.pill)
+
+/**
+ * A full-bleed modal that hosts an existing full-screen flow (phone verify /
+ * change password) — the Android parallel of iOS `.sheet { ... }`.
+ */
+@Composable
+private fun FullScreenSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(LokipsTheme.colors.background)) {
+            content()
+        }
+    }
+}

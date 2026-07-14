@@ -526,16 +526,21 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               >
                 <Calendar className="w-5 h-5" />
               </button>
-              
+
               {showSchedulePicker && (
-                <div className="absolute bottom-full mb-2 left-0 z-50">
-                  <SchedulePostPicker
-                    onSchedule={(date) => {
-                      setScheduledDate(date);
-                      setShowSchedulePicker(false);
-                    }}
-                    onClose={() => setShowSchedulePicker(false)}
-                  />
+                <div
+                  className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4"
+                  onClick={() => setShowSchedulePicker(false)}
+                >
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <SchedulePostPicker
+                      onSchedule={(date) => {
+                        setScheduledDate(date);
+                        setShowSchedulePicker(false);
+                      }}
+                      onClose={() => setShowSchedulePicker(false)}
+                    />
+                  </div>
                 </div>
               )}
             </div>

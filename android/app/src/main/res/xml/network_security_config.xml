@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release: cleartext traffic is forbidden everywhere (api.lokips.com is HTTPS).
+  Debug exception: the emulator's host alias (10.0.2.2) + localhost are allowed
+  cleartext so the dev backend at http://localhost:4000 is reachable. This is the
+  ONLY documented cleartext exception (mirrors the iOS ATS dev exception).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lokips</string>
+    <string name="default_notification_channel_id">lokips_default</string>
+    <string name="default_notification_channel_name">General</string>
+
+    <!-- POST_NOTIFICATIONS rationale (Android 13+). -->
+    <string name="perm_notifications_title">Turn on notifications</string>
+    <string name="perm_notifications_rationale">Lokips lets you know about replies, follows, likes, and new messages. You can change this anytime in Settings.</string>
+    <string name="perm_continue">Continue</string>
+    <string name="perm_not_now">Not now</string>
+</resources>

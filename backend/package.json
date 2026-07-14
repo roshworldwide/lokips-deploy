@@ -1,7 +1,7 @@
 {
   "name": "lokips-backend",
   "version": "1.0.0",
-  "description": "Production backend for the Lokips frontend (Fastify + SQLite + Zod + JWT).",
+  "description": "Production backend for the Lokips frontend (Fastify + Postgres/Supabase + Zod + JWT).",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "tsx watch --env-file=.env src/server.ts",
-    "build": "tsc -p tsconfig.json && cp src/schema.sql dist/schema.sql",
+    "build": "tsc -p tsconfig.json && cp src/schema.pg.sql dist/schema.pg.sql",
     "start": "node dist/server.js",
     "test": "vitest run",
     "seed": "tsx --env-file=.env src/seed.ts"
@@ -22,15 +22,15 @@
     "@fastify/rate-limit": "^9.1.0",
     "@fastify/static": "^7.0.4",
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^11.3.0",
     "fastify": "^4.28.1",
+    "pg": "^8.22.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@faker-js/faker": "^10.4.0",
     "@types/bcryptjs": "^2.4.6",
-    "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.5.5",
+    "@types/pg": "^8.20.0",
     "tsx": "^4.19.1",
     "typescript": "^5.5.3",
     "vitest": "^2.1.1"

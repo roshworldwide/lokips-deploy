@@ -26,7 +26,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = tryCurrentUserId(req);
     const body = parseBody(req, TicketBody);
     const id = makeId('tkt');
-    getDb()
+    await getDb()
       .prepare('INSERT INTO support_tickets (id, user_id, type, subject, message, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, userId, body.type, body.subject, body.message, Date.now());
     reply.code(201);
@@ -35,9 +35,9 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/tickets/me', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare('SELECT id, type, subject, message, status, created_at FROM support_tickets WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
-      .all(userId) as { id: string; type: string; subject: string; message: string; status: string; created_at: number }[];
+      .all(userId)) as { id: string; type: string; subject: string; message: string; status: string; created_at: number }[];
     return {
       tickets: rows.map((r) => ({
         id: r.id,
@@ -53,7 +53,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/callback', { preHandler: optionalUser }, async (req, reply) => {
     const userId = tryCurrentUserId(req);
     const body = parseBody(req, CallbackBody);
-    getDb()
+    await getDb()
       .prepare('INSERT INTO support_callbacks (user_id, name, phone, note, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(userId, body.name, body.phone, body.note ?? null, Date.now());
     reply.code(201);

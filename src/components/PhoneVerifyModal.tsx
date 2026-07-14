@@ -1,7 +1,8 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
-import type { User } from '@/lib/index';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
+import { requestPhoneVerification, confirmPhoneVerification } from '@/lib/api/auth';
+import { apiErrorMessage } from '@/lib/apiClient';
 import { COUNTRIES, DEFAULT_COUNTRY, isValidLengthFor, lengthHint, type Country } from '@/lib/phoneCountries';
 
 interface PhoneVerifyModalProps {
@@ -21,7 +22,7 @@ function inferLocal(phone: string | null | undefined, c: Country): string {
 }
 
 export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
-  const { user, updateProfile } = useAuth();
+  const { user } = useAuth();
   const existingPhone = (user as { phone?: string | null } | null)?.phone ?? '';
   const initialCountry = inferCountry(existingPhone);
 
@@ -42,6 +43,17 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
 
   const e164 = `${country.dialCode}${local}`;
 
+  // If the modal opens straight to the OTP step (the user already has a phone on
+  // file), send a real code once on mount.
+  const autoSentRef = useRef(false);
+  useEffect(() => {
+    if (step === 'otp' && !autoSentRef.current && existingPhone) {
+      autoSentRef.current = true;
+      requestPhoneVerification(existingPhone).catch((err) => setError(apiErrorMessage(err) || 'Failed to send code'));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function sendOtp() {
     setError('');
     if (!isValidLengthFor(country, local)) {
@@ -50,11 +62,10 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
     }
     setBusy(true);
     try {
-      // Phone-uniqueness check is a Phase 4 deferred item.
-      console.log(`[dev] OTP for ${e164}: 123123`);
+      await requestPhoneVerification(e164);
       setStep('otp');
     } catch (err) {
-      setError((err as Error).message || 'Failed to send code');
+      setError(apiErrorMessage(err) || 'Failed to send code');
     } finally {
       setBusy(false);
     }
@@ -62,18 +73,18 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
 
   async function verifyOtp() {
     const code = otp.join('');
-    if (code !== '123123') {
-      setError('Invalid OTP. (Hint: use 123123)');
+    if (code.length !== 6) {
+      setError('Enter the 6-digit code.');
       return;
     }
     setError('');
     setBusy(true);
     try {
       try {
-        await updateProfile({ phone: e164, phoneVerified: true } as Partial<User>);
+        await confirmPhoneVerification(e164 || existingPhone, code);
       } catch (err) {
-        const msg = (err as { message?: string }).message;
-        if (msg?.toLowerCase().includes('phone')) {
+        const msg = apiErrorMessage(err);
+        if (msg?.toLowerCase().includes('phone') || msg?.toLowerCase().includes('in use')) {
           setError(msg);
           setStep('phone');
         } else {

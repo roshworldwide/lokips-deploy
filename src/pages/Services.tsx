@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { ROUTE_PATHS } from '@/lib/index';
+import { createServiceBooking } from '@/lib/api/services';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface ServiceStat {
@@ -296,7 +297,6 @@ function getServicesData(): Service[] {
         'Pitch facilitation and scheduling',
         'Guaranteed written feedback from investors',
         'Follow-up support for investor discussions',
-        'Access to Finance Office for ongoing fundraising',
       ],
       comparison: {
         others: [
@@ -567,27 +567,26 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
     );
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!companyName.trim()) { alert('Please enter the proposed company name.'); return; }
     if (!directors.trim() || isNaN(Number(directors)) || Number(directors) < 1) { alert('Please enter a valid number of directors.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
     if (!state) { alert('Please select a state.'); return; }
     if (!pincode.trim() || pincode.length !== 6) { alert('Please enter a valid 6-digit pincode.'); return; }
     if (!incType) { alert('Please select an incorporation type.'); return; }
-    const reqs = JSON.parse(localStorage.getItem('lokips_incorporation_requests') || '[]');
-    reqs.push({
-      id: 'inc-' + Date.now(),
-      userId: currentUser.id,
-      companyName: companyName.trim(),
-      directors: Number(directors),
-      city: city.trim(),
-      state,
-      pincode: pincode.trim(),
-      incType,
-      status: 'submitted',
-      createdAt: Date.now(),
-    });
-    localStorage.setItem('lokips_incorporation_requests', JSON.stringify(reqs));
+    try {
+      await createServiceBooking('srv-2', {
+        companyName: companyName.trim(),
+        directors: Number(directors),
+        city: city.trim(),
+        state,
+        pincode: pincode.trim(),
+        incType,
+      });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setSubmitted(true);
   };
 
@@ -839,27 +838,25 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
     );
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
     if (!industry) { alert('Please select an industry.'); return; }
     if (!directors.trim() || isNaN(Number(directors)) || Number(directors) < 1) { alert('Please enter a valid number of directors.'); return; }
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
-    const reqs = JSON.parse(localStorage.getItem('lokips_startup_consultations') || '[]');
-    reqs.push({
-      id: 'sc-' + Date.now(),
-      userId: currentUser.id,
-      legalName: legalName.trim(),
-      industry,
-      directors: Number(directors),
-      description: description.trim(),
-      state,
-      city: city.trim(),
-      price: service.price,
-      status: 'pending_payment',
-      createdAt: Date.now(),
-    });
-    localStorage.setItem('lokips_startup_consultations', JSON.stringify(reqs));
+    try {
+      await createServiceBooking('srv-3', {
+        legalName: legalName.trim(),
+        industry,
+        directors: Number(directors),
+        description: description.trim(),
+        state,
+        city: city.trim(),
+      });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowPayment(true);
   };
 
@@ -1089,12 +1086,18 @@ function MockPitchModal({ service, onClose }: { service: Service; onClose: () =>
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your booking for ${service.name}. An evaluator will reach out within 48 hours to schedule your mock session.`} />;
   if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
     if (!industry) { alert('Please select an industry.'); return; }
     if (!directors.trim() || isNaN(Number(directors)) || Number(directors) < 1) { alert('Please enter a valid number of directors.'); return; }
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
+    try {
+      await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setStep('payment');
   };
 
@@ -1213,12 +1216,18 @@ function PitchYourProjectModal({ service, onClose }: { service: Service; onClose
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your project pitch submission for ${service.name}. Our team will review your deck and reach out within 7 days with investor matches.`} />;
   if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
     if (!industry) { alert('Please select an industry.'); return; }
     if (!directors.trim() || isNaN(Number(directors)) || Number(directors) < 1) { alert('Please enter a valid number of directors.'); return; }
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
+    try {
+      await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setStep('payment');
   };
 
@@ -1352,7 +1361,7 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your booking for ${service.name}. A senior developer who knows your target company will reach out to confirm your session time.`} />;
   if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!currentCompany.trim()) { alert('Please enter your current company.'); return; }
@@ -1362,6 +1371,12 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
     if (!jobType) { alert('Please select a job type.'); return; }
     if (!currentCtc.trim()) { alert('Please enter your current CTC.'); return; }
     if (!expectedCtc.trim()) { alert('Please enter your expected CTC.'); return; }
+    try {
+      await createServiceBooking(service.id, { name, phone, currentCompany, currentIndustry, appliedCompany, appliedIndustry, jobType, currentCtc, expectedCtc });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setStep('payment');
   };
 
@@ -1600,7 +1615,7 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
   const isHighSchool = academicLevel === 'High School Student (Class 9–12)';
   const isCollegeOrAbove = ['Undergraduate (UG)', 'Postgraduate (PG)', 'Diploma / Polytechnic'].includes(academicLevel);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!academicLevel) { alert('Please select your academic level.'); return; }
@@ -1609,6 +1624,12 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
     if (!pincode.trim()) { alert('Please enter your pincode.'); return; }
     if (isHighSchool && !careerPath) { alert('Please select your career path.'); return; }
     if (isCollegeOrAbove && !stream) { alert('Please select your stream.'); return; }
+    try {
+      await createServiceBooking('srv-4', { plan: 'student', name, phone, academicLevel, schoolCollegeName, city, pincode, careerPath, stream });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowSuccess(true);
   };
 
@@ -1761,13 +1782,19 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
     backgroundRepeat: 'no-repeat', backgroundPosition: 'right 14px center', paddingRight: 36,
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!industry) { alert('Please select your industry.'); return; }
     if (!city.trim()) { alert('Please enter your city.'); return; }
     if (!pincode.trim()) { alert('Please enter your pincode.'); return; }
     if (!workingAs.trim()) { alert('Please enter your current role.'); return; }
+    try {
+      await createServiceBooking('srv-4', { plan: 'professional', name, phone, industry, city, pincode, workingAs });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowSuccess(true);
   };
 
@@ -1882,13 +1909,19 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
     backgroundRepeat: 'no-repeat', backgroundPosition: 'right 14px center', paddingRight: 36,
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!phone.trim()) { alert('Please enter your phone number.'); return; }
     if (!businessName.trim()) { alert('Please enter your business name.'); return; }
     if (!industry) { alert('Please select your industry.'); return; }
     if (!city.trim()) { alert('Please enter your city.'); return; }
     if (!pincode.trim()) { alert('Please enter your pincode.'); return; }
+    try {
+      await createServiceBooking('srv-4', { plan: 'business', name, phone, businessName, industry, city, pincode, teamSize });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setShowSuccess(true);
   };
 
@@ -2353,26 +2386,16 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
     );
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
     if (!email.trim()) { alert('Please enter your email.'); return; }
     if (!issue.trim()) { alert('Please briefly describe your issue.'); return; }
-    // Save booking to localStorage
-    const bookings = JSON.parse(localStorage.getItem('lokips_service_bookings') || '[]');
-    bookings.push({
-      id: 'bk-' + Date.now(),
-      serviceId: service.id,
-      serviceName: service.name,
-      userId: currentUser.id,
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      issue: issue.trim(),
-      price: service.price,
-      status: 'pending_payment',
-      createdAt: Date.now(),
-    });
-    localStorage.setItem('lokips_service_bookings', JSON.stringify(bookings));
+    try {
+      await createServiceBooking(service.id, { name: name.trim(), email: email.trim(), phone: phone.trim(), issue: issue.trim() });
+    } catch (e) {
+      alert('Could not create booking: ' + (e as Error).message);
+      return;
+    }
     setShowPayment(true);
   };
 
@@ -2983,15 +3006,14 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
 
   const canSubmit = name.trim() && phone.trim() && city.trim() && state && pages && industry && background && description.trim();
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit) return;
-    const bookings = JSON.parse(localStorage.getItem('lokips_service_bookings') || '[]');
-    bookings.push({
-      serviceId: service.id, serviceName: service.name,
-      name, phone, city, state, pages, industry, background, description,
-      submittedAt: new Date().toISOString(),
-    });
-    localStorage.setItem('lokips_service_bookings', JSON.stringify(bookings));
+    try {
+      await createServiceBooking(service.id, { name, phone, city, state, pages, industry, background, description });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setSubmitted(true);
   };
 
@@ -3143,15 +3165,14 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
 
   const canSubmit = name.trim() && phone.trim() && city.trim() && state && pages && industry && background && hasWebsite && description.trim();
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!canSubmit) return;
-    const bookings = JSON.parse(localStorage.getItem('lokips_service_bookings') || '[]');
-    bookings.push({
-      serviceId: service.id, serviceName: service.name,
-      name, phone, city, state, pages, industry, background, hasWebsite, description,
-      submittedAt: new Date().toISOString(),
-    });
-    localStorage.setItem('lokips_service_bookings', JSON.stringify(bookings));
+    try {
+      await createServiceBooking(service.id, { name, phone, city, state, pages, industry, background, hasWebsite, description });
+    } catch (e) {
+      alert('Could not submit: ' + (e as Error).message);
+      return;
+    }
     setSubmitted(true);
   };
 

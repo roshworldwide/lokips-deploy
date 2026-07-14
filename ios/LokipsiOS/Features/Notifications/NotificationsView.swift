@@ -1,0 +1,301 @@
+import SwiftUI
+
+/// Notifications list with horizontal filter chips. Mirrors web's
+/// NotificationsView. Tap → mark-read + route to the relevant post / profile /
+/// conversation.
+struct NotificationsView: View {
+    @Environment(\.notificationStore) private var notificationStore
+
+    @State private var filter: NotificationFilter = .all
+    @State private var items: [LokipsNotification] = []
+    @State private var nextCursor: String?
+    @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var error: APIError?
+    @State private var path = NavigationPath()
+    @State private var showMarkAllConfirm = false
+    @State private var pendingRequests: [User] = []
+    @State private var pendingBusy: Set<String> = []
+    private let followService = FollowService()
+
+    private let service = NotificationService()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                filterTabs
+                Divider().overlay(Color.lokipsBorder)
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Color.lokipsBackground)
+            .navigationTitle("Notifications")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
+                        Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Mark all read") { showMarkAllConfirm = true }
+                        .font(LokipsFont.sans(15, .semibold))
+                        .foregroundStyle(.lokipsBlue)
+                }
+            }
+            .navigationDestination(for: FeedTabView.Route.self) { route in
+                switch route {
+                case .post(let id):       PostDetailView(postId: id, path: $path)
+                case .profile(let handle): ProfileView(username: handle, path: $path)
+                case .hashtag(let tag):    HashtagFeedView(tag: tag, path: $path)
+                }
+            }
+            .confirmationDialog("Mark all notifications as read?", isPresented: $showMarkAllConfirm, titleVisibility: .visible) {
+                Button("Mark all as read") {
+                    Task {
+                        await notificationStore.markAllRead()
+                        await refresh()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .task(id: filter) { await refresh() }
+            .refreshable { await refresh() }
+        }
+    }
+
+    // MARK: - Filter tabs (web underline tabs)
+
+    private var filterTabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(NotificationFilter.allCases, id: \.self) { f in
+                    let isSelected = filter == f
+                    Button { filter = f } label: {
+                        VStack(spacing: 6) {
+                            Text(f.label)
+                                .font(LokipsFont.sans(15, isSelected ? .bold : .regular))
+                                .foregroundStyle(isSelected ? Color.lokipsInk : Color.lokipsMuted)
+                                .padding(.horizontal, 16)
+                            Capsule()
+                                .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                                .frame(height: 3)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 8)
+        }
+        .frame(height: 44)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Content
+
+    private var showRequests: Bool {
+        (filter == .all || filter == .follows) && !pendingRequests.isEmpty
+    }
+
+    @ViewBuilder
+    private var pendingRequestsSection: some View {
+        if showRequests {
+            HStack {
+                Text("Follow requests").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
+                Text("\(pendingRequests.count)").font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsMuted)
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 4)
+            ForEach(pendingRequests) { req in
+                HStack(spacing: 10) {
+                    Button { path.append(FeedTabView.Route.profile(req.username)) } label: {
+                        UserAvatar(name: req.name, imageURL: req.avatar, size: 40)
+                    }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(req.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                        Text("@\(req.username) · wants to follow you").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                    }
+                    Spacer()
+                    if pendingBusy.contains(req.id) {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        Button { Task { await respond(req, accept: true) } } label: {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 26)).foregroundStyle(.lokipsBlue)
+                        }
+                        Button { Task { await respond(req, accept: false) } } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 26)).foregroundStyle(.lokipsMuted)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            Divider().overlay(Color.lokipsBorder)
+        }
+    }
+
+    private func respond(_ req: User, accept: Bool) async {
+        pendingBusy.insert(req.id)
+        defer { pendingBusy.remove(req.id) }
+        do {
+            if accept { try await followService.acceptRequest(req.id) }
+            else { try await followService.declineRequest(req.id) }
+            pendingRequests.removeAll { $0.id == req.id }
+        } catch {
+            ToastCenter.shared.show("Couldn't update the request.", systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isLoading && items.isEmpty && pendingRequests.isEmpty {
+            ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if items.isEmpty && !showRequests {
+            EmptyStateView(
+                systemImage: "bell.slash",
+                title: "No notifications yet",
+                message: "Likes, replies, follows, and messages will show up here."
+            )
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    pendingRequestsSection
+                    ForEach(items) { note in
+                        notificationRow(note)
+                            .onAppear {
+                                if note.id == items.last?.id { Task { await loadMore() } }
+                            }
+                    }
+                    if isLoadingMore { ProgressView().padding(.vertical, 16) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func notificationRow(_ note: LokipsNotification) -> some View {
+        Button { Task { await handleTap(note) } } label: {
+            HStack(alignment: .top, spacing: 12) {
+                // Icon badge in a tinted circle
+                ZStack {
+                    Circle()
+                        .fill(tint(for: note.type).opacity(0.16))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: note.iconName)
+                        .font(LokipsFont.sans(14, .bold))
+                        .foregroundStyle(tint(for: note.type))
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        if let avatar = note.payload?.userAvatar, let actorName = note.payload?.userName {
+                            UserAvatar(name: actorName, imageURL: avatar, size: 22)
+                        }
+                        Text(note.summary)
+                            .font(LokipsFont.sans(14, note.isRead ? .regular : .semibold))
+                            .foregroundStyle(.lokipsInk)
+                            .lineLimit(2)
+                    }
+                    if let preview = note.preview, !preview.isEmpty {
+                        Text(preview)
+                            .font(LokipsFont.sans(13))
+                            .foregroundStyle(.lokipsMuted)
+                            .lineLimit(2)
+                    }
+                    Text(RelativeTime.short(fromUnixMs: note.createdAt))
+                        .font(LokipsFont.sans(12))
+                        .foregroundStyle(.lokipsMuted)
+                }
+                Spacer()
+                if !note.isRead {
+                    Circle().fill(Color.lokipsBlue).frame(width: 8, height: 8)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(note.isRead ? Color.clear : Color.lokipsBlue.opacity(0.05))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        Divider().overlay(Color.lokipsBorder).padding(.leading, 64)
+    }
+
+    // MARK: - Routing
+
+    private func handleTap(_ note: LokipsNotification) async {
+        // Mark read first (optimistic in NotificationStore + local list).
+        if !note.isRead {
+            if let idx = items.firstIndex(where: { $0.id == note.id }) {
+                items[idx].isRead = true
+            }
+            await notificationStore.markRead(note.id)
+        }
+        // Route based on type.
+        switch note.type {
+        case .like, .repost, .reply, .toolLike:
+            if let postId = note.postId {
+                path.append(FeedTabView.Route.post(postId))
+            }
+        case .follow, .followRequest, .followAccepted:
+            if let handle = note.payload?.userHandle {
+                path.append(FeedTabView.Route.profile(handle))
+            }
+        case .message:
+            // P4 will route to ConversationView via the conversationId.
+            break
+        case .collaborationRequest:
+            // P6 (Tools) will route to ToolDetailView.
+            break
+        case .unknown:
+            break
+        }
+    }
+
+    // MARK: - Loading
+
+    private func refresh() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let (notes, cursor) = try await service.list(filter: filter, cursor: nil, limit: 20)
+            items = notes
+            nextCursor = cursor
+        } catch let err as APIError {
+            error = err
+        } catch {
+            // best-effort
+        }
+        pendingRequests = (try? await followService.pendingRequests()) ?? []
+    }
+
+    private func loadMore() async {
+        guard let cursor = nextCursor, !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let (notes, next) = try await service.list(filter: filter, cursor: cursor, limit: 20)
+            items.append(contentsOf: notes)
+            nextCursor = next
+        } catch {
+            // best-effort
+        }
+    }
+
+    private func tint(for type: NotificationType) -> Color {
+        switch type {
+        case .like, .toolLike:       return .lokipsLike
+        case .repost:                return .lokipsSuccess
+        case .reply:                 return .lokipsBlue
+        case .message:               return .lokipsBlue
+        case .follow, .followAccepted: return .lokipsBlue
+        case .followRequest:         return .lokipsBlue
+        case .collaborationRequest:  return .lokipsSuccess
+        case .unknown:               return .lokipsMuted
+        }
+    }
+}
+
+#Preview {
+    NotificationsView()
+        .environment(\.notificationStore, NotificationStore())
+}

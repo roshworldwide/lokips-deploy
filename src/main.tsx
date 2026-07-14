@@ -1,5 +1,14 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
+// Self-hosted fonts (bundled, no external CDN request). Inter for UI text,
+// JetBrains Mono for code. Replaces the Google Fonts @import in index.css.
+import '@fontsource/inter/latin-300.css'
+import '@fontsource/inter/latin-400.css'
+import '@fontsource/inter/latin-500.css'
+import '@fontsource/inter/latin-600.css'
+import '@fontsource/inter/latin-700.css'
+import '@fontsource/jetbrains-mono/latin-400.css'
+import '@fontsource/jetbrains-mono/latin-500.css'
 import './index.css'
 
 // Suppress third-party cross-origin errors (Google, YouTube, Stripe, etc.)

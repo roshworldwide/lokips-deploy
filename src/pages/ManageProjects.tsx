@@ -43,6 +43,66 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { toast } from 'sonner';
+import { apiErrorMessage } from '@/lib/apiClient';
+import {
+  fetchTools,
+  updateTool,
+  deleteTool,
+  acceptCollaboration,
+  rejectCollaboration,
+  fetchToolVersions,
+  approveToolVersion,
+  rejectToolVersion,
+  fetchMyCollaborations,
+  type ApiTool,
+  type ApiToolVersion,
+  type ApiToolCollaborator,
+} from '@/lib/api/tools';
+
+// ── API → UI-shape adapters (the render below is unchanged) ──────────────────
+function adaptManagedTool(t: ApiTool, collaborators: ApiToolCollaborator[] = []) {
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    category: t.category,
+    likesCount: t.likesCount,
+    commentsCount: t.commentsCount,
+    version: '1.0.0',
+    isPublished: t.isPublished,
+    listingType: t.isPublished ? 'live' : 'offline',
+    sellerId: t.sellerId,
+    userId: t.sellerId,
+    collaborators,
+  };
+}
+
+function fileNameFromUrl(url: string | null): string {
+  if (!url) return 'attachment';
+  try {
+    return decodeURIComponent(url.split('/').pop() || 'attachment');
+  } catch {
+    return 'attachment';
+  }
+}
+
+function adaptVersion(v: ApiToolVersion) {
+  return {
+    id: v.id,
+    toolId: v.toolId,
+    status: v.status, // 'pending' | 'approved' | 'rejected'
+    uploadedBy: v.uploaderId,
+    uploadedByName: v.uploaderName || 'Collaborator',
+    uploadedAt: v.createdAt,
+    fileName: v.fileUrl ? fileNameFromUrl(v.fileUrl) : `Version ${v.version}`,
+    fileSize: '',
+    description: v.notes || '',
+    version: v.version,
+    approvedAt: v.status === 'approved' ? v.respondedAt : undefined,
+    rejectedAt: v.status === 'rejected' ? v.respondedAt : undefined,
+  };
+}
 
 export default function ManageProjects() {
   const navigate = useNavigate();
@@ -59,419 +119,138 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
     direction: null
   });
 
-  // Load tools and collaboration requests from localStorage
+  // Single source of truth: load everything from the backend tools API.
   useEffect(() => {
-    loadTools();
-    loadCollaborationRequests();
-    loadVersionUpdates();
-    loadMyCollaboratedProjects();
+    loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  const loadTools = () => {
-    const live = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-    const offline = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-    
-    // Filter to only show current user's tools
-    const userLive = live.filter((t: any) => t.userId === user?.id || t.sellerId === user?.id);
-    const userOffline = offline.filter((t: any) => t.userId === user?.id || t.sellerId === user?.id);
-    
-    setLiveTools(userLive);
-    setOfflineTools(userOffline);
-};
-
-  // Load all projects where current user is an accepted collaborator (not owner)
-  const loadMyCollaboratedProjects = () => {
+  const loadAll = async () => {
     if (!user?.id) return;
     try {
-      const liveTls = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-      const offlineTls = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-      const allTls = [...liveTls, ...offlineTls];
-      const collaborated = allTls.filter((t: any) => {
-        // Not my own project
-        if (t.userId === user.id || t.sellerId === user.id) return false;
-        // I must be in collaborators
-        const collabs = t.collaborators || [];
-        return collabs.some((c: any) =>
-          typeof c === 'string' ? c === user.id : c.userId === user.id
-        );
-      });
-      setMyCollaboratedProjects(collaborated);
-    } catch { setMyCollaboratedProjects([]); }
-  };
+      const [tools, collabs] = await Promise.all([
+        fetchTools({ ownerId: user.id }),
+        fetchMyCollaborations(),
+      ]);
 
-  const loadCollaborationRequests = () => {
-    if (!user?.id) return;
+      const owned = tools.map((t) => adaptManagedTool(t, collabs.collaboratorsByTool[t.id] || []));
+      setLiveTools(owned.filter((t) => t.isPublished));
+      setOfflineTools(owned.filter((t) => !t.isPublished));
 
-    // Read from TOOL data (collaborationRequests array) — the source of truth
-    const allLive = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-    const allOffline = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-    const myTools = [...allLive, ...allOffline].filter(
-      (t: any) => t.userId === user.id || t.sellerId === user.id
-    );
-
-    const pendingRequests: any[] = [];
-    for (const t of myTools) {
-      if (!t.collaborationRequests) continue;
-      for (const req of t.collaborationRequests) {
-        if (req.status === 'pending') {
-          pendingRequests.push({
-            ...req,
-            projectId: t.id,
-            projectName: t.name,
-            fromUserName: req.userName,
-            fromUserId: req.userId,
-          });
-        }
-      }
-    }
-
-    // Also check notifications for legacy requests
-    try {
-      const notifications = JSON.parse(localStorage.getItem(`lokips_notifications_${user.id}`) || '[]');
-      const notifRequests = notifications.filter((n: any) =>
-        n.type === 'collaboration_request' && !n.responded
+      setCollaborationRequests(
+        collabs.incoming.map((r) => ({
+          id: r.requestId,
+          userId: r.requester.id,
+          fromUserId: r.requester.id,
+          userName: r.requester.name,
+          fromUserName: r.requester.name,
+          userAvatar: r.requester.avatar,
+          message: r.message || '',
+          projectId: r.toolId,
+          projectName: r.toolName,
+          requestedAt: r.createdAt,
+        })),
       );
-      for (const n of notifRequests) {
-        const alreadyHave = pendingRequests.some(
-          (r) => r.userId === (n.userId || n.fromUserId) && r.projectId === (n.projectId || n.toolId)
-        );
-        if (!alreadyHave) {
-          pendingRequests.push({
-            id: n.id || ('notif-' + Date.now()),
-            userId: n.userId || n.fromUserId,
-            userName: n.userName || n.fromUserName,
-            userAvatar: n.userAvatar || null,
-            message: n.message || '',
-            projectId: n.projectId || n.toolId,
-            projectName: n.projectName || n.toolName,
-            requestedAt: n.createdAt || Date.now(),
-            fromUserId: n.userId || n.fromUserId,
-            fromUserName: n.userName || n.fromUserName,
-            notifId: n.id,
-          });
-        }
-      }
-    } catch { /* ignore */ }
 
-    setCollaborationRequests(pendingRequests);
-  };
+      // Version submissions across all owned tools (owner sees every submission).
+      const ownedVersions = await Promise.all(tools.map((t) => fetchToolVersions(t.id).catch((): ApiToolVersion[] => [])));
+      setVersionUpdates(ownedVersions.flat().map(adaptVersion));
 
-  const handleAcceptCollaboration = (request: any) => {
-    if (!user?.id) return;
-
-    const requesterId = request.userId || request.fromUserId;
-    const requesterName = request.userName || request.fromUserName || 'user';
-
-    // Update in tool data: set request status and add to collaborators array
-    for (const storageKey of ['lokips_user_tools', 'lokips_offline_tools']) {
-      const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      const toolIdx = tools.findIndex((t: any) => t.id === request.projectId);
-      if (toolIdx >= 0) {
-        if (!tools[toolIdx].collaborationRequests) tools[toolIdx].collaborationRequests = [];
-        const reqIdx = tools[toolIdx].collaborationRequests.findIndex(
-          (r: any) => r.userId === requesterId
-        );
-        if (reqIdx >= 0) {
-          tools[toolIdx].collaborationRequests[reqIdx].status = 'accepted';
-          tools[toolIdx].collaborationRequests[reqIdx].respondedAt = Date.now();
-        }
-        // Add to collaborators
-        if (!tools[toolIdx].collaborators) tools[toolIdx].collaborators = [];
-        const alreadyCollab = tools[toolIdx].collaborators.some(
-          (c: any) => (typeof c === 'string' ? c === requesterId : c.userId === requesterId)
-        );
-        if (!alreadyCollab) {
-          tools[toolIdx].collaborators.push({
-            userId: requesterId,
-            userName: requesterName,
-            userAvatar: request.userAvatar || null,
-            addedAt: Date.now(),
-          });
-        }
-        localStorage.setItem(storageKey, JSON.stringify(tools));
-        break;
-      }
+      // Tools I collaborate on, each with my own uploads (collaborators see only theirs).
+      const myUploadLists = await Promise.all(collabs.collaborating.map((t) => fetchToolVersions(t.id).catch((): ApiToolVersion[] => [])));
+      setMyCollaboratedProjects(
+        collabs.collaborating.map((t, i) => ({
+          ...adaptManagedTool(t),
+          myUploads: myUploadLists[i].map(adaptVersion),
+        })),
+      );
+    } catch (err) {
+      console.error('Failed to load projects:', err);
     }
-
-    // Mark notification as responded
-    const ownerNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${user.id}`) || '[]');
-    const updatedOwnerNotifs = ownerNotifs.map((n: any) =>
-      (n.type === 'collaboration_request' && (n.userId === requesterId || n.id === request.notifId))
-        ? { ...n, responded: true, responseStatus: 'accepted', isRead: true }
-        : n
-    );
-    localStorage.setItem(`lokips_notifications_${user.id}`, JSON.stringify(updatedOwnerNotifs));
-
-    // Notify the requester
-    const acceptNotification = {
-      id: 'notif-collab-accept-' + Date.now(),
-      type: 'collaboration_accepted',
-      userId: user.id,
-      userName: user.name || 'Publisher',
-      publisherName: user.name || 'Publisher',
-      userAvatar: user.avatar || null,
-      toolId: request.projectId,
-      toolName: request.projectName,
-      isRead: false,
-      createdAt: Date.now(),
-    };
-    const requesterNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${requesterId}`) || '[]');
-    localStorage.setItem(`lokips_notifications_${requesterId}`, JSON.stringify([acceptNotification, ...requesterNotifs]));
-
-    loadTools();
-    loadCollaborationRequests();
-
-    const successDiv = document.createElement('div');
-    successDiv.className = 'fixed top-4 right-4 z-50 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg';
-    successDiv.innerHTML = `<span>✓ Accepted collaboration from ${requesterName}</span>`;
-    document.body.appendChild(successDiv);
-    setTimeout(() => successDiv.remove(), 3000);
   };
 
-  const handleRejectCollaboration = (request: any) => {
-    if (!user?.id) return;
-
-    const requesterId = request.userId || request.fromUserId;
-    const requesterName = request.userName || request.fromUserName || 'user';
-
-    // Update tool data
-    for (const storageKey of ['lokips_user_tools', 'lokips_offline_tools']) {
-      const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      const toolIdx = tools.findIndex((t: any) => t.id === request.projectId);
-      if (toolIdx >= 0) {
-        if (!tools[toolIdx].collaborationRequests) tools[toolIdx].collaborationRequests = [];
-        const reqIdx = tools[toolIdx].collaborationRequests.findIndex(
-          (r: any) => r.userId === requesterId
-        );
-        if (reqIdx >= 0) {
-          tools[toolIdx].collaborationRequests[reqIdx].status = 'declined';
-          tools[toolIdx].collaborationRequests[reqIdx].respondedAt = Date.now();
-        }
-        localStorage.setItem(storageKey, JSON.stringify(tools));
-        break;
-      }
+  const handleAcceptCollaboration = async (request: any) => {
+    // The backend records acceptance + notifies the requester.
+    try {
+      await acceptCollaboration(request.projectId, request.id);
+      await loadAll();
+      toast.success(`Accepted collaboration from ${request.userName || 'user'}`);
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
     }
-
-    // Mark notification as responded
-    const ownerNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${user.id}`) || '[]');
-    const updatedOwnerNotifs = ownerNotifs.map((n: any) =>
-      (n.type === 'collaboration_request' && (n.userId === requesterId || n.id === request.notifId))
-        ? { ...n, responded: true, responseStatus: 'declined', isRead: true }
-        : n
-    );
-    localStorage.setItem(`lokips_notifications_${user.id}`, JSON.stringify(updatedOwnerNotifs));
-
-    // Notify requester
-    const declineNotif = {
-      id: 'notif-collab-decline-' + Date.now(),
-      type: 'collaboration_declined',
-      userId: user.id,
-      userName: user.name || 'Publisher',
-      publisherName: user.name || 'Publisher',
-      toolId: request.projectId,
-      toolName: request.projectName,
-      isRead: false,
-      createdAt: Date.now(),
-    };
-    const requesterNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${requesterId}`) || '[]');
-    localStorage.setItem(`lokips_notifications_${requesterId}`, JSON.stringify([declineNotif, ...requesterNotifs]));
-
-    loadCollaborationRequests();
-
-    const d = document.createElement('div');
-    d.className = 'fixed top-4 right-4 z-50 bg-gray-500 text-white px-6 py-3 rounded-lg shadow-lg';
-    d.innerHTML = `<span>✕ Declined request from ${requesterName}</span>`;
-    document.body.appendChild(d);
-    setTimeout(() => d.remove(), 3000);
   };
 
-  const handleRemoveCollaborator = (tool: any, collaboratorId: string) => {
+  const handleRejectCollaboration = async (request: any) => {
+    try {
+      await rejectCollaboration(request.projectId, request.id);
+      await loadAll();
+      toast.success(`Declined request from ${request.userName || 'user'}`);
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    }
+  };
+
+  const handleRemoveCollaborator = async (tool: any, collaboratorId: string) => {
     if (!confirm('Are you sure you want to remove this collaborator?')) return;
-
-    // Support both string IDs and {userId} objects
-    const collaborators = (tool.collaborators || []).filter((c: any) =>
-      typeof c === 'string' ? c !== collaboratorId : c.userId !== collaboratorId
-    );
-    
-    // Update tool in localStorage
-    const storageKey = tool.listingType === 'live' ? 'lokips_user_tools' : 'lokips_offline_tools';
-    const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    const toolIndex = tools.findIndex((t: any) => t.id === tool.id);
-    if (toolIndex !== -1) {
-      tools[toolIndex].collaborators = collaborators;
-      localStorage.setItem(storageKey, JSON.stringify(tools));
+    // Removing = rejecting their (previously accepted) collaboration request.
+    const entry = (tool.collaborators || []).find((c: any) => c.userId === collaboratorId);
+    if (!entry?.requestId) return;
+    try {
+      await rejectCollaboration(tool.id, entry.requestId);
+      await loadAll();
+      toast.success('Collaborator removed');
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
     }
-    
-    // Reload data
-    loadTools();
-    
-    alert('Collaborator removed successfully');
   };
 
   const handleEdit = (tool: any) => {
     navigate(`/edit-tool/${tool.id}`);
   };
 
-const loadVersionUpdates = () => {
-    if (!user?.id) return;
-
-    try {
-      const allUpdates = JSON.parse(localStorage.getItem('lokips_version_updates') || '[]');
-      // Load tools directly from localStorage (don't rely on stale state)
-      const liveTls = JSON.parse(localStorage.getItem('lokips_user_tools') || '[]');
-      const offlineTls = JSON.parse(localStorage.getItem('lokips_offline_tools') || '[]');
-      const allTls = [...liveTls, ...offlineTls].filter(
-        (t: any) => t.userId === user.id || t.sellerId === user.id
-      );
-      const myToolIds = new Set(allTls.map((t: any) => t.id));
-      const myUpdates = allUpdates.filter((u: any) => myToolIds.has(u.toolId));
-      setVersionUpdates(myUpdates);
-    } catch (error) {
-      console.error('Error loading version updates:', error);
-      setVersionUpdates([]);
-    }
-  };
-
-  const handleApproveUpdate = (update: any) => {
+  const handleApproveUpdate = async (update: any) => {
     if (!confirm('Are you sure you want to approve this update? This will replace the current version.')) return;
-
-    const allTools = [...liveTools, ...offlineTools];
-    const tool = allTools.find(t => t.id === update.toolId);
-    if (!tool) { alert('Tool not found'); return; }
-
-    const storageKey = tool.listingType === 'live' ? 'lokips_user_tools' : 'lokips_offline_tools';
-    const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    const toolIndex = tools.findIndex((t: any) => t.id === tool.id);
-    let newVersion = 'new version';
-
-    if (toolIndex !== -1) {
-      const currentVersion = tools[toolIndex].version || '1.0.0';
-      const versionParts = currentVersion.split('.');
-      versionParts[2] = (parseInt(versionParts[2]) + 1).toString();
-      newVersion = versionParts.join('.');
-
-      tools[toolIndex].version = newVersion;
-      tools[toolIndex].lastUpdated = new Date().toISOString();
-      tools[toolIndex].lastUpdatedBy = update.uploadedBy;
-
-      if (!tools[toolIndex].versionHistory) tools[toolIndex].versionHistory = [];
-      tools[toolIndex].versionHistory.push({
-        version: newVersion,
-        date: new Date().toISOString(),
-        uploadedBy: update.uploadedBy,
-        uploadedByName: update.uploadedByName,
-        fileName: update.fileName,
-        fileSize: update.fileSize,
-        description: update.description,
-      });
-      localStorage.setItem(storageKey, JSON.stringify(tools));
+    // Backend records approval + notifies the uploader.
+    try {
+      await approveToolVersion(update.toolId, update.id);
+      await loadAll();
+      toast.success('Update approved');
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
     }
-
-    // Mark update as approved
-    const updatesJson = localStorage.getItem('lokips_version_updates');
-    if (updatesJson) {
-      const allUpdates = JSON.parse(updatesJson);
-      const updatedList = allUpdates.map((u: any) =>
-        u.id === update.id ? { ...u, status: 'approved', approvedAt: new Date().toISOString() } : u
-      );
-      localStorage.setItem('lokips_version_updates', JSON.stringify(updatedList));
-    }
-
-    // Notify collaborator who uploaded
-    if (update.uploadedBy && user?.id) {
-      const approveNotif = {
-        id: 'notif-update-approved-' + Date.now(),
-        type: 'collaboration_update_approved',
-        userId: user.id,
-        userName: user.name || 'Publisher',
-        publisherName: user.name || 'Publisher',
-        toolId: update.toolId,
-        toolName: update.toolName || tool?.name || 'your project',
-        fileName: update.fileName,
-        newVersion,
-        isRead: false,
-        createdAt: Date.now(),
-      };
-      const collabNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${update.uploadedBy}`) || '[]');
-      localStorage.setItem(`lokips_notifications_${update.uploadedBy}`, JSON.stringify([approveNotif, ...collabNotifs]));
-    }
-
-    loadTools();
-    loadVersionUpdates();
-    alert('Update approved! Version updated to ' + newVersion);
   };
 
-  const handleRejectUpdate = (update: any) => {
+  const handleRejectUpdate = async (update: any) => {
     if (!confirm('Are you sure you want to reject this update?')) return;
-
-    const allTools = [...liveTools, ...offlineTools];
-    const tool = allTools.find(t => t.id === update.toolId);
-
-    const updatesJson = localStorage.getItem('lokips_version_updates');
-    if (updatesJson) {
-      const allUpdates = JSON.parse(updatesJson);
-      const updatedList = allUpdates.map((u: any) =>
-        u.id === update.id ? { ...u, status: 'rejected', rejectedAt: new Date().toISOString() } : u
-      );
-      localStorage.setItem('lokips_version_updates', JSON.stringify(updatedList));
+    try {
+      await rejectToolVersion(update.toolId, update.id);
+      await loadAll();
+      toast.success('Update rejected');
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
     }
-
-    // Notify collaborator
-    if (update.uploadedBy && user?.id) {
-      const rejectNotif = {
-        id: 'notif-update-rejected-' + Date.now(),
-        type: 'collaboration_update_rejected',
-        userId: user.id,
-        userName: user.name || 'Publisher',
-        publisherName: user.name || 'Publisher',
-        toolId: update.toolId,
-        toolName: update.toolName || tool?.name || 'your project',
-        fileName: update.fileName,
-        isRead: false,
-        createdAt: Date.now(),
-      };
-      const collabNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${update.uploadedBy}`) || '[]');
-      localStorage.setItem(`lokips_notifications_${update.uploadedBy}`, JSON.stringify([rejectNotif, ...collabNotifs]));
-    }
-
-    loadVersionUpdates();
-    alert('Update rejected');
   };
 
   const handleDelete = (tool: any) => {
     setDeleteDialog({ open: true, tool });
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteDialog.tool) return;
-
     const tool = deleteDialog.tool;
-    const isLive = tool.listingType === 'live';
-    const storageKey = isLive ? 'lokips_user_tools' : 'lokips_offline_tools';
-
-    // Remove from primary storage key
-    const tools = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    const updated = tools.filter((t: any) => t.id !== tool.id);
-    localStorage.setItem(storageKey, JSON.stringify(updated));
-
-    // Also remove from lokips_tools (legacy / merged key) if present
     try {
-      const legacyTools = JSON.parse(localStorage.getItem('lokips_tools') || '[]');
-      const legacyUpdated = legacyTools.filter((t: any) => t.id !== tool.id);
-      localStorage.setItem('lokips_tools', JSON.stringify(legacyUpdated));
-    } catch { /* ignore */ }
-
-    // Also clean up fingerprints for deleted tool
-    try {
-      const fps = JSON.parse(localStorage.getItem('lokips_file_fingerprints') || '[]');
-      const fpsUpdated = fps.filter((f: any) => f.toolId !== tool.id);
-      localStorage.setItem('lokips_file_fingerprints', JSON.stringify(fpsUpdated));
-    } catch { /* ignore */ }
-
-    // Notify all listeners (Web Network page, profile page, etc.) that a tool was deleted
-    window.dispatchEvent(new CustomEvent('tool-deleted', { detail: { toolId: tool.id } }));
-
-    loadTools();
+      await deleteTool(tool.id);
+      // Clean up the local anti-plagiarism fingerprints for the deleted tool.
+      try {
+        const fps = JSON.parse(localStorage.getItem('lokips_file_fingerprints') || '[]');
+        localStorage.setItem('lokips_file_fingerprints', JSON.stringify(fps.filter((f: any) => f.toolId !== tool.id)));
+      } catch { /* ignore */ }
+      window.dispatchEvent(new CustomEvent('tool-deleted', { detail: { toolId: tool.id } }));
+      await loadAll();
+      toast.success('Project deleted');
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    }
     setDeleteDialog({ open: false, tool: null });
   };
 
@@ -479,25 +258,16 @@ const loadVersionUpdates = () => {
     setMoveDialog({ open: true, tool, direction });
   };
 
-  const confirmMove = () => {
+  const confirmMove = async () => {
     if (!moveDialog.tool || !moveDialog.direction) return;
-
-    const tool = moveDialog.tool;
-    const fromKey = tool.listingType === 'live' ? 'lokips_user_tools' : 'lokips_offline_tools';
-    const toKey = moveDialog.direction === 'live' ? 'lokips_user_tools' : 'lokips_offline_tools';
-
-    // Remove from source
-    const fromTools = JSON.parse(localStorage.getItem(fromKey) || '[]');
-    const updatedFrom = fromTools.filter((t: any) => t.id !== tool.id);
-    localStorage.setItem(fromKey, JSON.stringify(updatedFrom));
-
-    // Add to destination with updated listingType
-    const toTools = JSON.parse(localStorage.getItem(toKey) || '[]');
-    const updatedTool = { ...tool, listingType: moveDialog.direction };
-    toTools.push(updatedTool);
-    localStorage.setItem(toKey, JSON.stringify(toTools));
-
-    loadTools();
+    // live ↔ offline is just isPublished on the backend.
+    try {
+      await updateTool(moveDialog.tool.id, { isPublished: moveDialog.direction === 'live' });
+      window.dispatchEvent(new CustomEvent('tool-published', { detail: { toolId: moveDialog.tool.id } }));
+      await loadAll();
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    }
     setMoveDialog({ open: false, tool: null, direction: null });
   };
 
@@ -1050,13 +820,8 @@ const loadVersionUpdates = () => {
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">Projects you are collaborating on:</p>
                 {myCollaboratedProjects.map((tool) => {
-                  // Get current user's uploads for this tool
-                  const myUploads = (() => {
-                    try {
-                      const all = JSON.parse(localStorage.getItem('lokips_version_updates') || '[]');
-                      return all.filter((u: any) => u.toolId === tool.id && u.uploadedBy === user?.id);
-                    } catch { return []; }
-                  })();
+                  // My uploads for this tool come pre-loaded from the versions API.
+                  const myUploads = tool.myUploads || [];
                   const hasPendingUpload = myUploads.some((u: any) => u.status === 'pending');
 
                   return (
