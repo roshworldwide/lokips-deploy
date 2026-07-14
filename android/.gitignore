@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+/app/build
+/app/release
+# Owner-provided Firebase config (documented in PLAY_STORE_READINESS.md)
+/app/google-services.json
+# Release signing material — never commit
+*.jks
+*.keystore
+keystore.properties

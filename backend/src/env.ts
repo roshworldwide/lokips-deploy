@@ -15,8 +15,26 @@ const EnvSchema = z
     HOST: z.string().default('0.0.0.0'),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     CORS_ORIGIN: z.string().default('http://localhost:8080,http://127.0.0.1:8080'),
-    DB_PATH: z.string().default('./data/lokips.db'),
+
+    // ─── Database: Postgres / Supabase. REQUIRED. ───────────────────────────────
+    // e.g. postgresql://postgres:<pw>@db.<ref>.supabase.co:5432/postgres  (direct)
+    // or the Supabase transaction pooler on :6543 for serverless/managed hosts.
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (Postgres connection string)'),
+    // SSL is auto-enabled for non-localhost hosts; set PGSSL=false to force it off.
+    PGSSL: z.preprocess((v) => {
+      if (v === undefined || v === null || v === '') return undefined;
+      if (typeof v === 'string') return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
+      return Boolean(v);
+    }, z.boolean().optional()),
+    PG_POOL_MAX: z.coerce.number().int().positive().default(10),
+
     UPLOAD_DIR: z.string().default('./uploads'),
+
+    // ─── Object storage: Supabase Storage. Optional — falls back to local disk
+    // (UPLOAD_DIR + /uploads static) when unset, so dev needs no cloud account. ──
+    SUPABASE_URL: z.string().optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+    SUPABASE_STORAGE_BUCKET: z.string().default('media'),
 
     // ─── Banking PII encryption (AES-256-GCM). REQUIRED in production. ───────────
     BANKING_ENC_KEY: z

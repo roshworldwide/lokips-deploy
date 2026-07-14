@@ -18,7 +18,7 @@ export async function requireUser(req: FastifyRequest, _reply: FastifyReply): Pr
   }
   // Tokens issued before sessions existed have no sid → treated as invalid.
   const sid = (req.user as { sid?: string }).sid;
-  if (!sid || !isSessionActive(sid)) throw Unauthorized('session expired or revoked');
+  if (!sid || !(await isSessionActive(sid))) throw Unauthorized('session expired or revoked');
 }
 
 /** Soft auth: populates req.user when present + session active; ignores otherwise. */
@@ -26,7 +26,7 @@ export async function optionalUser(req: FastifyRequest, _reply: FastifyReply): P
   try {
     await req.jwtVerify();
     const sid = (req.user as { sid?: string }).sid;
-    if (!sid || !isSessionActive(sid)) {
+    if (!sid || !(await isSessionActive(sid))) {
       (req as unknown as { user?: unknown }).user = undefined; // treat as anon
     }
   } catch {

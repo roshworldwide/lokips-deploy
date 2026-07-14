@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window/splash background (mirrors web .dark / iOS dark #000000). -->
+    <color name="lokips_background">#FF000000</color>
+</resources>

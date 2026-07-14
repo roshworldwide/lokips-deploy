@@ -67,10 +67,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const body = parseBody(req, CreateCompanyBody);
     const db = getDb();
-    if (db.prepare('SELECT 1 FROM companies WHERE name = ?').get(body.name)) throw Conflict('company name already taken');
+    if (await db.prepare('SELECT 1 FROM companies WHERE name = ?').get(body.name)) throw Conflict('company name already taken');
     const id = makeId('cmp');
     const now = Date.now();
-    db.prepare(
+    await db.prepare(
       `INSERT INTO companies (id, owner_id, name, industry, size, website, country, city, address, description, tagline, avatar_url, banner_url, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
@@ -89,7 +89,7 @@ const routes: FastifyPluginAsync = async (app) => {
       body.banner ?? null,
       now,
     );
-    const row = db.prepare('SELECT * FROM companies WHERE id = ?').get(id) as CompanyRow;
+    const row = (await db.prepare('SELECT * FROM companies WHERE id = ?').get(id)) as CompanyRow;
     reply.code(201);
     return { company: decorate(row) };
   });
@@ -98,17 +98,17 @@ const routes: FastifyPluginAsync = async (app) => {
   // below, otherwise Fastify routes /mine → /:id with id="mine".
   app.get('/mine', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
-    const rows = getDb()
+    const rows = (await getDb()
       .prepare(
         `SELECT * FROM companies WHERE owner_id = ? ORDER BY created_at DESC LIMIT 200`,
       )
-      .all(userId) as CompanyRow[];
+      .all(userId)) as CompanyRow[];
     return { companies: rows.map((r) => decorate(r)) };
   });
 
   app.get('/:id', async (req) => {
     const { id } = parseParams(req, IdParam);
-    const row = getDb().prepare('SELECT * FROM companies WHERE id = ?').get(id) as CompanyRow | undefined;
+    const row = (await getDb().prepare('SELECT * FROM companies WHERE id = ?').get(id)) as CompanyRow | undefined;
     if (!row) throw NotFound('company not found');
     return { company: decorate(row) };
   });
@@ -118,7 +118,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const body = parseBody(req, UpdateCompanyBody);
     const db = getDb();
-    const row = db.prepare('SELECT owner_id FROM companies WHERE id = ?').get(id) as { owner_id: string } | undefined;
+    const row = (await db.prepare('SELECT owner_id FROM companies WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!row) throw NotFound('company not found');
     if (row.owner_id !== userId) throw Forbidden('not your company');
     const M: Record<string, string> = {
@@ -142,8 +142,8 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     }
-    if (sets.length) db.prepare(`UPDATE companies SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-    const updated = db.prepare('SELECT * FROM companies WHERE id = ?').get(id) as CompanyRow;
+    if (sets.length) await db.prepare(`UPDATE companies SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    const updated = (await db.prepare('SELECT * FROM companies WHERE id = ?').get(id)) as CompanyRow;
     return { company: decorate(updated) };
   });
 };

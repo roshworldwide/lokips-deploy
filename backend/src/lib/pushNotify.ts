@@ -87,9 +87,9 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
   const prov = await getProvider();
   if (!prov) return;
 
-  const tokens = getDb()
+  const tokens = (await getDb()
     .prepare('SELECT apns_token FROM devices WHERE user_id = ? AND platform = ?')
-    .all(userId, 'ios') as Array<{ apns_token: string }>;
+    .all(userId, 'ios')) as Array<{ apns_token: string }>;
   if (tokens.length === 0) return;
 
   // Dynamic import twice would be wasteful; rely on Node's module cache.
@@ -97,9 +97,11 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
   // @ts-expect-error optional dep
   const apn: any = await import('apn');
 
-  const unread = (getDb()
-    .prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0')
-    .get(userId) as { c: number }).c;
+  const unread = (
+    (await getDb()
+      .prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0')
+      .get(userId)) as { c: number }
+  ).c;
 
   const topic = process.env.APNS_BUNDLE_ID || 'com.lokips.ios';
 
@@ -123,7 +125,7 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
         const dead = result.failed[0]?.status;
         if (dead === '410') {
           // 410 Gone = token invalidated by Apple. Prune.
-          getDb().prepare('DELETE FROM devices WHERE apns_token = ?').run(apns_token);
+          await getDb().prepare('DELETE FROM devices WHERE apns_token = ?').run(apns_token);
         }
       }
     } catch (err) {

@@ -202,9 +202,9 @@ async function seed() {
 
   console.log('🗑  Wiping previous seed data…');
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     // Cascade-safe deletion order
-    db.exec(`
+    await db.exec(`
       DELETE FROM job_applications;
       DELETE FROM ad_events;
       DELETE FROM ad_campaigns;
@@ -249,7 +249,7 @@ async function seed() {
       DELETE FROM users;
       DELETE FROM schema_version;
     `);
-    db.prepare('INSERT OR REPLACE INTO schema_version (version, applied_at) VALUES (1, ?)').run(Date.now());
+    await db.prepare('INSERT INTO schema_version (version, applied_at) VALUES (1, ?) ON CONFLICT (version) DO UPDATE SET applied_at = EXCLUDED.applied_at').run(Date.now());
   })();
 
   console.log('👤  Seeding 50 users…');
@@ -262,46 +262,47 @@ async function seed() {
       id, name, username, email, password_hash, bio,
       type, is_verified, is_onboarded, allow_messages,
       email_verified, joined_date, created_at, updated_at,
-      tagline, industry, current_role, country, city,
+      tagline, industry, "current_role", country, city,
       open_to_work, is_hiring, subscription_tier
     ) VALUES (
-      @id, @name, @username, @email, @password_hash, @bio,
-      @type, @is_verified, 1, 1,
-      1, @joined_date, @created_at, @created_at,
-      @tagline, @industry, @current_role, @country, @city,
-      @open_to_work, @is_hiring, @subscription_tier
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, 1, 1,
+      1, ?, ?, ?,
+      ?, ?, ?, ?, ?,
+      ?, ?, ?
     )
   `);
 
   const insertInterest = db.prepare(
-    'INSERT OR IGNORE INTO user_interests (user_id, interest) VALUES (?, ?)',
+    'INSERT INTO user_interests (user_id, interest) VALUES (?, ?) ON CONFLICT DO NOTHING',
   );
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     // Stable QA account — deterministic creds for the iOS review loop + UI test.
     // created_at = NOW so hoursSinceSignup < 24 → no phone-verify gate; the
     // INSERT already sets is_onboarded = 1, so this user lands straight on the feed.
     const qaId = makeId('usr');
-    insertUser.run({
-      id: qaId,
-      name: 'QA Reviewer',
-      username: 'qa_reviewer',
-      email: 'qa@lokips.dev',
-      password_hash: HASH,
-      bio: 'Walking every screen so launch day is smooth.',
-      type: 'individual',
-      is_verified: 1,
-      joined_date: new Date(NOW).toISOString().split('T')[0],
-      created_at: NOW,
-      tagline: 'Quality Assurance · Product',
-      industry: 'Technology',
-      current_role: 'QA Engineer',
-      country: 'India',
-      city: 'Bengaluru',
-      open_to_work: 0,
-      is_hiring: 0,
-      subscription_tier: 'free',
-    });
+    await insertUser.run(
+      qaId,
+      'QA Reviewer',
+      'qa_reviewer',
+      'qa@lokips.dev',
+      HASH,
+      'Walking every screen so launch day is smooth.',
+      'individual',
+      1,
+      new Date(NOW).toISOString().split('T')[0],
+      NOW,
+      NOW,
+      'Quality Assurance · Product',
+      'Technology',
+      'QA Engineer',
+      'India',
+      'Bengaluru',
+      0,
+      0,
+      'free',
+    );
     usernames.push('qa_reviewer');
     userIds.push(qaId);
 
@@ -323,31 +324,32 @@ async function seed() {
 
       const createdAt = ts(90 * 24 * 60 * 60 * 1000); // up to 90 days ago
 
-      insertUser.run({
+      await insertUser.run(
         id,
         name,
         username,
-        email: faker.internet.email({ firstName, lastName }).toLowerCase(),
-        password_hash: HASH,
-        bio: generateBio(role, industry),
-        type: i < 45 ? 'individual' : 'company',
-        is_verified: faker.datatype.boolean({ probability: 0.3 }) ? 1 : 0,
-        joined_date: new Date(createdAt).toISOString().split('T')[0],
-        created_at: createdAt,
-        tagline: `${role} · ${industry}`,
+        faker.internet.email({ firstName, lastName }).toLowerCase(),
+        HASH,
+        generateBio(role, industry),
+        i < 45 ? 'individual' : 'company',
+        faker.datatype.boolean({ probability: 0.3 }) ? 1 : 0,
+        new Date(createdAt).toISOString().split('T')[0],
+        createdAt,
+        createdAt,
+        `${role} · ${industry}`,
         industry,
-        current_role: role,
-        country: faker.location.country(),
-        city: faker.location.city(),
-        open_to_work: i % 5 === 0 ? 1 : 0,
-        is_hiring: i % 7 === 0 ? 1 : 0,
-        subscription_tier: i < 5 ? 'bureaucrat' : i < 15 ? 'portfolio' : 'free',
-      });
+        role,
+        faker.location.country(),
+        faker.location.city(),
+        i % 5 === 0 ? 1 : 0,
+        i % 7 === 0 ? 1 : 0,
+        i < 5 ? 'bureaucrat' : i < 15 ? 'portfolio' : 'free',
+      );
 
       // Add 2–4 interests per user
       const interests = pickRandom(HASHTAG_POOLS[industry] ?? ALL_HASHTAGS, faker.number.int({ min: 2, max: 4 }));
       for (const interest of interests) {
-        insertInterest.run(id, interest.replace('#', ''));
+        await insertInterest.run(id, interest.replace('#', ''));
       }
 
       userIds.push(id);
@@ -357,17 +359,17 @@ async function seed() {
   console.log('👥  Seeding follows (each user follows 8–20 others)…');
 
   const insertFollow = db.prepare(`
-    INSERT OR IGNORE INTO follows (follower_id, followed_id, created_at) VALUES (?, ?, ?)
+    INSERT INTO follows (follower_id, followed_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING
   `);
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (const followerId of userIds) {
       const targets = pickRandom(
         userIds.filter(id => id !== followerId),
         faker.number.int({ min: 8, max: 20 }),
       );
       for (const followedId of targets) {
-        insertFollow.run(followerId, followedId, ts(60 * 24 * 60 * 60 * 1000));
+        await insertFollow.run(followerId, followedId, ts(60 * 24 * 60 * 60 * 1000));
       }
     }
   })();
@@ -382,26 +384,26 @@ async function seed() {
       id, user_id, content, media_json, hashtags_json,
       is_thread_head, reply_permission, created_at
     ) VALUES (
-      @id, @user_id, @content, '[]', @hashtags_json,
-      1, 'everyone', @created_at
+      ?, ?, ?, '[]', ?,
+      1, 'everyone', ?
     )
   `);
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (let i = 0; i < 200; i++) {
       const userId = pickOne(userIds);
-      const userRow = db.prepare('SELECT industry FROM users WHERE id = ?').get(userId) as { industry: string };
+      const userRow = (await db.prepare('SELECT industry FROM users WHERE id = ?').get(userId)) as { industry: string };
       const { content, hashtags } = generatePost(userRow?.industry ?? 'Technology');
       const id = makeId('pst');
       const createdAt = ts(60 * 24 * 60 * 60 * 1000);
 
-      insertPost.run({
+      await insertPost.run(
         id,
-        user_id: userId,
+        userId,
         content,
-        hashtags_json: JSON.stringify(hashtags),
-        created_at: createdAt,
-      });
+        JSON.stringify(hashtags),
+        createdAt,
+      );
 
       postIds.push(id);
       postUserIds.push(userId);
@@ -411,14 +413,14 @@ async function seed() {
   console.log('❤️  Seeding post likes…');
 
   const insertLike = db.prepare(
-    'INSERT OR IGNORE INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?)',
+    'INSERT INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
   );
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (const postId of postIds) {
       const likers = pickRandom(userIds, faker.number.int({ min: 3, max: 25 }));
       for (const userId of likers) {
-        insertLike.run(postId, userId, ts(30 * 24 * 60 * 60 * 1000));
+        await insertLike.run(postId, userId, ts(30 * 24 * 60 * 60 * 1000));
       }
     }
   })();
@@ -433,10 +435,10 @@ async function seed() {
   `);
 
   const insertReplyLike = db.prepare(
-    'INSERT OR IGNORE INTO reply_likes (reply_id, user_id, created_at) VALUES (?, ?, ?)',
+    'INSERT INTO reply_likes (reply_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
   );
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     // Seed ~100 top-level replies across posts, then ~40 nested replies
     const postsWithReplies = pickRandom(postIds, 60);
     const topLevelReplyIds: string[] = [];
@@ -449,13 +451,13 @@ async function seed() {
         const content = pickOne(REPLY_TEMPLATES);
         const createdAt = ts(20 * 24 * 60 * 60 * 1000);
 
-        insertReply.run(replyId, postId, null, replyUserId, content, createdAt);
+        await insertReply.run(replyId, postId, null, replyUserId, content, createdAt);
         topLevelReplyIds.push(replyId);
 
         // Like some replies
         const likers = pickRandom(userIds, faker.number.int({ min: 0, max: 8 }));
         for (const lu of likers) {
-          insertReplyLike.run(replyId, lu, ts(15 * 24 * 60 * 60 * 1000));
+          await insertReplyLike.run(replyId, lu, ts(15 * 24 * 60 * 60 * 1000));
         }
       }
     }
@@ -463,11 +465,11 @@ async function seed() {
     // Nested replies (threads)
     const nestedTargets = pickRandom(topLevelReplyIds, 40);
     for (const parentId of nestedTargets) {
-      const parentRow = db.prepare('SELECT post_id FROM replies WHERE id = ?').get(parentId) as { post_id: string };
+      const parentRow = (await db.prepare('SELECT post_id FROM replies WHERE id = ?').get(parentId)) as { post_id: string };
       if (!parentRow) continue;
       const replyId = makeId('rpl');
       const replyUserId = pickOne(userIds);
-      insertReply.run(
+      await insertReply.run(
         replyId, parentRow.post_id, parentId, replyUserId,
         pickOne(REPLY_TEMPLATES),
         ts(10 * 24 * 60 * 60 * 1000),
@@ -485,39 +487,39 @@ async function seed() {
       is_private, requires_approval, owner_id,
       activity_level, is_verified, created_at
     ) VALUES (
-      @id, @name, @slug, @description, @category,
-      0, 0, @owner_id, 'high', 1, @created_at
+      ?, ?, ?, ?, ?,
+      0, 0, ?, 'high', 1, ?
     )
   `);
 
   const insertClubMember = db.prepare(`
-    INSERT OR IGNORE INTO club_members (club_id, user_id, role, status, joined_at)
-    VALUES (?, ?, ?, 'active', ?)
+    INSERT INTO club_members (club_id, user_id, role, status, joined_at)
+    VALUES (?, ?, ?, 'active', ?) ON CONFLICT DO NOTHING
   `);
 
   const insertClubTag = db.prepare(
-    'INSERT OR IGNORE INTO club_tags (club_id, tag) VALUES (?, ?)',
+    'INSERT INTO club_tags (club_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING',
   );
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (let ci = 0; ci < CLUBS_SEED.length; ci++) {
       const clubData = CLUBS_SEED[ci];
       const id = makeId('clb');
       const ownerId = userIds[ci * 10]; // spread owners across user pool
       const createdAt = ts(60 * 24 * 60 * 60 * 1000);
 
-      insertClub.run({
+      await insertClub.run(
         id,
-        name: clubData.name,
-        slug: clubData.slug,
-        description: clubData.description,
-        category: clubData.category,
-        owner_id: ownerId,
-        created_at: createdAt,
-      });
+        clubData.name,
+        clubData.slug,
+        clubData.description,
+        clubData.category,
+        ownerId,
+        createdAt,
+      );
 
       // Owner as admin
-      insertClubMember.run(id, ownerId, 'owner', createdAt);
+      await insertClubMember.run(id, ownerId, 'owner', createdAt);
 
       // 8–18 members per club
       const members = pickRandom(
@@ -525,12 +527,12 @@ async function seed() {
         faker.number.int({ min: 8, max: 18 }),
       );
       for (const memberId of members) {
-        insertClubMember.run(id, memberId, 'member', ts(45 * 24 * 60 * 60 * 1000));
+        await insertClubMember.run(id, memberId, 'member', ts(45 * 24 * 60 * 60 * 1000));
       }
 
       // Tags
       for (const tag of clubData.tags) {
-        insertClubTag.run(id, tag);
+        await insertClubTag.run(id, tag);
       }
 
       clubIds.push(id);
@@ -541,12 +543,12 @@ async function seed() {
 
   console.log('📰  Seeding club posts…');
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (let ci = 0; ci < clubIds.length; ci++) {
       const clubId = clubIds[ci];
-      const memberRows = db.prepare(
+      const memberRows = (await db.prepare(
         "SELECT user_id FROM club_members WHERE club_id = ? AND status = 'active'",
-      ).all(clubId) as { user_id: string }[];
+      ).all(clubId)) as { user_id: string }[];
       const memberUserIds = memberRows.map(r => r.user_id);
       const category = CLUBS_SEED[ci].category;
 
@@ -554,15 +556,15 @@ async function seed() {
         const postUserId = pickOne(memberUserIds);
         const { content, hashtags } = generatePost(category);
         const postId = makeId('pst');
-        insertPost.run({
-          id: postId,
-          user_id: postUserId,
+        await insertPost.run(
+          postId,
+          postUserId,
           content,
-          hashtags_json: JSON.stringify(hashtags),
-          created_at: ts(30 * 24 * 60 * 60 * 1000),
-        });
+          JSON.stringify(hashtags),
+          ts(30 * 24 * 60 * 60 * 1000),
+        );
         // Update post with club_id
-        db.prepare('UPDATE posts SET club_id = ? WHERE id = ?').run(clubId, postId);
+        await db.prepare('UPDATE posts SET club_id = ? WHERE id = ?').run(clubId, postId);
         postIds.push(postId);
         postUserIds.push(postUserId);
       }
@@ -572,14 +574,14 @@ async function seed() {
   console.log('💾  Seeding post saves…');
 
   const insertSave = db.prepare(
-    'INSERT OR IGNORE INTO post_saves (post_id, user_id, saved_at) VALUES (?, ?, ?)',
+    'INSERT INTO post_saves (post_id, user_id, saved_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
   );
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (const postId of pickRandom(postIds, 80)) {
       const savers = pickRandom(userIds, faker.number.int({ min: 1, max: 6 }));
       for (const uid of savers) {
-        insertSave.run(postId, uid, ts(20 * 24 * 60 * 60 * 1000));
+        await insertSave.run(postId, uid, ts(20 * 24 * 60 * 60 * 1000));
       }
     }
   })();
@@ -620,13 +622,13 @@ async function seed() {
       id, publisher_id, title, company, location, mode, type, salary, experience,
       skills_json, tags_json, description, is_hot, hot_until, created_at
     ) VALUES (
-      @id, @publisher_id, @title, @company, @location, @mode, @type, @salary, @experience,
-      @skills, @tags, @description, @is_hot, @hot_until, @created_at
+      ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?
     )
   `);
 
   const NUM_JOBS = 30;
-  db.transaction(() => {
+  await db.transaction(async () => {
     for (let i = 0; i < NUM_JOBS; i++) {
       const publisher = pickOne(userIds);
       const isHot = faker.datatype.boolean({ probability: 0.25 });
@@ -635,23 +637,23 @@ async function seed() {
         ['TypeScript', 'React', 'Node.js', 'PostgreSQL', 'Python', 'Go', 'AWS', 'Docker', 'Kubernetes', 'Rust', 'GraphQL', 'Redis'],
         faker.number.int({ min: 3, max: 6 }),
       );
-      insertJob.run({
-        id: makeId('job'),
-        publisher_id: publisher,
-        title: pickOne(JOB_TITLES),
-        company: pickOne(COMPANIES),
-        location: pickOne(LOCATIONS),
-        mode: pickOne(MODES),
-        type: pickOne(TYPES),
-        salary: pickOne(SALARIES),
-        experience: pickOne(EXPERIENCE),
-        skills: JSON.stringify(skills),
-        tags: JSON.stringify(pickRandom(['Engineering', 'Product', 'Design', 'Data', 'AI', 'Infrastructure'], 2)),
-        description: `We're hiring an experienced engineer to ship reliable, well-tested code. You'll work cross-functionally with product, design, and ops to ship features that real users depend on. Strong background in modern web stacks expected. Hybrid-friendly, async-first culture.`,
-        is_hot: isHot ? 1 : 0,
-        hot_until: isHot ? createdAt + 7 * 24 * 60 * 60 * 1000 : null,
-        created_at: createdAt,
-      });
+      await insertJob.run(
+        makeId('job'),
+        publisher,
+        pickOne(JOB_TITLES),
+        pickOne(COMPANIES),
+        pickOne(LOCATIONS),
+        pickOne(MODES),
+        pickOne(TYPES),
+        pickOne(SALARIES),
+        pickOne(EXPERIENCE),
+        JSON.stringify(skills),
+        JSON.stringify(pickRandom(['Engineering', 'Product', 'Design', 'Data', 'AI', 'Infrastructure'], 2)),
+        `We're hiring an experienced engineer to ship reliable, well-tested code. You'll work cross-functionally with product, design, and ops to ship features that real users depend on. Strong background in modern web stacks expected. Hybrid-friendly, async-first culture.`,
+        isHot ? 1 : 0,
+        isHot ? createdAt + 7 * 24 * 60 * 60 * 1000 : null,
+        createdAt,
+      );
     }
   })();
 
@@ -673,34 +675,36 @@ async function seed() {
   ];
   const insertTool = db.prepare(`
     INSERT INTO tools (id, owner_id, name, slug, tagline, description, category, image_url, website_url, price_inr, is_published, created_at, updated_at)
-    VALUES (@id, @owner_id, @name, @slug, @tagline, @description, @category, @image_url, @website_url, @price_inr, 1, @created_at, @created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
   `);
-  const insertToolTag = db.prepare('INSERT OR IGNORE INTO tool_tags (tool_id, tag) VALUES (?, ?)');
-  const insertToolLike = db.prepare('INSERT OR IGNORE INTO tool_likes (tool_id, user_id, created_at) VALUES (?, ?, ?)');
+  const insertToolTag = db.prepare('INSERT INTO tool_tags (tool_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
+  const insertToolLike = db.prepare('INSERT INTO tool_likes (tool_id, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING');
   const toolIds: string[] = [];
-  db.transaction(() => {
-    TOOL_SEED.forEach((t, i) => {
+  await db.transaction(async () => {
+    for (let i = 0; i < TOOL_SEED.length; i++) {
+      const t = TOOL_SEED[i];
       const id = makeId('tool');
       const owner = userIds[(i + 1) % userIds.length];
       const slug = `${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}-${i}`;
       const createdAt = ts(60 * 24 * 60 * 60 * 1000);
-      insertTool.run({
+      await insertTool.run(
         id,
-        owner_id: owner,
-        name: t.name,
+        owner,
+        t.name,
         slug,
-        tagline: t.tagline,
-        description: `${t.tagline}\n\n${t.name} helps teams move faster with a focused, well-designed workflow. Built by an indie maker on Lokips.`,
-        category: t.category,
-        image_url: null,
-        website_url: `https://example.com/${slug}`,
-        price_inr: t.price,
-        created_at: createdAt,
-      });
-      for (const tag of [t.category, 'AI', 'Tools']) insertToolTag.run(id, tag);
-      for (const u of pickRandom(userIds, faker.number.int({ min: 2, max: 12 }))) insertToolLike.run(id, u, createdAt + 1000);
+        t.tagline,
+        `${t.tagline}\n\n${t.name} helps teams move faster with a focused, well-designed workflow. Built by an indie maker on Lokips.`,
+        t.category,
+        null,
+        `https://example.com/${slug}`,
+        t.price,
+        createdAt,
+        createdAt,
+      );
+      for (const tag of [t.category, 'AI', 'Tools']) await insertToolTag.run(id, tag);
+      for (const u of pickRandom(userIds, faker.number.int({ min: 2, max: 12 }))) await insertToolLike.run(id, u, createdAt + 1000);
       toolIds.push(id);
-    });
+    }
   })();
 
   // ─── Innovation ideas ──────────────────────────────────────────────────────
@@ -716,61 +720,63 @@ async function seed() {
     { title: 'Micro-grants for open source', body: 'Stripe-powered $50 bounties for good-first-issues.' },
   ];
   const insertIdea = db.prepare('INSERT INTO innovation_ideas (id, author_id, title, body, tags_json, created_at) VALUES (?, ?, ?, ?, ?, ?)');
-  db.transaction(() => {
-    IDEA_SEED.forEach((idea, i) => {
-      insertIdea.run(makeId('idea'), userIds[(i + 3) % userIds.length], idea.title, idea.body, JSON.stringify(['Innovation', 'Startup']), ts(45 * 24 * 60 * 60 * 1000));
-    });
+  await db.transaction(async () => {
+    for (let i = 0; i < IDEA_SEED.length; i++) {
+      const idea = IDEA_SEED[i];
+      await insertIdea.run(makeId('idea'), userIds[(i + 3) % userIds.length], idea.title, idea.body, JSON.stringify(['Innovation', 'Startup']), ts(45 * 24 * 60 * 60 * 1000));
+    }
   })();
 
   // ─── Notifications for qa_reviewer (so the Activity tab has content) ────────
   // Includes a `tool_version` row — a type the iOS app doesn't model — to prove
   // the notifications list still decodes (NotificationType falls back to .unknown).
   console.log('🔔  Seeding notifications for qa_reviewer…');
-  const qa = db.prepare("SELECT id FROM users WHERE username = 'qa_reviewer'").get() as { id: string } | undefined;
+  const qa = (await db.prepare("SELECT id FROM users WHERE username = 'qa_reviewer'").get()) as { id: string } | undefined;
   if (qa) {
-    const somePost = db.prepare('SELECT id FROM posts LIMIT 1').get() as { id: string } | undefined;
+    const somePost = (await db.prepare('SELECT id FROM posts LIMIT 1').get()) as { id: string } | undefined;
     const insertNotif = db.prepare(`
       INSERT INTO notifications (id, user_id, actor_id, type, post_id, tool_id, payload_json, is_read, created_at)
-      VALUES (@id, @user_id, @actor_id, @type, @post_id, @tool_id, @payload_json, @is_read, @created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    db.transaction(() => {
+    await db.transaction(async () => {
       const actors = pickRandom(userIds, 10);
       const types = ['like', 'repost', 'reply', 'follow', 'message', 'like', 'reply', 'follow', 'tool_like', 'tool_version'];
-      types.forEach((type, i) => {
+      for (let i = 0; i < types.length; i++) {
+        const type = types[i];
         const actorId = actors[i % actors.length];
-        const actor = db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(actorId) as { name: string; username: string; avatar_url: string | null };
-        insertNotif.run({
-          id: makeId('ntf'),
-          user_id: qa.id,
-          actor_id: actorId,
+        const actor = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(actorId)) as { name: string; username: string; avatar_url: string | null };
+        await insertNotif.run(
+          makeId('ntf'),
+          qa.id,
+          actorId,
           type,
-          post_id: ['like', 'repost', 'reply'].includes(type) ? (somePost?.id ?? null) : null,
-          tool_id: ['tool_like', 'tool_version'].includes(type) ? (toolIds[0] ?? null) : null,
-          payload_json: JSON.stringify({
+          ['like', 'repost', 'reply'].includes(type) ? (somePost?.id ?? null) : null,
+          ['tool_like', 'tool_version'].includes(type) ? (toolIds[0] ?? null) : null,
+          JSON.stringify({
             userName: actor.name,
             userHandle: actor.username,
             userAvatar: actor.avatar_url,
             postPreview: 'Great point — totally agree with this.',
           }),
-          is_read: i > 6 ? 1 : 0,
-          created_at: ts(5 * 24 * 60 * 60 * 1000),
-        });
-      });
+          i > 6 ? 1 : 0,
+          ts(5 * 24 * 60 * 60 * 1000),
+        );
+      }
     })();
   }
 
   // ─── Final summary ─────────────────────────────────────────────────────────
 
   const counts = {
-    users: (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c,
-    posts: (db.prepare('SELECT COUNT(*) AS c FROM posts').get() as { c: number }).c,
-    clubs: (db.prepare('SELECT COUNT(*) AS c FROM clubs').get() as { c: number }).c,
-    follows: (db.prepare('SELECT COUNT(*) AS c FROM follows').get() as { c: number }).c,
-    likes: (db.prepare('SELECT COUNT(*) AS c FROM post_likes').get() as { c: number }).c,
-    replies: (db.prepare('SELECT COUNT(*) AS c FROM replies').get() as { c: number }).c,
-    tools: (db.prepare('SELECT COUNT(*) AS c FROM tools').get() as { c: number }).c,
-    ideas: (db.prepare('SELECT COUNT(*) AS c FROM innovation_ideas').get() as { c: number }).c,
-    notifications: (db.prepare('SELECT COUNT(*) AS c FROM notifications').get() as { c: number }).c,
+    users: ((await db.prepare('SELECT COUNT(*) AS c FROM users').get()) as { c: number }).c,
+    posts: ((await db.prepare('SELECT COUNT(*) AS c FROM posts').get()) as { c: number }).c,
+    clubs: ((await db.prepare('SELECT COUNT(*) AS c FROM clubs').get()) as { c: number }).c,
+    follows: ((await db.prepare('SELECT COUNT(*) AS c FROM follows').get()) as { c: number }).c,
+    likes: ((await db.prepare('SELECT COUNT(*) AS c FROM post_likes').get()) as { c: number }).c,
+    replies: ((await db.prepare('SELECT COUNT(*) AS c FROM replies').get()) as { c: number }).c,
+    tools: ((await db.prepare('SELECT COUNT(*) AS c FROM tools').get()) as { c: number }).c,
+    ideas: ((await db.prepare('SELECT COUNT(*) AS c FROM innovation_ideas').get()) as { c: number }).c,
+    notifications: ((await db.prepare('SELECT COUNT(*) AS c FROM notifications').get()) as { c: number }).c,
   };
 
   console.log('\n✅  Seed complete!');

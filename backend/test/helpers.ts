@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/server.js';
-import { openMemoryDb, __setDbForTests } from '../src/db.js';
+import { resetSchema } from '../src/db.js';
 
-/** Build a server backed by a fresh in-memory DB (full schema + migrations). */
+/** Build a server backed by a freshly-reset Postgres schema (full schema + migrations). */
 export async function makeApp(): Promise<FastifyInstance> {
-  __setDbForTests(openMemoryDb());
+  await resetSchema();
   return buildServer();
 }
 
