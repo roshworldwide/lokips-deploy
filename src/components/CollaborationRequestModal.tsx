@@ -24,11 +24,13 @@ export function CollaborationRequestModal({
   mode,
   onSendRequest,
 }: CollaborationRequestModalProps) {
+  // All hooks must run on every render — declaring useState after the `!show`
+  // early return changed the hook count between renders, which made React throw
+  // "Rendered more hooks than during the previous render" when the modal opened.
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
 
   if (!show) return null;
-
-  const [busy, setBusy] = useState(false);
 
   const handleSendRequest = async () => {
     if (mode === 'request') {

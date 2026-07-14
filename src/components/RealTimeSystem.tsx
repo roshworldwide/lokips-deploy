@@ -231,7 +231,7 @@ export function ConnectionStatusIndicator() {
 
 // Live activity feed
 export function LiveActivityFeed({ maxItems = 10 }: { maxItems?: number }) {
-  const { updates, isLiveMode } = useRealTime();
+  const { updates, isLiveMode, setLiveMode } = useRealTime();
 
   const getUpdateIcon = (type: RealTimeUpdate['type']) => {
     switch (type) {
@@ -265,7 +265,7 @@ export function LiveActivityFeed({ maxItems = 10 }: { maxItems?: number }) {
         <p className="text-muted-foreground text-sm mb-4">
           Enable live mode to see real-time activity updates
         </p>
-        <Button onClick={() => useRealTime().setLiveMode(true)} size="sm">
+        <Button onClick={() => setLiveMode(true)} size="sm">
           Enable Live Mode
         </Button>
       </Card>
