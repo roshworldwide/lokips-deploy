@@ -80,10 +80,31 @@ export function verificationEmail(code: string): EmailMessage & { to: string } {
     subject: 'Your Lokips verification code',
     html: shell(
       'Verify your email',
-      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Enter this code to verify your email address. It expires in 15 minutes.</p>
-       <p style="font-size:30px;font-weight:800;letter-spacing:6px;color:#1d9bf0;margin:0">${code}</p>`,
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hello,</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Thank you for signing up with Lokips.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 12px">Your One-Time Password (OTP) for email verification is:</p>
+       <p style="font-size:30px;font-weight:800;letter-spacing:6px;color:#1d9bf0;margin:0 0 16px">${code}</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">This OTP is valid for 10 minutes only.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Please do not share this code with anyone.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">If you are facing any issues with the Lokips app or services, please contact our support team through the in-app support section.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Thank you,<br/>Team Lokips</p>`,
     ),
-    text: `Your Lokips verification code is ${code}. It expires in 15 minutes.`,
+    text: `Hello,
+
+Thank you for signing up with Lokips.
+
+Your One-Time Password (OTP) for email verification is:
+
+${code}
+
+This OTP is valid for 10 minutes only.
+
+Please do not share this code with anyone.
+
+If you are facing any issues with the Lokips app or services, please contact our support team through the in-app support section.
+
+Thank you,
+Team Lokips`,
   };
 }
 

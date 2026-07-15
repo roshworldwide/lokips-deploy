@@ -225,7 +225,7 @@ const routes: FastifyPluginAsync = async (app) => {
         `INSERT INTO email_verifications (email, code, expires_at) VALUES (?, ?, ?)
          ON CONFLICT (email) DO UPDATE SET code = EXCLUDED.code, expires_at = EXCLUDED.expires_at`,
       )
-      .run(email, code, Date.now() + 1000 * 60 * 15);
+      .run(email, code, Date.now() + 1000 * 60 * 10);
     const msg = verificationEmail(code);
     msg.to = email;
     try {
