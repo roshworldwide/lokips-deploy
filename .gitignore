@@ -114,3 +114,8 @@ backend/data/
 backend/dist/
 backend/uploads/
 qa/
+.vercel
+
+# Local signed APK artifacts (not for VCS)
+android/build-archive/
+*.apk
