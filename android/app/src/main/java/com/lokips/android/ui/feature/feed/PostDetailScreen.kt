@@ -63,6 +63,7 @@ import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
+import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -279,7 +280,10 @@ private fun PostHeader(post: Post, onOpenProfile: (String) -> Unit, onOpenHashta
         ) {
             UserAvatar(post.authorName, post.authorAvatar, size = 48.dp)
             Column {
-                Text(post.authorName, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(post.authorName, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink, maxLines = 1)
+                    SubscriptionBadge(post.authorSubscriptionTier, size = 16.dp)
+                }
                 Text("@${post.authorHandle}", style = LokipsType.sans(14), color = colors.muted)
             }
         }

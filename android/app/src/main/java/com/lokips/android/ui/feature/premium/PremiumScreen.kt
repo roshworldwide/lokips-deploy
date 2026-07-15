@@ -931,6 +931,10 @@ class PremiumViewModel @Inject constructor(
 
             if (outcome == PaymentsRepository.PaymentOutcome.PAID) {
                 load()
+                // Refresh the signed-in user so the new tier lands in the session
+                // immediately — this is what makes the crown appear next to the
+                // username on the profile and in feed author rows after upgrade.
+                sessionManager.refreshMe(silently = true)
                 haptics.lightTap()
                 _ui.update { it.copy(processingTier = null, justActivated = tier) }
             } else {

@@ -1,6 +1,9 @@
 package com.lokips.android.ui.feature.services
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,11 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.data.model.LokipsService
+import com.lokips.android.data.model.UserType
+import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.PillKind
@@ -41,8 +47,10 @@ import com.lokips.android.ui.theme.LokipsType
  * Lokips Services — mirror of web `Services.tsx` list. A flat list of bookable
  * consulting/dev/registration services (the hardcoded [LokipsService.all]
  * client catalog). "View Details" opens the detail screen; the primary CTA opens
- * the booking flow directly (srv-4 "Apply Now →" opens detail for its track
- * section). PUSHED from the drawer, so a back arrow.
+ * the booking flow directly. srv-4 ("AI for Everyone") is special-cased: every
+ * entry point redirects to the external education site instead. srv-2
+ * ("Incorporation Certificate") is company-only. PUSHED from the drawer, so a
+ * back arrow.
  *
  * Physical/in-person services (App/Play 3.1.5(a)): booked here, paid offline —
  * NOT gated behind PURCHASES_ENABLED.
@@ -55,6 +63,8 @@ fun ServicesListScreen(
     vm: ServiceDetailViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
+    val context = LocalContext.current
+    val currentUser = LocalCurrentUser.current
     val ui by vm.ui.collectAsStateWithLifecycle()
     var bookingService by remember { mutableStateOf<LokipsService?>(null) }
 
@@ -62,13 +72,29 @@ fun ServicesListScreen(
         ui.toast?.let { toast.show(it); vm.consumeToast() }
     }
 
+    // Issue 1: "Incorporation Certificate" (srv-2) is a company-only benefit —
+    // hide it from individual (and club) accounts. Mirrors the web filter.
+    val isCompany = currentUser?.type == UserType.COMPANY
+    val visibleServices = remember(isCompany) {
+        if (isCompany) LokipsService.all else LokipsService.all.filter { it.id != "srv-2" }
+    }
+
+    // Issue 2: "AI for Everyone" (srv-4) is a redirect, not an in-app detail.
+    // Every entry point (card tap / View Details / Apply Now) opens the external
+    // education site in the browser instead of navigating to ServiceDetailScreen.
+    val openEducation: () -> Unit = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LokipsService.EDUCATION_URL)))
+        }
+        Unit
+    }
+
     ServicesListContent(
+        services = visibleServices,
         onBack = onBack,
-        onOpenService = onOpenService,
+        onOpenService = { id -> if (id == "srv-4") openEducation() else onOpenService(id) },
         onPrimary = { service ->
-            // srv-4's "Apply Now →" opens the detail (its track section); other
-            // services open the booking sheet directly, matching web onBookNow.
-            if (service.id == "srv-4") onOpenService(service.id) else bookingService = service
+            if (service.id == "srv-4") openEducation() else bookingService = service
         },
     )
 
@@ -124,7 +150,11 @@ internal fun ServicesListContent(
 private fun ServiceCard(service: LokipsService, onViewDetails: () -> Unit, onPrimary: () -> Unit) {
     val colors = LokipsTheme.colors
     Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            // srv-4 redirects: a tap anywhere on the card opens the external site.
+            .then(if (service.id == "srv-4") Modifier.clickable { onPrimary() } else Modifier)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(

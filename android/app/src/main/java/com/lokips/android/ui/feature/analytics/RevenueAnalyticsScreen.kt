@@ -276,9 +276,9 @@ private fun EligibilityCard(ui: RevenueAnalyticsViewModel.UiState) {
         ) {
             Text("Impression requirements by tier:", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TierChip("Basic", "10M", ui.subscriptionTier == SubscriptionTier.FREE, Modifier.weight(1f))
-                TierChip("Portfolio", "8M", ui.subscriptionTier == SubscriptionTier.PORTFOLIO, Modifier.weight(1f))
-                TierChip("Bureaucrat", "6M", ui.subscriptionTier == SubscriptionTier.BUREAUCRAT, Modifier.weight(1f))
+                TierChip("Basic", "1M", ui.subscriptionTier == SubscriptionTier.FREE, Modifier.weight(1f))
+                TierChip("Portfolio", "500K", ui.subscriptionTier == SubscriptionTier.PORTFOLIO, Modifier.weight(1f))
+                TierChip("Bureaucrat", "200K", ui.subscriptionTier == SubscriptionTier.BUREAUCRAT, Modifier.weight(1f))
             }
         }
     }
@@ -611,9 +611,14 @@ class RevenueAnalyticsViewModel @Inject constructor(
         val daysRemaining: Int = 30,
         val canWithdraw: Boolean = false,
     ) {
-        // TEST MODE — matches web (reduced from tier-based millions / 500 followers).
-        val requiredFollowers: Int get() = 1
-        val requiredImpressions: Int get() = 1
+        // Followers gate is a flat 500 for every tier. The impression gate scales
+        // down for paid tiers: Basic/free 1M, Portfolio 500K, Bureaucrat 200K.
+        val requiredFollowers: Int get() = 500
+        val requiredImpressions: Int get() = when (subscriptionTier) {
+            SubscriptionTier.BUREAUCRAT -> 200_000
+            SubscriptionTier.PORTFOLIO -> 500_000
+            else -> 1_000_000
+        }
         val isEligible: Boolean get() = followerCount >= requiredFollowers && totalImpressions >= requiredImpressions
         val followerProgress: Float get() = (followerCount.toFloat() / requiredFollowers).coerceIn(0f, 1f)
         val impressionProgress: Float get() = (totalImpressions.toFloat() / requiredImpressions).coerceIn(0f, 1f)

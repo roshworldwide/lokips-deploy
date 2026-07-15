@@ -44,6 +44,13 @@ data class LokipsService(
         }
 
     companion object {
+        /**
+         * "AI for Everyone" (srv-4) is a redirect, not an in-app detail: every
+         * entry point opens this external site in the browser. Centralized here
+         * so the destination is trivially changeable.
+         */
+        const val EDUCATION_URL = "https://education.lokips.com"
+
         /** Plain thousands grouping (e.g. 4999 → "4,999"), locale-independent. */
         private fun groupThousands(value: Int): String {
             val digits = value.toString()
@@ -295,186 +302,6 @@ data class LokipsService(
                     ServiceStep("Book your session", "Tell us the company, role, and interview date."),
                     ServiceStep("Get matched with an expert", "A senior developer who knows your target company preps with you."),
                     ServiceStep("Walk in confident", "Mock interview done, resume polished, strategy clear. You're ready."),
-                ),
-            ),
-            LokipsService(
-                id = "srv-7",
-                name = "Pitch Your Project",
-                icon = "💡",
-                category = "Consultation",
-                price = 4999,
-                priceNote = "per pitch facilitation",
-                responseTime = "Facilitation in 7 days",
-                tagline = "Your project deserves to be seen by real investors.",
-                shortDesc = "We facilitate your pitch to real investors. Guaranteed feedback — 10x cheaper than what others charge.",
-                problemText = """Indian companies charge ₹50,000-2,00,000 for pitching opportunities. They promise investor meetings, take your money, and often deliver nothing. Great projects die because founders can't afford to pitch them.""",
-                solutionText = """Lokips reviews your project, helps prepare pitch materials, and facilitates introductions to investors in our network who match your domain. Every pitch gets guaranteed written feedback — whether they invest or not. No ghosting. No empty promises. ₹4,999 — that's 10x-40x cheaper.""",
-                stats = listOf(
-                    ServiceStat("₹4,999", "Total cost"),
-                    ServiceStat("100%", "Guaranteed feedback"),
-                    ServiceStat("7 days", "Facilitation time"),
-                ),
-                includes = listOf(
-                    "Project review and pitch material preparation",
-                    "Introduction to relevant investors from Lokips network",
-                    "Pitch facilitation and scheduling",
-                    "Guaranteed written feedback from investors",
-                    "Follow-up support for investor discussions",
-                ),
-                comparison = ServiceComparison(
-                    others = listOf(
-                        "Pitch facilitation: ₹50,000-2,00,000",
-                        "No guarantee of feedback",
-                        "Often deliver nothing",
-                        "Scam-heavy industry",
-                    ),
-                    lokips = listOf(
-                        "Just ₹4,999",
-                        "Guaranteed written feedback",
-                        "Real investor introductions",
-                        "Follow-up support included",
-                    ),
-                ),
-                steps = listOf(
-                    ServiceStep("Submit your project", "Share your project details and what kind of investor you're looking for."),
-                    ServiceStep("We prepare and match", "Our team reviews your pitch and identifies matching investors."),
-                    ServiceStep("Pitch and get feedback", "Present to investors. Get guaranteed feedback regardless of outcome."),
-                ),
-            ),
-            LokipsService(
-                id = "srv-8",
-                name = "Full Stack Web Development",
-                icon = "🌐",
-                category = "Development",
-                price = 4999,
-                priceNote = "starting price",
-                responseTime = "Kickoff in 3 days",
-                tagline = "Your web app. Built fast. Built right. Built affordable.",
-                shortDesc = "End-to-end web application development. Frontend + backend + deployment.",
-                problemText = """Hiring a web development agency costs ₹2-10 lakhs. Freelancers are unreliable and disappear halfway. Building it yourself takes months when you should focus on your business.""",
-                solutionText = """Lokips developers build your web application end-to-end — frontend, backend, database, deployment. Modern tech stacks, milestone-based delivery, regular updates, and 30 days post-launch support. Professional quality at startup-friendly pricing.""",
-                stats = listOf(
-                    ServiceStat("₹4,999", "Starting price"),
-                    ServiceStat("3 days", "Project kickoff"),
-                    ServiceStat("30 days", "Post-launch support"),
-                ),
-                includes = listOf(
-                    "Requirements analysis and project scoping",
-                    "UI/UX design and wireframing",
-                    "Frontend — React, Next.js, Vue",
-                    "Backend — Node.js, Python, Java",
-                    "Database design and setup",
-                    "Deployment and hosting configuration",
-                    "30 days post-launch support",
-                ),
-                comparison = ServiceComparison(
-                    others = listOf(
-                        "Agencies: ₹2-10 lakhs",
-                        "Freelancers: unreliable, disappear",
-                        "No milestone tracking",
-                        "Weeks of miscommunication",
-                    ),
-                    lokips = listOf(
-                        "Starting ₹4,999",
-                        "Milestone-based delivery",
-                        "Regular progress updates",
-                        "30 days free support after launch",
-                    ),
-                ),
-                steps = listOf(
-                    ServiceStep("Share your requirements", "Tell us what you want to build — features, design inspiration, timeline."),
-                    ServiceStep("Get a scope and quote", "We define milestones, timeline, and final pricing."),
-                    ServiceStep("We build, you review", "Regular updates at each milestone. You review and approve before we proceed."),
-                ),
-            ),
-            LokipsService(
-                id = "srv-9",
-                name = "Android / iOS Development",
-                icon = "📱",
-                category = "Development",
-                price = 7999,
-                priceNote = "starting price",
-                responseTime = "Kickoff in 3 days",
-                tagline = "Your mobile app. Both platforms. One team.",
-                shortDesc = "Professional mobile app development for Android and iOS. Cross-platform or native.",
-                problemText = """Mobile app agencies charge ₹5-20 lakhs. Freelancers take months and vanish. You need an app for your business but the cost is prohibitive for early-stage startups.""",
-                solutionText = """Lokips mobile developers build your Android and iOS app using React Native or Flutter for cross-platform efficiency. From concept to App Store and Play Store deployment — transparent pricing, milestone delivery, and 30 days support.""",
-                stats = listOf(
-                    ServiceStat("₹7,999", "Starting price"),
-                    ServiceStat("2", "Platforms (iOS + Android)"),
-                    ServiceStat("30 days", "Post-launch support"),
-                ),
-                includes = listOf(
-                    "Requirements analysis and feature scoping",
-                    "UI/UX design for mobile",
-                    "Cross-platform or native development",
-                    "Backend API development and integration",
-                    "App Store and Play Store deployment",
-                    "Push notifications and analytics setup",
-                    "30 days post-launch support",
-                ),
-                comparison = ServiceComparison(
-                    others = listOf(
-                        "Agencies: ₹5-20 lakhs",
-                        "Freelancers: unreliable",
-                        "Separate iOS and Android teams",
-                        "No post-launch support",
-                    ),
-                    lokips = listOf(
-                        "Starting ₹7,999",
-                        "Both platforms, one codebase",
-                        "Milestone-based delivery",
-                        "30 days free support",
-                    ),
-                ),
-                steps = listOf(
-                    ServiceStep("Share your app idea", "Features, target users, design references, timeline."),
-                    ServiceStep("Scope and quote", "We define what gets built, when, and for how much."),
-                    ServiceStep("Build, test, launch", "Regular milestone updates. We deploy to both app stores."),
-                ),
-            ),
-            LokipsService(
-                id = "srv-10",
-                name = "Mental Health Consultation",
-                icon = "🧠",
-                category = "Consultation",
-                price = 10,
-                priceNote = "per session",
-                responseTime = "Session in 24 hrs",
-                tagline = "Your mind matters as much as your code.",
-                shortDesc = "Confidential mental health support for tech professionals. Counsellors who understand burnout and startup pressure.",
-                problemText = """Tech is high-pressure. Deadlines, bugs that won't fix, funding that doesn't come. Burnout, anxiety, and imposter syndrome are occupational hazards — not weakness. Regular therapy costs ₹2,000-5,000 per session and most therapists don't understand tech culture.""",
-                solutionText = """Lokips Mental Health Consultation connects you with professional counsellors who understand the tech and startup world. They've worked with developers, founders, and tech professionals. Confidential. Non-judgmental. Contextual. ₹10 — because mental health shouldn't be a luxury.""",
-                stats = listOf(
-                    ServiceStat("₹10", "Per session"),
-                    ServiceStat("45 min", "Session length"),
-                    ServiceStat("100%", "Confidential"),
-                ),
-                includes = listOf(
-                    "45-minute confidential consultation",
-                    "Counsellor experienced with tech professionals",
-                    "Burnout, anxiety, stress, and work-life support",
-                    "Coping strategies and resources",
-                    "Option for recurring sessions",
-                ),
-                comparison = ServiceComparison(
-                    others = listOf(
-                        "Therapy: ₹2,000-5,000 per session",
-                        "Therapists don't understand tech",
-                        "Long wait times",
-                        "Stigma around seeking help",
-                    ),
-                    lokips = listOf(
-                        "Just ₹10",
-                        "Counsellors who understand tech",
-                        "Session within 24 hours",
-                        "Zero stigma. We've all been there.",
-                    ),
-                ),
-                steps = listOf(
-                    ServiceStep("Book a session", "Choose a time. Everything is confidential."),
-                    ServiceStep("Talk to someone who gets it", "45-minute session with a counsellor who understands tech."),
-                    ServiceStep("Feel better. Build better.", "Get coping strategies. Book recurring sessions if you need them."),
                 ),
             ),
         )

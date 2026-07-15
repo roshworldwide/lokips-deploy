@@ -19,6 +19,8 @@ data class Post(
     val authorAvatar: String? = null,
     val authorOpenToWork: Boolean = false,
     val authorIsHiring: Boolean = false,
+    /** Author's paid tier — drives the crown badge in author rows (backend `authorSubscriptionTier`). */
+    val authorSubscriptionTier: SubscriptionTier = SubscriptionTier.FREE,
 
     val content: String,
     val media: List<String>,
