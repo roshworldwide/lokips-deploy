@@ -7,6 +7,7 @@ export interface ApiPost {
   authorName: string;
   authorHandle: string;
   authorAvatar: string | null;
+  authorSubscriptionTier?: string;
   content: string;
   media: string[];
   mediaType: 'image' | 'video' | null;
@@ -59,6 +60,7 @@ export function adaptApiPost(p: ApiPost): Post {
     authorName: p.authorName,
     authorHandle: p.authorHandle,
     authorAvatar: p.authorAvatar,
+    authorSubscriptionTier: p.authorSubscriptionTier,
     content: p.content,
     media,
     mediaType: p.mediaType ?? undefined,

@@ -128,7 +128,13 @@ function EligibilityCard({
               <span style={{ fontSize: 15, fontWeight: 600, color: '#0F1419' }}>Total Impressions</span>
             </div>
             <span style={{ fontSize: 14, fontWeight: 700, color: totalImpressions >= requiredImpressions ? '#2E7D32' : '#0F1419' }}>
-              {requiredImpressions <= 10 ? `${totalImpressions} / ${requiredImpressions}` : `${(totalImpressions / 1000000).toFixed(2)}M / ${(requiredImpressions / 1000000).toFixed(0)}M`}
+              {(() => {
+                const f = (n: number) =>
+                  n >= 1000000 ? `${(n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1)}M`
+                  : n >= 1000 ? `${Math.round(n / 1000)}K`
+                  : `${n}`;
+                return `${f(totalImpressions)} / ${f(requiredImpressions)}`;
+              })()}
             </span>
           </div>
           <div style={{ height: 8, borderRadius: 4, background: '#EFF3F4', overflow: 'hidden', marginLeft: 32 }}>
@@ -149,9 +155,9 @@ function EligibilityCard({
         <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: '#0F1419' }}>Impression requirements by tier:</p>
         <div style={{ display: 'flex', gap: 8 }}>
           {[
-            { tier: 'Basic', req: '10M', active: subscriptionTier === 'basic' || !subscriptionTier },
-            { tier: 'Portfolio', req: '8M', active: subscriptionTier === 'portfolio' },
-            { tier: 'Bureaucrat', req: '6M', active: subscriptionTier === 'bureaucrat' },
+            { tier: 'Basic', req: '1M', active: subscriptionTier === 'basic' || subscriptionTier === 'free' || !subscriptionTier },
+            { tier: 'Portfolio', req: '500K', active: subscriptionTier === 'portfolio' },
+            { tier: 'Bureaucrat', req: '200K', active: subscriptionTier === 'bureaucrat' },
           ].map(t => (
             <div key={t.tier} style={{
               flex: 1, padding: '10px 8px', borderRadius: 10, textAlign: 'center',
@@ -751,9 +757,16 @@ export default function RevenueAnalytics() {
   const toolImpressions = myTools.reduce((s: number, t: ApiTool) => s + ((t as unknown as { impressions?: number }).impressions || 0), 0);
   const totalImpressions = videoImpressions + photoTextImpressions + toolImpressions;
 
-  // ── Eligibility ──
-  const requiredImpressions = 1; // TEST MODE: reduced from tier-based millions
-  const requiredFollowers = 1; // TEST MODE: reduced from 500
+  // ── Eligibility (Issue 8) ──
+  // Min 500 followers for every tier; total-impression bar drops as the tier
+  // rises: Basic 1,000,000 · Portfolio 500,000 · Bureaucrat 200,000.
+  const requiredFollowers = 500;
+  const requiredImpressions =
+    subscriptionTier === 'bureaucrat'
+      ? 200000
+      : subscriptionTier === 'portfolio'
+        ? 500000
+        : 1000000; // Basic / free
   const isEligible = followerCount >= requiredFollowers && totalImpressions >= requiredImpressions;
   const followerProgress = Math.min((followerCount / requiredFollowers) * 100, 100);
   const impressionProgress = Math.min((totalImpressions / requiredImpressions) * 100, 100);

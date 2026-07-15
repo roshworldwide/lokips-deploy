@@ -59,6 +59,21 @@ export function adaptApiUser(u: ApiUser): User {
     allowMessages: u.allowMessages,
     company: u.professionalCompany ?? undefined,
     companyLink: u.companyLink ?? undefined,
+    // Professional / open-to-work — previously dropped here, so the Open-to-Work /
+    // Hiring toggles never reflected in the profile even after a successful save. (Issue 7.)
+    currentRole: u.currentRole ?? undefined,
+    professionalCompany: u.professionalCompany ?? undefined,
+    openToWork: u.openToWork,
+    isHiring: u.isHiring,
+    tagline: u.tagline ?? undefined,
+    industry: u.industry ?? undefined,
+    companySize: u.companySize ?? undefined,
+    country: u.country ?? undefined,
+    city: u.city ?? undefined,
+    description: u.description ?? undefined,
+    // Subscription tier — drives the badge next to the name everywhere. (Issue 9.)
+    subscriptionTier: u.subscriptionTier,
+    subscriptionStartedAt: u.subscriptionStartedAt,
     isOnboarded: u.isOnboarded,
     interests: u.interests,
     followingList: u.followingList,
@@ -300,6 +315,21 @@ export const useAuth = () => {
     if (updates.allowMessages !== undefined) body.allowMessages = updates.allowMessages;
     if (updates.company !== undefined) body.professionalCompany = updates.company || null;
     if (updates.companyLink !== undefined) body.companyLink = updates.companyLink || null;
+    // These fields are sent by EditProfile (cast to any) and accepted by the
+    // backend PATCH /users/me, but were previously not forwarded here — so the
+    // Open-to-Work / Hiring toggles and the other professional/company fields
+    // silently never persisted. (Issue 7.)
+    const extra = updates as Record<string, unknown>;
+    if (extra.openToWork !== undefined) body.openToWork = extra.openToWork;
+    if (extra.isHiring !== undefined) body.isHiring = extra.isHiring;
+    if (extra.currentRole !== undefined) body.currentRole = extra.currentRole || null;
+    if (extra.professionalCompany !== undefined) body.professionalCompany = extra.professionalCompany || null;
+    if (extra.tagline !== undefined) body.tagline = extra.tagline || null;
+    if (extra.description !== undefined) body.description = extra.description || null;
+    if (extra.industry !== undefined) body.industry = extra.industry || null;
+    if (extra.companySize !== undefined) body.companySize = extra.companySize || null;
+    if (extra.country !== undefined) body.country = extra.country || null;
+    if (extra.city !== undefined) body.city = extra.city || null;
     // isPrivate isn't supported by the Fastify backend yet — Phase 4 deferred item.
     const { user: apiUser } = await apiPatch<{ user: ApiUser }>('/users/me', body);
     const adapted = adaptApiUser(apiUser);

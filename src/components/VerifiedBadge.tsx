@@ -76,17 +76,28 @@ export function SubscriptionBadge({ tier, size = 14 }: { tier: 'portfolio' | 'bu
   );
 }
 
-// Helper to get user subscription tier from localStorage
+export function normalizeTier(tier: unknown): 'portfolio' | 'bureaucrat' | null {
+  if (tier === 'portfolio') return 'portfolio';
+  if (tier === 'bureaucrat' || tier === 'bureaucrate') return 'bureaucrat';
+  return null;
+}
+
+// Resolve a user's subscription tier for the crown badge. The old implementation
+// only looked in a legacy `lokips_all_users` array that the API-driven app never
+// populates, so the badge never appeared after an upgrade. Primary source is now
+// the logged-in user cache (which carries subscriptionTier), so the current
+// user's crown shows the moment they upgrade — on their profile and everywhere
+// their id appears. (Issue 9.)
 export function getUserSubscriptionTier(userId: string): 'portfolio' | 'bureaucrat' | null {
   try {
+    const cur = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
+    if (cur && cur.id === userId) return normalizeTier(cur.subscriptionTier || cur.tier);
     const allUsers: any[] = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    const user = allUsers.find(u => u.id === userId);
-    if (!user) return null;
-    const tier = user.subscriptionTier || user.tier;
-    if (tier === 'portfolio') return 'portfolio';
-    if (tier === 'bureaucrat' || tier === 'bureaucrate') return 'bureaucrat';
+    const user = allUsers.find((u) => u.id === userId);
+    return user ? normalizeTier(user.subscriptionTier || user.tier) : null;
+  } catch {
     return null;
-  } catch { return null; }
+  }
 }
 
 // ─── VerifiedBadge ─────────────────────────────────────────────────────────────

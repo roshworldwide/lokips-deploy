@@ -10,7 +10,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Post } from '@/lib/index';
 import { formatCompactNumber, getRelativeTime } from '@/lib/index';
 import { demoUsers } from '@/data/index';
-import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier } from '@/components/VerifiedBadge';
+import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { useReplies } from '@/contexts/ReplyContext';
 
 interface PostDetailModalProps {
@@ -85,7 +85,7 @@ export function PostDetailModal({
   const mediaResolved = resolveMediaUrl();
   const isVideoPost = (post as any).mediaType === 'video';
 
-  const tier = getUserSubscriptionTier(post.userId || '');
+  const tier = normalizeTier((post as any).authorSubscriptionTier) ?? getUserSubscriptionTier(post.userId || '');
 
   if (!isOpen) return null;
 

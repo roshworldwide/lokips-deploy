@@ -103,7 +103,7 @@ export type PostRow = {
 
 export function publicPost(
   row: PostRow,
-  author: { name: string; username: string; avatar: string | null; openToWork?: boolean; isHiring?: boolean } | null,
+  author: { name: string; username: string; avatar: string | null; openToWork?: boolean; isHiring?: boolean; subscriptionTier?: string } | null,
   counts: { likes: number; reposts: number; comments: number; shares: number; impressions: number },
   state: { isLiked: boolean; isReposted: boolean; isSaved: boolean } = {
     isLiked: false,
@@ -119,6 +119,7 @@ export function publicPost(
     authorAvatar: author?.avatar ?? null,
     authorOpenToWork: author?.openToWork ?? false,
     authorIsHiring: author?.isHiring ?? false,
+    authorSubscriptionTier: author?.subscriptionTier ?? 'free',
     content: row.content,
     media: safeParse<unknown[]>(row.media_json) ?? [],
     mediaType: row.media_type,

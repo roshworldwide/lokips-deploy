@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { SEO } from '@/components/SEO';
 import { useNavigate } from 'react-router-dom';
 import { SubscriptionBadge } from '@/components/VerifiedBadge';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, refreshAuthUser } from '@/hooks/useAuth';
 import { fetchPremiumStatus, subscribeTier, cancelSubscription } from '@/lib/api/premium';
 import { completePayment } from '@/lib/payments';
 import {
@@ -114,6 +114,10 @@ export default function Premium() {
         setCurrentTier(tier);
         setSubStartDate(now);
         setSuccessTier(tier);
+        // Refresh the global auth user so the new subscriptionTier lands in the
+        // cache — otherwise the tier crown never appears next to the name until a
+        // full reload/re-login. (Issue 9.)
+        await refreshAuthUser();
       }
     } catch (e) {
       console.error('Failed to apply subscription:', e);

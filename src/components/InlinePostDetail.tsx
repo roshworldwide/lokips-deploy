@@ -15,7 +15,7 @@ import { ReplyActions } from './ReplyActions';
 import { ShareModal } from './ShareModal';
 import { cn } from '@/lib/utils';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
-import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier } from '@/components/VerifiedBadge';
+import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 
 interface InlinePostDetailProps {
   post: Post;
@@ -417,7 +417,7 @@ export function InlinePostDetail({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-0.5 mb-2 min-w-0 flex-wrap">
                         <span className="font-semibold text-sm sm:text-base flex-shrink-0">{threadAuthor?.name || 'User'}</span>
-                        {(() => { const t = getUserSubscriptionTier(threadPost.userId || ''); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
+                        {(() => { const t = normalizeTier((threadPost as any).authorSubscriptionTier) ?? getUserSubscriptionTier(threadPost.userId || ''); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
                         {isUserVerified(threadPost.userId) && <VerifiedBadge size={14} />}
                         <span className="text-muted-foreground text-sm ml-1 flex-shrink-0">@{threadAuthor?.username || 'user'}</span>
                       </div>

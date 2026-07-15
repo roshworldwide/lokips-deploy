@@ -3,6 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { ROUTE_PATHS } from '@/lib/index';
 import { createServiceBooking } from '@/lib/api/services';
+import { useAuth } from '@/hooks/useAuth';
+
+// Issue 2: "AI for Everyone" (srv-4) links out to the education portal instead of
+// opening the in-app detail/booking flow.
+const AI_COURSE_URL = 'https://education.lokips.com';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface ServiceStat {
@@ -274,186 +279,6 @@ function getServicesData(): Service[] {
         { title: 'Walk in confident', desc: "Mock interview done, resume polished, strategy clear. You're ready." },
       ],
       shortDesc: 'Personalised interview prep the day before your interview. Mock interview + resume review + strategy.',
-    },
-    {
-      id: 'srv-7',
-      name: 'Pitch Your Project',
-      icon: '💡',
-      category: 'Consultation',
-      price: 4999,
-      priceNote: 'per pitch facilitation',
-      responseTime: 'Facilitation in 7 days',
-      tagline: 'Your project deserves to be seen by real investors.',
-      problemText: 'Indian companies charge ₹50,000-2,00,000 for pitching opportunities. They promise investor meetings, take your money, and often deliver nothing. Great projects die because founders can\'t afford to pitch them.',
-      solutionText: 'Lokips reviews your project, helps prepare pitch materials, and facilitates introductions to investors in our network who match your domain. Every pitch gets guaranteed written feedback — whether they invest or not. No ghosting. No empty promises. ₹4,999 — that\'s 10x-40x cheaper.',
-      stats: [
-        { value: '₹4,999', label: 'Total cost' },
-        { value: '100%', label: 'Guaranteed feedback' },
-        { value: '7 days', label: 'Facilitation time' },
-      ],
-      includes: [
-        'Project review and pitch material preparation',
-        'Introduction to relevant investors from Lokips network',
-        'Pitch facilitation and scheduling',
-        'Guaranteed written feedback from investors',
-        'Follow-up support for investor discussions',
-      ],
-      comparison: {
-        others: [
-          'Pitch facilitation: ₹50,000-2,00,000',
-          'No guarantee of feedback',
-          'Often deliver nothing',
-          'Scam-heavy industry',
-        ],
-        lokips: [
-          'Just ₹4,999',
-          'Guaranteed written feedback',
-          'Real investor introductions',
-          'Follow-up support included',
-        ],
-      },
-      steps: [
-        { title: 'Submit your project', desc: "Share your project details and what kind of investor you're looking for." },
-        { title: 'We prepare and match', desc: 'Our team reviews your pitch and identifies matching investors.' },
-        { title: 'Pitch and get feedback', desc: 'Present to investors. Get guaranteed feedback regardless of outcome.' },
-      ],
-      shortDesc: 'We facilitate your pitch to real investors. Guaranteed feedback — 10x cheaper than what others charge.',
-    },
-    {
-      id: 'srv-8',
-      name: 'Full Stack Web Development',
-      icon: '🌐',
-      category: 'Development',
-      price: 4999,
-      priceNote: 'starting price',
-      responseTime: 'Kickoff in 3 days',
-      tagline: 'Your web app. Built fast. Built right. Built affordable.',
-      problemText: 'Hiring a web development agency costs ₹2-10 lakhs. Freelancers are unreliable and disappear halfway. Building it yourself takes months when you should focus on your business.',
-      solutionText: 'Lokips developers build your web application end-to-end — frontend, backend, database, deployment. Modern tech stacks, milestone-based delivery, regular updates, and 30 days post-launch support. Professional quality at startup-friendly pricing.',
-      stats: [
-        { value: '₹4,999', label: 'Starting price' },
-        { value: '3 days', label: 'Project kickoff' },
-        { value: '30 days', label: 'Post-launch support' },
-      ],
-      includes: [
-        'Requirements analysis and project scoping',
-        'UI/UX design and wireframing',
-        'Frontend — React, Next.js, Vue',
-        'Backend — Node.js, Python, Java',
-        'Database design and setup',
-        'Deployment and hosting configuration',
-        '30 days post-launch support',
-      ],
-      comparison: {
-        others: [
-          'Agencies: ₹2-10 lakhs',
-          'Freelancers: unreliable, disappear',
-          'No milestone tracking',
-          'Weeks of miscommunication',
-        ],
-        lokips: [
-          'Starting ₹4,999',
-          'Milestone-based delivery',
-          'Regular progress updates',
-          '30 days free support after launch',
-        ],
-      },
-      steps: [
-        { title: 'Share your requirements', desc: 'Tell us what you want to build — features, design inspiration, timeline.' },
-        { title: 'Get a scope and quote', desc: 'We define milestones, timeline, and final pricing.' },
-        { title: 'We build, you review', desc: 'Regular updates at each milestone. You review and approve before we proceed.' },
-      ],
-      shortDesc: 'End-to-end web application development. Frontend + backend + deployment.',
-    },
-    {
-      id: 'srv-9',
-      name: 'Android / iOS Development',
-      icon: '📱',
-      category: 'Development',
-      price: 7999,
-      priceNote: 'starting price',
-      responseTime: 'Kickoff in 3 days',
-      tagline: 'Your mobile app. Both platforms. One team.',
-      problemText: 'Mobile app agencies charge ₹5-20 lakhs. Freelancers take months and vanish. You need an app for your business but the cost is prohibitive for early-stage startups.',
-      solutionText: 'Lokips mobile developers build your Android and iOS app using React Native or Flutter for cross-platform efficiency. From concept to App Store and Play Store deployment — transparent pricing, milestone delivery, and 30 days support.',
-      stats: [
-        { value: '₹7,999', label: 'Starting price' },
-        { value: '2', label: 'Platforms (iOS + Android)' },
-        { value: '30 days', label: 'Post-launch support' },
-      ],
-      includes: [
-        'Requirements analysis and feature scoping',
-        'UI/UX design for mobile',
-        'Cross-platform or native development',
-        'Backend API development and integration',
-        'App Store and Play Store deployment',
-        'Push notifications and analytics setup',
-        '30 days post-launch support',
-      ],
-      comparison: {
-        others: [
-          'Agencies: ₹5-20 lakhs',
-          'Freelancers: unreliable',
-          'Separate iOS and Android teams',
-          'No post-launch support',
-        ],
-        lokips: [
-          'Starting ₹7,999',
-          'Both platforms, one codebase',
-          'Milestone-based delivery',
-          '30 days free support',
-        ],
-      },
-      steps: [
-        { title: 'Share your app idea', desc: 'Features, target users, design references, timeline.' },
-        { title: 'Scope and quote', desc: 'We define what gets built, when, and for how much.' },
-        { title: 'Build, test, launch', desc: 'Regular milestone updates. We deploy to both app stores.' },
-      ],
-      shortDesc: 'Professional mobile app development for Android and iOS. Cross-platform or native.',
-    },
-    {
-      id: 'srv-10',
-      name: 'Mental Health Consultation',
-      icon: '🧠',
-      category: 'Consultation',
-      price: 10,
-      priceNote: 'per session',
-      responseTime: 'Session in 24 hrs',
-      tagline: 'Your mind matters as much as your code.',
-      problemText: "Tech is high-pressure. Deadlines, bugs that won't fix, funding that doesn't come. Burnout, anxiety, and imposter syndrome are occupational hazards — not weakness. Regular therapy costs ₹2,000-5,000 per session and most therapists don't understand tech culture.",
-      solutionText: "Lokips Mental Health Consultation connects you with professional counsellors who understand the tech and startup world. They've worked with developers, founders, and tech professionals. Confidential. Non-judgmental. Contextual. ₹10 — because mental health shouldn't be a luxury.",
-      stats: [
-        { value: '₹10', label: 'Per session' },
-        { value: '45 min', label: 'Session length' },
-        { value: '100%', label: 'Confidential' },
-      ],
-      includes: [
-        '45-minute confidential consultation',
-        'Counsellor experienced with tech professionals',
-        'Burnout, anxiety, stress, and work-life support',
-        'Coping strategies and resources',
-        'Option for recurring sessions',
-      ],
-      comparison: {
-        others: [
-          'Therapy: ₹2,000-5,000 per session',
-          "Therapists don't understand tech",
-          'Long wait times',
-          'Stigma around seeking help',
-        ],
-        lokips: [
-          'Just ₹10',
-          'Counsellors who understand tech',
-          'Session within 24 hours',
-          "Zero stigma. We've all been there.",
-        ],
-      },
-      steps: [
-        { title: 'Book a session', desc: 'Choose a time. Everything is confidential.' },
-        { title: 'Talk to someone who gets it', desc: '45-minute session with a counsellor who understands tech.' },
-        { title: 'Feel better. Build better.', desc: 'Get coping strategies. Book recurring sessions if you need them.' },
-      ],
-      shortDesc: 'Confidential mental health support for tech professionals. Counsellors who understand burnout and startup pressure.',
     },
   ];
 }
@@ -3323,8 +3148,12 @@ export default function Services() {
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [bookingService, setBookingService] = useState<Service | null>(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
-  const services = getServicesData();
+  // Issue 1: Incorporation (srv-2) is a company-only service — hide it for individual accounts.
+  const isCompany =
+    (user as any)?.type === 'company' || (user as any)?.accountType === 'company';
+  const services = getServicesData().filter((s) => s.id !== 'srv-2' || isCompany);
 
   const [incorporationService, setIncorporationService] = useState<Service | null>(null);
   const [startupConsultationService, setStartupConsultationService] = useState<Service | null>(null);
@@ -3390,13 +3219,24 @@ export default function Services() {
         <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: 0 }}>Services</h2>
       </div>
 
-      {/* All service cards — no filter */}
       {services.map(service => (
         <ServiceCard
           key={service.id}
           service={service}
-          onViewDetails={() => setSelectedService(service)}
-          onBookNow={() => handleBookNow(service)}
+          onViewDetails={() => {
+            // Issue 2: AI for Everyone opens the external education portal (covers
+            // card click, "View Details", and "Apply Now" — all route here for srv-4).
+            if (service.id === 'srv-4') {
+              window.open(AI_COURSE_URL, '_blank', 'noopener,noreferrer');
+              return;
+            }
+            setSelectedService(service);
+          }}
+          onBookNow={() =>
+            service.id === 'srv-4'
+              ? window.open(AI_COURSE_URL, '_blank', 'noopener,noreferrer')
+              : handleBookNow(service)
+          }
         />
       ))}
 

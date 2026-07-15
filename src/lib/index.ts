@@ -68,6 +68,21 @@ export interface User {
   skills?: string[];
   company?: string;
   companyLink?: string;
+  // Professional / open-to-work (populated from the backend user)
+  currentRole?: string;
+  professionalCompany?: string;
+  openToWork?: boolean;
+  isHiring?: boolean;
+  // Company profile
+  tagline?: string;
+  industry?: string;
+  companySize?: string;
+  country?: string;
+  city?: string;
+  description?: string;
+  // Subscription tier (drives the badge shown next to the name platform-wide)
+  subscriptionTier?: 'free' | 'portfolio' | 'bureaucrat';
+  subscriptionStartedAt?: number | null;
   // Onboarding status (populated by the backend `/auth/me` response)
   isOnboarded?: boolean;
   interests?: string[];
@@ -145,6 +160,7 @@ export interface Post {
   authorName?: string;
   authorHandle?: string;
   authorAvatar?: string | null;
+  authorSubscriptionTier?: string;
   content: string;
   media?: string | string[] | null; // Single media URL or array of URLs
   mediaType?: 'image' | 'video'; // Type of media attached

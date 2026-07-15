@@ -73,12 +73,12 @@ async function loadCounts(postIds: string[]): Promise<Map<string, Counts>> {
 async function loadAuthors(userIds: string[]) {
   const map = new Map<
     string,
-    { name: string; username: string; avatar: string | null; openToWork: boolean; isHiring: boolean }
+    { name: string; username: string; avatar: string | null; openToWork: boolean; isHiring: boolean; subscriptionTier: string }
   >();
   if (userIds.length === 0) return map;
   const ph = userIds.map(() => '?').join(',');
   const rows = (await getDb()
-    .prepare(`SELECT id, name, username, avatar_url, open_to_work, is_hiring FROM users WHERE id IN (${ph})`)
+    .prepare(`SELECT id, name, username, avatar_url, open_to_work, is_hiring, subscription_tier FROM users WHERE id IN (${ph})`)
     .all(...userIds)) as {
     id: string;
     name: string;
@@ -86,6 +86,7 @@ async function loadAuthors(userIds: string[]) {
     avatar_url: string | null;
     open_to_work: number;
     is_hiring: number;
+    subscription_tier: string;
   }[];
   for (const r of rows)
     map.set(r.id, {
@@ -94,6 +95,7 @@ async function loadAuthors(userIds: string[]) {
       avatar: r.avatar_url,
       openToWork: !!r.open_to_work,
       isHiring: !!r.is_hiring,
+      subscriptionTier: r.subscription_tier,
     });
   return map;
 }

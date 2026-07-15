@@ -66,7 +66,7 @@ import { Badge } from '@/components/ui/badge';
 import { UserAvatar } from '@/components/UserAvatar';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { MeatballMenu } from '@/components/MeatballMenu';
-import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier } from '@/components/VerifiedBadge';
+import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { CodeSnippetBlock } from '@/components/CodeSnippet';
 
 // Utility function to render text with clickable hashtags, @mentions, and inline code (backticks)
@@ -1092,7 +1092,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                 >
                   {author?.name}
                 </button>
-                {(() => { const t = getUserSubscriptionTier(post.userId || ""); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
+                {(() => { const t = normalizeTier((post as any).authorSubscriptionTier) ?? getUserSubscriptionTier(post.userId || ""); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
                 {isUserVerified(post.userId) && <VerifiedBadge size={14} />}
                 <span className="text-muted-foreground text-sm leading-tight flex-shrink-0">@{author?.username}</span>
                 <span className="text-muted-foreground/50 flex-shrink-0">·</span>
