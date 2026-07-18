@@ -1,0 +1,13 @@
+# The Vercel build only needs the Vite web app. Exclude everything else so the
+# CLI upload stays small and fast (the monorepo also holds the Android app, the
+# iOS app, the Fastify backend, and deploy tooling).
+android/
+ios/
+backend/
+supabase/
+deploy/
+docs/
+dist/
+build-archive/
+*.apk
+*.log
