@@ -66,6 +66,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Copy shown whenever we can't reach the API. */
+export const OFFLINE_MESSAGE =
+  "You're offline. Check your connection and try again — we'll show anything already loaded in the meantime.";
+
 export function getAuthToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_KEY);
@@ -127,11 +131,20 @@ interface ServerErrorBody {
   requestId?: string;
 }
 
+/**
+ * A 401 from an /auth/* endpoint means "these credentials are wrong", not
+ * "your session expired" — it must NOT wipe the current session. Wrong
+ * password while adding a second account was logging the first account out.
+ */
+function isCredentialEndpoint(url: string | undefined): boolean {
+  return typeof url === 'string' && /\/auth\/(login|signup|email-verify|forgot|reset)/.test(url);
+}
+
 function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
   if (err.response) {
     const status = err.response.status;
     const body = (err.response.data ?? {}) as ServerErrorBody;
-    if (status === 401) {
+    if (status === 401 && !isCredentialEndpoint(err.config?.url)) {
       clearAuthState();
       try {
         window.dispatchEvent(new Event('lokips-unauthorized'));
@@ -147,8 +160,10 @@ function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
       body.requestId,
     );
   }
-  // Network error, CORS preflight failure, server down, etc.
-  return new ApiError(0, 'NetworkError', err.message || 'network error — is the backend running?');
+  // Network error, CORS preflight failure, server down, etc. The message is
+  // rendered directly by many call sites, so it must already be user-safe —
+  // never "Network Error" / "ERR_CONNECTION_REFUSED" / a hostname.
+  return new ApiError(0, 'NetworkError', OFFLINE_MESSAGE);
 }
 
 export async function apiGet<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
@@ -178,6 +193,15 @@ export async function apiPatch<T, B = unknown>(url: string, body?: B, config?: A
   }
 }
 
+export async function apiPut<T, B = unknown>(url: string, body?: B, config?: AxiosRequestConfig): Promise<T> {
+  try {
+    const r = await client.put<T>(url, body, config);
+    return r.data;
+  } catch (err) {
+    throw toApiError(err as AxiosError<ServerErrorBody>);
+  }
+}
+
 export async function apiDelete<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
   try {
     const r = await client.delete<T>(url, config);
@@ -187,9 +211,41 @@ export async function apiDelete<T>(url: string, config?: AxiosRequestConfig): Pr
   }
 }
 
-/** Best-effort error → string converter that accepts any error shape. */
+/**
+ * True when the failure was "we couldn't reach the API at all" — the device is
+ * offline, DNS/CORS failed, or the server is down. These must never surface the
+ * raw axios/host string ("Network Error", "ERR_CONNECTION_REFUSED", …) to users.
+ */
+export function isOfflineError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    // status 0 is what `toApiError` produces for a transport-level failure.
+    if (err.status === 0) return true;
+    // 502/503/504 from a proxy also read as "can't reach the server" to a user.
+    if (err.status === 502 || err.status === 503 || err.status === 504) return true;
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  return false;
+}
+
+/**
+ * User-facing error text. Network/transport failures are mapped to the friendly
+ * offline copy; everything else falls back to the server's message.
+ */
+export function friendlyErrorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
+  if (isOfflineError(err)) return OFFLINE_MESSAGE;
+  const raw = apiErrorMessage(err);
+  if (!raw || raw === 'Unknown error') return fallback;
+  return raw;
+}
+
+/**
+ * Best-effort error → string converter that accepts any error shape.
+ * Transport-level failures always come back as the friendly offline copy so no
+ * call site can accidentally render a raw host/network string.
+ */
 export function apiErrorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError) return err.status === 0 ? OFFLINE_MESSAGE : err.message;
   if (err instanceof Error) return err.message;
   if (typeof err === 'string') return err;
   if (err && typeof err === 'object' && 'message' in err) {

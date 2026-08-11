@@ -53,6 +53,10 @@ interface UniversalPostActionsContextType {
   getPostInteraction: (postId: string) => UniversalPostInteraction;
   /** Seed counts + viewer state from a Post that was just fetched. */
   hydratePost: (post: Post) => void;
+  /** Apply a relative change to a post's reply counter (e.g. +1 after replying). */
+  bumpReplyCount: (postId: string, delta: number) => void;
+  /** Raise a post's reply counter to at least `min` (never lowers it). */
+  raiseReplyCountTo: (postId: string, min: number) => void;
   /** Toggle actions — optimistic; reverts on failure. */
   toggleLike: (postId: string, currentCount: number, postData?: Post | null) => Promise<void> | void;
   toggleRepost: (postId: string, currentCount: number, postData?: Post | null) => Promise<void> | void;
@@ -85,34 +89,78 @@ export function UniversalPostActionsProvider({ children }: { children: React.Rea
   // Track which postIds have ever been hydrated, so we don't keep overwriting
   // optimistic state every time a feed re-renders.
   const hydratedRef = useRef<Set<string>>(new Set());
+  // Last counts we saw *from the server* for each post. Used to reconcile a
+  // refreshed feed without clobbering an optimistic local delta: we apply the
+  // server's change (new − previous server value) on top of whatever the user
+  // is currently looking at, instead of overwriting it.
+  const serverCountsRef = useRef<Record<string, CountState>>({});
 
   // Reset viewer state on auth change (different user → different perspective).
   useEffect(() => {
     setViewer({});
     hydratedRef.current = new Set();
+    serverCountsRef.current = {};
   }, [user?.id]);
 
   const hydratePost = useCallback((post: Post) => {
     if (!post?.id) return;
-    if (hydratedRef.current.has(post.id)) return;
-    hydratedRef.current.add(post.id);
-    setCounts((prev) => ({
-      ...prev,
-      [post.id]: {
-        likesCount: post.likes ?? 0,
-        repostsCount: post.reposts ?? 0,
-        sharesCount: post.shares ?? 0,
-        repliesCount: post.comments ?? 0,
-      },
-    }));
-    setViewer((prev) => ({
-      ...prev,
-      [post.id]: {
-        isLiked: !!post.isLiked,
-        isReposted: !!post.isReposted,
-        isSaved: !!post.isSaved,
-      },
-    }));
+    const incoming: CountState = {
+      likesCount: post.likes ?? 0,
+      repostsCount: post.reposts ?? 0,
+      sharesCount: post.shares ?? 0,
+      repliesCount: post.comments ?? 0,
+    };
+
+    const firstTime = !hydratedRef.current.has(post.id);
+    if (firstTime) {
+      hydratedRef.current.add(post.id);
+      serverCountsRef.current[post.id] = incoming;
+      setCounts((prev) => ({ ...prev, [post.id]: incoming }));
+      setViewer((prev) => ({
+        ...prev,
+        [post.id]: {
+          isLiked: !!post.isLiked,
+          isReposted: !!post.isReposted,
+          isSaved: !!post.isSaved,
+        },
+      }));
+      return;
+    }
+
+    // Already hydrated — reconcile only if the server's numbers actually moved
+    // (e.g. the feed was refreshed after someone replied).
+    const prevServer = serverCountsRef.current[post.id];
+    if (!prevServer) {
+      serverCountsRef.current[post.id] = incoming;
+      return;
+    }
+    const delta: CountState = {
+      likesCount: incoming.likesCount - prevServer.likesCount,
+      repostsCount: incoming.repostsCount - prevServer.repostsCount,
+      sharesCount: incoming.sharesCount - prevServer.sharesCount,
+      repliesCount: incoming.repliesCount - prevServer.repliesCount,
+    };
+    serverCountsRef.current[post.id] = incoming;
+    if (
+      delta.likesCount === 0 &&
+      delta.repostsCount === 0 &&
+      delta.sharesCount === 0 &&
+      delta.repliesCount === 0
+    ) {
+      return;
+    }
+    setCounts((prev) => {
+      const cur = prev[post.id] ?? ZERO_COUNTS;
+      return {
+        ...prev,
+        [post.id]: {
+          likesCount: Math.max(0, cur.likesCount + delta.likesCount),
+          repostsCount: Math.max(0, cur.repostsCount + delta.repostsCount),
+          sharesCount: Math.max(0, cur.sharesCount + delta.sharesCount),
+          repliesCount: Math.max(0, cur.repliesCount + delta.repliesCount),
+        },
+      };
+    });
   }, []);
 
   const getPostInteraction = useCallback(
@@ -259,11 +307,56 @@ export function UniversalPostActionsProvider({ children }: { children: React.Rea
   );
 
   const updateReplyCount = useCallback((postId: string, count: number) => {
-    setCounts((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_COUNTS), repliesCount: count } }));
+    setCounts((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_COUNTS), repliesCount: Math.max(0, count) } }));
+  }, []);
+
+  /**
+   * Relative reply-count change. Preferred over `updateReplyCount` for
+   * optimistic updates: the absolute number of replies the client has *loaded*
+   * is usually smaller than the server's total (replies are paginated), so
+   * setting it absolutely would make the counter go backwards.
+   */
+  const bumpReplyCount = useCallback((postId: string, delta: number) => {
+    if (!delta) return;
+    setCounts((p) => {
+      const cur = p[postId] ?? ZERO_COUNTS;
+      return { ...p, [postId]: { ...cur, repliesCount: Math.max(0, cur.repliesCount + delta) } };
+    });
+    // Fold the optimistic bump into the server baseline too. ReplyContext also
+    // writes comments+1 onto the post object; without this, hydratePost saw
+    // that echo as a NEW server movement and applied the same +1 again —
+    // "1 reply shows a count of 2" (client 2026-08-04).
+    const server = serverCountsRef.current[postId];
+    if (server) {
+      serverCountsRef.current[postId] = {
+        ...server,
+        repliesCount: Math.max(0, server.repliesCount + delta),
+      };
+    }
   }, []);
 
   const updateShareCount = useCallback((postId: string, count: number) => {
     setCounts((p) => ({ ...p, [postId]: { ...(p[postId] ?? ZERO_COUNTS), sharesCount: count } }));
+  }, []);
+
+  /**
+   * Floor for the reply counter. The number of replies the client has loaded is
+   * a lower bound on the true total, so if the server's count is behind it
+   * (e.g. a stale/never-incremented counter) we correct upward — but we never
+   * lower a count, because pagination means "loaded" is usually < "total".
+   */
+  const raiseReplyCountTo = useCallback((postId: string, min: number) => {
+    // Raise the server baseline in step: when the real server counter catches
+    // up to what we already showed, the hydrate delta must be 0, not another +N.
+    const server = serverCountsRef.current[postId];
+    if (server && server.repliesCount < min) {
+      serverCountsRef.current[postId] = { ...server, repliesCount: min };
+    }
+    setCounts((p) => {
+      const cur = p[postId] ?? ZERO_COUNTS;
+      if (cur.repliesCount >= min) return p;
+      return { ...p, [postId]: { ...cur, repliesCount: min } };
+    });
   }, []);
 
   const isPostLiked = useCallback((postId: string) => (viewer[postId] ?? ZERO_VIEWER).isLiked, [viewer]);
@@ -273,6 +366,8 @@ export function UniversalPostActionsProvider({ children }: { children: React.Rea
   const value: UniversalPostActionsContextType = {
     getPostInteraction,
     hydratePost,
+    bumpReplyCount,
+    raiseReplyCountTo,
     toggleLike,
     toggleRepost,
     toggleSave,

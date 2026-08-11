@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw, WifiOff } from 'lucide-react';
+import { OFFLINE_MESSAGE } from '@/lib/apiClient';
 
 /** A small placeholder card that mimics a single post's height. */
 export const PostSkeleton: React.FC = () => (
@@ -49,25 +50,89 @@ export const FeedEmpty: React.FC<{ message?: string }> = ({ message = 'No posts 
   </div>
 );
 
-/** Retry card shown when a feed call failed (network / 5xx). */
+/**
+ * Friendly "can't reach the server" card. Deliberately neutral (not red/alarming)
+ * because being offline is not an application error — the user just needs to
+ * reconnect. Any content already loaded stays on screen behind/above this.
+ */
+export const FeedOfflineState: React.FC<{
+  message?: string;
+  onRetry: () => void;
+  isRetrying?: boolean;
+}> = ({ message = OFFLINE_MESSAGE, onRetry, isRetrying = false }) => (
+  <div
+    className="border border-border bg-muted/40 rounded-2xl p-6 flex flex-col items-center text-center gap-3"
+    role="status"
+    data-testid="offline-state"
+  >
+    <WifiOff className="w-6 h-6 text-muted-foreground" />
+    <div className="text-sm font-semibold text-foreground">You're offline</div>
+    <div className="text-sm text-muted-foreground max-w-sm">{message}</div>
+    <button
+      onClick={onRetry}
+      disabled={isRetrying}
+      className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-foreground text-background text-sm font-medium hover:opacity-90 disabled:opacity-60"
+    >
+      {isRetrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+      Try again
+    </button>
+  </div>
+);
+
+/**
+ * Retry card shown when a call failed. When the failure was a transport-level
+ * one (`isOffline`) we render the friendly offline card instead of a raw host
+ * error string.
+ */
 export const FeedErrorState: React.FC<{
   message?: string;
   onRetry: () => void;
   isRetrying?: boolean;
-}> = ({ message = 'Failed to load feed.', onRetry, isRetrying = false }) => (
-  <div
-    className="border border-red-300 bg-red-50 dark:bg-red-950/30 rounded-2xl p-6 flex flex-col items-center text-center gap-3"
-    role="alert"
-  >
-    <AlertTriangle className="w-6 h-6 text-red-600" />
-    <div className="text-sm text-red-700 dark:text-red-200">{message}</div>
-    <button
-      onClick={onRetry}
-      disabled={isRetrying}
-      className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-red-600 text-white text-sm font-medium hover:bg-red-700 disabled:opacity-60"
+  isOffline?: boolean;
+}> = ({ message = 'Failed to load feed.', onRetry, isRetrying = false, isOffline = false }) => {
+  if (isOffline) return <FeedOfflineState onRetry={onRetry} isRetrying={isRetrying} />;
+  return (
+    <div
+      className="border border-red-300 bg-red-50 dark:bg-red-950/30 rounded-2xl p-6 flex flex-col items-center text-center gap-3"
+      role="alert"
     >
-      {isRetrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-      Tap to retry
-    </button>
+      <AlertTriangle className="w-6 h-6 text-red-600" />
+      <div className="text-sm text-red-700 dark:text-red-200">{message}</div>
+      <button
+        onClick={onRetry}
+        disabled={isRetrying}
+        className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-red-600 text-white text-sm font-medium hover:bg-red-700 disabled:opacity-60"
+      >
+        {isRetrying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+        Tap to retry
+      </button>
+    </div>
+  );
+};
+
+/**
+ * Slim banner for when the app is offline but we DO have cached content to show.
+ * Renders inline above the cached list rather than replacing it.
+ */
+export const OfflineBanner: React.FC<{ onRetry?: () => void; isRetrying?: boolean }> = ({
+  onRetry,
+  isRetrying = false,
+}) => (
+  <div
+    className="flex items-center gap-2 px-4 py-2 text-sm bg-muted/60 border-b border-border text-muted-foreground"
+    role="status"
+    data-testid="offline-banner"
+  >
+    <WifiOff className="w-4 h-4 flex-shrink-0" />
+    <span className="flex-1">You're offline — showing saved content.</span>
+    {onRetry && (
+      <button
+        onClick={onRetry}
+        disabled={isRetrying}
+        className="font-medium text-foreground hover:underline disabled:opacity-60"
+      >
+        {isRetrying ? 'Retrying…' : 'Retry'}
+      </button>
+    )}
   </div>
 );

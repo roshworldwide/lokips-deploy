@@ -205,14 +205,31 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
         className={`relative bg-black rounded-lg overflow-hidden group ${className}`}
         onMouseEnter={() => setShowControls(true)}
       >
+        {/* `preload="metadata"` is required: without it the browser fetches
+            nothing until play is pressed, so the element paints as a solid
+            black rectangle under the control overlay. Seeking a tenth of a
+            second on metadata forces a real first frame to be decoded when no
+            explicit poster was supplied. */}
         <video
           ref={videoRef}
           src={src}
           poster={poster}
           className="w-full h-full object-cover"
+          preload="metadata"
           autoPlay={autoPlay}
           muted={isMuted}
           playsInline
+          onLoadedMetadata={() => {
+            const v = videoRef.current;
+            if (!v || poster || autoPlay) return;
+            try {
+              if (v.currentTime === 0 && Number.isFinite(v.duration) && v.duration > 0.2) {
+                v.currentTime = 0.1;
+              }
+            } catch {
+              /* some streams reject seeking before play — harmless */
+            }
+          }}
         />
 
         {/* Play Button Overlay (when paused) */}

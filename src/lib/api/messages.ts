@@ -5,6 +5,9 @@ export interface ConversationParticipant {
   name: string;
   username: string;
   avatar: string | null;
+  /** Epoch-ms of this participant's last inbox/thread fetch — the "delivered"
+   *  watermark for messages sent TO them. 0/absent on older backends. */
+  lastDeliveredAt?: number;
 }
 
 export interface ConversationLastMessage {
@@ -32,11 +35,19 @@ export interface ApiMessage {
   replyTo: string | null;
   createdAt: number;
   readAt: number | null;
+  /** Tombstoned by "delete for everyone" — render "This message was deleted". */
+  deletedForEveryone?: boolean;
 }
 
 export interface MessagePage {
   messages: ApiMessage[];
   nextCursor: string | null;
+  /**
+   * Everyone in the thread. Travels with every page so a brand-new
+   * (message-less) conversation can paint its header without waiting for the
+   * inbox list to be primed.
+   */
+  participants?: ConversationParticipant[];
 }
 
 export async function fetchConversations(): Promise<ApiConversation[]> {
@@ -76,4 +87,16 @@ export async function sendMessageApi(
 
 export async function markConversationReadApi(conversationId: string): Promise<void> {
   await apiPost(`/conversations/${encodeURIComponent(conversationId)}/read`);
+}
+
+/** WhatsApp-style deletion: 'me' hides it for you, 'everyone' tombstones it. */
+export async function deleteMessageApi(
+  conversationId: string,
+  messageId: string,
+  scope: 'me' | 'everyone',
+): Promise<void> {
+  await apiPost(
+    `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/delete`,
+    { scope },
+  );
 }

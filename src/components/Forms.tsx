@@ -112,6 +112,8 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
   const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_TOOL_CATEGORY);
   const [codeLibraryFiles, setCodeLibraryFiles] = useState<FileList | null>(null);
   const [libraries, setLibraries] = useState<any[]>([]);
+  // The ORIGINAL library archives — uploaded to the server on publish.
+  const [libraryFiles, setLibraryFiles] = useState<File[]>([]);
   const [toolBanner, setToolBanner] = useState<string>('');
   const [autoDetectedTech, setAutoDetectedTech] = useState<string[]>([]); // ✅ NEW: Track auto-detected tech
   
@@ -205,6 +207,7 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
       publishedAt: new Date().toISOString(),
       bannerUrl: values.banner || '',
       libraries: libraries, // ✅ Include uploaded libraries
+      libraryFiles, // the real Files — Publish uploads these to the server
       // ✅ Pass raw File objects for fingerprint checking
       rawFiles: codeLibraryFiles ? Array.from(codeLibraryFiles) : [],
     };
@@ -474,6 +477,7 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
             </div>
             <LibraryUploadSection
               onLibrariesChange={setLibraries}
+              onLibraryFilesChange={setLibraryFiles}
               onTechDetected={handleTechDetected}
             />
             {/* Show required error for individual accounts */}

@@ -60,7 +60,11 @@ import {
 
 /** Bridge the backend ApiClub + members to the legacy ClubDetails shape used by the UI. */
 function adaptClub(api: ApiClub, members: ApiClubMember[]): ClubDetails {
-  const adminMembers: ClubMember[] = members
+  // Defence in depth: the server already returns only ACTIVE members in the
+  // `members` array (pending requests live in a separate admin-only array),
+  // but never render non-active entries even if one slips through.
+  const activeMembers = members.filter((m) => m.status === 'active');
+  const adminMembers: ClubMember[] = activeMembers
     .filter((m) => m.role === 'owner' || m.role === 'admin')
     .map((m) => ({
       id: m.user.id,
@@ -71,8 +75,7 @@ function adaptClub(api: ApiClub, members: ApiClubMember[]): ClubDetails {
       joinedDate: new Date(m.joinedAt).toISOString(),
     }));
 
-  const recentMembers = members
-    .filter((m) => m.status === 'active')
+  const recentMembers = activeMembers
     .slice(-6)
     .map((m) => ({
       id: m.user.id,
@@ -164,7 +167,7 @@ export default function ClubDetail() {
     Promise.all([fetchClub(id), fetchClubMembers(id), fetchClubPosts(id)])
       .then(([clubData, membersData, postsData]) => {
         setApiClub(clubData);
-        setClub(adaptClub(clubData, membersData));
+        setClub(adaptClub(clubData, membersData.members));
         setClubPosts(postsData);
       })
       .catch(() => {
@@ -216,27 +219,36 @@ export default function ClubDetail() {
 
     setIsJoining(true);
     const wasJoined = club.isJoined;
-    // Optimistic update
-    setClub({ ...club, isJoined: !wasJoined, memberCount: wasJoined ? club.memberCount - 1 : club.memberCount + 1 });
-    setApiClub({ ...apiClub, isJoined: !wasJoined, memberCount: wasJoined ? apiClub.memberCount - 1 : apiClub.memberCount + 1 });
 
     try {
       if (wasJoined) {
         await apiLeaveClub(id);
+        setClub((prev) => prev ? { ...prev, isJoined: false, memberCount: Math.max(0, prev.memberCount - 1) } : prev);
+        setApiClub((prev) => prev
+          ? { ...prev, isJoined: false, memberStatus: null, memberCount: Math.max(0, prev.memberCount - 1) }
+          : prev);
       } else {
+        // Also covers re-requesting after a declined request — the server
+        // flips 'declined' back to 'pending'.
         const result = await apiJoinClub(id);
         const joined = result.status === 'active';
-        setClub((prev) => prev ? { ...prev, isJoined: joined } : prev);
-        setApiClub((prev) => prev ? { ...prev, isJoined: joined, memberStatus: result.status } : prev);
+        setClub((prev) => prev
+          ? { ...prev, isJoined: joined, memberCount: joined ? prev.memberCount + 1 : prev.memberCount }
+          : prev);
+        setApiClub((prev) => prev
+          ? { ...prev, isJoined: joined, memberStatus: result.status, memberCount: joined ? prev.memberCount + 1 : prev.memberCount }
+          : prev);
       }
     } catch {
-      // Rollback
-      setClub({ ...club, isJoined: wasJoined, memberCount: club.memberCount });
-      setApiClub({ ...apiClub, isJoined: wasJoined, memberCount: apiClub.memberCount });
+      /* server state unchanged — leave the UI as it was */
     } finally {
       setIsJoining(false);
     }
   };
+
+  // The viewer's server-persisted relationship with this club. Sourced from the
+  // fetched club object (not ephemeral UI state) so it survives navigation.
+  const memberStatus = apiClub?.memberStatus ?? null;
 
   const handlePostAction = (postId: string, action: 'like' | 'repost') => {
     if (!club) return;
@@ -526,24 +538,33 @@ export default function ClubDetail() {
               </Avatar>
               
               <div className="flex gap-2 pt-4">
-                <Button
-                  variant={club.isJoined ? "outline" : "default"}
-                  onClick={handleJoinLeave}
-                  className="rounded-full"
-                >
-                  {club.isJoined ? (
-                    <>
-                      <UserMinus className="w-4 h-4 mr-2" />
-                      Leave
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-4 h-4 mr-2" />
-                      Join
-                    </>
-                  )}
-                </Button>
-                
+                {club.isJoined ? (
+                  <Button
+                    variant="outline"
+                    onClick={handleJoinLeave}
+                    disabled={isJoining}
+                    className="rounded-full"
+                  >
+                    <UserMinus className="w-4 h-4 mr-2" />
+                    Leave
+                  </Button>
+                ) : memberStatus === 'pending' ? (
+                  <Button variant="outline" disabled className="rounded-full">
+                    <Clock className="w-4 h-4 mr-2" />
+                    Requested · Pending approval
+                  </Button>
+                ) : (
+                  <Button
+                    variant="default"
+                    onClick={handleJoinLeave}
+                    disabled={isJoining}
+                    className="rounded-full"
+                  >
+                    <UserPlus className="w-4 h-4 mr-2" />
+                    {apiClub?.requiresApproval ? 'Request to Join' : 'Join'}
+                  </Button>
+                )}
+
                 <Button
                   variant="outline"
                   onClick={() => setShowShareModal(true)}
@@ -554,7 +575,25 @@ export default function ClubDetail() {
                 </Button>
               </div>
             </div>
-            
+
+            {/* Declined request notice — re-requesting flips the status back to pending */}
+            {!club.isJoined && memberStatus === 'declined' && (
+              <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
+                <p className="text-sm font-medium text-destructive mb-3">
+                  Your request to join this club was declined.
+                </p>
+                <Button
+                  size="sm"
+                  onClick={handleJoinLeave}
+                  disabled={isJoining}
+                  className="rounded-full"
+                >
+                  <UserPlus className="w-4 h-4 mr-2" />
+                  Request to Join
+                </Button>
+              </div>
+            )}
+
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-2xl font-bold">{club.name}</h2>

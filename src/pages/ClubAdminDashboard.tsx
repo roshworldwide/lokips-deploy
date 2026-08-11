@@ -324,7 +324,7 @@ export default function ClubAdminDashboard() {
                   </div>
                   <div className="flex items-center gap-3 text-sm">
                     <MessageCircle className="w-4 h-4 text-primary" />
-                    <span><strong>234</strong> comments made</span>
+                    <span><strong>234</strong> replies made</span>
                   </div>
                 </div>
               </div>

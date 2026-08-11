@@ -18,6 +18,8 @@ import { UserInteractionsProvider } from "@/contexts/UserInteractionsContext";
 import { PostDistributionProvider } from "@/contexts/PostDistributionContext";
 import { ReplyProvider } from "@/contexts/ReplyContext";
 import { UniversalPostActionsProvider } from "@/contexts/UniversalPostActionsContext";
+import { BlocksProvider } from "@/contexts/BlocksContext";
+import { ToolInteractionsProvider } from "@/contexts/ToolInteractionsContext";
 // Core/first-paint pages stay eager; everything else is code-split via React.lazy.
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
@@ -114,6 +116,36 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
+/**
+ * Auth + subscription gate for the DASHBOARD only. Revenue Analytics is NOT
+ * gated — it is open to every signed-in user (client 2026-08-10).
+ * Free-tier users get an upgrade prompt instead of the page.
+ */
+const SubscriberRoute = ({ children }: { children: React.ReactNode }) => {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <PageFallback />;
+  if (!user) return <Navigate to="/auth" replace />;
+  const tier = (user as { subscriptionTier?: string }).subscriptionTier ?? 'free';
+  if (tier === 'free') {
+    return (
+      <div className="max-w-md mx-auto mt-24 px-6 text-center space-y-4">
+        <h2 className="text-2xl font-bold">Dashboard is a subscriber feature</h2>
+        <p className="text-muted-foreground">
+          Analytics and revenue dashboards are available on the Portfolio and Bureaucrat plans.
+          Upgrade to see how your posts, tools, and audience are performing.
+        </p>
+        <a
+          href="#/premium"
+          className="inline-block px-6 py-2.5 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-opacity"
+        >
+          View subscription plans
+        </a>
+      </div>
+    );
+  }
+  return <>{children}</>;
+};
+
 /** One-time banner to ask for browser push notification permission */
 const PushPermissionBanner = () => {
   const [show, setShow] = useState(() => {
@@ -198,15 +230,18 @@ const App = () => {
             <RefreshProvider>
               <UserInteractionsProvider>
                 <PostDistributionProvider>
-                  <ReplyProvider>
-                    <UniversalPostActionsProvider>
+                  <UniversalPostActionsProvider>
+                    <ReplyProvider>
+                    <BlocksProvider>
+                    <ToolInteractionsProvider>
                   <Toaster />
                 <Sonner position="top-right" expand={false} richColors />
                 <HashRouter>
-                  <PhoneVerificationBlock />
+                  {/* Phone verification temporarily disabled (gate + nudge banner). */}
+                  {/* <PhoneVerificationBlock /> */}
                   <PushPermissionBanner />
                   <AuthGuard>
-                    <PhoneVerifyBanner />
+                    {/* <PhoneVerifyBanner /> */}
                     <ScrollToTop />
                     <Suspense fallback={<PageFallback />}>
                     <Routes>
@@ -242,13 +277,15 @@ const App = () => {
                   <Route path="/edit-tool/:id" element={<ProtectedRoute><EditTool /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.TOOL_DETAIL} element={<ProtectedRoute><ToolDetail /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.POST_DETAIL} element={<ProtectedRoute><SinglePostPage /></ProtectedRoute>} />
+                  {/* X-style: a reply opened as its own thread. */}
+                  <Route path="/post/:postId/thread/:replyId" element={<ProtectedRoute><SinglePostPage /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.COLLABORATION} element={<ProtectedRoute><CollaborationSection /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SAVED} element={<ProtectedRoute><Saved /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SETTINGS} element={<ProtectedRoute><Settings /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.PREMIUM} element={<ProtectedRoute><Premium /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.FINANCE_OFFICE} element={<ProtectedRoute><Premium /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.ANALYTICS} element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.DASHBOARD} element={<ProtectedRoute><EnhancedDashboard /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.DASHBOARD} element={<SubscriberRoute><EnhancedDashboard /></SubscriberRoute>} />
                   <Route path={ROUTE_PATHS.NOTIFICATIONS} element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SEARCH} element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SEARCH_RESULTS} element={<ProtectedRoute><SearchResultsPage /></ProtectedRoute>} />
@@ -260,6 +297,9 @@ const App = () => {
                   <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
                   <Route path="/ads-office" element={<ProtectedRoute><AdsOffice /></ProtectedRoute>} />
                   <Route path="/edit-profile" element={<ProtectedRoute><EditProfilePage /></ProtectedRoute>} />
+                  {/* Revenue Analytics is open to EVERY signed-in user. Only the
+                      Dashboard is a subscriber feature — gating both was wrong
+                      (client 2026-08-10). */}
                   <Route path="/revenue-analytics" element={<ProtectedRoute><RevenueAnalytics /></ProtectedRoute>} />
                   
                   
@@ -285,8 +325,10 @@ const App = () => {
                     </Suspense>
                   </AuthGuard>
                 </HashRouter>
-                    </UniversalPostActionsProvider>
-                  </ReplyProvider>
+                    </ToolInteractionsProvider>
+                    </BlocksProvider>
+                    </ReplyProvider>
+                  </UniversalPostActionsProvider>
                 </PostDistributionProvider>
               </UserInteractionsProvider>
             </RefreshProvider>

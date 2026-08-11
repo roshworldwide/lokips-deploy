@@ -34,7 +34,8 @@ import {
   UserPlus,
   ArrowRight,
   Upload,
-  X
+  X,
+  Loader2
 } from 'lucide-react';
 import { AITool, User, ROUTE_PATHS, FileFingerprint } from '@/lib/index';
 import { demoAITools, demoUsers } from '@/data/index';
@@ -51,11 +52,15 @@ import { CollaborationRequestModal } from '@/components/CollaborationRequestModa
 import { CommentThread } from '@/components/CommentThread';
 import { useAuth } from '@/hooks/useAuth';
 import { useRefresh } from '@/contexts/RefreshContext';
+import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
+import { ToolComments } from '@/components/ToolComments';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
 import { apiErrorMessage } from '@/lib/apiClient';
 import {
   fetchTool,
   fetchToolVersions,
+  fetchToolCollaborators,
+  type ToolCollaborator,
   createToolVersion,
   fetchMyCollaborations,
   adaptApiTool,
@@ -229,6 +234,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
   // ── API-sourced collaboration + version state ──
   const [apiTool, setApiTool] = useState<ApiTool | null>(null);
   const [myVersions, setMyVersions] = useState<ApiToolVersion[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
   const [amAcceptedCollaborator, setAmAcceptedCollaborator] = useState(false);
   const [requestSentThisSession, setRequestSentThisSession] = useState(false);
 
@@ -243,18 +249,40 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
   // My version submissions (owner sees all; collaborators see only their own) +
   // whether I'm an accepted collaborator. Re-runs after a request/upload (tick).
   React.useEffect(() => {
-    if (!id || !currentUser) { setMyVersions([]); setAmAcceptedCollaborator(false); return; }
-    fetchToolVersions(id).then(setMyVersions).catch(() => setMyVersions([]));
+    if (!id) { setMyVersions([]); setAmAcceptedCollaborator(false); return; }
+    // Approved libraries are public now, so this runs signed-out too — the
+    // Libraries tab used to be blank for everyone but the uploader.
+    setVersionsLoading(true);
+    fetchToolVersions(id).then(setMyVersions).catch(() => setMyVersions([])).finally(() => setVersionsLoading(false));
+    if (!currentUser) { setAmAcceptedCollaborator(false); return; }
     fetchMyCollaborations().then((c) => setAmAcceptedCollaborator(c.collaborating.some((t) => t.id === id))).catch(() => {});
   }, [id, currentUser, collaborationTick]);
+
+  // Accepted collaborators — public endpoint so the tab matches Manage
+  // Projects. Previously there was no endpoint and the tab always read zero.
+  const [collaborators, setCollaborators] = useState<ToolCollaborator[]>([]);
+  const [collaboratorsLoading, setCollaboratorsLoading] = useState(false);
+  React.useEffect(() => {
+    if (!id) { setCollaborators([]); return; }
+    let cancelled = false;
+    setCollaboratorsLoading(true);
+    fetchToolCollaborators(id)
+      .then((list) => { if (!cancelled) setCollaborators(list); })
+      .catch(() => { if (!cancelled) setCollaborators([]); })
+      .finally(() => { if (!cancelled) setCollaboratorsLoading(false); });
+    return () => { cancelled = true; };
+  }, [id, collaborationTick]);
 
   // 'none' | 'pending' | 'accepted'
   const collaborationStatus = React.useMemo(() => {
     if (!currentUser || !id) return 'none';
     if (amAcceptedCollaborator) return 'accepted';
     if (requestSentThisSession) return 'pending';
+    // Server-persisted state, so a reload still shows "Request Sent".
+    if (apiTool?.myCollaborationStatus === 'pending') return 'pending';
+    if (apiTool?.myCollaborationStatus === 'accepted') return 'accepted';
     return 'none';
-  }, [currentUser, id, amAcceptedCollaborator, requestSentThisSession]);
+  }, [currentUser, id, amAcceptedCollaborator, requestSentThisSession, apiTool]);
 
   const collaborationRequested = collaborationStatus !== 'none';
 
@@ -379,27 +407,36 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
       .slice(0, 6); // Limit to 6 related tools
   }, [tool, allTools]);
   
-  // Get like and save state from context
-  const isLiked = tool ? isToolLiked(tool.id) : false;
-  const isBookmarked = tool ? isToolSaved(tool.id) : false;
-  
+  // Like/save state comes from the SHARED server-truth store, so the number
+  // here and the number on the Web Network card are the same value.
+  const { get: getEngagement, toggleLike: toggleToolLike, toggleSave: toggleToolSave, seed: seedEngagement, recordView } = useToolInteractions();
+  const engagement = getEngagement({
+    id: tool?.id ?? '',
+    likesCount: (tool as { likesCount?: number } | null)?.likesCount,
+    commentsCount: (tool as { commentsCount?: number } | null)?.commentsCount,
+    viewsCount: (tool as { viewsCount?: number } | null)?.viewsCount,
+  });
+  const isLiked = engagement.isLiked;
+  const isBookmarked = engagement.isSaved;
+
+  // Seed the store from the server payload, and count this visit once.
+  React.useEffect(() => {
+    if (apiTool) seedEngagement(apiTool, { force: true });
+  }, [apiTool, seedEngagement]);
+  React.useEffect(() => {
+    if (id) recordView(id);
+  }, [id, recordView]);
+
   // Handle like toggle
   const handleLikeToggle = () => {
     if (!tool) return;
-    if (isLiked) {
-      unlikeTool(tool.id);
-    } else {
-      likeTool(tool.id);
-    }
+    void toggleToolLike(tool.id);
   };
   
   // Handle bookmark toggle
   const handleBookmarkToggle = () => {
-    if (isBookmarked) {
-      unsaveTool(tool.id);
-    } else {
-      saveTool(tool.id);
-    }
+    if (!tool) return;
+    void toggleToolSave(tool.id);
   };
 
   const handleFileUpload = async () => {
@@ -433,7 +470,12 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
       setUploadDescription('');
       setShowUploadModal(false);
       setCollaborationTick((t) => t + 1); // refresh myVersions / hasAlreadyUploaded
-      alert('File uploaded successfully! Waiting for owner approval.');
+      // Owner uploads are auto-approved server-side and appear in Libraries
+      // immediately; collaborator uploads await the owner's review.
+      const uploaderIsOwner = currentUser?.id === (tool.sellerId || tool.publisherId || tool.userId);
+      alert(uploaderIsOwner
+        ? 'File uploaded! It now appears in this tool\'s Libraries tab.'
+        : 'File uploaded successfully! Waiting for owner approval.');
     } catch (e) {
       alert(apiErrorMessage(e));
     }
@@ -671,7 +713,19 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
 
             {/* Detailed Information Tabs */}
             <div>
-              <Tabs defaultValue="overview" className="w-full">
+              <Tabs
+                defaultValue="overview"
+                className="w-full"
+                onValueChange={(v) => {
+                  // Code libraries are collaborator-only (client 2026-08-04):
+                  // opening the tab as a non-collaborator prompts the
+                  // collaboration request instead of showing the files.
+                  const ownerView = currentUser?.id === tool.sellerId || currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
+                  if (v === 'codes' && !ownerView && collaborationStatus !== 'accepted' && !collaborationRequested) {
+                    setShowCollaborationModal(true);
+                  }
+                }}
+              >
                 <TabsList className="w-full overflow-x-auto flex justify-start gap-1 tool-tabs" style={{ flexWrap: 'nowrap' }}>
                   <TabsTrigger value="overview" className="flex-shrink-0 px-4 py-2 text-sm">Overview</TabsTrigger>
                   <TabsTrigger value="codes" className="flex-shrink-0 px-4 py-2 text-sm">Libraries</TabsTrigger>
@@ -751,7 +805,96 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                 </TabsContent>
                 
                 <TabsContent value="codes" className="space-y-4 mt-4">
-                  {/* Code Libraries & GitHub Integration - Show for tools with libraries or GitHub */}
+                  {(() => {
+                    const ownerView = currentUser?.id === tool.sellerId || currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
+                    if (!ownerView && collaborationStatus !== 'accepted') {
+                      // Locked: files are for the owner + ACCEPTED collaborators
+                      // only. Everyone else is invited to request collaboration.
+                      return (
+                        <Card>
+                          <CardContent className="py-12 text-center">
+                            <Shield className="w-12 h-12 mx-auto mb-4 text-muted-foreground/50" />
+                            <h3 className="text-lg font-semibold mb-2">Code libraries are for collaborators</h3>
+                            <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-5">
+                              Access to this tool's project files is granted once the publisher accepts
+                              your collaboration request.
+                            </p>
+                            <Button
+                              onClick={() => setShowCollaborationModal(true)}
+                              disabled={collaborationRequested}
+                            >
+                              <UserPlus className="w-4 h-4 mr-2" />
+                              {collaborationStatus === 'pending' ? 'Request Sent — awaiting approval' : 'Request Collaboration'}
+                            </Button>
+                          </CardContent>
+                        </Card>
+                      );
+                    }
+                    return null;
+                  })()}
+                  {(currentUser?.id === tool.sellerId || currentUser?.id === tool.publisherId || currentUser?.id === tool.userId || collaborationStatus === 'accepted') && (<>
+                  {/* Uploaded libraries (tool_versions). This tab used to read a
+                      client-only `tool.libraries` field that never existed on
+                      API tools, so it rendered blank however many were up. */}
+                  <Card>
+                    <CardHeader>
+                      <h3 className="text-lg font-semibold flex items-center gap-2">
+                        <Database className="w-5 h-5" />
+                        Uploaded Libraries ({myVersions.length})
+                      </h3>
+                    </CardHeader>
+                    <CardContent>
+                      {versionsLoading ? (
+                        <div className="py-8 flex justify-center">
+                          <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+                        </div>
+                      ) : myVersions.length === 0 ? (
+                        <p className="text-sm text-muted-foreground py-6 text-center">
+                          No libraries uploaded yet.
+                        </p>
+                      ) : (
+                        <div className="space-y-3">
+                          {myVersions.map((v) => {
+                            const fileName = v.fileUrl
+                              ? decodeURIComponent(v.fileUrl.split('/').pop() || `Version ${v.version}`)
+                              : `Version ${v.version}`;
+                            return (
+                              <div key={v.id} className="flex items-center gap-3 p-3 border border-border rounded-lg">
+                                <span className="text-lg flex-shrink-0">{getFileIcon(fileName)}</span>
+                                <div className="flex-1 min-w-0">
+                                  <div className="font-medium text-sm truncate font-mono">{fileName}</div>
+                                  <div className="text-xs text-muted-foreground truncate">
+                                    v{v.version}
+                                    {v.notes ? ` · ${v.notes}` : ''}
+                                    {' · '}
+                                    {new Date(v.createdAt).toLocaleDateString()}
+                                  </div>
+                                </div>
+                                <Badge
+                                  variant={v.status === 'approved' ? 'default' : 'secondary'}
+                                  className="text-[10px] capitalize flex-shrink-0"
+                                >
+                                  {v.status}
+                                </Badge>
+                                {v.fileUrl && (
+                                  <a
+                                    href={v.fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-xs text-primary hover:underline flex-shrink-0"
+                                  >
+                                    Open
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {/* Legacy client-side library payloads + GitHub links */}
                   {(tool.libraries && tool.libraries.length > 0) || tool.githubUrl || tool.repositoryUrl || tool.hasCodeLibrary ? (
                     <Card>
                       <CardHeader>
@@ -922,6 +1065,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                       </CardContent>
                     </Card>
                   )}
+                </>)}
                 </TabsContent>
                 
                 {/* Comments Tab Content - Hide for offline projects */}
@@ -929,23 +1073,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                   <TabsContent value="comments" className="mt-4" id="comments-section">
                     {/* X.com-Style Threaded Comments - Exact Same as Social Posts */}
                     <div className="border border-border rounded-lg p-4 bg-card">
-                      <CommentThread
-                        postId={tool.id}
-                        postOwnerId={tool.sellerId}
-                        currentUser={{
-                          id: currentUser?.id || 'guest',
-                          name: currentUser?.name || 'Guest',
-                          username: currentUser?.username || 'guest',
-                          avatar: currentUser?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${currentUser?.id || currentUser?.username || 'Guest'}`,
-                        }}
-                        initialComments={
-                          // Only show mock comments for demo tools (IDs starting with 'tool-' followed by a number < 100)
-                          tool.id.startsWith('tool-') && parseInt(tool.id.split('-')[1]) < 100
-                            ? undefined // Use default mock comments
-                            : [] // Empty comments for user-uploaded tools
-                        }
-                        defaultExpanded={true}
-                      />
+                      {/* Server-backed comments (GET/POST /tools/:id/comments).
+                          The old CommentThread stored them in localStorage, so a
+                          desktop comment never reached the backend and the count
+                          stayed 0 for everyone else. */}
+                      <ToolComments toolId={tool.id} />
                     </div>
                   </TabsContent>
                 )}
@@ -1021,9 +1153,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                         {(() => {
                           const isOwner = currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
                           // Support both old format (string[]) and new format ({userId, userName, ...}[])
-                          const isCollaborator = tool.collaborators?.some((c: any) =>
-                            typeof c === 'string' ? c === currentUser?.id : c.userId === currentUser?.id
-                          );
+                          const isCollaborator = collaborationStatus === 'accepted';
                           
                           if (isOwner) {
                             // Owner: Show "Invite Collaboration" button
@@ -1053,10 +1183,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                                 </span>
                               );
                             }
-                            // Show button based on collaboration status
-                            if (collaborationStatus === 'accepted') {
-                              return null; // They are in collaborators list already (or will be shown there)
-                            }
+                            // (accepted is handled by the isCollaborator branch)
                             return (
                               <Button
                                 variant="outline"
@@ -1098,28 +1225,20 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </CardHeader>
                     <CardContent>
                       <div className="space-y-4">
-                        {/* Current Collaborators */}
-                        {tool.collaborators && tool.collaborators.length > 0 ? (
+                        {/* Current Collaborators — SERVER truth (GET
+                            /tools/:id/collaborators), the same source Manage
+                            Projects reads. One section only (client 2026-08-04:
+                            the page briefly showed two, one saying "no
+                            collaborators yet" while the other listed them). */}
+                        {collaborators.length > 0 ? (
                           <div className="space-y-3">
                             <h4 className="font-medium text-sm text-muted-foreground">Current Collaborators</h4>
-                            {tool.collaborators.map((entry: any) => {
-                              // Support both string IDs and {userId, userName, userAvatar} objects
-                              const collabId = typeof entry === 'string' ? entry : entry.userId;
-                              const collabName = typeof entry === 'string' ? null : entry.userName;
-                              const collabAvatar = typeof entry === 'string' ? null : entry.userAvatar;
-
-                              // Look up from demoUsers first, then from localStorage
-                              let userData = demoUsers.find(u => u.id === collabId);
-                              if (!userData) {
-                                try {
-                                  const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-                                  userData = allUsers.find((u: any) => u.id === collabId);
-                                } catch { /* ignore */ }
-                              }
-
-                              const displayName = userData?.name || collabName || 'Unknown User';
-                              const displayAvatar = userData?.avatar || collabAvatar || undefined;
-                              const displayUsername = (userData as any)?.username || collabId;
+                            {collaborators.map((entry) => {
+                              const collabId = entry.id;
+                              const displayName = entry.name || 'Unknown User';
+                              const displayAvatar = entry.avatar || undefined;
+                              const displayUsername = entry.username || collabId;
+                              const userData: any = undefined;
 
                               // This collaborator's uploads, from the versions API.
                               const collabUploads = versionsByUploader[collabId] || [];

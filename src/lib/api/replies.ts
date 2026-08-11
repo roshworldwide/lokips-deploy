@@ -16,8 +16,11 @@ export interface ApiReply {
   createdAt: number;
   likes: number;
   reposts: number;
+  /** DIRECT children only — a reply is a full post with its own reply count. */
+  repliesCount: number;
   isLiked: boolean;
   isReposted: boolean;
+  isSaved: boolean;
 }
 
 export interface ReplyPage {
@@ -33,13 +36,22 @@ export interface CreateReplyPayload {
 
 export async function fetchReplies(
   postId: string,
-  opts: { cursor?: string; limit?: number } = {},
+  opts: { cursor?: string; limit?: number; parent?: string } = {},
 ): Promise<ReplyPage> {
   const params = new URLSearchParams();
   if (opts.cursor) params.set('cursor', opts.cursor);
   if (opts.limit) params.set('limit', String(opts.limit));
+  // X.com model: one level per fetch. No parent → the post's direct replies;
+  // with parent → that reply's direct children.
+  if (opts.parent) params.set('parent', opts.parent);
   const qs = params.toString();
   return apiGet<ReplyPage>(`/posts/${encodeURIComponent(postId)}/replies${qs ? `?${qs}` : ''}`);
+}
+
+/** A single reply — used to open a reply as a full post (deep links included). */
+export async function fetchReply(replyId: string): Promise<ApiReply> {
+  const r = await apiGet<{ reply: ApiReply }>(`/replies/${encodeURIComponent(replyId)}`);
+  return r.reply;
 }
 
 export async function createReply(postId: string, payload: CreateReplyPayload): Promise<ApiReply> {
@@ -53,6 +65,11 @@ export async function deleteReplyApi(replyId: string): Promise<void> {
 
 export async function toggleReplyLikeApi(replyId: string): Promise<{ isLiked: boolean }> {
   return apiPost<{ isLiked: boolean }>(`/replies/${encodeURIComponent(replyId)}/like`);
+}
+
+/** Toggle the viewer's bookmark on a reply (a reply is a full post). */
+export async function toggleReplySaveApi(replyId: string): Promise<{ isSaved: boolean }> {
+  return apiPost<{ isSaved: boolean }>(`/replies/${encodeURIComponent(replyId)}/save`);
 }
 
 export async function toggleReplyRepostApi(replyId: string): Promise<{ isReposted: boolean }> {

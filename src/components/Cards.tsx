@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { updateTool } from '@/lib/api/tools';
+import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
 import { UniversalShareModal } from './UniversalShareModal';
 import { ReportPostModal } from './ReportPostModal';
 import { CommentModal } from './CommentModal';
@@ -132,9 +133,10 @@ const _sessionViewedTools = new Set<string>();
 const _sessionViewedPosts = new Set<string>();
 
 import { CommentThread } from '@/components/CommentThread';
-import { ThreadedCommentSystem } from '@/components/ThreadedCommentSystem';
+import { PostReplyThread } from '@/components/PostReplyThread';
 import { ThreadCreator } from '@/components/ThreadCreator';
 import { UniversalPostActions } from '@/components/UniversalPostActions';
+import { FeedVideo } from '@/components/feed/FeedVideo';
 import { cn } from '@/lib/utils';
 
 /**
@@ -159,7 +161,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
     name: tool.name || 'Untitled',
     description: tool.description || '',
     category: tool.category || 'Other',
-    imageUrl: tool.imageUrl || '/placeholder-tool.png',
+    imageUrl: tool.imageUrl || '/placeholder.svg',
     price: tool.price || 'Free',
     commentsCount: tool.commentsCount || 0,
     sharesCount: tool.sharesCount || 0,
@@ -213,16 +215,25 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                   currentUser?.id === (toolData.publisherId) || 
                   currentUser?.id === (toolData.userId);
   
-  // Use context state instead of local state
-  const isLiked = isToolLiked(safeTool.id);
-  const isSaved = isToolSaved(safeTool.id);
+  // SERVER TRUTH via the shared tool store — the old localStorage-only state
+  // meant a like never reached the backend, so other accounts/devices saw 0.
+  const { get: getEngagement, toggleLike: toggleToolLike, toggleSave: toggleToolSave, seed: seedEngagement } = useToolInteractions();
+  const engagement = getEngagement(safeTool as unknown as { id: string; likesCount?: number; isLiked?: boolean });
+  // Seed the shared store from this row's server payload (absent-only, so an
+  // optimistic like is never clobbered by a stale list render).
+  React.useEffect(() => {
+    if (safeTool?.id) seedEngagement(safeTool as never);
+  }, [safeTool, seedEngagement]);
+  const isLiked = engagement.isLiked;
+  const isSaved = engagement.isSaved;
   const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   
-  // likesCount in localStorage is the persisted ground truth.
-  // likeTool()/unlikeTool() already write the updated count to localStorage,
-  // so do NOT add +1 for isLiked — that would double-count the like.
-  const actualLikesCount = safeTool.likesCount || 0;
+  // Counts come from the shared store (seeded by the server, moved
+  // optimistically) so liking in the detail page updates this card too.
+  const actualLikesCount = engagement.likes;
+  const actualCommentsCount = engagement.comments;
+  const actualViewsCount = engagement.views;
   
   // Calculate impressions once and memoize - STATIC
   const toolImpressionsCount = useMemo(() => {
@@ -312,21 +323,13 @@ export function AIToolCard({ tool }: { tool: AITool }) {
   const handleLike = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isLiked) {
-      unlikeTool(safeTool.id);
-    } else {
-      likeTool(safeTool.id);
-    }
+    void toggleToolLike(safeTool.id);
   };
   
   const handleSave = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isSaved) {
-      unsaveTool(safeTool.id);
-    } else {
-      saveTool(safeTool.id);
-    }
+    void toggleToolSave(safeTool.id);
   };
   
   return (
@@ -412,13 +415,28 @@ export function AIToolCard({ tool }: { tool: AITool }) {
           </div>
         </div>
 
-        {/* Media Block - Tool Image */}
+        {/* Media Block - Tool Image. Catalogue tools use a small square favicon
+            (google s2 service) — render those centered on a soft background
+            instead of stretching a 256px icon across a 16:9 banner. Any load
+            failure falls back to the bundled placeholder. */}
         <div className="px-2 sm:px-4 pb-2 sm:pb-3 flex-shrink-0">
-          <div className="relative aspect-video rounded-lg sm:rounded-2xl overflow-hidden border border-border">
-            <img 
-              src={safeTool.imageUrl} 
-              alt={safeTool.name} 
-              className="w-full h-full object-cover"
+          <div className="relative aspect-video rounded-lg sm:rounded-2xl overflow-hidden border border-border bg-muted/40">
+            <img
+              src={safeTool.imageUrl}
+              alt={safeTool.name}
+              className={
+                safeTool.imageUrl.includes('google.com/s2/favicons')
+                  ? 'w-full h-full object-contain p-6 sm:p-8'
+                  : 'w-full h-full object-cover'
+              }
+              loading="lazy"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.src.endsWith('/placeholder.svg')) {
+                  img.src = '/placeholder.svg';
+                  img.className = 'w-full h-full object-contain p-6 sm:p-8 opacity-50';
+                }
+              }}
             />
           </div>
         </div>
@@ -452,7 +470,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                 }}
               >
                 <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5 group-hover:bg-primary/10 rounded-full p-0.5" />
-                <span className="text-xs sm:text-sm">{formatCompactNumber(safeTool.commentsCount || 0)}</span>
+                <span className="text-xs sm:text-sm">{formatCompactNumber(actualCommentsCount)}</span>
               </button>
               
               <button
@@ -461,8 +479,9 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                 onMouseDown={(e) => e.stopPropagation()}
                 onTouchStart={(e) => e.stopPropagation()}
               >
+                {/* Icon only — a share COUNT is meaningless here and iOS/Android
+                    dropped it already (client 2026-07-29, issue 2A). */}
                 <Share2 className="w-4 h-4 sm:w-5 sm:h-5 group-hover:bg-green-600/10 rounded-full p-0.5" />
-                <span className="text-xs sm:text-sm">{formatCompactNumber(safeTool.sharesCount || 0)}</span>
               </button>
               <button
                 className={`flex items-center gap-1 sm:gap-2 transition-colors group ${
@@ -478,11 +497,12 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                 </span>
               </button>
 
-              {/* Impressions - always last */}
-              <div className="flex items-center gap-1 sm:gap-2 text-muted-foreground cursor-default">
+              {/* Views — real, server-counted (tool_views). This used to be a
+                  hash-derived fake, which is why the number never moved. */}
+              <div className="flex items-center gap-1 sm:gap-2 text-muted-foreground cursor-default" title="Views">
                 <BarChart3 className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span className="text-xs sm:text-sm">
-                  {formatImpressions(toolImpressionsCount)}
+                  {formatCompactNumber(actualViewsCount)}
                 </span>
               </div>
             </div>
@@ -571,12 +591,9 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                     e.preventDefault();
                     e.stopPropagation();
                     setShowMoreOptions(false);
-                    // Handle save functionality
-                    if (isSaved) {
-                      unsaveTool(safeTool.id);
-                    } else {
-                      saveTool(safeTool.id);
-                    }
+                    // Server-backed save (same store as the like button) —
+                    // this menu item used to write localStorage only.
+                    void toggleToolSave(safeTool.id);
                   }}
                   className="w-full px-4 py-3 text-left hover:bg-accent/50 transition-colors flex items-center gap-3 text-sm"
                 >
@@ -1057,7 +1074,15 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
 
   return (
     <>
-      <Card ref={postRef} className="border-0 border-b border-border/50 bg-card overflow-visible rounded-none shadow-none cursor-pointer hover:bg-muted/30 transition-colors w-full" onClick={handlePostClick}>
+      <Card ref={postRef} data-post-id={post.id} className="border-0 border-b border-border/50 bg-card overflow-visible rounded-none shadow-none cursor-pointer hover:bg-muted/30 transition-colors w-full" onClick={handlePostClick}>
+        {/* Pinned marker — the profile lifts the pinned post to the top and
+            sets this flag (one pin per profile). */}
+        {(post as any).isPinned && (
+          <div className="px-3 pt-2 sm:px-4 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <span aria-hidden>📌</span>
+            <span>Pinned post</span>
+          </div>
+        )}
         <CardHeader className="px-3 py-3 sm:p-4 flex flex-row items-start justify-between space-y-0">
           <div className="flex gap-2 flex-1 min-w-0">
             <button
@@ -1198,10 +1223,12 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
             return (
               <div className="mt-3 rounded-xl overflow-hidden border border-border/50">
                 {isVideo ? (
-                  <VideoPlayer
+                  // Tapping a feed video opens the Videos surface on this post
+                  // (see FeedVideo) rather than playing inline.
+                  <FeedVideo
                     src={mediaUrl}
-                    className="w-full rounded-xl overflow-hidden"
-                    autoPlay={false}
+                    postId={post.id}
+                    className="w-full rounded-xl"
                   />
                 ) : (
                   <img src={mediaUrl} alt="" className="w-full object-cover max-h-[400px] hover:opacity-95 transition-opacity" />
@@ -1284,14 +1311,23 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
         isOpen={showReportModal}
         onClose={() => setShowReportModal(false)}
       />
-      {/* Threaded Comment System Modal */}
+      {/* Reply thread modal — the same X-style nested system the post page
+          uses (PostReplyThread): straight connector lines, replies nested
+          under their exact parent, click any reply to open its own thread. */}
       {showThreadedComments && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] bg-background rounded-lg shadow-lg">
-            <ThreadedCommentSystem 
-              post={post}
-              onClose={() => setShowThreadedComments(false)}
-              isModal={true}
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setShowThreadedComments(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-background rounded-lg shadow-lg p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PostReplyThread
+              postId={post.id}
+              postOwnerId={post.userId}
+              postAuthorHandle={post.authorHandle}
+              defaultExpanded={true}
             />
           </div>
         </div>

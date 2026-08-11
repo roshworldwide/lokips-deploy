@@ -9,36 +9,13 @@ import { TrendingTopics } from '@/components/TrendingTopics';
 import { UserAvatar } from '@/components/UserAvatar';
 import { User as UserType } from '@/lib/followSystem';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
-import { getCachedTrending, invalidateTrendingCache } from '@/lib/trendingAnalyzer'; // stubs returning []
 import { useDebounce } from '@/hooks/useDebounce';
 import { searchAll } from '@/lib/api/search';
-import { adaptApiPost } from '@/lib/api/posts';
+import { fetchSuggestedUsers } from '@/lib/api/users';
+import { adaptApiPost, fetchNewsPosts } from '@/lib/api/posts';
+import { fetchTrendingTopics, type ApiTrendingTopic } from '@/lib/api/trending';
 import { adaptApiUser } from '@/hooks/useAuth';
-
-// TrendingHashtag interface kept for compatibility but data comes from trendingAnalyzer
-interface TrendingHashtag {
-  id: string;
-  hashtag: string;
-  posts: number;
-  category: string;
-}
-
-interface NewsPost {
-  id: string;
-  author: {
-    name: string;
-    username: string;
-    avatar: string;
-    isVerified: boolean;
-  };
-  content: string;
-  timestamp: string;
-  likes: number;
-  reposts: number;
-  replies: number;
-  hashtags: string[];
-  isNews: boolean;
-}
+import { PostCard } from '@/components/Cards';
 
 interface SearchUser {
   id: string;
@@ -79,101 +56,73 @@ const SearchPage: React.FC = () => {
     { id: 'people', label: 'People', icon: Users },
   ];
 
-  // ── Real trending data from trendingAnalyzer (same source as right-sidebar) ──
-  const [trendingHashtags, setTrendingHashtags] = useState<TrendingHashtag[]>([]);
+  // ── Trending: server-ranked hashtags from GET /trending/topics ──────────────
+  const [trendingTopics, setTrendingTopics] = useState<ApiTrendingTopic[]>([]);
+  const [trendingLoading, setTrendingLoading] = useState(true);
 
-  const loadRealTrending = useCallback(() => {
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      fetchTrendingTopics()
+        .then((topics) => { if (!cancelled) setTrendingTopics(topics); })
+        .catch(() => { if (!cancelled) setTrendingTopics([]); })
+        .finally(() => { if (!cancelled) setTrendingLoading(false); });
+    };
+    load();
+    const interval = setInterval(load, 60_000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
+
+  // ── News: real posts from GET /posts/news (paged) ───────────────────────────
+  const [newsPosts, setNewsPosts] = useState<Post[]>([]);
+  const [newsCursor, setNewsCursor] = useState<string | null>(null);
+  const [newsLoading, setNewsLoading] = useState(false);
+  const [newsLoaded, setNewsLoaded] = useState(false);
+
+  const loadNews = useCallback(async (cursor?: string) => {
+    setNewsLoading(true);
     try {
-      const topics = getCachedTrending();
-      setTrendingHashtags(topics.map((t: any) => ({
-        id: t.id,
-        hashtag: t.hashtag,
-        posts: t.postCount,
-        category: t.category,
-      })));
-    } catch (err) {
-      setTrendingHashtags([]);
+      const page = await fetchNewsPosts({ cursor, limit: 20 });
+      setNewsPosts((prev) => {
+        const merged = cursor ? [...prev, ...page.posts] : page.posts;
+        // De-dupe across pages by id.
+        const seen = new Set<string>();
+        return merged.filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
+      });
+      setNewsCursor(page.nextCursor);
+    } catch {
+      if (!cursor) setNewsPosts([]);
+    } finally {
+      setNewsLoading(false);
+      setNewsLoaded(true);
     }
   }, []);
 
+  // Fetch the first news page when the tab is first opened.
   useEffect(() => {
-    loadRealTrending();
-    const interval = setInterval(() => {
-      invalidateTrendingCache();
-      loadRealTrending();
-    }, 60_000);
-    return () => clearInterval(interval);
-  }, [loadRealTrending]);
+    if (activeTab === 'news' && !newsLoaded && !newsLoading) void loadNews();
+  }, [activeTab, newsLoaded, newsLoading, loadNews]);
 
-  useEffect(() => {
-    const handler = () => { invalidateTrendingCache(); loadRealTrending(); };
-    window.addEventListener('lokips-post-created', handler);
-    return () => window.removeEventListener('lokips-post-created', handler);
-  }, [loadRealTrending]);
-
-  // Mock news posts data
-  const newsPosts: NewsPost[] = [
-    {
-      id: '1',
-      author: { name: 'TechNews Daily', username: 'technews', avatar: '', isVerified: true },
-      content: 'BREAKING: New AI breakthrough in medical diagnosis shows 95% accuracy in early cancer detection. This could revolutionize healthcare worldwide. #AIRevolution #Healthcare #MedicalBreakthrough',
-      timestamp: '2h',
-      likes: 2340,
-      reposts: 890,
-      replies: 156,
-      hashtags: ['#AIRevolution', '#Healthcare', '#MedicalBreakthrough'],
-      isNews: true
-    },
-    {
-      id: '2',
-      author: { name: 'Climate Report', username: 'climatereport', avatar: '', isVerified: true },
-      content: 'UPDATE: Global climate summit reaches historic agreement on carbon reduction targets. 195 countries commit to net-zero emissions by 2050. #ClimateChange #Environment #NetZero',
-      timestamp: '4h',
-      likes: 4560,
-      reposts: 1230,
-      replies: 234,
-      hashtags: ['#ClimateChange', '#Environment', '#NetZero'],
-      isNews: true
-    },
-    {
-      id: '3',
-      author: { name: 'Space Daily', username: 'spacedaily', avatar: '', isVerified: true },
-      content: 'LIVE: SpaceX successfully launches new satellite constellation for global internet coverage. 60 satellites deployed in perfect formation. #SpaceX #Satellites #Internet',
-      timestamp: '6h',
-      likes: 3210,
-      reposts: 567,
-      replies: 89,
-      hashtags: ['#SpaceX', '#Satellites', '#Internet'],
-      isNews: true
-    },
-    {
-      id: '4',
-      author: { name: 'Business Wire', username: 'businesswire', avatar: '', isVerified: true },
-      content: 'ANNOUNCEMENT: Major tech companies announce permanent remote work policies affecting 2M+ employees globally. The future of work is here. #RemoteWork #FutureOfWork #Technology',
-      timestamp: '8h',
-      likes: 1890,
-      reposts: 445,
-      replies: 123,
-      hashtags: ['#RemoteWork', '#FutureOfWork', '#Technology'],
-      isNews: true
-    },
-    {
-      id: '5',
-      author: { name: 'AI Weekly', username: 'aiweekly', avatar: '', isVerified: true },
-      content: 'EXCLUSIVE: OpenAI releases new language model with 10x better reasoning capabilities. Early tests show remarkable improvements in complex problem solving. #MachineLearning #OpenAI #AI',
-      timestamp: '1h',
-      likes: 5670,
-      reposts: 1890,
-      replies: 345,
-      hashtags: ['#MachineLearning', '#OpenAI', '#AI'],
-      isNews: true
-    },
-  ];
-
-  const allUsers: SearchUser[] = [];
+  // Suggestions shown in SEARCH (the People tab before anything is typed, and
+  // the "Who to follow" rail) — never in search RESULTS, which stay driven by
+  // the query. Both were hardcoded empty, so the People tab was blank until you
+  // typed (client 2026-08-10).
+  const [allUsers, setAllUsers] = useState<SearchUser[]>([]);
 
   useEffect(() => {
-    setSuggestedUsers([]);
+    let cancelled = false;
+    fetchSuggestedUsers({ limit: 10 })
+      .then((users) => {
+        if (cancelled) return;
+        setSuggestedUsers(users as unknown as UserType[]);
+        setAllUsers(users as unknown as SearchUser[]);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSuggestedUsers([]);
+        setAllUsers([]);
+      });
+    return () => { cancelled = true; };
   }, [forceUpdate]);
 
   // Read query parameter from URL and auto-search
@@ -275,32 +224,34 @@ const SearchPage: React.FC = () => {
     navigate(`/profile/${user.username}`);
   };
 
-  const getRelativeTime = (ts: string) => ts;
-
   const renderTabContent = () => {
     switch (activeTab) {
       case 'trending':
         return (
           <div className="space-y-1">
-            {trendingHashtags.length === 0 ? (
+            {trendingLoading ? (
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-6 h-6 text-primary animate-spin" />
+              </div>
+            ) : trendingTopics.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
                 <p>No trending topics currently</p>
                 <p className="text-xs mt-1">Trending topics appear as people post</p>
               </div>
             ) : (
-              trendingHashtags.map((hashtag, index) => (
+              trendingTopics.map((topic, index) => (
                 <button
-                  key={hashtag.id}
-                  onClick={() => navigate(`${ROUTE_PATHS.SEARCH_RESULTS}?q=${encodeURIComponent(hashtag.hashtag)}`)}
+                  key={topic.tag}
+                  onClick={() => navigate(`${ROUTE_PATHS.SEARCH_RESULTS}?q=${encodeURIComponent(`#${topic.tag}`)}`)}
                   className="w-full p-4 hover:bg-muted/50 rounded-lg transition-colors text-left"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm text-muted-foreground">{index + 1} · {hashtag.category}</span>
+                        <span className="text-sm text-muted-foreground">{index + 1} · Trending</span>
                       </div>
-                      <h3 className="font-bold text-lg">{hashtag.hashtag}</h3>
-                      <p className="text-sm text-muted-foreground">{hashtag.posts.toLocaleString()} post{hashtag.posts !== 1 ? 's' : ''}</p>
+                      <h3 className="font-bold text-lg">#{topic.tag}</h3>
+                      <p className="text-sm text-muted-foreground">{topic.count.toLocaleString()} post{topic.count !== 1 ? 's' : ''}</p>
                     </div>
                   </div>
                 </button>
@@ -311,41 +262,38 @@ const SearchPage: React.FC = () => {
 
       case 'news':
         return (
-          <div className="space-y-4">
-            {newsPosts.map((post) => (
-              <div
-                key={post.id}
-                className="p-4 hover:bg-muted/50 rounded-lg transition-colors border-b border-border/50 last:border-b-0"
-              >
-                <div className="flex items-start gap-3">
-                  <UserAvatar 
-                    name={post.author.name}
-                    imageUrl={post.author.avatar}
-                    size="md"
-                    onClick={() => navigate(`/profile/${post.author.username}`)}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="font-semibold text-sm">{post.author.name}</span>
-                      {post.author.isVerified && (
-                        <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-                          <span className="text-white text-xs">✓</span>
-                        </div>
-                      )}
-                      <span className="text-muted-foreground text-sm">@{post.author.username}</span>
-                      <span className="text-muted-foreground text-sm">·</span>
-                      <span className="text-muted-foreground text-sm">{getRelativeTime(post.timestamp)}</span>
-                    </div>
-                    <p className="text-sm mb-3 leading-relaxed">{post.content}</p>
-                    <div className="flex items-center gap-6 text-sm text-muted-foreground">
-                      <span className="hover:text-primary cursor-pointer">{post.replies} replies</span>
-                      <span className="hover:text-primary cursor-pointer">{post.reposts} reposts</span>
-                      <span className="hover:text-primary cursor-pointer">{post.likes} likes</span>
-                    </div>
-                  </div>
-                </div>
+          <div>
+            {newsPosts.length === 0 && newsLoading ? (
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-6 h-6 text-primary animate-spin" />
               </div>
-            ))}
+            ) : newsPosts.length === 0 ? (
+              <div className="text-center py-12 text-muted-foreground">
+                <p>No news right now</p>
+                <p className="text-xs mt-1">Posts about current events will show up here</p>
+              </div>
+            ) : (
+              <>
+                <div className="divide-y divide-border">
+                  {newsPosts.map((post) => (
+                    <PostCard key={post.id} post={post} />
+                  ))}
+                </div>
+                {newsCursor && (
+                  <div className="flex justify-center py-4">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full"
+                      disabled={newsLoading}
+                      onClick={() => void loadNews(newsCursor)}
+                    >
+                      {newsLoading ? 'Loading…' : 'Show more'}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         );
 

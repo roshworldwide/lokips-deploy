@@ -2,18 +2,68 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
+import { toast } from 'sonner';
 import { SEO } from '@/components/SEO';
-import { Loader2 } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, Loader2, MoreHorizontal } from 'lucide-react';
 import { useInbox } from '@/hooks/useInbox';
 import { useChat, ChatMessage } from '@/hooks/useChat';
 import { useDebounce } from '@/hooks/useDebounce';
-import { ApiConversation, findOrCreateConversation } from '@/lib/api/messages';
+import { ApiConversation, ConversationParticipant, deleteMessageApi } from '@/lib/api/messages';
 import { searchUsers } from '@/lib/api/users';
+import {
+  blockUserApi,
+  fetchBlockedUsers,
+  fetchMutedUsers,
+  muteUserApi,
+  unblockUserApi,
+  unmuteUserApi,
+} from '@/lib/api/blocks';
+import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
+import { apiErrorMessage } from '@/lib/apiClient';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function getOtherParticipant(conv: ApiConversation, myId: string) {
   return conv.participants.find((p) => p.id !== myId) ?? conv.participants[0];
+}
+
+/** Pick the person we're talking to out of any participant list. */
+/** Shared style for rows in the long-press action sheet. */
+const sheetBtn: React.CSSProperties = {
+  width: '100%',
+  padding: '14px 16px',
+  background: 'transparent',
+  border: 'none',
+  textAlign: 'left',
+  fontSize: 16,
+  fontWeight: 600,
+  color: '#0F1419',
+  cursor: 'pointer',
+  borderRadius: 12,
+};
+
+function otherOf(participants: ConversationParticipant[], myId: string) {
+  return participants.find((p) => p.id !== myId) ?? participants[0] ?? null;
+}
+
+/**
+ * WhatsApp-style status ticks for the sender's own bubbles:
+ *   read      → two blue ticks (recipient opened the chat)
+ *   delivered → two ticks (recipient's app fetched the message)
+ *   sent      → one tick (accepted by the server)
+ * Sits next to the time in the bubble's lower-right corner.
+ */
+function MessageTicks({ readAt, deliveredAt, createdAt }: { readAt: number | null; deliveredAt: number; createdAt: number }) {
+  const size = { width: 15, height: 15, flexShrink: 0 } as const;
+  if (readAt != null) {
+    // Blue that stays visible on the sender's blue bubble — WhatsApp's read-blue
+    // on a light chip; here the bubble is #1D9BF0, so use a light cyan.
+    return <CheckCheck style={{ ...size, color: '#7FFFEF' }} aria-label="Read" />;
+  }
+  if (deliveredAt >= createdAt) {
+    return <CheckCheck style={{ ...size, opacity: 0.85 }} aria-label="Delivered" />;
+  }
+  return <Check style={{ ...size, opacity: 0.85 }} aria-label="Sent" />;
 }
 
 function fmtTime(ts: number | undefined | null): string {
@@ -41,10 +91,12 @@ function groupByDate(msgs: ChatMessage[]) {
 
 // ─── NewMessageModal ──────────────────────────────────────────────────────────
 
-function NewMessageModal({ myId, onClose, onStart }: {
+function NewMessageModal({ myId, onClose, onStart, openWith }: {
   myId: string;
   onClose: () => void;
   onStart: (convId: string) => void;
+  /** `useInbox().openWith` — creates the conversation AND refreshes the inbox. */
+  openWith: (targetUserId: string) => Promise<string>;
 }) {
   const [q, setQ] = useState('');
   const dq = useDebounce(q, 300);
@@ -72,8 +124,18 @@ function NewMessageModal({ myId, onClose, onStart }: {
   async function handleStart(userId: string) {
     setStarting(userId);
     try {
-      const { conversationId } = await findOrCreateConversation(userId);
+      // Go through the inbox hook rather than POSTing directly: it also
+      // refreshes the conversation list, so the new thread is present by the
+      // time we select it (Issue 11).
+      const conversationId = await openWith(userId);
       onStart(conversationId);
+    } catch (e) {
+      // The server enforces the recipient's "who can message me" setting and
+      // returns the exact copy to show (e.g. "Follow @x to send a message").
+      const err = e as { status?: number; message?: string };
+      toast.error(
+        err?.status === 403 && err.message ? err.message : 'Could not start this conversation',
+      );
     } finally {
       setStarting(null);
     }
@@ -221,11 +283,16 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
               onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = '#F7F9F9'; }}
               onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
             >
-              <div style={{
-                width: 48, height: 48, borderRadius: '50%', background: '#1D9BF0',
-                color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontWeight: 600, fontSize: 18, flexShrink: 0, overflow: 'hidden',
-              }}>
+              {/* The ENTIRE inbox row opens the chat — the avatar and name are
+                  intentionally not links here. Profile navigation lives in the
+                  open chat's header instead. */}
+              <div
+                style={{
+                  width: 48, height: 48, borderRadius: '50%', background: '#1D9BF0',
+                  color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  fontWeight: 600, fontSize: 18, flexShrink: 0, overflow: 'hidden',
+                }}
+              >
                 {other.avatar
                   ? <img src={other.avatar} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
                   : (other.name || '?')[0].toUpperCase()
@@ -233,7 +300,12 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
-                  <span style={{ fontWeight: conv.unreadCount > 0 ? 800 : 600, color: '#0F1419', fontSize: 15 }}>{other.name}</span>
+                  <span
+                    style={{
+                      fontWeight: conv.unreadCount > 0 ? 800 : 600, color: '#0F1419', fontSize: 15,
+                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                    }}
+                  >{other.name}</span>
                   <span style={{ fontSize: 13, color: '#536471', flexShrink: 0, marginLeft: 8 }}>
                     {fmtTime(conv.lastMessage?.createdAt ?? conv.lastMessageAt)}
                   </span>
@@ -266,27 +338,270 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
   );
 }
 
+// ─── ChatHeaderMenu ───────────────────────────────────────────────────────────
+
+const menuItemStyle: React.CSSProperties = {
+  display: 'block', width: '100%', padding: '10px 16px', border: 'none',
+  background: 'transparent', textAlign: 'left', fontSize: 14, color: '#0F1419',
+  cursor: 'pointer', whiteSpace: 'nowrap',
+};
+
+/** Overflow menu in the chat header: block, follow, mute, view profile. */
+function ChatHeaderMenu({ otherId, otherUsername, onBlocked }: {
+  otherId: string;
+  otherUsername: string;
+  /** Fired after a successful block so the caller can close the thread. */
+  onBlocked: () => void;
+}) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [isBlocked, setIsBlocked] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isFollowing, setIsFollowing] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Follow state comes from the live auth user, same as the profile page does.
+  useEffect(() => {
+    setIsFollowing(!!user?.followingList?.includes(otherId));
+  }, [user?.followingList, otherId]);
+
+  // Block/mute state isn't carried on the conversation payload, so read the
+  // viewer's own lists — but only once the menu is actually opened.
+  useEffect(() => {
+    if (!open || !otherId) return;
+    let cancelled = false;
+    Promise.all([fetchBlockedUsers(), fetchMutedUsers()])
+      .then(([blocked, muted]) => {
+        if (cancelled) return;
+        setIsBlocked(blocked.some((u) => u.id === otherId));
+        setIsMuted(muted.some((u) => u.id === otherId));
+      })
+      .catch(() => { /* menu still works; labels just show the default state */ });
+    return () => { cancelled = true; };
+  }, [open, otherId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  async function run(key: string, fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(key);
+    try {
+      await fn();
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const handleBlock = () => run('block', async () => {
+    if (isBlocked) {
+      await unblockUserApi(otherId);
+      setIsBlocked(false);
+      toast.success(`Unblocked @${otherUsername}`);
+      setOpen(false);
+      return;
+    }
+    await blockUserApi(otherId);
+    setIsBlocked(true);
+    toast.success(`Blocked @${otherUsername}`);
+    setOpen(false);
+    onBlocked();
+  });
+
+  const handleFollow = () => run('follow', async () => {
+    if (isFollowing) {
+      await unfollowUserApi(otherId);
+      setIsFollowing(false);
+      toast.success(`Unfollowed @${otherUsername}`);
+    } else {
+      const { status } = await followUserApi(otherId);
+      setIsFollowing(status === 'accepted');
+      toast.success(status === 'pending' ? 'Follow request sent' : `Following @${otherUsername}`);
+    }
+    setOpen(false);
+  });
+
+  const handleMute = () => run('mute', async () => {
+    if (isMuted) {
+      await unmuteUserApi(otherId);
+      setIsMuted(false);
+      toast.success(`Unmuted @${otherUsername}`);
+    } else {
+      await muteUserApi(otherId);
+      setIsMuted(true);
+      toast.success(`Muted @${otherUsername}`);
+    }
+    setOpen(false);
+  });
+
+  return (
+    <div ref={rootRef} style={{ position: 'relative', marginLeft: 'auto' }}>
+      <button
+        type="button"
+        aria-label="Conversation options"
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          width: 34, height: 34, borderRadius: '50%', border: 'none', background: 'none',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+          color: '#536471',
+        }}
+      >
+        <MoreHorizontal style={{ width: 20, height: 20 }} />
+      </button>
+
+      {open && (
+        <div style={{
+          position: 'absolute', top: 40, right: 0, zIndex: 50, minWidth: 190,
+          background: '#fff', border: '1px solid #EFF3F4', borderRadius: 12,
+          boxShadow: '0 8px 24px rgba(0,0,0,0.12)', padding: '6px 0', overflow: 'hidden',
+        }}>
+          <button
+            type="button"
+            onClick={handleBlock}
+            disabled={busy !== null}
+            style={{ ...menuItemStyle, color: '#F4212E' }}
+          >
+            {busy === 'block' ? '…' : isBlocked ? `Unblock @${otherUsername}` : `Block @${otherUsername}`}
+          </button>
+          <button type="button" onClick={handleFollow} disabled={busy !== null} style={menuItemStyle}>
+            {busy === 'follow' ? '…' : isFollowing ? `Unfollow @${otherUsername}` : `Follow @${otherUsername}`}
+          </button>
+          <button type="button" onClick={handleMute} disabled={busy !== null} style={menuItemStyle}>
+            {busy === 'mute' ? '…' : isMuted ? 'Unmute' : 'Mute'}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setOpen(false); if (otherUsername) navigate(`/profile/${otherUsername}`); }}
+            style={menuItemStyle}
+          >
+            View profile
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── ChatView ─────────────────────────────────────────────────────────────────
 
-function ChatView({ conv, myId, markRead, onBack }: {
-  conv: ApiConversation;
+function ChatView({ convId, conv, myId, markRead, onBack }: {
+  convId: string;
+  /** Inbox row for this thread — null while the list hasn't caught up yet. */
+  conv: ApiConversation | null;
   myId: string;
   markRead: (id: string) => void;
   onBack: () => void;
 }) {
-  const { toast } = useToast();
+  const { toast: uiToast } = useToast();
   const navigate = useNavigate();
-  const { messages, loading, loadingOlder, hasOlder, loadOlderMessages, sendMessage } = useChat(conv.id);
+  const { messages, participants, loading, loadingOlder, hasOlder, loadOlderMessages, sendMessage, dropMessage, tombstoneMessage } = useChat(convId);
+  // ── Chat gestures (WhatsApp parity) ────────────────────────────────────
+  // Swipe a bubble sideways → reply to that specific message.
+  // Press and hold 1.5s → action sheet with Delete for me / Delete for
+  // everyone / Copy.
+  const [swipeId, setSwipeId] = useState<string | null>(null);
+  const [swipeDx, setSwipeDx] = useState(0);
+  const [actionMsg, setActionMsg] = useState<ChatMessage | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SWIPE_TRIGGER = 44; // px before the swipe counts as "reply"
+  const LONG_PRESS_MS = 1500;
+
+  const cancelLongPress = () => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
+
+  /** Pointer handlers applied to every (non-deleted) bubble. */
+  const bubbleGestures = (msg: ChatMessage) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      touchStart.current = { x: e.clientX, y: e.clientY };
+      // Capture the pointer so a fast drag that leaves the bubble's bounds
+      // (very easy with a mouse) keeps streaming move events here instead of
+      // aborting the swipe via pointerleave.
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
+      cancelLongPress();
+      longPressTimer.current = setTimeout(() => {
+        setActionMsg(msg);
+        setSwipeId(null);
+        setSwipeDx(0);
+        touchStart.current = null;
+      }, LONG_PRESS_MS);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const start = touchStart.current;
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      // Any real movement cancels the long-press.
+      if (Math.abs(dx) > 6 || Math.abs(dy) > 6) cancelLongPress();
+      // Horizontal drag only; vertical wins go to the scroller.
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+        setSwipeId(msg.id);
+        setSwipeDx(Math.max(-90, Math.min(90, dx)));
+      }
+    },
+    onPointerUp: () => {
+      cancelLongPress();
+      if (swipeId === msg.id && Math.abs(swipeDx) >= SWIPE_TRIGGER) setReplyTo(msg);
+      setSwipeId(null);
+      setSwipeDx(0);
+      touchStart.current = null;
+    },
+    // The browser cancels the pointer stream when it claims the gesture for
+    // scrolling — reset cleanly instead of leaving a half-dragged bubble.
+    onPointerCancel: () => {
+      cancelLongPress();
+      setSwipeId(null);
+      setSwipeDx(0);
+      touchStart.current = null;
+    },
+    // Desktop affordance retained.
+    onDoubleClick: () => setReplyTo(msg),
+  });
+
+  const runDelete = async (scope: 'me' | 'everyone') => {
+    const target = actionMsg;
+    setActionMsg(null);
+    if (!target || !convId) return;
+    try {
+      await deleteMessageApi(convId, target.id, scope);
+      if (scope === 'everyone') tombstoneMessage(target.id);
+      else dropMessage(target.id);
+    } catch (e) {
+      toast.error(apiErrorMessage(e));
+    }
+  };
   const [inputText, setInputText] = useState('');
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const other = getOtherParticipant(conv, myId);
+  // Prefer the inbox row, but fall back to the participants the messages
+  // endpoint returns so a just-created conversation still shows the person
+  // instead of a placeholder (Issue 11).
+  const other = (conv ? getOtherParticipant(conv, myId) : null)
+    ?? otherOf(participants, myId)
+    ?? { id: '', name: 'Conversation', username: '', avatar: null };
+  // Delivery watermark for MY outgoing messages = the thread participants'
+  // entry for the OTHER person (only the /messages endpoint carries it).
+  const otherDeliveredAt = otherOf(participants, myId)?.lastDeliveredAt ?? 0;
 
   // Mark read on open and whenever conv changes.
   useEffect(() => {
-    markRead(conv.id);
-  }, [conv.id, markRead]);
+    markRead(convId);
+  }, [convId, markRead]);
 
   // Also mark read whenever a new message lands while the chat is open — otherwise
   // the inbox keeps a stale unread badge on a conversation the user is actively
@@ -295,9 +610,9 @@ function ChatView({ conv, myId, markRead, onBack }: {
     if (messages.length === 0) return;
     const last = messages[messages.length - 1];
     if (last.senderId !== myId && last.readAt == null) {
-      markRead(conv.id);
+      markRead(convId);
     }
-  }, [messages, conv.id, markRead, myId]);
+  }, [messages, convId, markRead, myId]);
 
   // Auto-scroll: on first load and whenever the message list grows.
   useEffect(() => {
@@ -314,7 +629,7 @@ function ChatView({ conv, myId, markRead, onBack }: {
     await sendMessage(
       { body: text, replyTo: replyTo?.id },
       myId,
-      (err) => toast({ title: 'Send failed', description: err, variant: 'destructive' }),
+      (err) => uiToast({ title: 'Send failed', description: err, variant: 'destructive' }),
     );
   }
 
@@ -353,6 +668,14 @@ function ChatView({ conv, myId, markRead, onBack }: {
             <div style={{ fontSize: 13, color: '#536471' }}>@{other.username}</div>
           </div>
         </button>
+
+        {other.id && (
+          <ChatHeaderMenu
+            otherId={other.id}
+            otherUsername={other.username}
+            onBlocked={onBack}
+          />
+        )}
       </div>
 
       {/* Messages area */}
@@ -399,21 +722,33 @@ function ChatView({ conv, myId, markRead, onBack }: {
           const isMe = msg.senderId === myId;
           const repliedMsg = msg.replyTo ? messages.find((m) => m.id === msg.replyTo) : null;
           const isSending = msg._status === 'sending';
+          const isFailed = msg._status === 'error';
+          const isDeleted = !!msg.deletedForEveryone;
           return (
-            <div key={msg.id} style={{ display: 'flex', justifyContent: isMe ? 'flex-end' : 'flex-start', marginBottom: 12 }}>
+            <div
+              key={msg.id}
+              style={{ display: 'flex', justifyContent: isMe ? 'flex-end' : 'flex-start', marginBottom: 12 }}
+            >
               <div
-                onDoubleClick={() => setReplyTo(msg)}
+                {...(isDeleted ? {} : bubbleGestures(msg))}
                 style={{
                   maxWidth: '75%', padding: '10px 14px',
                   borderRadius: isMe ? '18px 18px 4px 18px' : '18px 18px 18px 4px',
-                  background: isMe ? '#1D9BF0' : '#EFF3F4',
-                  color: isMe ? '#fff' : '#0F1419',
+                  background: isDeleted ? 'transparent' : isMe ? '#1D9BF0' : '#EFF3F4',
+                  border: isDeleted ? '1px solid #CFD9DE' : undefined,
+                  color: isDeleted ? '#536471' : isMe ? '#fff' : '#0F1419',
                   fontSize: 15, lineHeight: 1.4, wordBreak: 'break-word',
                   opacity: isSending ? 0.6 : 1,
-                  transition: 'opacity 0.2s',
+                  fontStyle: isDeleted ? 'italic' : undefined,
+                  transform: swipeId === msg.id ? `translateX(${swipeDx}px)` : undefined,
+                  transition: swipeId === msg.id ? 'none' : 'transform 0.18s ease-out, opacity 0.2s',
+                  touchAction: 'pan-y',
+                  userSelect: 'none',
+                  WebkitUserSelect: 'none',
                 }}
               >
-                {repliedMsg && (
+                {isDeleted && <div>This message was deleted</div>}
+                {!isDeleted && repliedMsg && (
                   <div style={{
                     padding: '6px 10px', borderRadius: 8,
                     background: isMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.05)',
@@ -438,9 +773,24 @@ function ChatView({ conv, myId, markRead, onBack }: {
                   </div>
                 )}
                 {msg.body && <div style={{ marginBottom: 4 }}>{msg.body}</div>}
-                <div style={{ fontSize: 11, opacity: 0.7, textAlign: 'right', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
-                  {isSending && <Loader2 className="animate-spin" style={{ width: 10, height: 10 }} />}
-                  {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                {/* Lower-right meta row: sent time (with AM/PM) then, for my
+                    messages, WhatsApp-style ticks — ✓ sent, ✓✓ delivered,
+                    ✓✓ blue once the recipient opens the chat, or a red "!"
+                    when delivery failed (e.g. the recipient blocked me). */}
+                <div style={{ fontSize: 11, opacity: 0.85, textAlign: 'right', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+                  {isFailed ? (
+                    <span style={{ color: '#F4212E', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 3 }}>
+                      Failed
+                      <AlertCircle style={{ width: 12, height: 12 }} />
+                    </span>
+                  ) : (
+                    <>
+                      {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                      {isMe && !isDeleted && (isSending
+                        ? <Loader2 className="animate-spin" style={{ width: 11, height: 11 }} />
+                        : <MessageTicks readAt={msg.readAt} deliveredAt={otherDeliveredAt} createdAt={msg.createdAt} />)}
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -448,6 +798,42 @@ function ChatView({ conv, myId, markRead, onBack }: {
         })}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Long-press action sheet (WhatsApp-style) */}
+      {actionMsg && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 1000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+          onClick={() => setActionMsg(null)}
+        >
+          <div
+            style={{ width: '100%', maxWidth: 480, background: '#fff', borderRadius: '16px 16px 0 0', padding: 8, boxShadow: '0 -4px 24px rgba(0,0,0,0.18)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              style={sheetBtn}
+              onClick={() => {
+                const text = actionMsg.body ?? '';
+                void navigator.clipboard?.writeText(text).catch(() => {});
+                setActionMsg(null);
+                toast.success('Copied');
+              }}
+            >
+              Copy
+            </button>
+            <button style={sheetBtn} onClick={() => void runDelete('me')}>
+              Delete for me
+            </button>
+            {actionMsg.senderId === myId && (
+              <button style={{ ...sheetBtn, color: '#F4212E' }} onClick={() => void runDelete('everyone')}>
+                Delete for everyone
+              </button>
+            )}
+            <button style={{ ...sheetBtn, color: '#536471' }} onClick={() => setActionMsg(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Reply preview */}
       {replyTo && (
@@ -502,7 +888,7 @@ function ChatView({ conv, myId, markRead, onBack }: {
 export default function MessagesPage() {
   const location = useLocation();
   const { user } = useAuth();
-  const { conversations, loading, markRead, openWith } = useInbox();
+  const { conversations, loading, markRead, openWith, refresh } = useInbox();
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [showNewMessage, setShowNewMessage] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
@@ -554,13 +940,17 @@ export default function MessagesPage() {
     />
   );
 
-  const chatPanel = activeConv ? (
+  // Keyed on the id, not on the inbox row: a conversation that isn't in the
+  // list yet still gets a chat pane (it fills its header from the thread's own
+  // participants) instead of dropping through to the placeholder (Issue 11).
+  const chatPanel = activeConvId ? (
     <ChatView
-      key={activeConv.id}
+      key={activeConvId}
+      convId={activeConvId}
       conv={activeConv}
       myId={user.id}
       markRead={markRead}
-      onBack={() => setActiveConvId(null)}
+      onBack={() => { setActiveConvId(null); void refresh(true); }}
     />
   ) : (
     <div className="flex flex-col items-center justify-center h-full p-10">
@@ -573,7 +963,9 @@ export default function MessagesPage() {
   );
 
   return (
-    <div className="flex h-screen max-h-screen">
+    // dvh (dynamic viewport height) so the layout contracts when the mobile
+    // on-screen keyboard opens, keeping the chat input row visible (issue #6).
+    <div className="flex h-[100dvh] max-h-[100dvh]">
       <SEO
         title="Messages"
         description="Direct messages and conversations on Lokips"
@@ -583,7 +975,7 @@ export default function MessagesPage() {
 
       {isMobile ? (
         <div style={{ flex: 1, minWidth: 0, width: '100%', height: '100%' }}>
-          {activeConv ? chatPanel : listPanel}
+          {activeConvId ? chatPanel : listPanel}
         </div>
       ) : (
         <>
@@ -597,6 +989,7 @@ export default function MessagesPage() {
           myId={user.id}
           onClose={() => setShowNewMessage(false)}
           onStart={handleNewStart}
+          openWith={openWith}
         />
       )}
     </div>

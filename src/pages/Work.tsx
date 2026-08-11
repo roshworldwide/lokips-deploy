@@ -197,21 +197,26 @@ function LuxuryPage({ onBack, currentUser }: { onBack: () => void; currentUser: 
           </div>
         )}
 
-        {/* Credit Balance */}
-        <div className="grid grid-cols-2 gap-4">
+        {/* Credit Balance — companies see Hot Job, individuals see Hot Application. */}
+        <div className="grid grid-cols-1 gap-4">
+          {currentUser?.type !== 'individual' && (
           <div className="border border-border rounded-xl p-5 bg-gradient-to-br from-orange-50 to-orange-100 dark:from-orange-950/30 dark:to-orange-900/20">
             <div className="text-3xl mb-2">🔥</div>
             <div className="text-2xl font-bold text-orange-600">{credits.hotJobs}</div>
             <div className="text-sm font-medium text-orange-700 dark:text-orange-400">Hot Job Credits</div>
           </div>
+          )}
+          {currentUser?.type !== 'company' && (
           <div className="border border-border rounded-xl p-5 bg-gradient-to-br from-purple-50 to-purple-100 dark:from-purple-950/30 dark:to-purple-900/20">
             <div className="text-3xl mb-2">⚡</div>
             <div className="text-2xl font-bold text-purple-600">{credits.hotApps}</div>
             <div className="text-sm font-medium text-purple-700 dark:text-purple-400">Hot Application Credits</div>
           </div>
+          )}
         </div>
 
-        {/* Hot Job Section */}
+        {/* Hot Job Section — companies only (they post jobs). */}
+        {currentUser?.type !== 'individual' && (
         <div className="border border-border rounded-xl overflow-hidden">
           <div className="bg-gradient-to-r from-orange-500 to-red-500 p-5 text-white">
             <div className="flex items-center gap-2 mb-1">
@@ -268,7 +273,10 @@ function LuxuryPage({ onBack, currentUser }: { onBack: () => void; currentUser: 
           </div>
         </div>
 
-        {/* Hot Application Section */}
+        )}
+
+        {/* Hot Application Section — individuals only (they apply to jobs). */}
+        {currentUser?.type !== 'company' && (
         <div className="border border-border rounded-xl overflow-hidden">
           <div className="bg-gradient-to-r from-purple-500 to-indigo-500 p-5 text-white">
             <div className="flex items-center gap-2 mb-1">
@@ -324,6 +332,8 @@ function LuxuryPage({ onBack, currentUser }: { onBack: () => void; currentUser: 
             )}
           </div>
         </div>
+
+        )}
 
         {/* Info */}
         <div className="border border-border rounded-xl p-4 bg-muted/30">
@@ -1028,7 +1038,8 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
   jobs: Job[];
   isCompany: boolean;
 }) {
-  const [activeTab, setActiveTab] = useState<'posts' | 'applied'>('posts');
+  // Individuals have no "My Job Posts" tab, so land them on Applied Jobs.
+  const [activeTab, setActiveTab] = useState<'posts' | 'applied'>(isCompany ? 'posts' : 'applied');
   const [selectedJobForApplicants, setSelectedJobForApplicants] = useState<Job | null>(null);
   const [selectedApplication, setSelectedApplication] = useState<any>(null);
   const [applicationFilter, setApplicationFilter] = useState<'all' | 'shortlisted' | 'rejected' | 'accepted'>('all');
@@ -1495,8 +1506,10 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
             <h1 className="text-xl font-bold">Manage Work</h1>
           </div>
 
-          {/* Tabs */}
+          {/* Tabs — individuals can't post jobs, companies can't apply, so each
+              account type only sees the half that applies to it. */}
           <div className="flex gap-2">
+            {isCompany && (
             <button
               onClick={() => setActiveTab('posts')}
               className={`px-6 py-2 rounded-full font-medium transition-colors ${
@@ -1507,6 +1520,7 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
             >
               My Job Posts ({myJobs.length})
             </button>
+            )}
             {!isCompany && (
               <button
                 onClick={() => setActiveTab('applied')}
@@ -1792,10 +1806,10 @@ function PostJobPage({ onBack, onSubmit, currentUser }: { onBack: () => void; on
             value={formData.company}
             onChange={(e) => setFormData({ ...formData, company: e.target.value })}
             className="w-full px-4 py-3 rounded-lg border border-border bg-muted/50 focus:ring-2 focus:ring-primary/20 outline-none"
-            readOnly={(currentUser as any)?.accountType === 'company' || (currentUser as any)?.isCompany === true}
+            readOnly={currentUser?.type === 'company'}
             required
           />
-          {((currentUser as any)?.accountType === 'company' || (currentUser as any)?.isCompany === true) && (
+          {(currentUser?.type === 'company') && (
             <p className="text-xs text-muted-foreground mt-1">Company name is auto-filled from your account</p>
           )}
         </div>
@@ -2179,7 +2193,7 @@ export default function Work() {
 
   const FILTERS = ['All', 'Hot', 'Remote', 'Hybrid', 'On-site', 'Full-time', 'Part-time', 'Internship', 'Contract', 'Freelance'];
 
-  const isCompany = (user as any)?.accountType === 'company' || (user as any)?.isCompany === true;
+  const isCompany = user?.type === 'company';
 
   const { jobs: apiJobs, isLoading: isLoadingJobs, error: jobsError, prependJob, refresh: refreshJobs } = useJobs();
   const jobs: Job[] = apiJobs.map(adaptApiJobToJob);
@@ -2531,13 +2545,15 @@ export default function Work() {
         )}
       </div>
 
-      {/* Floating Add Button */}
-      <button
-        onClick={() => setView('post')}
-        className="fixed bottom-20 right-6 w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:shadow-xl transition-all flex items-center justify-center z-50"
-      >
-        <Plus className="w-6 h-6" />
-      </button>
+      {/* Floating Add (post a job) — company accounts only. */}
+      {isCompany && (
+        <button
+          onClick={() => setView('post')}
+          className="fixed bottom-20 right-6 w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:shadow-xl transition-all flex items-center justify-center z-50"
+        >
+          <Plus className="w-6 h-6" />
+        </button>
+      )}
     </div>
   );
 }

@@ -3,7 +3,15 @@ import { MoreHorizontal } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { analyzeTrending, getCachedTrending, invalidateTrendingCache, TrendingTopic } from '@/lib/trendingAnalyzer';
+import { fetchTrendingTopics } from '@/lib/api/trending';
+
+interface TrendingTopic {
+  id: string;
+  rank: number;
+  hashtag: string;
+  category: string;
+  postCount: number;
+}
 
 interface TrendingTopicsProps {
   className?: string;
@@ -19,60 +27,51 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
   const [showMenuId, setShowMenuId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadTopics = useCallback((forceAnalyze = false) => {
-    // forceAnalyze=true: bypass cache and re-analyze from ALL posts (for new users)
-    const all = forceAnalyze ? analyzeTrending() : getCachedTrending();
-    setTopics(expanded ? all : all.slice(0, 5));
-    setLoading(false);
-  }, [expanded]);
+  // Full server-ranked list; `expanded` decides how many rows are shown.
+  const [allTopics, setAllTopics] = useState<TrendingTopic[]>([]);
 
-  // Initial load — ALWAYS force fresh analysis so new users see all existing trending data
+  const loadTopics = useCallback(() => {
+    fetchTrendingTopics()
+      .then((topics) => {
+        setAllTopics(topics.map((t, i) => ({
+          id: t.tag,
+          rank: i + 1,
+          hashtag: `#${t.tag}`,
+          category: 'Trending',
+          postCount: t.count,
+        })));
+      })
+      .catch(() => setAllTopics([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  // Load on mount and refresh periodically.
   useEffect(() => {
-    // Force analysis on mount to ensure we read from ALL posts globally
-    invalidateTrendingCache();
-    loadTopics(true);
-
-    // Re-analyze every 30 seconds
-    const interval = setInterval(() => {
-      loadTopics(false); // uses cache if fresh, else re-analyzes
-    }, 30_000);
+    loadTopics();
+    const interval = setInterval(loadTopics, 60_000);
     return () => clearInterval(interval);
   }, [loadTopics]);
 
-  // Re-analyze when refreshTrigger increments (new post created)
+  // Re-fetch when refreshTrigger increments (new post created)
   useEffect(() => {
-    if (refreshTrigger !== undefined && refreshTrigger > 0) {
-      invalidateTrendingCache();
-      loadTopics(true);
-    }
+    if (refreshTrigger !== undefined && refreshTrigger > 0) loadTopics();
   }, [refreshTrigger, loadTopics]);
 
   // Listen for new post events from ANY composer
   useEffect(() => {
-    const handleNewPost = () => {
-      invalidateTrendingCache();
-      loadTopics(true);
-    };
-    // Fired by all post composers when a new post is created
+    const handleNewPost = () => loadTopics();
     window.addEventListener('lokips-post-created', handleNewPost);
     window.addEventListener('new-post', handleNewPost);
-
-    // Listen for localStorage changes from other tabs/sessions
-    // When lokips_all_posts changes in another tab, re-analyze here too
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'lokips_all_posts' || e.key === null) {
-        invalidateTrendingCache();
-        loadTopics(true);
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-
     return () => {
       window.removeEventListener('lokips-post-created', handleNewPost);
       window.removeEventListener('new-post', handleNewPost);
-      window.removeEventListener('storage', handleStorage);
     };
   }, [loadTopics]);
+
+  // Slice for the collapsed view.
+  useEffect(() => {
+    setTopics(expanded ? allTopics : allTopics.slice(0, 5));
+  }, [allTopics, expanded]);
 
   const handleTopicClick = (hashtag: string) => {
     // Navigate directly to results page with auto-execute
@@ -179,7 +178,7 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
       </div>
 
       {/* Show more / less */}
-      {topics.length > 0 && (
+      {allTopics.length > 5 && (
         <button
           onClick={() => setExpanded(!expanded)}
           className="w-full px-4 py-3 text-sm text-blue-600 hover:bg-muted/50 transition-colors font-medium text-left"

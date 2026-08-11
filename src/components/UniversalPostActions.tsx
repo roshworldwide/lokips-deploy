@@ -8,7 +8,7 @@ import { useReplies } from '@/contexts/ReplyContext';
 import { formatCompactNumber, formatImpressions, generateImpressions } from '@/lib/index';
 import { cn } from '@/lib/utils';
 import { ShareDropdown } from './ShareDropdown';
-import { XReplyModal } from './XReplyModal';
+import { XReplyModal, type ReplyThreadPart } from './XReplyModal';
 
 interface UniversalPostActionsProps {
   post: Post;
@@ -165,22 +165,28 @@ export function UniversalPostActions({
     gif?: string,
     poll?: any,
     scheduledFor?: Date,
-    location?: string
+    location?: string,
+    threadParts?: ReplyThreadPart[]
   ) => {
-    console.log('Reply submitted:', { content, media, gif, poll, scheduledFor, location });
-    
     try {
-      // addReply is async (POST /posts/:id/replies); fire and forget — the
-      // ReplyContext already drives optimistic insert / revert + toasts.
-      const replyPromise = addReply(post.id, content);
+      // addReply is async (POST /posts/:id/replies); the ReplyContext drives
+      // the optimistic insert / revert + toasts and the counter bump.
       onComment?.(content);
-      void replyPromise.then((r) => {
-        if (r) console.log('✅ Reply added to context:', r.id);
-      });
+      void (async () => {
+        const first = await addReply(post.id, content);
+        // A threaded reply is posted as a chain: each subsequent part is a
+        // reply to the previous one, so the tree renders as a thread.
+        let parentId = first?.id;
+        for (const part of threadParts ?? []) {
+          if (!parentId) break;
+          const next = await addReply(post.id, part.content, parentId);
+          parentId = next?.id;
+        }
+      })();
     } catch (error) {
       console.error('Error in handleReplySubmit:', error);
     }
-    
+
     // Always close modal even if there's an error
     setShowReplyModal(false);
   }, [post.id, addReply, onComment]);

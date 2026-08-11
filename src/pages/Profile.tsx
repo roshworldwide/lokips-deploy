@@ -12,6 +12,7 @@ import {
   Mail,
   Plus,
   MoreHorizontal,
+  Ban,
   Grid,
   MessageSquare,
   Layers,
@@ -46,6 +47,9 @@ import { trackProfileView } from '@/pages/EnhancedDashboard';
 import { ProfessionalDetailsDropdown } from '@/components/ProfessionalDetailsDropdown';
 import { useAuth } from '@/hooks/useAuth';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
+import { useBlocks } from '@/contexts/BlocksContext';
+import { apiErrorMessage } from '@/lib/apiClient';
+import { useToast } from '@/hooks/use-toast';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
@@ -62,6 +66,7 @@ export default function Profile() {
   const searchParams = new URLSearchParams(location.search);
   const defaultTab = searchParams.get('tab') || 'posts';
   const { user: currentUser, isOwner, updateProfile } = useAuth();
+  const { toast } = useToast();
   const {
     getAllLikedItems,
     getAllSavedItems,
@@ -74,6 +79,8 @@ export default function Profile() {
     profileUser,
     profileLoading,
     profileError,
+    hasBlockedYou,
+    isLocked,
     posts: apiPosts,
     postsLoading,
     hasMorePosts,
@@ -91,6 +98,9 @@ export default function Profile() {
   const { posts: contextPosts } = usePostDistribution();
   // Edit profile navigates to page now — no modal state needed
   const [showProfileOptions, setShowProfileOptions] = useState(false);
+  // Shared block state: flips Block↔Unblock everywhere INSTANTLY and drives
+  // the "You have blocked @user" banner over the profile's content sections.
+  const { isBlocked: isBlockedByMe, block: blockUser, unblock: unblockUser } = useBlocks();
   const [showShareModal, setShowShareModal] = useState(false);
   const [showVerifySuccess, setShowVerifySuccess] = useState(false);
   const [verifiedState, setVerifiedState] = useState(() => {
@@ -248,7 +258,18 @@ export default function Profile() {
   // Posts come from the API hook (cursor-paginated). Hide thread continuation
   // posts so a thread shows up as a single entry (its head) on the profile,
   // matching how the social feed renders threads.
-  const userPosts = apiPosts.filter((p: any) => !p.threadId || p.isThreadHead);
+  // The profile's own posts, with the PINNED post (if any) lifted to the top
+  // and flagged so the card can show the 📌 marker. One pin per profile —
+  // `pinnedPostId` lives on the user row.
+  const pinnedPostId = (profileUser as { pinnedPostId?: string | null } | null)?.pinnedPostId ?? null;
+  const userPosts = (() => {
+    const base = apiPosts.filter((p: any) => !p.threadId || p.isThreadHead);
+    if (!pinnedPostId) return base;
+    const idx = base.findIndex((p: any) => p.id === pinnedPostId);
+    if (idx < 0) return base;
+    const pinned = { ...(base[idx] as any), isPinned: true };
+    return [pinned, ...base.slice(0, idx), ...base.slice(idx + 1)];
+  })();
 
   // Load jobs posted by this user/company from localStorage
   const userJobs = useMemo(() => {
@@ -294,6 +315,20 @@ export default function Profile() {
           {profileError || `The account @${username} does not exist in the Lokips network.`}
         </p>
         <Button onClick={() => navigate(ROUTE_PATHS.HOME)}>Return Home</Button>
+      </div>
+    );
+  }
+
+  // Blocked by this account: the API only sends an id/name/username stub, so
+  // show the notice and nothing else — no posts, tabs, stats or actions.
+  if (hasBlockedYou) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
+        <Lock className="w-12 h-12 mb-4 text-muted-foreground/40" />
+        <h2 className="text-xl font-semibold mb-6">
+          @{profileUser.username || username} has blocked you
+        </h2>
+        <Button variant="outline" onClick={() => navigate(-1)}>Go back</Button>
       </div>
     );
   }
@@ -399,6 +434,45 @@ export default function Profile() {
                     <Share2 className="w-4 h-4" />
                     Share Profile
                   </button>
+                  {/* Block — only on someone else's profile. Blocking is
+                      immediate and mutual for visibility. */}
+                  {!isMe && (
+                    isBlockedByMe(profileUser.id) ? (
+                      <button
+                        onClick={async () => {
+                          setShowProfileOptions(false);
+                          const ok = await unblockUser(profileUser.id);
+                          toast(ok
+                            ? { title: `Unblocked @${profileUser.username}` }
+                            : { title: 'Could not unblock', variant: 'destructive' });
+                        }}
+                        className="w-full px-4 py-2 text-left hover:bg-muted transition-colors flex items-center gap-2 text-red-600"
+                      >
+                        <Ban className="w-4 h-4" />
+                        Unblock @{profileUser.username}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={async () => {
+                          setShowProfileOptions(false);
+                          if (!window.confirm(`Block @${profileUser.username}? They won't be able to message you or see your posts.`)) return;
+                          const ok = await blockUser({
+                            id: profileUser.id,
+                            name: profileUser.name,
+                            username: profileUser.username,
+                            avatar: profileUser.avatar ?? null,
+                          });
+                          toast(ok
+                            ? { title: `Blocked @${profileUser.username}`, description: 'They can no longer message you or see your content.' }
+                            : { title: 'Could not block', variant: 'destructive' });
+                        }}
+                        className="w-full px-4 py-2 text-left hover:bg-muted transition-colors flex items-center gap-2 text-red-600"
+                      >
+                        <Ban className="w-4 h-4" />
+                        Block @{profileUser.username}
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </div>
@@ -589,7 +663,8 @@ export default function Profile() {
               <span className="text-sm md:text-base">Clubs</span>
             </TabsTrigger>
 
-            {/* Work tab */}
+            {/* Work tab - Only for company profiles (individuals can't post jobs) */}
+            {profileUser.type === 'company' && (
             <TabsTrigger
               value="work"
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
@@ -600,6 +675,7 @@ export default function Profile() {
                 <span className="ml-1.5 text-xs bg-primary/15 text-primary rounded-full px-1.5 py-0.5 font-semibold">{userJobs.length}</span>
               )}
             </TabsTrigger>
+            )}
 
             {/* About Us tab - Only for company profiles */}
             {profileUser.type === 'company' && (
@@ -614,9 +690,30 @@ export default function Profile() {
           </TabsList>
 
           <div className="py-6 px-4 md:px-0">
+            {/* Viewer has blocked this account: every content section collapses
+                to this banner. The red Unblock lands on Settings & Privacy →
+                Blocked accounts, where unblocking updates instantly. */}
+            {!isMe && isBlockedByMe(profileUser.id) && (
+              <div className="py-16 text-center border rounded-xl bg-muted/20 max-w-2xl">
+                <Ban className="w-12 h-12 mx-auto mb-4 text-red-500/60" />
+                <h3 className="text-lg font-semibold mb-2">You have blocked @{profileUser.username}</h3>
+                <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-5">
+                  Their posts, tools, clubs and reposts are hidden while they're blocked.
+                </p>
+                <button
+                  onClick={() => navigate('/settings?section=privacy')}
+                  className="px-5 py-2 rounded-full border border-red-500 text-red-600 font-semibold text-sm hover:bg-red-500/10 transition-colors"
+                >
+                  Unblock
+                </button>
+              </div>
+            )}
+            {(isMe || !isBlockedByMe(profileUser.id)) && (<>
             <TabsContent value="posts" className="m-0">
               <div className="space-y-4 max-w-2xl">
-                {(profileUser as any).isPrivate && !isMe && !isFollowing ? (
+                {/* `isLocked` is the server's verdict (private + viewer doesn't
+                    follow); the local check covers the pre-fetch/self cases. */}
+                {(isLocked || ((profileUser as any).isPrivate && !isMe && !isFollowing)) ? (
                   <div className="py-16 text-center border rounded-xl bg-muted/20">
                     <Lock className="w-12 h-12 mx-auto mb-4 text-muted-foreground/40" />
                     <h3 className="text-lg font-semibold mb-2">This account is private</h3>
@@ -659,7 +756,9 @@ export default function Profile() {
                   <div className="py-12 text-center border rounded-xl bg-muted/20">
                     <MessageSquare className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
                     <p className="text-muted-foreground">No posts yet.</p>
-                    {isMe && <Button variant="link" onClick={() => navigate(ROUTE_PATHS.SOCIAL)}>Create your first post</Button>}
+                    {/* Open the composer directly — navigating to the feed did
+                        nothing visible, which read as a dead button. */}
+                    {isMe && <Button variant="link" onClick={() => navigate(ROUTE_PATHS.MOBILE_CREATE_POST)}>Create your first post</Button>}
                   </div>
                 )}
               </div>
@@ -937,7 +1036,8 @@ export default function Profile() {
               </div>
             </TabsContent>
 
-            {/* Work Tab — shows jobs posted by this user/company */}
+            {/* Work Tab — shows jobs posted by this user/company. Company only. */}
+            {profileUser.type === 'company' && (
             <TabsContent value="work" className="m-0">
               <div className="space-y-4 max-w-2xl">
                 {userJobs.length > 0 ? (
@@ -1064,6 +1164,7 @@ export default function Profile() {
                 )}
               </div>
             </TabsContent>
+            )}
 
             {/* About Us Tab - Only for company profiles */}
             {profileUser.type === 'company' && (
@@ -1079,6 +1180,7 @@ export default function Profile() {
                 </div>
               </TabsContent>
             )}
+            </>)}
           </div>
         </Tabs>
       </div>

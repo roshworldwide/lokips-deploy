@@ -338,8 +338,8 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
   // ─── DEFAULT: existing notification types ────────────────────────────────
   const config: Record<string, { icon: string; color: string; label: string }> = {
     like: { icon: '❤️', color: '#F91880', label: 'liked your post' },
-    comment: { icon: '💬', color: '#1D9BF0', label: 'commented on your post' },
-    reply: { icon: '💬', color: '#1D9BF0', label: 'replied to your comment' },
+    comment: { icon: '💬', color: '#1D9BF0', label: 'replied to your post' },
+    reply: { icon: '💬', color: '#1D9BF0', label: 'replied to your reply' },
     repost: { icon: '🔄', color: '#00BA7C', label: 'reposted your post' },
     tool_like: { icon: '❤️', color: '#F91880', label: 'liked your tool' },
     follow: { icon: '👤', color: '#1D9BF0', label: 'started following you' },

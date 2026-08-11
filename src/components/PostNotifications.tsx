@@ -66,7 +66,7 @@ export function PostNotifications({
       case 'repost':
         return `${notification.authorName} reposted your post`;
       case 'comment':
-        return `${notification.authorName} commented on your post`;
+        return `${notification.authorName} replied to your post`;
       case 'follow':
         return `${notification.authorName} started following you`;
       default:

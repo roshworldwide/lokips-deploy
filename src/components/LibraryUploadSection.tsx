@@ -409,11 +409,13 @@ interface Library {
 }
 
 interface LibraryUploadSectionProps {
+  /** The ORIGINAL archive Files, so the publish flow can really upload them. */
+  onLibraryFilesChange?: (files: File[]) => void;
   onLibrariesChange: (libraries: Library[]) => void;
   onTechDetected?: (technologies: string[]) => void; // ✅ NEW: Callback for detected tech
 }
 
-export function LibraryUploadSection({ onLibrariesChange, onTechDetected }: LibraryUploadSectionProps) {
+export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, onTechDetected }: LibraryUploadSectionProps) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -551,6 +553,10 @@ export function LibraryUploadSection({ onLibrariesChange, onTechDetected }: Libr
 
         const updatedLibraries = [...libraries, newLibrary];
         setLibraries(updatedLibraries);
+        // Hand the REAL files up — publishing must upload them to the server,
+        // not just remember their names (the "upload successful but no file
+        // anywhere" bug).
+        onLibraryFilesChange?.(updatedLibraries.map((l) => l.zipFile).filter((f): f is File => !!f));
         
         // Pass serializable version to parent
         onLibrariesChange([...libraries.map(lib => ({
@@ -585,6 +591,7 @@ export function LibraryUploadSection({ onLibrariesChange, onTechDetected }: Libr
 
   const handleRemoveLibrary = (id: string) => {
     const updatedLibraries = libraries.filter(lib => lib.id !== id);
+    onLibraryFilesChange?.(updatedLibraries.map((l) => l.zipFile).filter((f): f is File => !!f));
     setLibraries(updatedLibraries);
     onLibrariesChange(updatedLibraries);
   };

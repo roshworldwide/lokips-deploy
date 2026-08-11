@@ -29,6 +29,7 @@ export interface ApiUser {
   companySize: string | null;
   country: string | null;
   city: string | null;
+  address?: string | null;
   description: string | null;
   currentRole: string | null;
   professionalCompany: string | null;
@@ -43,6 +44,7 @@ export interface ApiUser {
    * Always defaults to false. Re-add backend support if private accounts are
    * needed (see Phase 4 deferred items). */
   isPrivate: boolean;
+  whoCanMessage?: "everyone" | "following" | "followers";
   followers: number;
   following: number;
   interests: string[];
@@ -52,6 +54,37 @@ export interface ApiUser {
 export interface AuthResponse {
   token: string;
   user: ApiUser;
+}
+
+/**
+ * POST /auth/signup no longer creates the account.
+ *
+ * It reserves the name/username/email for 24 h and emails a 6-digit code.
+ * The row only lands in the database once POST /auth/email-verify/confirm
+ * succeeds — that's where the client receives its token + user. So there is
+ * deliberately NO token and NO user here, and abandoning signup at the OTP
+ * step no longer burns the username.
+ *
+ * `devCode` is only present when the server is not running in production.
+ */
+export interface SignupPendingResponse {
+  pending: true;
+  email: string;
+  /** Epoch ms at which the pending reservation (and its code) expires. */
+  expiresAt: number;
+  devCode?: string;
+}
+
+/**
+ * Two shapes come back from /auth/email-verify/confirm:
+ *   - confirming a PENDING SIGNUP  → `{ ok, token, user }` (the account is created here)
+ *   - an existing user re-verifying → `{ ok }`
+ * so token/user are optional.
+ */
+export interface EmailVerifyConfirmResponse {
+  ok: true;
+  token?: string;
+  user?: ApiUser;
 }
 
 export interface SignupPayload {
@@ -74,10 +107,15 @@ function decorate(u: ApiUser): ApiUser {
   return { isPrivate: false, ...u } as ApiUser;
 }
 
-export async function signup(payload: SignupPayload): Promise<AuthResponse> {
-  const res = await apiPost<AuthResponse>('/auth/signup', payload);
-  setAuthToken(res.token);
-  return { token: res.token, user: decorate(res.user) };
+/**
+ * Start a signup. Returns the pending reservation — NOT a session.
+ * The verification email is sent by this call, so callers must not also hit
+ * /auth/email-verify/request on mount (that would send a second code).
+ * Re-calling with the same email replaces the caller's own reservation, so
+ * "go back and pick a different username" works.
+ */
+export async function signup(payload: SignupPayload): Promise<SignupPendingResponse> {
+  return apiPost<SignupPendingResponse>('/auth/signup', payload);
 }
 
 export async function login(payload: LoginPayload): Promise<AuthResponse> {
@@ -135,8 +173,25 @@ export async function requestEmailVerification(email: string): Promise<{ ok: tru
   return apiPost('/auth/email-verify/request', { email });
 }
 
-export async function confirmEmailVerification(email: string, code: string): Promise<{ ok: true }> {
-  return apiPost('/auth/email-verify/confirm', { email, code });
+/**
+ * Confirm the emailed OTP.
+ *
+ * When this confirms a PENDING SIGNUP the backend creates the account and
+ * hands back `{ token, user }` — this is where a brand-new user's session
+ * begins, so we install the JWT here exactly like `login()` does. Callers
+ * still need to publish the user into the auth hook: see `establishSession`
+ * in @/hooks/useAuth (kept there to avoid a circular import).
+ */
+export async function confirmEmailVerification(
+  email: string,
+  code: string,
+): Promise<EmailVerifyConfirmResponse> {
+  const res = await apiPost<EmailVerifyConfirmResponse>('/auth/email-verify/confirm', {
+    email,
+    code,
+  });
+  if (res.token) setAuthToken(res.token);
+  return res.user ? { ...res, user: decorate(res.user) } : res;
 }
 
 /** Request an SMS OTP for the logged-in user's phone (requires auth). */
@@ -158,4 +213,15 @@ export async function logoutAll(): Promise<void> {
   } finally {
     setAuthToken(null);
   }
+}
+
+/**
+ * Does this email/username belong to a registered account? Used by the
+ * add-account flow to validate the identifier BEFORE asking for a password.
+ * `userId` lets the caller check its own device's signed-in accounts.
+ */
+export async function checkIdentifierExists(identifier: string): Promise<{ exists: boolean; userId: string | null }> {
+  return apiGet<{ exists: boolean; userId: string | null }>(
+    `/auth/exists?identifier=${encodeURIComponent(identifier)}`,
+  );
 }

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiMessage, fetchMessages, sendMessageApi } from '@/lib/api/messages';
+import {
+  ApiMessage,
+  ConversationParticipant,
+  fetchMessages,
+  sendMessageApi,
+} from '@/lib/api/messages';
 import { getAuthToken } from '@/lib/apiClient';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -7,8 +12,10 @@ const POLL_MS = 5_000;
 const PAGE_LIMIT = 30;
 
 export interface ChatMessage extends ApiMessage {
-  /** Client-only — present while the POST is in-flight. */
+  /** Client-only — present while the POST is in-flight, or after it failed. */
   _status?: 'sending' | 'error';
+  /** Why the send failed (e.g. blocked) — shown next to the ! marker. */
+  _error?: string;
   /** Temporary local ID before the server responds. */
   _localId?: string;
 }
@@ -24,6 +31,9 @@ export function useChat(conversationId: string | null) {
   const { user } = useAuth();
   const myId = user?.id ?? null;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // The thread's own participant list. Lets a chat render its header even when
+  // the inbox list hasn't caught up yet (e.g. a just-created conversation).
+  const [participants, setParticipants] = useState<ConversationParticipant[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
@@ -38,6 +48,7 @@ export function useChat(conversationId: string | null) {
   // Drop chat state when the active account changes — Issue 11 defence.
   useEffect(() => {
     setMessages([]);
+    setParticipants([]);
     setHasOlder(false);
     setOlderCursor(null);
     latestCreatedAt.current = 0;
@@ -47,6 +58,7 @@ export function useChat(conversationId: string | null) {
   useEffect(() => {
     if (!conversationId) return;
     setMessages([]);
+    setParticipants([]);
     setHasOlder(false);
     setOlderCursor(null);
     latestCreatedAt.current = 0;
@@ -56,6 +68,7 @@ export function useChat(conversationId: string | null) {
     fetchMessages(conversationId, { limit: PAGE_LIMIT })
       .then((page) => {
         setMessages(page.messages);
+        if (page.participants) setParticipants(page.participants);
         setHasOlder(!!page.nextCursor);
         setOlderCursor(page.nextCursor);
         if (page.messages.length > 0) {
@@ -73,19 +86,33 @@ export function useChat(conversationId: string | null) {
     try {
       // Fetch the latest page (no cursor = newest messages).
       const page = await fetchMessages(conversationId, { limit: PAGE_LIMIT });
+      if (page.participants) setParticipants(page.participants);
       setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id));
-        const fresh = page.messages.filter((m) => !existingIds.has(m.id));
-        if (fresh.length === 0) return prev;
+        // UPSERT by id, not append-only: a message already in state can still
+        // CHANGE server-side — readAt flips from null to a timestamp when the
+        // other person opens the chat. The old id-filter merge discarded that,
+        // so the sender's ticks could never turn blue.
+        const byServerId = new Map(page.messages.map((m) => [m.id, m]));
+        let changed = false;
+        const updated = prev.map((m) => {
+          const server = byServerId.get(m.id);
+          if (!server) return m;
+          byServerId.delete(m.id);
+          if (server.readAt !== m.readAt) {
+            changed = true;
+            return { ...m, ...server };
+          }
+          return m;
+        });
+        const fresh = page.messages.filter((m) => byServerId.has(m.id));
+        if (fresh.length === 0 && !changed) return prev;
         if (fresh.length > 0) {
           latestCreatedAt.current = Math.max(
             latestCreatedAt.current,
             fresh[fresh.length - 1].createdAt,
           );
         }
-        // Merge: remove any optimistic with matching content that server confirmed,
-        // then append truly new server messages.
-        return [...prev, ...fresh];
+        return [...updated, ...fresh];
       });
     } catch {
       /* polling failures are non-fatal */
@@ -171,20 +198,42 @@ export function useChat(conversationId: string | null) {
         );
         latestCreatedAt.current = Math.max(latestCreatedAt.current, real.createdAt);
       } catch (e) {
-        setMessages((prev) => prev.filter((m) => m._localId !== localId));
-        onError((e as Error).message || 'Message failed to send');
+        // Keep the bubble and mark it FAILED (red "!") instead of making it
+        // vanish — that's how the sender learns a block stopped delivery.
+        const msg = (e as Error).message || 'Message failed to send';
+        setMessages((prev) =>
+          prev.map((m) => (m._localId === localId ? { ...m, _status: 'error' as const, _error: msg } : m)),
+        );
+        onError(msg);
       }
     },
     [conversationId],
   );
 
+  /** Remove a message locally (after a successful server-side delete). */
+  const dropMessage = useCallback((messageId: string) => {
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+  }, []);
+
+  /** Mark a message as tombstoned locally (delete for everyone). */
+  const tombstoneMessage = useCallback((messageId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, body: '', mediaUrl: null, document: null, deletedForEveryone: true } : m,
+      ),
+    );
+  }, []);
+
   return {
     messages,
+    participants,
     loading,
     loadingOlder,
     hasOlder,
     loadOlderMessages,
     sendMessage,
+    dropMessage,
+    tombstoneMessage,
     error,
   };
 }

@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { openLegal } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
-import { apiDelete } from '@/lib/apiClient';
+import { apiDelete, apiErrorMessage } from '@/lib/apiClient';
+import {
+  BlockedUser,
+  fetchBlockedUsers,
+  fetchMutedUsers,
+  unblockUserApi,
+  unmuteUserApi,
+} from '@/lib/api/blocks';
 import { useAuth } from '@/hooks/useAuth';
+import { useBlocks } from '@/contexts/BlocksContext';
 import { useToast } from '@/hooks/use-toast';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
 import { PhoneVerifyModal } from '@/components/PhoneVerifyModal';
@@ -92,6 +101,51 @@ function SettingToggle({ label, description, settingKey, defaultValue = false }:
   );
 }
 
+/**
+ * "Who can message you" — backend-backed (unlike SettingSelect, which is
+ * localStorage-only), because the server enforces it when a chat is opened.
+ * Hidden entirely for private accounts: those are followers-only by definition.
+ */
+function WhoCanMessageSelect() {
+  const { user, updateProfile } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [optimistic, setOptimistic] = useState<string | null>(null);
+  const value = optimistic ?? ((user as any)?.whoCanMessage || 'everyone');
+
+  // Private accounts are implicitly followers-only, so there's nothing to pick.
+  if (user?.isPrivate) return null;
+
+  async function handleChange(next: string) {
+    setOptimistic(next);
+    setBusy(true);
+    try {
+      await updateProfile({ whoCanMessage: next } as any);
+    } catch {
+      setOptimistic(value); // rollback
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex justify-between items-center py-3.5 border-b border-border">
+      <div className="flex-1">
+        <div className="font-medium text-foreground text-[15px]">Who can message you</div>
+      </div>
+      <select
+        value={value}
+        disabled={busy || !user}
+        onChange={(e) => handleChange(e.target.value)}
+        className="bg-transparent border border-border rounded-lg px-3 py-1.5 text-[14px] text-foreground"
+      >
+        <option value="everyone">Everyone</option>
+        <option value="following">People you follow</option>
+        <option value="followers">Followers</option>
+      </select>
+    </div>
+  );
+}
+
 // Reusable Select Component
 function SettingSelect({ label, settingKey, options, defaultValue }: any) {
   const [value, setValue] = useState(() => {
@@ -156,7 +210,14 @@ export default function Settings() {
   const { user, logout } = useAuth();
   const { toast } = useToast();
   
-  const [activeCategory, setActiveCategory] = useState('account');
+  // Deep-linkable: /settings?section=privacy jumps straight to Blocked accounts
+  // (the profile's red "Unblock" banner button lands here).
+  const [activeCategory, setActiveCategory] = useState(() => {
+    try {
+      const q = new URLSearchParams(window.location.hash.split('?')[1] || window.location.search);
+      return q.get('section') || 'account';
+    } catch { return 'account'; }
+  });
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [editField, setEditField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
@@ -165,9 +226,10 @@ export default function Settings() {
   const [mutedWords, setMutedWords] = useState<string[]>([]);
   const [newMutedWord, setNewMutedWord] = useState('');
   
-  // Blocked/Muted users
-  const [blockedUsers, setBlockedUsers] = useState<any[]>([]);
-  const [mutedUsers, setMutedUsers] = useState<any[]>([]);
+  // Blocked users come from the shared BlocksContext so a block made anywhere
+  // (profile, post menu) appears here INSTANTLY — no refresh, no refetch.
+  const { blockedUsers, unblock: unblockViaContext, refresh: refreshBlocked } = useBlocks();
+  const [mutedUsers, setMutedUsers] = useState<BlockedUser[]>([]);
   
   // Phone verification and password modals
   const [showPhoneVerify, setShowPhoneVerify] = useState(false);
@@ -236,16 +298,16 @@ export default function Settings() {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
-  function loadBlockedUsers() {
-    const blockedIds = JSON.parse(localStorage.getItem('lokips_blocked_users') || '[]');
-    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    setBlockedUsers(allUsers.filter((u: any) => blockedIds.includes(u.id)));
+  async function loadBlockedUsers() {
+    await refreshBlocked();
   }
 
-  function loadMutedUsers() {
-    const mutedIds = JSON.parse(localStorage.getItem('lokips_muted_users') || '[]');
-    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    setMutedUsers(allUsers.filter((u: any) => mutedIds.includes(u.id)));
+  async function loadMutedUsers() {
+    try {
+      setMutedUsers(await fetchMutedUsers());
+    } catch (e) {
+      console.warn('[settings] failed to load muted accounts', e);
+    }
   }
 
   function handleSaveField(field: string, value: string) {
@@ -326,18 +388,20 @@ export default function Settings() {
     toast({ title: 'Word unmuted' });
   }
 
-  function unblockUser(userId: string) {
-    const blocked = JSON.parse(localStorage.getItem('lokips_blocked_users') || '[]');
-    localStorage.setItem('lokips_blocked_users', JSON.stringify(blocked.filter((id: string) => id !== userId)));
-    toast({ title: 'User unblocked' });
-    loadBlockedUsers();
+  async function unblockUser(userId: string) {
+    const ok = await unblockViaContext(userId);
+    if (ok) toast({ title: 'User unblocked' });
+    else toast({ title: 'Could not unblock', variant: 'destructive' });
   }
 
-  function unmuteUser(userId: string) {
-    const muted = JSON.parse(localStorage.getItem('lokips_muted_users') || '[]');
-    localStorage.setItem('lokips_muted_users', JSON.stringify(muted.filter((id: string) => id !== userId)));
-    toast({ title: 'User unmuted' });
-    loadMutedUsers();
+  async function unmuteUser(userId: string) {
+    try {
+      await unmuteUserApi(userId);
+      setMutedUsers((prev) => prev.filter((u) => u.id !== userId));
+      toast({ title: 'User unmuted' });
+    } catch (e) {
+      toast({ title: 'Could not unmute', description: apiErrorMessage(e), variant: 'destructive' });
+    }
   }
 
   if (!currentUser) {
@@ -577,16 +641,7 @@ export default function Settings() {
               
               <PrivateAccountToggle />
 
-              <SettingSelect
-                label="Who can message you"
-                settingKey="whoCanMessage"
-                defaultValue="everyone"
-                options={[
-                  { value: 'everyone', label: 'Everyone' },
-                  { value: 'following', label: 'People you follow' },
-                  { value: 'none', label: 'No one' },
-                ]}
-              />
+              <WhoCanMessageSelect />
 
               <SettingToggle
                 label="Discoverability"
@@ -631,8 +686,8 @@ export default function Settings() {
               />
               
               <SettingToggle
-                label="Comments"
-                description="Notify when someone comments on your post"
+                label="Replies"
+                description="Notify when someone replies to your post"
                 settingKey="notifyComments"
                 defaultValue={true}
               />
@@ -921,9 +976,9 @@ export default function Settings() {
               </div>
               
               {[
-                { label: 'Terms of Service', action: () => window.open('https://info.lokips.com', '_blank') },
-                { label: 'Privacy Policy', action: () => window.open('https://info.lokips.com', '_blank') },
-                { label: 'Community Guidelines', action: () => window.open('https://info.lokips.com', '_blank') },
+                { label: 'Terms of Service', action: () => openLegal('terms') },
+                { label: 'Privacy Policy', action: () => openLegal('privacy') },
+                { label: 'Community Guidelines', action: () => openLegal('guidelines') },
                 { label: 'Help Centre', path: '/help' },
                 { label: 'Contact Support', path: '/contact-support' },
               ].map(item => (

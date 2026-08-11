@@ -30,7 +30,9 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
           gap: '8px',
         }}
       >
-        {/* Circular logo — zoom to crop grey background, keep both symbols equally visible */}
+        {/* Circular logo. The old scale(1.2) + cover CROPPED the mark's edges
+            ("underlapped" report) — now the FULL logo is contained inside the
+            circle at 60% size (reduced by 40%), nothing cut off. */}
         <div
           style={{
             width: '72px',
@@ -38,17 +40,20 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
             borderRadius: '50%',
             overflow: 'hidden',
             flexShrink: 0,
+            background: '#FFFFFF',
+            border: '1px solid #EFF3F4',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
           <img
             src="/lokips-logo.jpg"
             alt="Lokips"
             style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              transform: 'scale(1.2)',
-              transformOrigin: 'center center',
+              width: '60%',
+              height: '60%',
+              objectFit: 'contain',
               display: 'block',
             }}
           />

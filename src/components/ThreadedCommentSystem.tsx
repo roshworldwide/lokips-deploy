@@ -23,6 +23,8 @@ import { useUserInteractions } from '@/contexts/UserInteractionsContext';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { useReplies, type Reply as ApiReplyType } from '@/contexts/ReplyContext';
 import { demoUsers } from '@/data/index';
+import { friendlyErrorMessage } from '@/lib/apiClient';
+import { ReplyBody } from '@/components/composer/ReplyBody';
 
 interface Comment extends Post {
   replies?: Comment[];
@@ -212,7 +214,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
               }}
               title="Click to view thread"
             >
-              {comment.content}
+              <ReplyBody content={comment.content} />
             </p>
             
             {/* Comment Actions */}
@@ -333,7 +335,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
           <div>
             <h3 className="font-semibold">{author?.name || 'User'}</h3>
             <p className="text-sm text-muted-foreground">
-              {comments.length} {comments.length === 1 ? 'comment' : 'comments'}
+              {comments.length} {comments.length === 1 ? 'reply' : 'replies'}
             </p>
           </div>
         </div>
@@ -420,13 +422,13 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
 
       {/* Loading skeleton on first paint. */}
       {repliesLoading && comments.length === 0 && (
-        <div className="p-6 text-center text-muted-foreground text-sm">Loading comments…</div>
+        <div className="p-6 text-center text-muted-foreground text-sm">Loading replies…</div>
       )}
 
       {/* Network/5xx error — only when the list is empty. */}
       {repliesError && comments.length === 0 && !repliesLoading && (
         <div className="p-4">
-          <div className="text-sm text-red-600 mb-2">Failed to load comments: {repliesError.message}</div>
+          <div className="text-sm text-red-600 mb-2">{friendlyErrorMessage(repliesError, 'Failed to load replies.')}</div>
           <Button variant="outline" size="sm" onClick={() => { void loadReplies(post.id); }}>
             Tap to retry
           </Button>
@@ -436,7 +438,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
       {!repliesLoading && !repliesError && comments.length === 0 && (
         <div className="p-8 text-center text-muted-foreground">
           <MessageCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
-          <p>No comments yet. Be the first to reply!</p>
+          <p>No replies yet. Be the first to reply!</p>
         </div>
       )}
     </div>

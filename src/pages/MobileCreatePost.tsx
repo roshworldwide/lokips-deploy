@@ -5,11 +5,18 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useAuth } from '@/hooks/useAuth';
-import { Image, BarChart3, MapPin, Calendar, Globe, Plus, X } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { uploadFile } from '@/lib/api/users';
+import { Image, BarChart3, MapPin, Calendar, Globe, Plus, X, Loader2 } from 'lucide-react';
 import { ROUTE_PATHS } from '@/lib/index';
 import { ReplyPermission } from '@/hooks/useReplySystem';
 import { SchedulePostPicker } from '@/components/SchedulePostPicker';
 import { LocationPicker } from '@/components/LocationPicker';
+import { formatScheduleLabel, type ScheduleSelection } from '@/lib/timezone';
+
+// Reject oversized media client-side; media is uploaded to /uploads and only
+// the hosted URL is attached to the post (never base64 in the JSON body).
+const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50MB
 
 /**
  * Mobile-only full-page post creation interface
@@ -18,10 +25,48 @@ import { LocationPicker } from '@/components/LocationPicker';
 export default function MobileCreatePost() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { toast } = useToast();
   const [content, setContent] = useState('');
   const [isPosting, setIsPosting] = useState(false);
+  const [selectedImages, setSelectedImages] = useState<string[]>([]);
+  const [selectedVideos, setSelectedVideos] = useState<string[]>([]);
+  const [uploadingMedia, setUploadingMedia] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Upload each picked image/video to /uploads; store only the hosted URL.
+  const handleMediaFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    for (const file of Array.from(files)) {
+      const isImage = file.type.startsWith('image/');
+      const isVideo = file.type.startsWith('video/');
+      if (!isImage && !isVideo) continue;
+
+      if (file.size > MAX_MEDIA_BYTES) {
+        toast({
+          title: 'File too large',
+          description: `"${file.name}" is ${(file.size / 1024 / 1024).toFixed(0)}MB. The maximum is 50MB.`,
+          variant: 'destructive',
+        });
+        continue;
+      }
+
+      setUploadingMedia((n) => n + 1);
+      try {
+        const url = await uploadFile(file);
+        if (isVideo) setSelectedVideos((prev) => [...prev, url]);
+        else setSelectedImages((prev) => [...prev, url]);
+      } catch (err) {
+        toast({
+          title: 'Upload failed',
+          description: err instanceof Error ? err.message : `Could not upload "${file.name}".`,
+          variant: 'destructive',
+        });
+      } finally {
+        setUploadingMedia((n) => n - 1);
+      }
+    }
+  };
 
   // Thread posts state — mirrors InlinePostCreator logic
   const [threadPosts, setThreadPosts] = useState<Array<{ id: string; content: string }>>([]);
@@ -31,7 +76,7 @@ export default function MobileCreatePost() {
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
   const [showReplyDropdown, setShowReplyDropdown] = useState(false);
-  const [scheduledDate, setScheduledDate] = useState<Date | null>(null);
+  const [schedule, setSchedule] = useState<ScheduleSelection | null>(null);
   const [location, setLocation] = useState<string | null>(null);
   const [replyPermission, setReplyPermission] = useState<ReplyPermission>('everyone');
   const [codeSnippets, setCodeSnippets] = useState<CodeSnippetData[]>([]);
@@ -39,10 +84,19 @@ export default function MobileCreatePost() {
 
   const handlePost = async () => {
     if ((!content.trim() && codeSnippets.length === 0) || isPosting) return;
+    if (uploadingMedia > 0) {
+      toast({ title: 'Please wait', description: 'Media is still uploading.' });
+      return;
+    }
 
     setIsPosting(true);
 
     try {
+      const hasVideos = selectedVideos.length > 0;
+      const hasImages = selectedImages.length > 0;
+      const mediaType = hasVideos ? 'video' : hasImages ? 'image' : undefined;
+      const media = hasVideos ? selectedVideos : hasImages ? selectedImages : null;
+
       // Create new post
       const newPost = {
         id: `post-${Date.now()}`,
@@ -56,8 +110,13 @@ export default function MobileCreatePost() {
         bookmarks: 0,
         impressions: 0,
         isNew: true,
+        images: selectedImages,
+        videos: selectedVideos,
+        media,
+        mediaType,
         ...(codeSnippets.length > 0 ? { codeSnippets } : {}),
         ...(threadPosts.length > 0 ? { threadPosts } : {}),
+        ...(schedule ? { scheduledAt: schedule.epochMs } : {}),
       };
 
       // Save to localStorage
@@ -179,16 +238,55 @@ export default function MobileCreatePost() {
                   </Button>
                   <Button
                     onClick={handlePost}
-                    disabled={!content.trim() || isPosting}
+                    disabled={!content.trim() || isPosting || uploadingMedia > 0}
                     size="sm"
                     className="rounded-full text-sm font-semibold px-4 py-1.5 h-auto"
                   >
+                    {uploadingMedia > 0 && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
                     {postButtonLabel}
                   </Button>
                 </div>
               </div>
             </div>
           </div>
+
+          {/* ── Media previews + upload progress ── */}
+          {uploadingMedia > 0 && (
+            <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Uploading {uploadingMedia} {uploadingMedia === 1 ? 'file' : 'files'}…</span>
+            </div>
+          )}
+          {selectedImages.length > 0 && (
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {selectedImages.map((image, index) => (
+                <div key={index} className="relative">
+                  <img src={image} alt={`Upload ${index + 1}`} className="w-full h-32 object-cover rounded-lg border border-border" />
+                  <button
+                    onClick={() => setSelectedImages(selectedImages.filter((_, i) => i !== index))}
+                    className="absolute top-2 right-2 w-6 h-6 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {selectedVideos.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {selectedVideos.map((video, index) => (
+                <div key={index} className="relative">
+                  <video src={video} controls className="w-full rounded-lg border border-border" />
+                  <button
+                    onClick={() => setSelectedVideos(selectedVideos.filter((_, i) => i !== index))}
+                    className="absolute top-2 right-2 w-6 h-6 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80 z-10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* ── Thread posts ── */}
           {threadPosts.map((post, index) => (
@@ -271,7 +369,17 @@ export default function MobileCreatePost() {
               >
                 <Image className="w-5 h-5" />
               </button>
-              <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  void handleMediaFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
 
               {/* Poll */}
               <button
@@ -306,7 +414,7 @@ export default function MobileCreatePost() {
               <div className="relative flex-shrink-0">
                 <button
                   onClick={() => setShowSchedulePicker(!showSchedulePicker)}
-                  className={`p-2 rounded-full transition-colors ${scheduledDate ? 'text-primary bg-primary/10' : 'text-primary hover:bg-primary/10'}`}
+                  className={`p-2 rounded-full transition-colors ${schedule ? 'text-primary bg-primary/10' : 'text-primary hover:bg-primary/10'}`}
                   title="Schedule post"
                 >
                   <Calendar className="w-5 h-5" />
@@ -315,7 +423,8 @@ export default function MobileCreatePost() {
                   <div className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-4">
                     <div className="bg-card rounded-xl shadow-xl max-w-sm w-full">
                       <SchedulePostPicker
-                        onSchedule={(date) => { setScheduledDate(date); setShowSchedulePicker(false); }}
+                        initial={schedule}
+                        onSchedule={(selection) => { setSchedule(selection); setShowSchedulePicker(false); }}
                         onClose={() => setShowSchedulePicker(false)}
                       />
                     </div>
@@ -346,13 +455,13 @@ export default function MobileCreatePost() {
             </div>
 
             {/* Scheduled / Location labels */}
-            {(scheduledDate || location) && (
+            {(schedule || location) && (
               <div className="mt-3 space-y-1">
-                {scheduledDate && (
+                {schedule && (
                   <div className="flex items-center gap-2 text-sm text-primary">
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>Scheduled for {scheduledDate.toLocaleDateString()}</span>
-                    <button onClick={() => setScheduledDate(null)} className="ml-auto"><X className="w-3.5 h-3.5" /></button>
+                    <span>Scheduled: {formatScheduleLabel(schedule.epochMs, schedule.timeZone)}</span>
+                    <button onClick={() => setSchedule(null)} className="ml-auto" aria-label="Remove schedule"><X className="w-3.5 h-3.5" /></button>
                   </div>
                 )}
                 {location && (

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Users, Lock, Check, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Users, Lock, Check, X, Loader2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -12,9 +13,11 @@ import {
   declineFollowRequest,
   fetchPendingFollowRequests,
   isFollowerOf,
+  removeFollowerApi,
+  unfollowUserApi,
   type FollowRequester,
 } from '@/lib/api/follows';
-import { apiGet } from '@/lib/apiClient';
+import { apiErrorMessage, apiGet } from '@/lib/apiClient';
 
 interface UserListItem {
   id: string;
@@ -61,6 +64,9 @@ export default function FollowersFollowing() {
   const [pendingRequests, setPendingRequests] = useState<FollowRequester[]>([]);
   const [viewerIsFollower, setViewerIsFollower] = useState<boolean>(false);
   const [pendingBusy, setPendingBusy] = useState<Record<string, boolean>>({});
+  /** id of the row whose Remove/Unfollow request is in flight. */
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const { toast } = useToast();
 
   const isOwnProfile = !!(currentUser && profileUser && currentUser.id === profileUser.id);
   const profileIsPrivate = !!profileUser?.isPrivate;
@@ -147,7 +153,44 @@ export default function FollowersFollowing() {
     );
   }
 
-  const renderUserCard = (user: UserListItem) => (
+  /**
+   * On your OWN lists you can manage the relationship inline:
+   *  • Followers  → "Remove" drops their follow of you.
+   *  • Following  → "Unfollow" stops following them.
+   * Both update the list instantly (optimistic removal) and roll back if the
+   * request fails, instead of waiting for a refetch.
+   */
+  const isMyList = currentUser?.id === profileUser.id;
+
+  const removeFollower = async (target: UserListItem) => {
+    setFollowers((prev) => prev.filter((u) => u.id !== target.id));
+    setBusyId(target.id);
+    try {
+      await removeFollowerApi(target.id);
+      toast({ title: `Removed @${target.username}`, description: 'They no longer follow you.' });
+    } catch (e) {
+      setFollowers((prev) => [target, ...prev]); // rollback
+      toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const unfollow = async (target: UserListItem) => {
+    setFollowing((prev) => prev.filter((u) => u.id !== target.id));
+    setBusyId(target.id);
+    try {
+      await unfollowUserApi(target.id);
+      toast({ title: `Unfollowed @${target.username}` });
+    } catch (e) {
+      setFollowing((prev) => [target, ...prev]); // rollback
+      toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const renderUserCard = (user: UserListItem, listKind: 'followers' | 'following' = 'followers') => (
     <div
       key={user.id}
       className="p-4 hover:bg-muted/50 cursor-pointer transition-colors"
@@ -166,6 +209,23 @@ export default function FollowersFollowing() {
           <p className="text-sm text-muted-foreground">@{user.username}</p>
           {user.bio && <p className="text-sm mt-1 line-clamp-2">{user.bio}</p>}
         </div>
+        {isMyList && user.id !== currentUser?.id && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-shrink-0"
+            disabled={busyId === user.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (listKind === 'followers') void removeFollower(user);
+              else void unfollow(user);
+            }}
+          >
+            {busyId === user.id
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : listKind === 'followers' ? 'Remove' : 'Unfollow'}
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -228,7 +288,7 @@ export default function FollowersFollowing() {
               {!canSeeLists ? (
                 privateGate
               ) : followers.length > 0 ? (
-                followers.map(renderUserCard)
+                followers.map((u) => renderUserCard(u, 'followers'))
               ) : (
                 <div className="py-16 text-center">
                   <Users className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" />
@@ -246,7 +306,7 @@ export default function FollowersFollowing() {
               {!canSeeLists ? (
                 privateGate
               ) : following.length > 0 ? (
-                following.map(renderUserCard)
+                following.map((u) => renderUserCard(u, 'following'))
               ) : (
                 <div className="py-16 text-center">
                   <Users className="w-16 h-16 mx-auto mb-4 text-muted-foreground/30" />

@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { INDUSTRIES } from '@/data/industries';
 import { COMPANIES, EXPERIENCE_RANGES } from '@/data/companies';
 import { uploadFile } from '@/lib/api/users';
+import { ProfessionalDetailsSection } from '@/components/ProfessionalDetailsSection';
 
 interface EditProfileProps {
   onBack: () => void;
@@ -57,13 +58,26 @@ export function EditProfile({ onBack }: EditProfileProps) {
   const pendingAvatarFile = useRef<File | null>(null);
   const pendingBannerFile = useRef<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Per-tile upload flags so only the tile being uploaded shows a spinner.
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
   const [companySearch, setCompanySearch] = useState('');
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
   const [filteredCompanies, setFilteredCompanies] = useState<string[]>([]);
 
-  // Initialize form data when component mounts or user changes
+  // Seed the form ONCE per account.
+  //
+  // This used to run on every `user` object change. `useAuth` re-broadcasts a
+  // fresh user object whenever it re-hydrates (window focus, tab switch, a
+  // background refresh) — which re-ran this effect and reset every field back
+  // to the server's values, silently discarding whatever the user had typed.
+  // Saving then persisted the OLD values, so it looked like "the profile can
+  // only be edited once". Keyed on the user id so switching accounts still
+  // re-seeds.
+  const seededForUserId = useRef<string | null>(null);
   useEffect(() => {
-    if (user) {
+    if (user && seededForUserId.current !== user.id) {
+      seededForUserId.current = user.id;
       const isCompany = (user as any).type === 'company' || (user as any).accountType === 'company';
       
       if (isCompany) {
@@ -178,14 +192,24 @@ export function EditProfile({ onBack }: EditProfileProps) {
         : bannerImage || undefined;
 
       if (pendingAvatarFile.current) {
-        avatarUrl = await uploadFile(pendingAvatarFile.current);
-        pendingAvatarFile.current = null;
-        setProfileImage(avatarUrl);
+        setAvatarUploading(true);
+        try {
+          avatarUrl = await uploadFile(pendingAvatarFile.current);
+          pendingAvatarFile.current = null;
+          setProfileImage(avatarUrl);
+        } finally {
+          setAvatarUploading(false);
+        }
       }
       if (pendingBannerFile.current) {
-        bannerUrl = await uploadFile(pendingBannerFile.current);
-        pendingBannerFile.current = null;
-        setBannerImage(bannerUrl);
+        setBannerUploading(true);
+        try {
+          bannerUrl = await uploadFile(pendingBannerFile.current);
+          pendingBannerFile.current = null;
+          setBannerImage(bannerUrl);
+        } finally {
+          setBannerUploading(false);
+        }
       }
 
       if (isCompany) {
@@ -225,6 +249,18 @@ export function EditProfile({ onBack }: EditProfileProps) {
           professionalCompany: formData.professionalCompany,
           openToWork: formData.openToWork,
           isHiring: formData.isHiring,
+          // Previously collected by the form but never sent, so they could
+          // never persist however many times the user saved.
+          birthday: formData.birthday,
+          industry: formData.industry,
+          phone: formData.phone,
+          country: formData.country,
+          city: formData.city,
+          address: formData.address,
+          skills: formData.skills
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
         } as any);
       }
 
@@ -271,6 +307,11 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   className="w-full h-full object-cover"
                 />
               )}
+              {bannerUploading && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/40">
+                  <Loader2 className="w-6 h-6 text-white animate-spin" />
+                </div>
+              )}
               <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
                 <div className="flex gap-4">
                   <label className="cursor-pointer p-2 bg-black/50 rounded-full hover:bg-black/70 transition-colors">
@@ -307,6 +348,11 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center">
                       <Camera className="w-8 h-8 text-muted-foreground/50" />
+                    </div>
+                  )}
+                  {avatarUploading && (
+                    <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/50">
+                      <Loader2 className="w-6 h-6 text-white animate-spin" />
                     </div>
                   )}
                 </div>
@@ -571,268 +617,20 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </div>
             )}
 
-            {/* Professional Details Section - Only for individual users */}
+            {/* Professional Details — resume upload + AI auto-fill. Powers the
+                user's Corporate View page. Individual accounts only. */}
             {!isCompany && (
             <div className="bg-card border border-border rounded-xl p-4 space-y-4">
               <div className="flex items-center gap-2 mb-2">
                 <span className="text-xl">💼</span>
                 <h3 className="font-semibold">Professional Details</h3>
-                <span className="text-xs text-muted-foreground">(Optional)</span>
               </div>
-
-              {/* Current Role */}
-              <div className="space-y-2">
-                <Label htmlFor="currentRole">Current Role / Title</Label>
-                <Input
-                  id="currentRole"
-                  value={formData.currentRole}
-                  onChange={(e) => handleInputChange('currentRole', e.target.value)}
-                  placeholder="e.g. Senior AI Engineer"
-                  maxLength={100}
-                />
-              </div>
-
-              {/* Company Name with Search */}
-              <div className="space-y-2 relative">
-                <Label htmlFor="professionalCompany">Company Name</Label>
-                <div className="relative">
-                  <Input
-                    id="professionalCompany"
-                    value={companySearch || formData.professionalCompany}
-                    onChange={(e) => {
-                      setCompanySearch(e.target.value);
-                      setShowCompanyDropdown(true);
-                      const filtered = COMPANIES.filter(c => 
-                        c.toLowerCase().includes(e.target.value.toLowerCase())
-                      ).slice(0, 10);
-                      setFilteredCompanies(filtered);
-                    }}
-                    onFocus={() => {
-                      setShowCompanyDropdown(true);
-                      if (!companySearch) {
-                        setFilteredCompanies(COMPANIES.slice(0, 10));
-                      }
-                    }}
-                    placeholder="Search or type company name"
-                    maxLength={100}
-                  />
-                  <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                </div>
-                {showCompanyDropdown && filteredCompanies.length > 0 && (
-                  <div className="absolute z-50 w-full mt-1 bg-background border border-border rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                    {filteredCompanies.map((company, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          setFormData(prev => ({ ...prev, professionalCompany: company }));
-                          setCompanySearch('');
-                          setShowCompanyDropdown(false);
-                        }}
-                        className="w-full px-4 py-2 text-left hover:bg-muted transition-colors text-sm"
-                      >
-                        {company}
-                      </button>
-                    ))}
-                    {companySearch && !filteredCompanies.some(c => c.toLowerCase() === companySearch.toLowerCase()) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFormData(prev => ({ ...prev, professionalCompany: companySearch }));
-                          setCompanySearch('');
-                          setShowCompanyDropdown(false);
-                        }}
-                        className="w-full px-4 py-2 text-left hover:bg-muted transition-colors text-sm border-t border-border font-medium text-primary"
-                      >
-                        + Add "{companySearch}"
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Industry Dropdown */}
-              <div className="space-y-2">
-                <Label htmlFor="industry">Industry</Label>
-                <select
-                  id="industry"
-                  value={formData.industry}
-                  onChange={(e) => handleInputChange('industry', e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  <option value="">Select Industry</option>
-                  {INDUSTRIES.map((industry, idx) => (
-                    <option key={idx} value={industry}>{industry}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Experience Dropdown */}
-              <div className="space-y-2">
-                <Label htmlFor="experience">Years of Experience</Label>
-                <select
-                  id="experience"
-                  value={formData.experience}
-                  onChange={(e) => handleInputChange('experience', e.target.value)}
-                  className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                >
-                  <option value="">Select Experience</option>
-                  {EXPERIENCE_RANGES.map((range, idx) => (
-                    <option key={idx} value={range}>{range}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Education */}
-              <div className="space-y-2">
-                <Label htmlFor="education">Education</Label>
-                <Input
-                  id="education"
-                  value={formData.education}
-                  onChange={(e) => handleInputChange('education', e.target.value)}
-                  placeholder="e.g. B.Tech in Computer Science, IIT Delhi"
-                  maxLength={100}
-                />
-              </div>
-
-              {/* Portfolio */}
-              <div className="space-y-2">
-                <Label htmlFor="portfolio">Portfolio / Personal Website</Label>
-                <Input
-                  id="portfolio"
-                  type="url"
-                  value={formData.portfolio}
-                  onChange={(e) => handleInputChange('portfolio', e.target.value)}
-                  placeholder="https://yourname.dev"
-                  maxLength={100}
-                />
-              </div>
-
-              {/* Certifications with Upload */}
-              <div className="space-y-2">
-                <Label>Certifications</Label>
-                <div className="space-y-3">
-                  {formData.certifications.map((cert, idx) => (
-                    <div key={idx} className="flex items-center gap-2 p-3 border border-border rounded-lg bg-muted/30">
-                      <FileText className="w-5 h-5 text-primary flex-shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-sm truncate">{cert.name}</div>
-                        <div className="text-xs text-muted-foreground truncate">{cert.file ? 'PDF uploaded' : 'No file'}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const newCerts = formData.certifications.filter((_, i) => i !== idx);
-                          setFormData(prev => ({ ...prev, certifications: newCerts }));
-                        }}
-                        className="p-1.5 hover:bg-destructive/10 rounded-md transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4 text-destructive" />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="Certificate name"
-                      id="cert-name-input"
-                      className="flex-1"
-                    />
-                    <Button 
-                      type="button" 
-                      variant="outline" 
-                      size="sm" 
-                      className="gap-2"
-                      onClick={() => {
-                        const fileInput = document.createElement('input');
-                        fileInput.type = 'file';
-                        fileInput.accept = '.pdf';
-                        fileInput.onchange = (e: any) => {
-                          const file = e.target?.files?.[0];
-                          const nameInput = document.getElementById('cert-name-input') as HTMLInputElement;
-                          const certName = nameInput?.value || file?.name?.replace('.pdf', '') || 'Certificate';
-                          if (file && file.type === 'application/pdf') {
-                            const reader = new FileReader();
-                            reader.onload = (event) => {
-                              const base64 = event.target?.result as string;
-                              setFormData(prev => ({
-                                ...prev,
-                                certifications: [...prev.certifications, { name: certName, file: base64 }]
-                              }));
-                              if (nameInput) nameInput.value = '';
-                            };
-                            reader.readAsDataURL(file);
-                          } else {
-                            toast({
-                              title: "Invalid file",
-                              description: "Please upload a PDF file only.",
-                              variant: "destructive",
-                            });
-                          }
-                        };
-                        fileInput.click();
-                      }}
-                    >
-                      <Upload className="w-4 h-4" /> Upload PDF
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Add certificate name and upload PDF (max 5MB)</p>
-                </div>
-              </div>
-
-              {/* Achievements */}
-              <div className="space-y-2">
-                <Label htmlFor="achievements">Achievements / Awards</Label>
-                <Textarea
-                  id="achievements"
-                  value={formData.achievements}
-                  onChange={(e) => handleInputChange('achievements', e.target.value)}
-                  placeholder="e.g. Forbes 30 Under 30\nWinner - TechCrunch Hackathon 2025\nPublished 3 research papers in NeurIPS"
-                  rows={3}
-                />
-                <p className="text-xs text-muted-foreground">One per line</p>
-              </div>
-
-              {/* Open to Work Toggle */}
-              <div className="flex items-center justify-between py-3 border-t border-border">
-                <div>
-                  <div className="font-medium">Open to Work</div>
-                  <div className="text-xs text-muted-foreground">Shows a green badge on your profile</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, openToWork: !prev.openToWork }))}
-                  className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
-                  style={{ backgroundColor: formData.openToWork ? '#00BA7C' : '#CFD9DE' }}
-                >
-                  <span
-                    className="inline-block h-5 w-5 transform rounded-full bg-white shadow-lg transition-transform"
-                    style={{ transform: formData.openToWork ? 'translateX(22px)' : 'translateX(2px)' }}
-                  />
-                </button>
-              </div>
-
-              {/* Hiring Toggle */}
-              <div className="flex items-center justify-between py-3 border-t border-border">
-                <div>
-                  <div className="font-medium">Hiring</div>
-                  <div className="text-xs text-muted-foreground">Shows a purple badge on your profile</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ 
-                    ...prev, 
-                    isHiring: !prev.isHiring,
-                    openToWork: false // Disable openToWork when hiring is enabled
-                  }))}
-                  className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
-                  style={{ backgroundColor: formData.isHiring ? '#7C3AED' : '#CFD9DE' }}
-                >
-                  <span
-                    className="inline-block h-5 w-5 transform rounded-full bg-white shadow-lg transition-transform"
-                    style={{ transform: formData.isHiring ? 'translateX(22px)' : 'translateX(2px)' }}
-                  />
-                </button>
-              </div>
+              <ProfessionalDetailsSection
+                openToWork={formData.openToWork}
+                isHiring={formData.isHiring}
+                onToggleOpenToWork={(v) => setFormData((prev) => ({ ...prev, openToWork: v }))}
+                onToggleHiring={(v) => setFormData((prev) => ({ ...prev, isHiring: v }))}
+              />
             </div>
             )}
 

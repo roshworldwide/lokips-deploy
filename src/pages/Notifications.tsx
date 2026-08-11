@@ -9,6 +9,7 @@ import {
   ApiNotification,
   NotificationFilter,
   fetchNotifications,
+  markNotificationsSeen,
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/lib/api/notifications';
@@ -30,7 +31,7 @@ const PAGE_LIMIT = 20;
 const FILTERS: { id: NotificationFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'interactions', label: 'Likes & Reposts' },
-  { id: 'comments', label: 'Comments' },
+  { id: 'comments', label: 'Replies' },
   { id: 'follows', label: 'Followers' },
   { id: 'messages', label: 'Messages' },
 ];
@@ -191,6 +192,60 @@ export default function Notifications() {
     }
     window.addEventListener('lokips-new-notification', onNew);
     return () => window.removeEventListener('lokips-new-notification', onNew);
+  }, []);
+
+  // ── Seen-on-view ──────────────────────────────────────────────────────────
+  // A notification is marked SEEN the moment it is actually on screen (≥60%
+  // visible), not only when clicked. Scrolling through the page clears the
+  // unread state batch-by-batch; the rows stay in place, just marked read.
+  const seenObserverRef = useRef<IntersectionObserver | null>(null);
+  const pendingSeenRef = useRef<Set<string>>(new Set());
+  const seenFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  const flushSeen = useCallback(() => {
+    const ids = [...pendingSeenRef.current];
+    pendingSeenRef.current.clear();
+    if (!ids.length) return;
+    const unseen = ids.filter((id) => itemsRef.current.some((n) => n.id === id && !n.isRead));
+    if (!unseen.length) return;
+    setItems((prev) => prev.map((n) => (unseen.includes(n.id) ? { ...n, isRead: true } : n)));
+    decrementUnreadCount(unseen.length);
+    markNotificationsSeen(unseen).catch(() => { void refreshUnreadCount(); });
+  }, []);
+
+  const registerSeen = useCallback((el: HTMLDivElement | null, id: string, isRead: boolean) => {
+    if (!el || isRead) return;
+    if (!seenObserverRef.current) {
+      seenObserverRef.current = new IntersectionObserver(
+        (entries) => {
+          let queued = false;
+          for (const entry of entries) {
+            if (entry.intersectionRatio >= 0.6) {
+              const nid = (entry.target as HTMLElement).dataset.nid;
+              if (nid) {
+                pendingSeenRef.current.add(nid);
+                seenObserverRef.current?.unobserve(entry.target);
+                queued = true;
+              }
+            }
+          }
+          if (queued) {
+            if (seenFlushTimer.current) clearTimeout(seenFlushTimer.current);
+            seenFlushTimer.current = setTimeout(flushSeen, 700);
+          }
+        },
+        { threshold: [0.6] },
+      );
+    }
+    el.dataset.nid = id;
+    seenObserverRef.current.observe(el);
+  }, [flushSeen]);
+
+  useEffect(() => () => {
+    seenObserverRef.current?.disconnect();
+    if (seenFlushTimer.current) clearTimeout(seenFlushTimer.current);
   }, []);
 
   // Infinite scroll via IntersectionObserver on the sentinel below the list.
@@ -381,7 +436,9 @@ export default function Notifications() {
             {items
               .filter((n) => n.type !== 'follow_request')
               .map((n) => (
-                <NotificationItem key={n.id} notification={toLegacy(n)} onClick={handleClick} />
+                <div key={n.id} ref={(el) => registerSeen(el, n.id, n.isRead)}>
+                  <NotificationItem notification={toLegacy(n)} onClick={handleClick} />
+                </div>
               ))}
             <div ref={sentinelRef} />
             {loadingMore && (

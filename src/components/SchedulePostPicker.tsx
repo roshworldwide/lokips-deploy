@@ -1,254 +1,245 @@
-import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarClock, Loader2, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  formatScheduleLabel,
+  getUserTimeZone,
+  listTimeZones,
+  wallTimeToUtcMs,
+  type ScheduleSelection,
+} from '@/lib/timezone';
+import { fetchScheduledPosts, updatePostApi } from '@/lib/api/posts';
+import type { Post } from '@/lib/index';
 
 interface SchedulePostPickerProps {
-  onSchedule: (datetime: Date) => void;
+  onSchedule: (selection: ScheduleSelection) => void;
   onClose: () => void;
+  /** Pre-fill from an existing pending schedule, if any. */
+  initial?: ScheduleSelection | null;
 }
 
-export function SchedulePostPicker({ onSchedule, onClose }: SchedulePostPickerProps) {
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [selectedHour, setSelectedHour] = useState<string>('06');
-  const [selectedMinute, setSelectedMinute] = useState<string>('00');
-  const [selectedPeriod, setSelectedPeriod] = useState<'AM' | 'PM'>('PM');
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+const MIN_LEAD_MS = 60 * 1000; // at least a minute in the future
+const MAX_AHEAD_MS = 365 * 24 * 60 * 60 * 1000; // backend rejects > 1 year
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+function pad(n: number): string {
+  return String(n).padStart(2, '0');
+}
 
-  const daysInMonth = new Date(
-    currentMonth.getFullYear(),
-    currentMonth.getMonth() + 1,
-    0
-  ).getDate();
+/** yyyy-MM-dd / HH:mm strings for "one hour from now" in the user's own zone. */
+function defaultFields(): { date: string; time: string } {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  return {
+    date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  };
+}
 
-  const firstDayOfMonth = new Date(
-    currentMonth.getFullYear(),
-    currentMonth.getMonth(),
-    1
-  ).getDay();
+/** The same strings for an existing selection, rendered in its own zone. */
+function fieldsFromSelection(sel: ScheduleSelection): { date: string; time: string } {
+  const parts: Record<string, string> = {};
+  for (const p of new Intl.DateTimeFormat('en-US', {
+    timeZone: sel.timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(new Date(sel.epochMs))) {
+    if (p.type !== 'literal') parts[p.type] = p.value;
+  }
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${pad(Number(parts.hour) % 24)}:${parts.minute}`,
+  };
+}
 
-  const monthNames = [
-    'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'
-  ];
-
-  const dayHeaders = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
-  const hours = Array.from({ length: 12 }, (_, i) => 
-    String(i + 1).padStart(2, '0')
+export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePostPickerProps) {
+  const userZone = useMemo(() => getUserTimeZone(), []);
+  const zones = useMemo(() => listTimeZones(), []);
+  const initialFields = useMemo(
+    () => (initial ? fieldsFromSelection(initial) : defaultFields()),
+    [initial],
   );
-  
-  const minutes = Array.from({ length: 12 }, (_, i) => 
-    String(i * 5).padStart(2, '0')
-  );
 
-  const goToPreviousMonth = () => {
-    const newMonth = new Date(currentMonth);
-    newMonth.setMonth(newMonth.getMonth() - 1);
-    setCurrentMonth(newMonth);
-  };
+  const [date, setDate] = useState(initialFields.date);
+  const [time, setTime] = useState(initialFields.time);
+  const [timeZone, setTimeZone] = useState(initial?.timeZone ?? userZone);
 
-  const goToNextMonth = () => {
-    const newMonth = new Date(currentMonth);
-    newMonth.setMonth(newMonth.getMonth() + 1);
-    setCurrentMonth(newMonth);
-  };
-
-  const isDateInPast = (date: Date) => {
-    const checkDate = new Date(date);
-    checkDate.setHours(0, 0, 0, 0);
-    return checkDate < today;
-  };
-
-  const isToday = (date: Date) => {
-    return date.toDateString() === new Date().toDateString();
-  };
-
-  const isSelected = (date: Date) => {
-    return selectedDate?.toDateString() === date.toDateString();
-  };
-
-  const handleDateClick = (day: number) => {
-    const date = new Date(
-      currentMonth.getFullYear(),
-      currentMonth.getMonth(),
-      day
+  // Convert the chosen wall-clock time in the chosen zone to a UTC epoch.
+  const epochMs = useMemo(() => {
+    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    const tm = /^(\d{2}):(\d{2})$/.exec(time);
+    if (!dm || !tm) return null;
+    return wallTimeToUtcMs(
+      { year: +dm[1], month: +dm[2], day: +dm[3], hour: +tm[1], minute: +tm[2] },
+      timeZone,
     );
-    
-    if (!isDateInPast(date)) {
-      setSelectedDate(date);
-    }
-  };
+  }, [date, time, timeZone]);
+
+  const error = useMemo(() => {
+    if (epochMs === null) return 'Pick a date and time.';
+    const now = Date.now();
+    if (epochMs < now + MIN_LEAD_MS) return 'That time is in the past — pick a future time.';
+    if (epochMs > now + MAX_AHEAD_MS) return 'Posts can be scheduled at most one year ahead.';
+    return null;
+  }, [epochMs]);
 
   const handleConfirm = () => {
-    if (!selectedDate) return;
-
-    const scheduledDateTime = new Date(selectedDate);
-    let hour = parseInt(selectedHour);
-    if (selectedPeriod === 'PM' && hour !== 12) hour += 12;
-    if (selectedPeriod === 'AM' && hour === 12) hour = 0;
-    
-    scheduledDateTime.setHours(hour, parseInt(selectedMinute), 0, 0);
-
-    // Check if scheduled time is at least 5 minutes from now
-    const now = new Date();
-    const minScheduleTime = new Date(now.getTime() + 5 * 60000);
-    
-    if (scheduledDateTime < minScheduleTime) {
-      alert('Please schedule at least 5 minutes from now');
-      return;
-    }
-
-    onSchedule(scheduledDateTime);
+    if (error || epochMs === null) return;
+    onSchedule({ epochMs, timeZone });
     onClose();
   };
 
-  const handleClear = () => {
-    setSelectedDate(null);
-    setSelectedHour('06');
-    setSelectedMinute('00');
-    setSelectedPeriod('PM');
-  };
-
-  const renderCalendarDays = () => {
-    const days = [];
-    
-    // Empty cells for days before the first day of month
-    for (let i = 0; i < firstDayOfMonth; i++) {
-      days.push(<div key={`empty-${i}`} className="calendar-day" />);
-    }
-    
-    // Days of the month
-    for (let day = 1; day <= daysInMonth; day++) {
-      const date = new Date(
-        currentMonth.getFullYear(),
-        currentMonth.getMonth(),
-        day
-      );
-      
-      const isPast = isDateInPast(date);
-      const isTodayDate = isToday(date);
-      const isSelectedDate = isSelected(date);
-      
-      days.push(
-        <button
-          key={day}
-          onClick={() => handleDateClick(day)}
-          disabled={isPast}
-          className={`calendar-day ${isPast ? 'past' : ''} ${isTodayDate ? 'today' : ''} ${isSelectedDate ? 'selected' : ''}`}
-        >
-          {day}
-        </button>
-      );
-    }
-    
-    return days;
-  };
-
-  const canConfirm = selectedDate !== null;
-  const isPreviousMonthDisabled = 
-    currentMonth.getMonth() === new Date().getMonth() &&
-    currentMonth.getFullYear() === new Date().getFullYear();
-
   return (
-    <div className="schedule-calendar">
-      {/* Title */}
-      <h3 className="text-lg font-semibold mb-4">Schedule Post</h3>
+    <div className="schedule-calendar" style={{ width: 340 }}>
+      <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
+        <CalendarClock className="w-5 h-5 text-primary" />
+        Schedule Post
+      </h3>
 
-      {/* Calendar Header */}
-      <div className="calendar-header">
-        <button
-          onClick={goToPreviousMonth}
-          disabled={isPreviousMonthDisabled}
-          className="nav-arrow"
-          aria-label="Previous month"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        
-        <span className="month-year">
-          {monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}
-        </span>
-        
-        <button
-          onClick={goToNextMonth}
-          className="nav-arrow"
-          aria-label="Next month"
-        >
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </div>
+      {/* Date */}
+      <label className="text-sm text-muted-foreground mb-1 block" htmlFor="schedule-date">
+        Date
+      </label>
+      <input
+        id="schedule-date"
+        type="date"
+        value={date}
+        onChange={(e) => setDate(e.target.value)}
+        className="time-select w-full mb-3"
+        style={{ backgroundImage: 'none', paddingRight: 12 }}
+      />
 
-      {/* Day Headers */}
-      <div className="calendar-grid mb-2">
-        {dayHeaders.map(day => (
-          <div key={day} className="calendar-day-header">
-            {day}
-          </div>
-        ))}
-      </div>
+      {/* Time */}
+      <label className="text-sm text-muted-foreground mb-1 block" htmlFor="schedule-time">
+        Time
+      </label>
+      <input
+        id="schedule-time"
+        type="time"
+        value={time}
+        onChange={(e) => setTime(e.target.value)}
+        className="time-select w-full mb-3"
+        style={{ backgroundImage: 'none', paddingRight: 12 }}
+      />
 
-      {/* Calendar Days */}
-      <div className="calendar-grid mb-6">
-        {renderCalendarDays()}
-      </div>
-
-      {/* Divider */}
-      <div className="border-t border-border my-4" />
-
-      {/* Time Picker */}
-      <div className="mb-6">
-        <label className="text-sm text-muted-foreground mb-2 block">Time</label>
-        <div className="flex gap-2">
-          <select
-            value={selectedHour}
-            onChange={(e) => setSelectedHour(e.target.value)}
-            className="time-select flex-1"
-          >
-            {hours.map(hour => (
-              <option key={hour} value={hour}>{hour}</option>
-            ))}
-          </select>
-          
-          <select
-            value={selectedMinute}
-            onChange={(e) => setSelectedMinute(e.target.value)}
-            className="time-select flex-1"
-          >
-            {minutes.map(minute => (
-              <option key={minute} value={minute}>{minute}</option>
-            ))}
-          </select>
-          
-          <select
-            value={selectedPeriod}
-            onChange={(e) => setSelectedPeriod(e.target.value as 'AM' | 'PM')}
-            className="time-select flex-1"
-          >
-            <option value="AM">AM</option>
-            <option value="PM">PM</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Confirm Button */}
-      <Button
-        onClick={handleConfirm}
-        disabled={!canConfirm}
-        className="w-full rounded-full mb-3"
+      {/* Timezone */}
+      <label className="text-sm text-muted-foreground mb-1 block" htmlFor="schedule-timezone">
+        Timezone
+      </label>
+      <select
+        id="schedule-timezone"
+        value={timeZone}
+        onChange={(e) => setTimeZone(e.target.value)}
+        className="time-select w-full mb-3"
       >
+        {zones.map((z) => (
+          <option key={z} value={z}>
+            {z === userZone ? `${z} (your time)` : z}
+          </option>
+        ))}
+      </select>
+
+      {/* Preview / inline error */}
+      {error ? (
+        <p className="text-sm text-destructive mb-3" role="alert">
+          {error}
+        </p>
+      ) : (
+        epochMs !== null && (
+          <p className="text-sm text-muted-foreground mb-3">
+            Will post at {formatScheduleLabel(epochMs, timeZone)}
+          </p>
+        )
+      )}
+
+      <Button onClick={handleConfirm} disabled={!!error} className="w-full rounded-full mb-3">
         Confirm Schedule
       </Button>
 
-      {/* Clear Link */}
       <button
-        onClick={handleClear}
+        onClick={onClose}
         className="w-full text-center text-sm text-muted-foreground hover:text-foreground transition-colors"
       >
-        Clear
+        Cancel
       </button>
+
+      <ScheduledPostsPanel />
+    </div>
+  );
+}
+
+/**
+ * The caller's queued posts (GET /posts/scheduled) with a "Post now" action
+ * (PATCH scheduledAt: null). Renders nothing when the queue is empty.
+ */
+function ScheduledPostsPanel() {
+  const [queued, setQueued] = useState<Post[] | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const posts = await fetchScheduledPosts();
+        if (!cancelled) setQueued(posts);
+      } catch {
+        if (!cancelled) setQueued([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handlePostNow = async (id: string) => {
+    setPublishing(id);
+    try {
+      await updatePostApi(id, { scheduledAt: null });
+      setQueued((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
+    } catch {
+      /* leave the row in place; the user can retry */
+    } finally {
+      setPublishing(null);
+    }
+  };
+
+  if (!queued || queued.length === 0) return null;
+
+  return (
+    <div className="mt-4 pt-3 border-t border-border">
+      <div className="text-sm font-semibold mb-2">Scheduled ({queued.length})</div>
+      <div className="space-y-2 max-h-40 overflow-y-auto">
+        {queued.map((p) => (
+          <div key={p.id} className="flex items-center gap-2 text-sm">
+            <div className="flex-1 min-w-0">
+              <div className="truncate">{p.content || '(media post)'}</div>
+              {typeof p.scheduledAt === 'number' && (
+                <div className="text-xs text-muted-foreground">
+                  {formatScheduleLabel(p.scheduledAt, getUserTimeZone())}
+                </div>
+              )}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full flex-shrink-0 h-7 px-3 text-xs"
+              disabled={publishing === p.id}
+              onClick={() => void handlePostNow(p.id)}
+            >
+              {publishing === p.id ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <>
+                  <Send className="w-3 h-3 mr-1" />
+                  Post now
+                </>
+              )}
+            </Button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

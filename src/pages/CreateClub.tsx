@@ -584,7 +584,7 @@ export default function CreateClub() {
                     <li>• Member list is only visible to Owner and Admins</li>
                     <li>• Anyone can join instantly by clicking "Join" (no approval)</li>
                     <li>• Only joined members can create posts in the club</li>
-                    <li>• Non-members can see posts but CANNOT post, like, comment, or repost</li>
+                    <li>• Non-members can see posts but CANNOT post, like, reply, or repost</li>
                   </ul>
                 </div>
               </div>

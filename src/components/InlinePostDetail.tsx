@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, MessageSquare } from 'lucide-react';
+import { useKeyboardInset } from '@/hooks/useKeyboardInset';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
@@ -10,15 +12,29 @@ import { formatCompactNumber, getRelativeTime } from '@/lib/index';
 import { demoUsers } from '@/data/index';
 import { UniversalPostActions } from './UniversalPostActions';
 import { ReplyPermissionIndicator } from './ReplySettings';
-import { useReplies, Reply } from '@/contexts/ReplyContext';
+import { useReplies, replyContainerKey, Reply } from '@/contexts/ReplyContext';
 import { ReplyActions } from './ReplyActions';
 import { ShareModal } from './ShareModal';
 import { cn } from '@/lib/utils';
+import { ReplyBody } from '@/components/composer/ReplyBody';
+import { FeedVideo } from '@/components/feed/FeedVideo';
+import { useComposerMedia } from '@/components/composer/useComposerMedia';
+import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
+import { buildReplyContent } from '@/lib/composer/attachments';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 
 interface InlinePostDetailProps {
   post: Post;
+  /**
+   * When set, THIS REPLY is the hero and the page lists its own replies — the
+   * X model. Everything else (header, stats row, action bar, composer, reply
+   * rows) is the same chrome a post gets, because a reply IS a post
+   * (client 2026-08-05: "I want everything like the first UI").
+   */
+  heroReply?: Reply;
+  /** The conversation above the hero: root post first, then ancestor replies. */
+  ancestors?: { id: string; authorName?: string; authorHandle?: string; authorAvatar?: string | null; content: string; onOpen: () => void }[];
   onBack: () => void;
   onLike: () => void;
   onRepost: () => void;
@@ -28,6 +44,8 @@ interface InlinePostDetailProps {
 
 export function InlinePostDetail({ 
   post, 
+  heroReply,
+  ancestors = [],
   onBack, 
   onLike, 
   onRepost, 
@@ -35,14 +53,21 @@ export function InlinePostDetail({
   onComment 
 }: InlinePostDetailProps) {
   const { user } = useAuth();
-  const { getRepliesForPost, addReply, getReplyCount, loadReplies } = useReplies();
+  const { getRepliesForPost, addReply, getReplyCount, loadReplies, getReplyCounts } = useReplies();
+  const navigate = useNavigate();
   const { posts } = usePostDistribution();
+  // Scroll container ref — padded by the keyboard height on mobile so the reply
+  // composer at the bottom isn't hidden behind the on-screen keyboard.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useKeyboardInset(scrollRef);
 
   // Lazy-load replies for this post the first time the detail view mounts.
+  // Reply-as-post mode buckets replies under the REPLY, not the post.
+  const containerKey = heroReply ? replyContainerKey(post.id, heroReply.id) : post.id;
   React.useEffect(() => {
-    void loadReplies(post.id);
+    void loadReplies(containerKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [post.id]);
+  }, [containerKey]);
   
   // Get thread posts if this is part of a thread
   const threadPosts = post.threadId 
@@ -53,6 +78,9 @@ export function InlinePostDetail({
   
   // Local state
   const [newReply, setNewReply] = useState('');
+  // Same media/code state the post composer uses, so a reply can carry
+  // everything a post can.
+  const replyMedia = useComposerMedia();
   const [isReplyOpen, setIsReplyOpen] = useState(false);
   const [expandedReplies, setExpandedReplies] = useState<Set<string>>(new Set());
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -74,8 +102,41 @@ export function InlinePostDetail({
                    username: post.authorHandle || 'user',
                    avatar: post.authorAvatar || null,
                  } : null);
-  const replies = getRepliesForPost(post.id);
-  const totalReplyCount = getReplyCount(post.id);
+  // In reply-as-post mode the hero is the REPLY, shaped like a Post so the
+  // existing hero renderer draws it with identical chrome.
+  const heroPosts: Post[] = heroReply
+    ? [{
+        id: heroReply.id,
+        userId: heroReply.userId,
+        authorName: heroReply.authorName,
+        authorHandle: heroReply.authorHandle,
+        authorAvatar: heroReply.authorAvatar ?? null,
+        content: heroReply.content,
+        media: null,
+        likes: heroReply.likes ?? 0,
+        comments: heroReply.repliesCount ?? 0,
+        shares: 0,
+        reposts: heroReply.reposts ?? 0,
+        timestamp: heroReply.timestamp,
+        hashtags: [],
+      } as unknown as Post]
+    : threadPosts;
+
+  // Whoever the replies on THIS screen are addressed to: the hero reply's
+  // author when a reply is opened as a post, otherwise the post's author.
+  const conversationHandle = heroReply?.authorHandle || post.authorHandle;
+
+  // The hero's like/repost totals must come from the SAME live store the
+  // action bar reads, or tapping the heart moves the button but leaves the
+  // stats line above it stuck on the number the server last sent.
+  const heroCounts = heroReply ? getReplyCounts(heroReply) : null;
+  const likeTotal = (heroCounts ? heroCounts.likes : post.likes) || 0;
+  const repostTotal = (heroCounts ? heroCounts.reposts : post.reposts) || 0;
+
+  const replies = getRepliesForPost(containerKey);
+  const totalReplyCount = heroReply
+    ? Math.max(heroReply.repliesCount ?? 0, getReplyCount(containerKey))
+    : getReplyCount(post.id);
   
   // Debug logging
   console.log('🔍 InlinePostDetail Debug:', {
@@ -89,19 +150,31 @@ export function InlinePostDetail({
 
   // Handle main reply submission. addReply is now async — clear the input
   // immediately (optimistic) and let ReplyContext drive insert + revert.
+  // Attachments (images/video uploaded to /uploads, code snippets) are folded
+  // into the reply's `content` — see lib/composer/attachments.ts.
   const handleReplySubmit = async () => {
     const text = newReply.trim();
-    if (!text) return;
+    if (!text && !replyMedia.hasAny) return;
+    if (replyMedia.uploading > 0) return;
+    const content = buildReplyContent(text, {
+      images: replyMedia.images,
+      videos: replyMedia.videos,
+      codeSnippets: replyMedia.codeSnippets,
+    });
     setNewReply('');
-    onComment(text);
-    const reply = await addReply(post.id, text);
-    if (reply) console.log('✅ Main reply submitted:', reply.id);
+    replyMedia.reset();
+    onComment(content);
+    await addReply(containerKey, content);
   };
+
+  // A reply is postable with attachments alone (an image or code snippet is a
+  // complete reply), matching the post composer.
+  const canSubmitReply = (!!newReply.trim() || replyMedia.hasAny) && replyMedia.uploading === 0;
 
   // Handle nested reply submission from modal (X.com style)
   const handleNestedReplySubmit = async (content: string, parentId: string) => {
     if (!content?.trim()) return;
-    const reply = await addReply(post.id, content, parentId);
+    const reply = await addReply(containerKey, content, parentId);
     if (reply) console.log('✅ Nested reply added:', reply.id, 'to parent:', parentId);
   };
 
@@ -115,7 +188,7 @@ export function InlinePostDetail({
       return next;
     });
     setReplyingTo(null);
-    const reply = await addReply(post.id, replyContent, parentId);
+    const reply = await addReply(containerKey, replyContent, parentId);
     if (reply) console.log('✅ Inline reply submitted:', reply.id);
   };
 
@@ -182,7 +255,20 @@ export function InlinePostDetail({
         key={reply.id} 
         className="border-t border-border/50"
       >
-        <div className={cn("py-3 px-4", level > 0 && "ml-6")}>
+        {/* The WHOLE row opens this reply as its own post (X.com model) — its
+            conversation lives there. This row used to have no click handler at
+            all after the "View N replies" button was removed, so tapping a
+            reply did nothing (client 2026-08-04). Buttons inside ReplyActions
+            stopPropagation, so likes/saves/shares never trigger navigation. */}
+        <div
+          className={cn(
+            "py-3 px-4 cursor-pointer hover:bg-muted/30 transition-colors",
+            level > 0 && "ml-6"
+          )}
+          role="link"
+          aria-label={`Open reply by ${replyAuthor?.name || 'user'}`}
+          onClick={() => navigate(`/post/${post.id}/thread/${reply.id}`)}
+        >
           <div className="flex gap-3">
             <Avatar className="w-10 h-10 flex-shrink-0">
               <AvatarImage src={replyAuthor?.avatar} />
@@ -205,53 +291,42 @@ export function InlinePostDetail({
                 </span>
               </div>
               
-              {/* "Replying to @handles" */}
-              {post.authorHandle && (
+              {/* "Replying to @handle" — the author of whatever this reply is
+                  a reply TO. On a reply-as-post page that is the HERO REPLY's
+                  author, not the root post's (it read @post-author at every
+                  depth before). */}
+              {conversationHandle && (
                 <div className="text-sm text-muted-foreground mb-1">
                   Replying to{' '}
                   <span className="text-primary hover:underline cursor-pointer">
-                    @{post.authorHandle}
+                    @{conversationHandle}
                   </span>
                 </div>
               )}
               
               {/* Reply Content */}
               <div className="text-sm text-foreground mb-2">
-                {reply.content}
+                <ReplyBody content={reply.content} />
               </div>
               
-              {/* X.com Style Reply Actions */}
-              <ReplyActions
-                reply={reply}
-                postId={post.id}
-                onReplySubmit={handleNestedReplySubmit}
-                size="sm"
-              />
+              {/* X.com Style Reply Actions — wrapper stops clicks (including
+                  inside its portaled modals) from bubbling into the row's
+                  open-thread navigation. */}
+              <div onClick={(e) => e.stopPropagation()}>
+                <ReplyActions
+                  reply={reply}
+                  postId={post.id}
+                  onReplySubmit={handleNestedReplySubmit}
+                  size="sm"
+                />
+              </div>
               
-              {/* Show Replies Button */}
-              {hasReplies && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleReplyExpansion(reply.id);
-                  }}
-                  className="ml-14 mt-2 text-sm text-primary hover:underline font-medium flex items-center gap-1"
-                >
-                  {isExpanded ? (
-                    <>
-                      <span>▾</span>
-                      <span>Hide {reply.replies.length} {reply.replies.length === 1 ? 'reply' : 'replies'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>▸</span>
-                      <span>Show {reply.replies.length} {reply.replies.length === 1 ? 'reply' : 'replies'}</span>
-                    </>
-                  )}
-                </button>
-              )}
+              {/* No "View N replies" button: tapping the reply itself already
+                  opens its thread, so the extra affordance was redundant
+                  (client 2026-07-29, issue 5). The reply's own count lives in
+                  ReplyActions above. */}
               
-              {/* Inline Reply Input */}
+              {/* Inline Reply Input — typing must never navigate the row. */}
               <AnimatePresence>
               {isReplying && (
                 <motion.div
@@ -276,6 +351,7 @@ export function InlinePostDetail({
                     }
                   }}
                   className="mt-3 space-y-2"
+                  onClick={(e) => e.stopPropagation()}
                 >
                   <div className="flex gap-3 py-2">
                     <Avatar className="w-8 h-8 flex-shrink-0">
@@ -322,37 +398,6 @@ export function InlinePostDetail({
               )}
             </AnimatePresence>
             
-            {/* Nested Replies */}
-            <AnimatePresence>
-              {hasReplies && isExpanded && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0, scale: 0.95 }}
-                  animate={{ 
-                    opacity: 1, 
-                    height: 'auto', 
-                    scale: 1,
-                    transition: {
-                      duration: 0.4,
-                      ease: [0.4, 0.0, 0.2, 1],
-                      height: { duration: 0.5 },
-                      scale: { duration: 0.3, delay: 0.1 }
-                    }
-                  }}
-                  exit={{ 
-                    opacity: 0, 
-                    height: 0, 
-                    scale: 0.95,
-                    transition: {
-                      duration: 0.3,
-                      ease: [0.4, 0.0, 1, 1]
-                    }
-                  }}
-                  className="mt-3 space-y-3"
-                >
-                  {reply.replies.map(nestedReply => renderReply(nestedReply, level + 1))}
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
         </div>
         </div>
@@ -362,11 +407,12 @@ export function InlinePostDetail({
 
   return (
     <motion.div
+      ref={scrollRef}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 20 }}
       className="w-full flex-1 overflow-y-auto bg-background"
-      style={{ height: '100%' }}
+      style={{ height: '100dvh' }}
     >
       <div className="max-w-2xl mx-auto">
         {/* Header - Single header only */}
@@ -374,6 +420,7 @@ export function InlinePostDetail({
           <div className="flex items-center gap-4">
             <button
               onClick={onBack}
+              aria-label="Back"
               className="h-10 w-10 p-0 hover:bg-muted rounded-full flex items-center justify-center bg-muted/50 border border-border"
             >
               <ArrowLeft className="w-6 h-6" />
@@ -384,9 +431,42 @@ export function InlinePostDetail({
           </div>
         </div>
 
+        {/* The conversation ABOVE the hero (reply-as-post mode): the root post
+            then each ancestor reply, tappable — the same context strip X shows. */}
+        {ancestors.length > 0 && (
+          <div className="border-b">
+            {ancestors.map((a) => (
+              <button
+                key={a.id}
+                onClick={a.onOpen}
+                className="w-full text-left px-4 pt-3 pb-1 hover:bg-muted/30 transition-colors"
+              >
+                <div className="flex gap-3">
+                  {/* Avatar + the rail that connects this ancestor down to the
+                      next one, so the chain reads as one conversation. */}
+                  <div className="flex flex-col items-center flex-shrink-0">
+                    <Avatar className="w-10 h-10">
+                      <AvatarImage src={a.authorAvatar || undefined} />
+                      <AvatarFallback>{a.authorName?.[0] || 'U'}</AvatarFallback>
+                    </Avatar>
+                    <div className="w-0.5 flex-1 min-h-[12px] bg-border mt-1" />
+                  </div>
+                  <div className="flex-1 min-w-0 pb-3">
+                    <div className="flex items-center gap-1">
+                      <span className="font-semibold text-[15px]">{a.authorName || 'User'}</span>
+                      <span className="text-[15px] text-muted-foreground truncate">@{a.authorHandle || 'user'}</span>
+                    </div>
+                    <p className="text-[15px] text-foreground mt-0.5 whitespace-pre-wrap break-words">{a.content}</p>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Thread Posts (if this is a thread) or Original Post */}
         <div className="border-b">
-          {threadPosts.map((threadPost, index) => {
+          {heroPosts.map((threadPost, index) => {
             const threadAuthor =
               demoUsers.find(u => u.id === threadPost.userId) ||
               allUsers.find((u: any) => u.id === threadPost.userId) ||
@@ -432,9 +512,12 @@ export function InlinePostDetail({
                                        mediaUrl.startsWith('data:video/');
                         
                         return isVideo ? (
-                          <video 
-                            src={mediaUrl} 
-                            controls 
+                          // Same behaviour as the feed: autoplays in view,
+                          // mute toggle lower-right, tap opens the Videos
+                          // surface, back returns HERE (feedReturn).
+                          <FeedVideo
+                            src={mediaUrl}
+                            postId={threadPost.id}
                             className="w-full rounded-xl mb-4"
                           />
                         ) : (
@@ -464,10 +547,10 @@ export function InlinePostDetail({
                       {!threadPost.media && (threadPost as any).videos && (threadPost as any).videos.length > 0 && (
                         <div className="mb-4 space-y-3">
                           {(threadPost as any).videos.map((video: string, vidIndex: number) => (
-                            <video 
+                            <FeedVideo
                               key={vidIndex}
-                              src={video} 
-                              controls 
+                              src={video}
+                              postId={threadPost.id}
                               className="w-full rounded-xl"
                             />
                           ))}
@@ -500,27 +583,32 @@ export function InlinePostDetail({
                       />
                     </div>
                     
-                    {/* Post Stats */}
+                    {/* Post Stats — labels are singular at exactly 1 ("1 Reply",
+                        not "1 Replies"). */}
                     <div className="flex items-center gap-6 py-3 text-sm text-muted-foreground border-y">
                       <span>
                         <span className="font-semibold text-foreground">
                           {formatCompactNumber(totalReplyCount)}
-                        </span> Replies
+                        </span> {totalReplyCount === 1 ? 'Reply' : 'Replies'}
                       </span>
                       <span>
                         <span className="font-semibold text-foreground">
-                          {formatCompactNumber(post.reposts || 0)}
-                        </span> Reposts
+                          {formatCompactNumber(repostTotal)}
+                        </span> {repostTotal === 1 ? 'Repost' : 'Reposts'}
                       </span>
                       <span>
                         <span className="font-semibold text-foreground">
-                          {formatCompactNumber(post.likes)}
-                        </span> Likes
+                          {formatCompactNumber(likeTotal)}
+                        </span> {likeTotal === 1 ? 'Like' : 'Likes'}
                       </span>
                     </div>
                     
-                    {/* Post Actions */}
+                    {/* Actions — a REPLY gets its own bar (same look, reply
+                        endpoints); a post gets the post bar. */}
                     <div className="py-3">
+                      {heroReply ? (
+                        <ReplyActions reply={heroReply} postId={post.id} size="lg" className="w-full" />
+                      ) : (
                       <UniversalPostActions 
                         post={post}
                         onComment={() => {
@@ -531,6 +619,7 @@ export function InlinePostDetail({
                         size="lg"
                         variant="default"
                       />
+                      )}
                     </div>
                   </div>
                 )}
@@ -566,7 +655,7 @@ export function InlinePostDetail({
               <div className="mb-2 text-sm text-muted-foreground">
                 Replying to{' '}
                 <span className="text-primary hover:underline cursor-pointer">
-                  @{post.authorHandle || author?.username || 'user'}
+                  @{conversationHandle || author?.username || 'user'}
                 </span>
               </div>
               
@@ -580,6 +669,7 @@ export function InlinePostDetail({
                   <Textarea
                     value={newReply}
                     onChange={(e) => setNewReply(e.target.value)}
+                    onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'center' })}
                     placeholder="Post your reply"
                     className="min-h-[52px] text-xl resize-none border-none shadow-none p-0 focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
                     style={{ outline: 'none', boxShadow: 'none', fontSize: '20px', lineHeight: '1.4' }}
@@ -588,40 +678,38 @@ export function InlinePostDetail({
                 </div>
               </div>
               
-              {/* Toolbar + Reply Button */}
+              {/* Attachment previews (images / video / code snippets) */}
+              <div className="pl-[52px]">
+                <ComposerAttachments media={replyMedia} />
+              </div>
+
+              {/* Toolbar + Reply Button — the toolbar is the same component the
+                  post composer uses, so a reply supports media, code snippets
+                  and emoji exactly like a post does. */}
               <div className="flex items-center justify-between mt-3 pl-[52px]">
-                {/* Toolbar Icons */}
-                <div className="flex gap-1">
-                  {['🖼️', '📋', '😊', '📍', '🗓️'].map((icon, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-primary/10 text-primary transition-colors"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {icon}
-                    </button>
-                  ))}
-                </div>
-                
+                <ComposerToolbar
+                  media={replyMedia}
+                  onEmoji={(emoji) => setNewReply((prev) => prev + emoji)}
+                />
+
                 {/* Reply Button */}
                 <Button
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleReplySubmit();
+                    void handleReplySubmit();
                     setIsReplyOpen(false);
                   }}
-                  disabled={!newReply.trim()}
+                  disabled={canSubmitReply === false}
                   className="rounded-full px-5 h-9"
                   style={{
-                    background: newReply.trim() ? '#1D9BF0' : 'rgba(29,155,240,0.5)',
+                    background: canSubmitReply ? '#1D9BF0' : 'rgba(29,155,240,0.5)',
                     color: '#FFFFFF',
-                    cursor: newReply.trim() ? 'pointer' : 'not-allowed',
+                    cursor: canSubmitReply ? 'pointer' : 'not-allowed',
                     fontWeight: 700,
-                    opacity: newReply.trim() ? 1 : 0.5
+                    opacity: canSubmitReply ? 1 : 0.5
                   }}
                 >
-                  Reply
+                  {replyMedia.uploading > 0 ? 'Uploading…' : 'Reply'}
                 </Button>
               </div>
             </div>

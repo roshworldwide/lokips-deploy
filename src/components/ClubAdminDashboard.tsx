@@ -7,6 +7,13 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import type { ClubDetails } from '@/data/clubsData';
+import {
+  approveMember,
+  denyMember,
+  fetchClubMembers,
+  type ApiClubMember,
+} from '@/lib/api/clubs';
+import { apiErrorMessage } from '@/lib/apiClient';
 
 interface Member {
   id: string;
@@ -40,6 +47,10 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
   const [reports, setReports] = useState<Report[]>([]);
   const [showAnnouncementComposer, setShowAnnouncementComposer] = useState(false);
   const [announcementText, setAnnouncementText] = useState('');
+  // Pending join requests from GET /clubs/:id/members (admin-only `pending` array).
+  const [pendingRequests, setPendingRequests] = useState<ApiClubMember[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [requestBusy, setRequestBusy] = useState<string | null>(null);
   const [showMemberMenu, setShowMemberMenu] = useState<string | null>(null);
   const [clubRules, setClubRules] = useState('');
   const [clubSettings, setClubSettings] = useState({
@@ -54,6 +65,35 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
     loadReports();
     setClubRules(club.rules?.map(r => `${r.title}\n${r.description}`).join('\n\n') || '');
   }, [club]);
+
+  // Load pending join requests from the server (the viewer is owner/admin here,
+  // so the members endpoint includes the `pending` array).
+  useEffect(() => {
+    let cancelled = false;
+    setRequestsLoading(true);
+    fetchClubMembers(club.id)
+      .then((r) => { if (!cancelled) setPendingRequests(r.pending); })
+      .catch(() => { if (!cancelled) setPendingRequests([]); })
+      .finally(() => { if (!cancelled) setRequestsLoading(false); });
+    return () => { cancelled = true; };
+  }, [club.id]);
+
+  async function handleRequest(userId: string, action: 'approve' | 'deny') {
+    if (requestBusy) return;
+    setRequestBusy(userId);
+    try {
+      if (action === 'approve') await approveMember(club.id, userId);
+      else await denyMember(club.id, userId);
+      setPendingRequests((prev) => prev.filter((p) => p.user.id !== userId));
+      toast({
+        title: action === 'approve' ? 'Request approved' : 'Request declined',
+      });
+    } catch (err) {
+      toast({ title: 'Action failed', description: apiErrorMessage(err), variant: 'destructive' });
+    } finally {
+      setRequestBusy(null);
+    }
+  }
 
   function generateDummyMembers(): Member[] {
     const names = [
@@ -203,7 +243,7 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
 
   const tabs = [
     { id: 'members', label: '👥 Members' },
-    { id: 'requests', label: '📩 Requests' },
+    { id: 'requests', label: '📩 Requests', count: pendingRequests.length },
     { id: 'announcements', label: '📢 Announcements' },
     { id: 'reported', label: '🚩 Reported', count: pendingReportsCount },
     { id: 'rules', label: '📋 Rules' },
@@ -311,14 +351,52 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
       {activeTab === 'requests' && (
         <div className="p-5">
           <div className="text-xl font-bold mb-4">Join Requests</div>
-          {club.isPrivate ? (
+          {requestsLoading ? (
             <div className="text-center p-10 text-muted-foreground bg-card border border-border rounded-2xl">
-              Pending join requests will appear here when users request to join your private club.
+              Loading join requests…
+            </div>
+          ) : pendingRequests.length === 0 ? (
+            <div className="text-center p-10 text-muted-foreground bg-card border border-border rounded-2xl">
+              {club.joinPolicy === 'approval'
+                ? 'No pending join requests right now.'
+                : 'Members join automatically — no approval needed.'}
             </div>
           ) : (
-            <div className="text-center p-10 text-muted-foreground bg-card border border-border rounded-2xl">
-              This is a public club. Members join automatically — no approval needed.
-            </div>
+            pendingRequests.map((req) => (
+              <div key={req.user.id} className="bg-card border border-border rounded-2xl p-4 mb-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Avatar className="w-12 h-12 flex-shrink-0">
+                    {req.user.avatar ? <AvatarImage src={req.user.avatar} alt={req.user.name} /> : null}
+                    <AvatarFallback className="bg-muted text-muted-foreground text-lg font-semibold">
+                      {(req.user.name || '?').charAt(0)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">{req.user.name}</div>
+                    <div className="text-sm text-muted-foreground truncate">@{req.user.username}</div>
+                  </div>
+                </div>
+                <div className="flex gap-2 flex-shrink-0">
+                  <Button
+                    size="sm"
+                    className="rounded-full font-semibold"
+                    disabled={requestBusy !== null}
+                    onClick={() => void handleRequest(req.user.id, 'approve')}
+                  >
+                    {requestBusy === req.user.id ? '…' : 'Approve'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-full font-semibold border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                    disabled={requestBusy !== null}
+                    onClick={() => void handleRequest(req.user.id, 'deny')}
+                  >
+                    Deny
+                  </Button>
+                </div>
+              </div>
+            ))
           )}
         </div>
       )}

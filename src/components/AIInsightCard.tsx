@@ -18,10 +18,10 @@ interface AIInsightCardProps {
 export function AIInsightCard({ insight, expanded, onToggle }: AIInsightCardProps) {
   if (!insight) return null;
 
-  // Show first 4 lines when collapsed, all when expanded
-  const lines = insight.content.split('\n').filter(line => line.trim());
-  const previewLines = lines.slice(0, 4);
-  const hasMore = lines.length > 4;
+  // Collapsed guidance shows a short character preview; the arrow expands it.
+  const PREVIEW_CHARS = 50;
+  const hasMore = insight.content.length > PREVIEW_CHARS;
+  const preview = insight.content.slice(0, PREVIEW_CHARS) + (hasMore ? '…' : '');
 
   return (
     <motion.div
@@ -51,18 +51,9 @@ export function AIInsightCard({ insight, expanded, onToggle }: AIInsightCardProp
           </h4>
         )}
 
-        {/* Body text — 4 lines visible, rest hidden unless expanded */}
-        <div
-          className="text-sm text-foreground/90 leading-relaxed overflow-hidden transition-all duration-300 ease-in-out"
-          style={{
-            maxHeight: expanded ? '2000px' : '96px',
-          }}
-        >
-          {expanded ? (
-            <div className="whitespace-pre-line">{insight.content}</div>
-          ) : (
-            <div className="whitespace-pre-line">{previewLines.join('\n')}</div>
-          )}
+        {/* Body text — short preview until expanded */}
+        <div className="text-sm text-foreground/90 leading-relaxed">
+          <div className="whitespace-pre-line">{expanded ? insight.content : preview}</div>
         </div>
 
         {/* Suggested tools from insight */}

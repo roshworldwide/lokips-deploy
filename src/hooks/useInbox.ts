@@ -35,8 +35,15 @@ export function useInbox() {
     setError(null);
   }, [myId]);
 
-  const refresh = useCallback(async () => {
-    if (!getAuthToken() || inFlight.current) return;
+  /**
+   * `force` bypasses the in-flight guard. The guard exists so the 10s poll
+   * can't stack requests, but a caller that *needs* the result (openWith, right
+   * after creating a conversation) must never be silently skipped — that's what
+   * left a brand-new conversation missing from the list (Issue 11).
+   */
+  const refresh = useCallback(async (force = false) => {
+    if (!getAuthToken()) return;
+    if (inFlight.current && !force) return;
     inFlight.current = true;
     try {
       const convos = await fetchConversations();
@@ -104,7 +111,7 @@ export function useInbox() {
   const openWith = useCallback(
     async (targetUserId: string): Promise<string> => {
       const { conversationId } = await findOrCreateConversation(targetUserId);
-      await refresh();
+      await refresh(true);
       return conversationId;
     },
     [refresh],

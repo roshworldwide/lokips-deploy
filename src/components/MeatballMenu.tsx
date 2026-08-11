@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Trash2, BarChart3, Pin, MessageSquare, EyeOff, Flag, CheckCircle, Ban, VolumeX, UserPlus, UserMinus } from 'lucide-react';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
+import { muteUserApi } from '@/lib/api/blocks';
+import { useBlocks } from '@/contexts/BlocksContext';
+import { pinPost, unpinPost, reportPost } from '@/lib/api/posts';
+import { apiErrorMessage } from '@/lib/apiClient';
 
 interface MeatballMenuProps {
   post: any;
@@ -14,6 +18,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   const [showUserSubmenu, setShowUserSubmenu] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
+  const { isBlocked, block: blockViaCtx, unblock: unblockViaCtx } = useBlocks();
   const [showImpressionsModal, setShowImpressionsModal] = useState(false);
   const [showReplySettingsModal, setShowReplySettingsModal] = useState(false);
   const [impressionsData, setImpressionsData] = useState<any>(null);
@@ -122,27 +127,26 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     setShowImpressionsModal(true);
   }
 
-  // PIN TO PROFILE
-  function handlePinPost() {
+  // PIN TO PROFILE — server-backed. This used to flip a flag inside a
+  // `lokips_all_posts` localStorage blob that the profile never read, so the
+  // toast appeared but nothing was ever pinned. The pin now lives on the user
+  // row (one per profile) and the profile lifts it to the top.
+  async function handlePinPost() {
     handleClose();
-    
-    const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
-    
-    // Unpin all other posts first
-    allPosts.forEach((p: any) => {
-      if (p.authorId === currentUser.id || p.userId === currentUser.id) {
-        p.isPinned = false;
+    const wasPinned = !!post.isPinned;
+    try {
+      if (wasPinned) {
+        await unpinPost(post.id);
+      } else {
+        await pinPost(post.id);
       }
-    });
-    
-    // Pin/unpin this post
-    const idx = allPosts.findIndex((p: any) => p.id === post.id);
-    if (idx >= 0) {
-      allPosts[idx].isPinned = !allPosts[idx].isPinned;
-      const isPinned = allPosts[idx].isPinned;
-      localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
-      showToast(isPinned ? 'Pinned to your profile' : 'Unpinned from profile');
+      showToast(wasPinned ? 'Unpinned from profile' : 'Pinned to your profile');
+      window.dispatchEvent(new CustomEvent('lokips-pin-change', {
+        detail: { postId: post.id, isPinned: !wasPinned },
+      }));
       window.dispatchEvent(new CustomEvent('lokips-interaction-change', { detail: { postId: post.id } }));
+    } catch (e) {
+      showToast(apiErrorMessage(e));
     }
   }
 
@@ -194,32 +198,34 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     showToast('Fact check requested. Our team will review.');
   }
 
-  // BLOCK USER
-  function handleBlockUser() {
+  // BLOCK USER — persisted server-side so Settings › Blocked and the profile
+  // "has blocked you" screen stay in sync.
+  async function handleBlockUser() {
     handleClose();
     setShowUserSubmenu(false);
-    
-    const blocked = JSON.parse(localStorage.getItem('lokips_blocked_users') || '[]');
-    if (!blocked.includes(post.authorId)) {
-      blocked.push(post.authorId);
-      localStorage.setItem('lokips_blocked_users', JSON.stringify(blocked));
+    const handle = post.authorHandle || post.authorUsername || 'user';
+    // Toggle through the shared BlocksContext → profile, settings list and
+    // every other menu update instantly.
+    if (isBlocked(post.authorId)) {
+      const ok = await unblockViaCtx(post.authorId);
+      showToast(ok ? `Unblocked @${handle}` : 'Could not unblock');
+    } else {
+      const ok = await blockViaCtx({ id: post.authorId, name: post.authorName, username: handle, avatar: post.authorAvatar ?? null });
+      showToast(ok ? `Blocked @${handle}` : 'Could not block');
     }
-    
-    showToast(`Blocked @${post.authorHandle || post.authorUsername || 'user'}`);
   }
 
   // MUTE USER
-  function handleMuteUser() {
+  async function handleMuteUser() {
     handleClose();
     setShowUserSubmenu(false);
-    
-    const muted = JSON.parse(localStorage.getItem('lokips_muted_users') || '[]');
-    if (!muted.includes(post.authorId)) {
-      muted.push(post.authorId);
-      localStorage.setItem('lokips_muted_users', JSON.stringify(muted));
+
+    try {
+      await muteUserApi(post.authorId);
+      showToast(`Muted @${post.authorHandle || post.authorUsername || 'user'}`);
+    } catch (e) {
+      showToast(apiErrorMessage(e));
     }
-    
-    showToast(`Muted @${post.authorHandle || post.authorUsername || 'user'}`);
   }
 
   // FOLLOW/UNFOLLOW
@@ -299,7 +305,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   const userSubmenuOptions = [
     {
       icon: Ban,
-      label: `Block @${post.authorHandle || post.authorUsername || 'user'}`,
+      label: `${isBlocked(post.authorId) ? 'Unblock' : 'Block'} @${post.authorHandle || post.authorUsername || 'user'}`,
       color: '#F4212E',
       action: () => handleBlockUser(),
     },
@@ -565,16 +571,11 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
               <button
                 key={option.id}
                 onClick={() => {
-                  const reports = JSON.parse(localStorage.getItem('lokips_reports') || '[]');
-                  reports.push({
-                    postId: post.id,
-                    reason: option.id,
-                    reportedBy: currentUser.id,
-                    reportedAt: Date.now(),
-                  });
-                  localStorage.setItem('lokips_reports', JSON.stringify(reports));
+                  // Persisted server-side (post_reports) for the Lokips moderation team.
+                  reportPost(post.id, option.id, option.label)
+                    .then(() => showToast('Report submitted. We\'ll review it.'))
+                    .catch(() => showToast('Couldn\'t submit report. Try again.'));
                   setShowReportModal(false);
-                  showToast('Report submitted. We\'ll review it.');
                 }}
                 style={{
                   display: 'flex',

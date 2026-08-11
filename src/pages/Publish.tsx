@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { ROUTE_PATHS, FileFingerprint } from '@/lib/index';
 import { safeSetItem, runStorageCleanup } from '@/lib/storageUtils';
-import { createTool } from '@/lib/api/tools';
+import { createTool, createToolVersion } from '@/lib/api/tools';
+import { uploadFile as uploadFileToServer } from '@/lib/api/users';
 import { PublishToolForm } from '@/components/Forms';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -178,6 +179,35 @@ export default function Publish() {
       // Use the server-assigned id for everything downstream.
       newTool.id = created.id;
       console.log('✅ Tool created on backend:', created.id);
+
+      // ===== UPLOAD THE PROJECT LIBRARIES =====
+      // Until now the attached archives never left the browser — the tool was
+      // created with no file anywhere, which is why "upload successful" showed
+      // nothing afterwards. Each archive goes to /uploads and becomes an
+      // (owner-)approved version, so it appears in the tool's Libraries tab
+      // immediately.
+      const libraryFiles: File[] = Array.isArray(data.libraryFiles) ? data.libraryFiles : [];
+      const failedLibraries: string[] = [];
+      for (let i = 0; i < libraryFiles.length; i++) {
+        const f = libraryFiles[i];
+        try {
+          const fileUrl = await uploadFileToServer(f);
+          await createToolVersion(created.id, {
+            version: libraryFiles.length > 1 ? `1.0.${i}` : '1.0.0',
+            notes: `Project library: ${f.name}`,
+            fileUrl,
+          });
+        } catch (err) {
+          console.error('Library upload failed:', f.name, err);
+          failedLibraries.push(f.name);
+        }
+      }
+      if (failedLibraries.length > 0) {
+        alert(
+          `Your tool was published, but ${failedLibraries.length} librar${failedLibraries.length === 1 ? 'y' : 'ies'} failed to upload (${failedLibraries.join(', ')}). ` +
+          'You can re-upload from the tool page.',
+        );
+      }
 
       // ===== REGISTER FINGERPRINTS — must be awaited so next publish sees them =====
       if (rawFiles.length > 0) {

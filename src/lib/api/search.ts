@@ -1,18 +1,9 @@
 import { apiGet } from '@/lib/apiClient';
 import { ApiUser } from '@/lib/api/auth';
 import { ApiPost } from '@/lib/api/posts';
+import { ApiTool } from '@/lib/api/tools';
 
 export type SearchType = 'all' | 'users' | 'posts' | 'tools' | 'hashtags' | 'clubs' | 'jobs';
-
-export interface SearchTool {
-  id: string;
-  name: string;
-  slug: string;
-  tagline: string | null;
-  category: string;
-  imageUrl: string | null;
-  priceInr: number | null;
-}
 
 export interface SearchClub {
   id: string;
@@ -37,7 +28,8 @@ export interface SearchResults {
   posts?: ApiPost[];
   hashtagPosts?: ApiPost[];
   hashtag?: string;
-  tools?: SearchTool[];
+  /** FULL decorated tool rows (backend upgraded 2026-07-27) — render real cards. */
+  tools?: ApiTool[];
   clubs?: SearchClub[];
   jobs?: SearchJob[];
 }

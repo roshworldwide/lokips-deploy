@@ -19,7 +19,14 @@ export interface ApiClub {
   tags: string[];
   memberCount: number;
   isJoined: boolean;
-  memberStatus: string | null;
+  /**
+   * The viewer's relationship to this club:
+   * - 'pending'  — requested to join, awaiting owner/admin approval
+   * - 'active'   — member
+   * - 'declined' — request was denied (joining again re-requests)
+   * - null       — no relationship
+   */
+  memberStatus: 'pending' | 'active' | 'declined' | null;
   createdAt: number;
 }
 
@@ -74,17 +81,26 @@ export async function updateClub(id: string, payload: UpdateClubPayload): Promis
   return r.club;
 }
 
-export async function joinClub(id: string): Promise<{ status: string }> {
-  return apiPost<{ status: string }>(`/clubs/${encodeURIComponent(id)}/join`);
+export async function joinClub(id: string): Promise<{ status: 'pending' | 'active' }> {
+  return apiPost<{ status: 'pending' | 'active' }>(`/clubs/${encodeURIComponent(id)}/join`);
 }
 
 export async function leaveClub(id: string): Promise<void> {
   await apiPost<{ ok: true }>(`/clubs/${encodeURIComponent(id)}/leave`);
 }
 
-export async function fetchClubMembers(id: string): Promise<ApiClubMember[]> {
-  const r = await apiGet<{ members: ApiClubMember[] }>(`/clubs/${encodeURIComponent(id)}/members`);
-  return r.members;
+export interface ClubMembersResponse {
+  /** Active members only (server-filtered). */
+  members: ApiClubMember[];
+  /** Pending join requests — present only when the viewer is owner/admin. */
+  pending: ApiClubMember[];
+}
+
+export async function fetchClubMembers(id: string): Promise<ClubMembersResponse> {
+  const r = await apiGet<{ members: ApiClubMember[]; pending?: ApiClubMember[] }>(
+    `/clubs/${encodeURIComponent(id)}/members`,
+  );
+  return { members: r.members ?? [], pending: r.pending ?? [] };
 }
 
 export async function fetchClubPosts(id: string): Promise<Post[]> {
@@ -94,6 +110,11 @@ export async function fetchClubPosts(id: string): Promise<Post[]> {
 
 export async function approveMember(clubId: string, userId: string): Promise<void> {
   await apiPost<{ ok: true }>(`/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(userId)}/approve`);
+}
+
+/** Deny a pending join request — sets the requester's status to 'declined'. */
+export async function denyMember(clubId: string, userId: string): Promise<void> {
+  await apiPost<{ ok: true }>(`/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(userId)}/deny`);
 }
 
 export async function promoteToAdmin(clubId: string, userId: string): Promise<void> {

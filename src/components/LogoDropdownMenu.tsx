@@ -19,10 +19,11 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, beginAddAccount } from '@/hooks/useAuth';
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
 import { UserAvatar } from '@/components/UserAvatar';
+import { listAccounts, type StoredAccount } from '@/lib/multiAccountStore';
 
 interface LogoDropdownMenuProps {
   isOpen: boolean;
@@ -31,10 +32,28 @@ interface LogoDropdownMenuProps {
 }
 
 export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: LogoDropdownMenuProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, switchAccount } = useAuth();
   const navigate = useNavigate();
   const [showAccountMenu, setShowAccountMenu] = useState(false);
   const [showMoreExpanded, setShowMoreExpanded] = useState(false);
+  const [storedAccounts, setStoredAccounts] = useState<StoredAccount[]>([]);
+
+  // Keep the switch-account list fresh: read it on open, and re-read whenever a
+  // profile edit / login / logout mutates the store (same-tab custom event) or
+  // another tab writes to it (cross-tab `storage` event).
+  useEffect(() => {
+    const refresh = () => setStoredAccounts(listAccounts());
+    refresh();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'lokips_accounts') refresh();
+    };
+    window.addEventListener('lokips-accounts-changed', refresh);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('lokips-accounts-changed', refresh);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [isOpen]);
 
   // Prevent body scroll when menu is open on mobile
   useEffect(() => {
@@ -65,28 +84,17 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
     }
   }));
 
-  // Real other accounts from localStorage — excludes seed users and current user
-  const otherAccounts: Array<{ id: string; name: string; username: string; avatar: string }> = (() => {
-    const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    return allUsers.filter((u: any) =>
-      u.isOnboarded &&
-      u.id !== user?.id &&
-      !u.isSeedUser &&             // Exclude seed/demo users seeded on first launch
-      !u.id.startsWith('demo-') &&
-      !u.id.startsWith('mock-') &&
-      !u.id.startsWith('test-')
-    );
-  })();
+  // Other signed-in accounts come from the multi-account store (the same source
+  // as the Switch Account modal), so avatar/name stay in sync after a profile
+  // edit and no seed/demo users leak in.
+  const otherAccounts = storedAccounts.filter((a) => a.id !== user?.id);
 
-const handleAccountSwitch = (account: { id: string; name: string; username: string; avatar: string }) => {
-    localStorage.setItem('lokips_current_user', JSON.stringify(account));
-    localStorage.removeItem('said_matter_user_profiles');
+  const handleAccountSwitch = async (account: StoredAccount) => {
     setShowAccountMenu(false);
     onClose();
-    // Use hash-based reload: go to root hash then reload — avoids "page not found" on deploy
-    const socialPath = ROUTE_PATHS.SOCIAL || '/social';
-    window.location.href = window.location.origin + window.location.pathname + '#' + socialPath;
-    setTimeout(() => window.location.reload(), 50);
+    // switchAccount swaps the active JWT and does a full reload to reset every
+    // polling hook / cache to the target account.
+    await switchAccount(account.id);
   };
 
   return (
@@ -168,8 +176,10 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                             onClick={() => handleAccountSwitch(account)}
                             className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-accent transition-colors text-left"
                           >
-                            <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-sm flex-shrink-0">
-                              {(account.name || account.username || 'U')[0].toUpperCase()}
+                            <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-sm flex-shrink-0 overflow-hidden">
+                              {account.avatar
+                                ? <img src={account.avatar} alt="" className="w-full h-full object-cover" />
+                                : (account.name || account.username || 'U')[0].toUpperCase()}
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="font-medium truncate text-sm">{account.name}</p>
@@ -180,7 +190,7 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
 
                         <div className="pt-2 border-t border-border space-y-1">
                           <button
-                            onClick={() => { navigate('/auth?action=login'); setShowAccountMenu(false); onClose(); }}
+                            onClick={() => { beginAddAccount(); navigate('/auth?action=login'); setShowAccountMenu(false); onClose(); }}
                             className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-accent transition-colors text-left"
                           >
                             <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
@@ -189,7 +199,7 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                             <span className="text-sm font-medium">Add an existing account</span>
                           </button>
                           <button
-                            onClick={() => { navigate('/auth?action=signup'); setShowAccountMenu(false); onClose(); }}
+                            onClick={() => { beginAddAccount(); navigate('/auth?action=signup'); setShowAccountMenu(false); onClose(); }}
                             className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-accent transition-colors text-left"
                           >
                             <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
@@ -233,7 +243,7 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                               {[
                                 { label: 'Clubs', path: '/clubs' },
                                 { label: 'Ads Office', path: '/ads-office' },
-                                { label: 'Innovation', path: '/innovation' },
+                                // { label: 'Innovation', path: '/innovation' }, // temporarily hidden
                                 { label: 'Dashboard', path: '/dashboard' },
                                 { label: 'Help Centre', path: '/help' },
                                 { label: 'Services', path: null },
@@ -346,8 +356,10 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                             onClick={() => handleAccountSwitch(account)}
                             className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-accent transition-colors text-left"
                           >
-                            <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-sm flex-shrink-0">
-                              {(account.name || account.username || 'U')[0].toUpperCase()}
+                            <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-sm flex-shrink-0 overflow-hidden">
+                              {account.avatar
+                                ? <img src={account.avatar} alt="" className="w-full h-full object-cover" />
+                                : (account.name || account.username || 'U')[0].toUpperCase()}
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="font-medium truncate text-sm">{account.name}</p>
@@ -358,7 +370,7 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
 
                         <div className="pt-2 border-t border-border space-y-1">
                           <button
-                            onClick={() => { navigate('/auth?action=login'); setShowAccountMenu(false); onClose(); }}
+                            onClick={() => { beginAddAccount(); navigate('/auth?action=login'); setShowAccountMenu(false); onClose(); }}
                             className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-accent transition-colors text-left"
                           >
                             <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
@@ -367,7 +379,7 @@ const handleAccountSwitch = (account: { id: string; name: string; username: stri
                             <span className="text-sm font-medium">Add an existing account</span>
                           </button>
                           <button
-                            onClick={() => { navigate('/auth?action=signup'); setShowAccountMenu(false); onClose(); }}
+                            onClick={() => { beginAddAccount(); navigate('/auth?action=signup'); setShowAccountMenu(false); onClose(); }}
                             className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-accent transition-colors text-left"
                           >
                             <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center flex-shrink-0">

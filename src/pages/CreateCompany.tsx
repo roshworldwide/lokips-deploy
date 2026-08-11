@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { COUNTRIES } from '@/data/countries';
@@ -8,18 +9,28 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CustomToast } from '@/components/CustomToast';
-import { useAuth } from '@/hooks/useAuth';
+import { useAuth, establishSession } from '@/hooks/useAuth';
 import { createCompany } from '@/lib/api/companies';
+import { uploadFile } from '@/lib/api/users';
 import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
+
+/** "www.example.com" → "https://www.example.com" (backend validates with z.url()). */
+function normalizeWebsite(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
 export default function CreateCompany() {
   const navigate = useNavigate();
-  const { signUp, isAuthenticated } = useAuth();
+  const { signUp, isAuthenticated, updateProfile } = useAuth();
   const [step, setStep] = useState(1);
   const [showSuccess, setShowSuccess] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [verificationError, setVerificationError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isSendingCode, setIsSendingCode] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
@@ -28,6 +39,14 @@ export default function CreateCompany() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'info' as 'success' | 'error' | 'info' });
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+  // Keep the raw File objects so we can upload them (POST /uploads) once the
+  // session exists — PATCH /users/me caps avatar/banner URLs at 2048 chars, so
+  // base64 data URLs can never persist on the user profile.
+  const logoFileRef = useRef<File | null>(null);
+  const bannerFileRef = useRef<File | null>(null);
+  // Set once the OTP has been confirmed and the session established, so a retry
+  // after a failed createCompany doesn't re-confirm the (now consumed) code.
+  const sessionReadyRef = useRef(false);
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ show: true, message, type });
@@ -99,6 +118,7 @@ export default function CreateCompany() {
   const handleLogoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
+      logoFileRef.current = file;
       const reader = new FileReader();
       reader.onload = (e) => {
         const result = e.target?.result as string;
@@ -112,6 +132,7 @@ export default function CreateCompany() {
   const handleBannerUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
+      bannerFileRef.current = file;
       const reader = new FileReader();
       reader.onload = (e) => {
         const result = e.target?.result as string;
@@ -168,8 +189,9 @@ export default function CreateCompany() {
     setStep(step - 1);
   };
 
-  // Step 4 → 5: validate credentials and move to email verification
-  const handleSendVerification = () => {
+  // Step 4 → 5: validate credentials, start the signup (which reserves the
+  // account and sends the code) and move to email verification.
+  const handleSendVerification = async () => {
     if (!formData.adminEmail || !formData.password || !formData.confirmPassword) {
       showToast('Please fill in all required fields', 'error');
       return;
@@ -197,13 +219,60 @@ export default function CreateCompany() {
       showToast('Password must be at least 8 characters long', 'error');
       return;
     }
-    // Send a real verification code and advance to step 5
+    if (isSendingCode) return;
+    // Already verified + signed in (retry after a later-step failure): no new
+    // code is needed — go straight back to the final step.
+    if (sessionReadyRef.current) {
+      setStep(5);
+      return;
+    }
     setVerificationError('');
     setVerificationCode('');
-    setStep(5);
-    requestEmailVerification(formData.adminEmail || formData.email)
-      .then(() => showToast(`✉️ Verification code sent to ${formData.adminEmail}`, 'success'))
-      .catch((err) => showToast(apiErrorMessage(err) || 'Could not send verification code', 'error'));
+    const adminEmail = formData.adminEmail || formData.email;
+    setIsSendingCode(true);
+    try {
+      if (isAuthenticated) {
+        // Already signed in — this is just an address (re)verification.
+        await requestEmailVerification(adminEmail);
+      } else {
+        // POST /auth/signup only RESERVES the company account (24 h) and emails
+        // the code; the row is created by email-verify/confirm below. A 409
+        // ("username already taken") therefore has to keep us on step 4.
+        await signUp({
+          name: formData.companyName,
+          username: formData.username.toLowerCase(),
+          email: adminEmail,
+          password: formData.password,
+          type: 'company',
+        });
+      }
+      setStep(5);
+      showToast(`✉️ Verification code sent to ${adminEmail}`, 'success');
+    } catch (err) {
+      showToast(apiErrorMessage(err) || 'Could not send verification code', 'error');
+    } finally {
+      setIsSendingCode(false);
+    }
+  };
+
+  // Real resend — the previous UI only showed a "resent" toast without calling
+  // the API, so users who clicked it kept typing a code that would never come.
+  const handleResendCode = async () => {
+    if (isSendingCode) return;
+    const adminEmail = formData.adminEmail || formData.email;
+    setIsSendingCode(true);
+    try {
+      await requestEmailVerification(adminEmail);
+      // The new code invalidates the previous one — clear the input so the
+      // user doesn't submit the stale code.
+      setVerificationCode('');
+      setVerificationError('');
+      showToast(`✉️ Code resent to ${adminEmail}`, 'success');
+    } catch (err) {
+      showToast(apiErrorMessage(err) || 'Could not resend the code', 'error');
+    } finally {
+      setIsSendingCode(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -217,51 +286,94 @@ export default function CreateCompany() {
     const adminEmail = formData.adminEmail || formData.email;
 
     try {
-      // Create the company account (unverified). If a prior attempt already
-      // created + authed it (e.g. a wrong code on the first try), reuse that
-      // session instead of failing.
-      try {
-        await signUp({
-          name: formData.companyName,
-          username: formData.username.toLowerCase(),
-          email: adminEmail,
-          password: formData.password,
-          type: 'company',
-        });
-      } catch (err) {
-        const msg = apiErrorMessage(err);
-        if (!(/already (registered|taken|in use)/i.test(msg) && isAuthenticated)) throw err;
+      // Confirming the code is what CREATES the reserved account and issues its
+      // first token — so a wrong/expired code leaves nothing behind. Confirm
+      // exactly ONCE: on a retry after a later step failed, the code is already
+      // consumed, so re-confirming would wrongly report "incorrect code".
+      if (!sessionReadyRef.current) {
+        let confirmed;
+        try {
+          confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
+        } catch (err) {
+          setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
+          setIsVerifying(false);
+          return;
+        }
+        // Publish the brand-new session so the calls below are authed. This
+        // page is exempt from AuthGuard's redirect and nothing here navigates
+        // until the awaits below finish, so the wizard stays mounted.
+        if (confirmed.token && confirmed.user) {
+          establishSession(confirmed.token, confirmed.user);
+        }
+        sessionReadyRef.current = true;
       }
 
-      // Verify the emailed code — gates creation; throws on a wrong/expired code.
+      // Upload logo/banner to get real (short) URLs. Best-effort: on failure we
+      // fall back to the data URLs for the company record and skip the user
+      // avatar/banner (PATCH /users/me rejects URLs over 2048 chars).
+      let logoUrl: string | null = null;
+      let bannerUrl: string | null = null;
       try {
-        await confirmEmailVerification(adminEmail, verificationCode.trim());
-      } catch (err) {
-        setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
-        setIsVerifying(false);
-        return;
+        if (logoFileRef.current) logoUrl = await uploadFile(logoFileRef.current);
+        if (bannerFileRef.current) bannerUrl = await uploadFile(bannerFileRef.current);
+      } catch {
+        /* keep data-URL fallback below */
       }
+
+      const website = normalizeWebsite(formData.website);
 
       // Create the company profile
       await createCompany({
         name: formData.companyName,
         industry: formData.industry || undefined,
         size: formData.companySize || undefined,
-        website: formData.website || null,
+        website: website ?? null,
         country: formData.country || undefined,
         city: formData.city || undefined,
         address: formData.address || undefined,
+        contactEmail: formData.email || undefined,
         description: formData.description || undefined,
         tagline: formData.tagline || undefined,
-        avatar: formData.logo || null,
-        banner: formData.banner || null,
+        avatar: logoUrl ?? (formData.logo || null),
+        banner: bannerUrl ?? (formData.banner || null),
       });
 
+      // Mirror the wizard's details onto the USER record too — Edit Profile
+      // (company branch) reads description/industry/companySize/phone/country/
+      // city/website/tagline from the user, not from the company entity, so
+      // without this everything the wizard collected "vanished" afterwards.
+      // Non-fatal: the account + company already exist, so a hiccup here must
+      // not wedge the flow — surface it and let Edit Profile be the fallback.
+      try {
+        const profileSync: Record<string, unknown> = {
+          description: formData.description || undefined,
+          tagline: formData.tagline || undefined,
+          industry: formData.industry || undefined,
+          companySize: formData.companySize || undefined,
+          country: formData.country || undefined,
+          city: formData.city || undefined,
+          address: formData.address || undefined,
+        };
+        if (website) profileSync.website = website;
+        if (formData.phone) profileSync.phone = `${formData.phoneCode} ${formData.phone}`;
+        if (logoUrl) profileSync.avatar = logoUrl;
+        if (bannerUrl) profileSync.banner = bannerUrl;
+        await updateProfile(profileSync as Parameters<typeof updateProfile>[0]);
+      } catch (syncErr) {
+        console.warn('[CreateCompany] company created but profile sync failed:', syncErr);
+        showToast('Account created, but some details could not be saved to your profile. You can add them in Edit Profile.', 'error');
+      }
 
       setShowSuccess(true);
       setTimeout(() => navigate('/'), 2000);
     } catch (err) {
-      setSubmitError(apiErrorMessage(err));
+      // NOT an OTP problem — the email is already verified by this point
+      // (sessionReadyRef). Attribute the failure to company creation and make
+      // clear the retry won't need a new code (handleSubmit skips re-confirm).
+      setSubmitError(
+        `Your email is verified, but we couldn't finish creating the company page: ${apiErrorMessage(err)} ` +
+          'Tap "Verify & Create Account" to retry — no new code is needed.',
+      );
       setIsVerifying(false);
     }
   };
@@ -473,6 +585,7 @@ export default function CreateCompany() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setLogoPreview(null);
+                            logoFileRef.current = null;
                             setFormData(prev => ({ ...prev, logo: '' }));
                           }}
                           className="absolute top-0 right-0 p-1 text-muted-foreground hover:text-foreground bg-background/80 rounded hover:bg-accent transition-colors"
@@ -511,6 +624,7 @@ export default function CreateCompany() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setBannerPreview(null);
+                            bannerFileRef.current = null;
                             setFormData(prev => ({ ...prev, banner: '' }));
                           }}
                           className="absolute top-2 right-2 p-1 text-muted-foreground hover:text-foreground bg-background/80 rounded hover:bg-accent transition-colors"
@@ -807,7 +921,7 @@ export default function CreateCompany() {
                   <p className="text-muted-foreground">
                     By creating a company account, you agree to our{' '}
                     <a 
-                      href="/terms" 
+                      href={LEGAL_LINKS.terms} 
                       target="_blank" 
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -816,7 +930,7 @@ export default function CreateCompany() {
                     </a>
                     {' '}and{' '}
                     <a 
-                      href="/privacy" 
+                      href={LEGAL_LINKS.privacy} 
                       target="_blank" 
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -828,8 +942,8 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button onClick={handleSendVerification} className="w-full py-6 text-lg">
-              Continue to Verification
+            <Button onClick={handleSendVerification} disabled={isSendingCode} className="w-full py-6 text-lg">
+              {isSendingCode ? 'Sending code…' : 'Continue to Verification'}
             </Button>
           </div>
         )}
@@ -871,10 +985,11 @@ export default function CreateCompany() {
                 Didn't receive the code?{' '}
                 <button
                   type="button"
-                  onClick={() => showToast(`✉️ Code resent to ${formData.adminEmail}`, 'info')}
-                  className="text-primary hover:underline font-medium"
+                  onClick={handleResendCode}
+                  disabled={isSendingCode}
+                  className="text-primary hover:underline font-medium disabled:opacity-50"
                 >
-                  Resend
+                  {isSendingCode ? 'Sending…' : 'Resend'}
                 </button>
               </p>
             </div>

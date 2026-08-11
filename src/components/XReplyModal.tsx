@@ -1,30 +1,54 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Globe, Image as ImageIcon, Smile, BarChart3, Calendar, MapPin, Loader2, Plus, Trash2 } from 'lucide-react';
+import { X, Globe, BarChart3, Calendar, MapPin, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
 import { Post } from '@/lib/index';
 import { getRelativeTime } from '@/lib/index';
-import { demoUsers } from '@/data/index';
-import EmojiPicker from 'emoji-picker-react';
 import { cn } from '@/lib/utils';
+import { useComposerMedia } from '@/components/composer/useComposerMedia';
+import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
+import { buildReplyContent } from '@/lib/composer/attachments';
 
-interface XReplyModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  post: Post;
-  onReplySubmit: (content: string, media?: File[], gif?: string, poll?: PollData, scheduledFor?: Date, location?: string) => void;
-}
+/**
+ * The reply composer used everywhere a post's reply button is pressed.
+ *
+ * Parity with the post composer (InlinePostCreator) is provided by the shared
+ * `useComposerMedia` hook + `ComposerToolbar` / `ComposerAttachments`: images
+ * and video (uploaded to /uploads, sent as hosted URLs), code snippets, emoji,
+ * and multi-part threads. Attachments ride inside the reply's `content`
+ * because POST /posts/:id/replies takes a strict `{content,…}` body — see
+ * lib/composer/attachments.ts.
+ */
 
 interface PollData {
   options: string[];
   duration: number; // in days
 }
 
-interface ScheduleData {
-  date: Date;
-  time: string;
+export interface ReplyThreadPart {
+  /** Fully-serialised content for this part of the reply thread. */
+  content: string;
+}
+
+interface XReplyModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  post: Post;
+  /**
+   * `content` is the serialised first reply. `threadParts` holds any additional
+   * replies the user chained on, in order — the caller posts them as a chain.
+   */
+  onReplySubmit: (
+    content: string,
+    media?: File[],
+    gif?: string,
+    poll?: PollData,
+    scheduledFor?: Date,
+    location?: string,
+    threadParts?: ReplyThreadPart[],
+  ) => void;
 }
 
 export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModalProps) {
@@ -32,52 +56,43 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
   const [replyContent, setReplyContent] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  
-  // Media state
-  const [selectedMedia, setSelectedMedia] = useState<File[]>([]);
-  const [mediaPreviews, setMediaPreviews] = useState<string[]>([]);
-  const [selectedGif, setSelectedGif] = useState<string>('');
-  
-  // Emoji picker state
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const emojiPickerRef = useRef<HTMLDivElement>(null);
-  
+
+  // Shared media/code state — identical to the one the post composer uses.
+  const media = useComposerMedia();
+
+  // Additional replies chained onto the first one ("thread").
+  const [threadParts, setThreadParts] = useState<Array<{ id: string; content: string }>>([]);
+
   // Poll state
   const [showPoll, setShowPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [pollDuration, setPollDuration] = useState(1);
-  
+
   // Schedule state
   const [showSchedule, setShowSchedule] = useState(false);
   const [scheduledDate, setScheduledDate] = useState<Date | null>(null);
   const [scheduledTime, setScheduledTime] = useState('');
-  
+
   // Location state
   const [showLocation, setShowLocation] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState('');
   const [locationQuery, setLocationQuery] = useState('');
   const [locationSuggestions, setLocationSuggestions] = useState<string[]>([]);
-  
-  // GIF picker state
-  const [showGifPicker, setShowGifPicker] = useState(false);
-  const [gifQuery, setGifQuery] = useState('');
-  const [gifResults, setGifResults] = useState<any[]>([]);
-  
+
   // Reply permission state
   const [replyPermission, setReplyPermission] = useState<'everyone' | 'following' | 'mentioned'>('everyone');
   const [showPermissionMenu, setShowPermissionMenu] = useState(false);
 
   // Get author info with fallback chain
   const postAny = post as any;
-  const authorName = post.authorName || postAny.author?.name || postAny.displayName || 
+  const authorName = post.authorName || postAny.author?.name || postAny.displayName ||
                      postAny.userName || postAny.user?.name || postAny.name || 'Unknown';
-  const authorHandle = post.authorHandle || postAny.author?.handle || postAny.author?.username || 
-                       postAny.username || postAny.handle || postAny.user?.username || 
+  const authorHandle = post.authorHandle || postAny.author?.handle || postAny.author?.username ||
+                       postAny.username || postAny.handle || postAny.user?.username ||
                        postAny.user?.handle || 'unknown';
-  const authorAvatar = post.authorAvatar || postAny.author?.avatar || postAny.author?.profileImage || 
+  const authorAvatar = post.authorAvatar || postAny.author?.avatar || postAny.author?.profileImage ||
                        postAny.avatar || postAny.user?.avatar || null;
-  
+
   const author = {
     id: post.userId,
     name: authorName,
@@ -104,57 +119,37 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     }
   }, [isOpen]);
 
-  // Close emoji picker when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (emojiPickerRef.current && !emojiPickerRef.current.contains(event.target as Node)) {
-        setShowEmojiPicker(false);
-      }
-    };
-
-    if (showEmojiPicker) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showEmojiPicker]);
-
-  // Handle media upload
-  const handleMediaSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0) return;
-
-    // Limit to 4 images
-    const validFiles = files.slice(0, 4);
-    setSelectedMedia(validFiles);
-    setSelectedGif(''); // Clear GIF if media is selected
-
-    // Generate previews
-    const previews = validFiles.map(file => URL.createObjectURL(file));
-    setMediaPreviews(previews);
-  };
-
-  const removeMedia = (index: number) => {
-    setSelectedMedia(prev => prev.filter((_, i) => i !== index));
-    setMediaPreviews(prev => prev.filter((_, i) => i !== index));
-  };
-
-  // Handle emoji selection
-  const handleEmojiClick = (emojiData: any) => {
-    const emoji = emojiData.emoji;
+  // Insert an emoji at the caret (rather than appending) so it lands where the
+  // user is typing.
+  const handleEmojiSelect = (emoji: string) => {
     const textarea = textareaRef.current;
-    if (!textarea) return;
-
+    if (!textarea) {
+      setReplyContent((prev) => prev + emoji);
+      return;
+    }
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const newContent = replyContent.substring(0, start) + emoji + replyContent.substring(end);
-    
-    setReplyContent(newContent);
-    
-    // Set cursor position after emoji
+    setReplyContent((prev) => prev.substring(0, start) + emoji + prev.substring(end));
     setTimeout(() => {
       textarea.selectionStart = textarea.selectionEnd = start + emoji.length;
       textarea.focus();
     }, 0);
+  };
+
+  // ── Thread parts ───────────────────────────────────────────────────────────
+  const addThreadPart = () => {
+    if (threadParts.length === 0 && !replyContent.trim()) return;
+    if (threadParts.length > 0 && !threadParts[threadParts.length - 1].content.trim()) return;
+    if (threadParts.length >= 9) return;
+    setThreadParts((prev) => [...prev, { id: `${Date.now()}-${prev.length}`, content: '' }]);
+  };
+
+  const updateThreadPart = (index: number, value: string) => {
+    setThreadParts((prev) => prev.map((p, i) => (i === index ? { ...p, content: value } : p)));
+  };
+
+  const removeThreadPart = (index: number) => {
+    setThreadParts((prev) => prev.filter((_, i) => i !== index));
   };
 
   // Handle poll
@@ -176,39 +171,11 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     }
   };
 
-  const togglePoll = () => {
-    setShowPoll(!showPoll);
-    if (!showPoll) {
-      // Disable media/GIF when poll is enabled
-      setSelectedMedia([]);
-      setMediaPreviews([]);
-      setSelectedGif('');
-    }
-  };
-
-  // Handle GIF search (mock implementation - replace with Tenor/Giphy API)
-  const searchGifs = async (query: string) => {
-    // Mock GIF results
-    const mockGifs = [
-      'https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif',
-      'https://media.giphy.com/media/l0HlBO7eyXzSZkJri/giphy.gif',
-      'https://media.giphy.com/media/3o6Zt6KHxJTbXCnSvu/giphy.gif',
-    ];
-    setGifResults(mockGifs.map(url => ({ url })));
-  };
-
-  const selectGif = (gifUrl: string) => {
-    setSelectedGif(gifUrl);
-    setShowGifPicker(false);
-    // Clear media when GIF is selected
-    setSelectedMedia([]);
-    setMediaPreviews([]);
-  };
+  const togglePoll = () => setShowPoll((v) => !v);
 
   // Handle location search (mock - replace with Google Places/Mapbox API)
   const searchLocations = (query: string) => {
     setLocationQuery(query);
-    // Mock location suggestions
     const mockLocations = [
       'New York, NY, USA',
       'Los Angeles, CA, USA',
@@ -225,33 +192,49 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     setLocationQuery('');
   };
 
+  const resetAll = () => {
+    setReplyContent('');
+    setThreadParts([]);
+    media.reset();
+    setShowPoll(false);
+    setPollOptions(['', '']);
+    setScheduledDate(null);
+    setScheduledTime('');
+    setSelectedLocation('');
+  };
+
   const handleSubmit = async () => {
-    if (!replyContent.trim() || isOverLimit || isSubmitting) return;
+    if (!canSubmit) return;
 
     setIsSubmitting(true);
     try {
-      const pollData = showPoll && pollOptions.some(opt => opt.trim()) 
+      const pollData = showPoll && pollOptions.some(opt => opt.trim())
         ? { options: pollOptions.filter(opt => opt.trim()), duration: pollDuration }
         : undefined;
 
+      // Attachments are folded into the first reply's content as hosted URLs +
+      // fenced code blocks; never base64.
+      const content = buildReplyContent(replyContent, {
+        images: media.images,
+        videos: media.videos,
+        codeSnippets: media.codeSnippets,
+      });
+
+      const parts = threadParts
+        .map((p) => ({ content: p.content.trim() }))
+        .filter((p) => p.content.length > 0);
+
       await onReplySubmit(
-        replyContent,
-        selectedMedia.length > 0 ? selectedMedia : undefined,
-        selectedGif || undefined,
+        content,
+        undefined,
+        undefined,
         pollData,
         scheduledDate || undefined,
-        selectedLocation || undefined
+        selectedLocation || undefined,
+        parts.length > 0 ? parts : undefined,
       );
-      
-      // Reset state
-      setReplyContent('');
-      setSelectedMedia([]);
-      setMediaPreviews([]);
-      setSelectedGif('');
-      setShowPoll(false);
-      setPollOptions(['', '']);
-      setScheduledDate(null);
-      setSelectedLocation('');
+
+      resetAll();
       onClose();
     } catch (error) {
       console.error('Error submitting reply:', error);
@@ -271,7 +254,13 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
 
   if (!isOpen) return null;
 
-  const canSubmit = replyContent.trim().length > 0 && !isOverLimit && !isSubmitting;
+  // A reply is postable with attachments alone (a code snippet or an image is a
+  // complete reply), matching the post composer.
+  const canSubmit =
+    (replyContent.trim().length > 0 || media.hasAny) &&
+    !isOverLimit &&
+    !isSubmitting &&
+    media.uploading === 0;
 
   return (
     <AnimatePresence>
@@ -285,12 +274,12 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
           className="absolute inset-0 bg-black/60 backdrop-blur-sm"
           onClick={onClose}
         />
-        
+
         {/* Modal */}
         <motion.div
           initial={{ opacity: 0, y: 50 }}
-          animate={{ 
-            opacity: 1, 
+          animate={{
+            opacity: 1,
             y: 0,
             transition: {
               type: "spring",
@@ -299,8 +288,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
               duration: 0.3
             }
           }}
-          exit={{ 
-            opacity: 0, 
+          exit={{
+            opacity: 0,
             y: 50,
             transition: {
               duration: 0.2
@@ -351,17 +340,17 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                       {getRelativeTime(post.timestamp)}
                     </span>
                   </div>
-                  
+
                   <p className="text-[15px] leading-normal mb-2">{post.content}</p>
-                  
+
                   {post.media && (
-                    <img 
-                      src={Array.isArray(post.media) ? post.media[0] : post.media} 
-                      alt="Post media" 
-                      className="rounded-2xl max-w-full h-auto mb-2 border border-border" 
+                    <img
+                      src={Array.isArray(post.media) ? post.media[0] : post.media}
+                      alt="Post media"
+                      className="rounded-2xl max-w-full h-auto mb-2 border border-border"
                     />
                   )}
-                  
+
                   <div className="text-[13px] text-muted-foreground">
                     Replying to <span className="text-primary hover:underline cursor-pointer">@{author?.username || 'user'}</span>
                   </div>
@@ -380,7 +369,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     {user?.name?.[0]?.toUpperCase() || 'U'}
                   </AvatarFallback>
                 </Avatar>
-                
+
                 <div className="flex-1 min-w-0">
                   <textarea
                     ref={textareaRef}
@@ -391,44 +380,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     style={{ fieldSizing: 'content' } as any}
                   />
 
-                  {/* Media Previews */}
-                  {mediaPreviews.length > 0 && (
-                    <div className={cn(
-                      "grid gap-2 mt-3 rounded-2xl overflow-hidden border border-border",
-                      mediaPreviews.length === 1 && "grid-cols-1",
-                      mediaPreviews.length === 2 && "grid-cols-2",
-                      mediaPreviews.length >= 3 && "grid-cols-2"
-                    )}>
-                      {mediaPreviews.map((preview, index) => (
-                        <div key={index} className="relative group aspect-video">
-                          <img 
-                            src={preview} 
-                            alt={`Preview ${index + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                          <button
-                            onClick={() => removeMedia(index)}
-                            className="absolute top-2 right-2 w-8 h-8 bg-black/70 hover:bg-black/90 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                          >
-                            <X className="w-4 h-4 text-white" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* GIF Preview */}
-                  {selectedGif && (
-                    <div className="relative mt-3 rounded-2xl overflow-hidden border border-border inline-block">
-                      <img src={selectedGif} alt="Selected GIF" className="max-w-full h-auto" />
-                      <button
-                        onClick={() => setSelectedGif('')}
-                        className="absolute top-2 right-2 w-8 h-8 bg-black/70 hover:bg-black/90 rounded-full flex items-center justify-center"
-                      >
-                        <X className="w-4 h-4 text-white" />
-                      </button>
-                    </div>
-                  )}
+                  {/* Images / video / code previews (shared with the post composer) */}
+                  <ComposerAttachments media={media} />
 
                   {/* Poll */}
                   {showPoll && (
@@ -517,6 +470,37 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                 </div>
               </div>
             </div>
+
+            {/* Chained replies ("thread") — each becomes its own reply, posted in order */}
+            {threadParts.map((part, index) => (
+              <div key={part.id} className="px-4 pb-4">
+                <div className="flex gap-3">
+                  <Avatar className="w-10 h-10 flex-shrink-0">
+                    {user?.avatar ? <AvatarImage src={user.avatar} /> : null}
+                    <AvatarFallback className="bg-primary text-primary-foreground">
+                      {user?.name?.[0]?.toUpperCase() || 'U'}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex-1 min-w-0">
+                    <textarea
+                      value={part.content}
+                      onChange={(e) => updateThreadPart(index, e.target.value)}
+                      placeholder={`Reply ${index + 2} of thread…`}
+                      className="w-full text-[15px] bg-transparent border-none outline-none resize-none placeholder:text-muted-foreground/60 min-h-[48px]"
+                      autoFocus={index === threadParts.length - 1}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeThreadPart(index)}
+                    className="p-2 h-9 text-muted-foreground hover:text-destructive"
+                    aria-label="Remove reply from thread"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Footer */}
@@ -559,54 +543,22 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
             </div>
 
             <div className="flex items-center justify-between">
-              {/* Toolbar */}
-              <div className="flex items-center gap-1">
-                {/* Hidden file input */}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*,video/*"
-                  multiple
-                  onChange={handleMediaSelect}
-                  className="hidden"
-                />
-
-                {/* Media Upload */}
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={showPoll || !!selectedGif}
-                  className={cn(
-                    "p-2 rounded-full hover:bg-primary/10 transition-colors",
-                    (showPoll || selectedGif) && "opacity-50 cursor-not-allowed"
-                  )}
-                  title="Add photos or videos"
-                  aria-label="Add media"
-                >
-                  <ImageIcon className="w-5 h-5 text-primary" />
-                </button>
-
-                {/* GIF - Placeholder for now */}
-                <button
-                  onClick={() => setShowGifPicker(!showGifPicker)}
-                  disabled={showPoll || selectedMedia.length > 0}
-                  className={cn(
-                    "p-2 rounded-full hover:bg-primary/10 transition-colors text-sm font-bold",
-                    (showPoll || selectedMedia.length > 0) && "opacity-50 cursor-not-allowed"
-                  )}
-                  title="Add GIF"
-                  aria-label="Add GIF"
-                >
-                  <span className="text-primary">GIF</span>
-                </button>
-
+              {/* Toolbar — media / emoji / code / thread are the shared controls */}
+              <ComposerToolbar
+                media={media}
+                onEmoji={handleEmojiSelect}
+                onAddToThread={addThreadPart}
+                addToThreadDisabled={threadParts.length >= 9}
+                addToThreadTitle={
+                  threadParts.length >= 9 ? 'Maximum 10 replies per thread' : 'Add another reply to this thread'
+                }
+              >
                 {/* Poll */}
                 <button
                   onClick={togglePoll}
-                  disabled={selectedMedia.length > 0 || !!selectedGif}
                   className={cn(
-                    "p-2 rounded-full hover:bg-primary/10 transition-colors",
-                    (selectedMedia.length > 0 || selectedGif) && "opacity-50 cursor-not-allowed",
-                    showPoll && "bg-primary/10"
+                    'p-2 rounded-full hover:bg-primary/10 transition-colors',
+                    showPoll && 'bg-primary/10',
                   )}
                   title="Add a poll"
                   aria-label="Add poll"
@@ -614,34 +566,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                   <BarChart3 className="w-5 h-5 text-primary" />
                 </button>
 
-                {/* Emoji */}
-                <div className="relative" ref={emojiPickerRef}>
-                  <button
-                    onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-                    className={cn(
-                      "p-2 rounded-full hover:bg-primary/10 transition-colors",
-                      showEmojiPicker && "bg-primary/10"
-                    )}
-                    title="Add emoji"
-                    aria-label="Add emoji"
-                  >
-                    <Smile className="w-5 h-5 text-primary" />
-                  </button>
-
-                  {showEmojiPicker && (
-                    <div className="absolute bottom-full right-0 mb-2 z-50">
-                      <EmojiPicker
-                        onEmojiClick={handleEmojiClick}
-                        width={350}
-                        height={400}
-                        searchPlaceHolder="Search emoji..."
-                        previewConfig={{ showPreview: false }}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Schedule - Placeholder */}
+                {/* Schedule */}
                 <button
                   onClick={() => setShowSchedule(!showSchedule)}
                   className="p-2 rounded-full hover:bg-primary/10 transition-colors"
@@ -651,7 +576,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                   <Calendar className="w-5 h-5 text-primary" />
                 </button>
 
-                {/* Location - Placeholder */}
+                {/* Location */}
                 <button
                   onClick={() => setShowLocation(!showLocation)}
                   className="p-2 rounded-full hover:bg-primary/10 transition-colors"
@@ -660,7 +585,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                 >
                   <MapPin className="w-5 h-5 text-primary" />
                 </button>
-              </div>
+              </ComposerToolbar>
 
               {/* Character Count and Reply Button */}
               <div className="flex items-center gap-3">
@@ -713,8 +638,15 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                       Replying...
                     </>
+                  ) : media.uploading > 0 ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Uploading…
+                    </>
                   ) : scheduledDate ? (
                     'Schedule'
+                  ) : threadParts.length > 0 ? (
+                    'Reply All'
                   ) : (
                     'Reply'
                   )}
@@ -722,39 +654,6 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
               </div>
             </div>
           </div>
-
-          {/* GIF Picker Popup */}
-          {showGifPicker && (
-            <div className="absolute bottom-16 left-4 right-4 bg-background border border-border rounded-xl shadow-2xl p-4 max-h-[400px] overflow-y-auto">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-semibold">Choose a GIF</h3>
-                <button onClick={() => setShowGifPicker(false)}>
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <input
-                type="text"
-                placeholder="Search GIFs..."
-                value={gifQuery}
-                onChange={(e) => {
-                  setGifQuery(e.target.value);
-                  searchGifs(e.target.value);
-                }}
-                className="w-full px-3 py-2 bg-muted rounded-lg mb-3 outline-none"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                {gifResults.map((gif, index) => (
-                  <button
-                    key={index}
-                    onClick={() => selectGif(gif.url)}
-                    className="aspect-video rounded-lg overflow-hidden hover:opacity-80 transition-opacity"
-                  >
-                    <img src={gif.url} alt="GIF" className="w-full h-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Location Picker Popup */}
           {showLocation && (

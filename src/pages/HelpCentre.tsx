@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
 
 // Help Categories
@@ -298,10 +299,10 @@ export default function HelpCentre() {
         </h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           {[
-            { icon: '📝', label: 'Community Guidelines', desc: 'Rules for posting and interacting', href: 'https://info.lokips.com' },
-            { icon: '🔒', label: 'Privacy Policy', desc: 'How we handle your data', href: 'https://info.lokips.com' },
-            { icon: '📋', label: 'Terms of Service', desc: 'Platform usage terms', href: 'https://info.lokips.com' },
-            { icon: '🛡️', label: 'Safety Centre', desc: 'Reporting and blocking users', href: 'https://info.lokips.com' },
+            { icon: '📝', label: 'Community Guidelines', desc: 'Rules for posting and interacting', href: LEGAL_LINKS.guidelines },
+            { icon: '🔒', label: 'Privacy Policy', desc: 'How we handle your data', href: LEGAL_LINKS.privacy },
+            { icon: '📋', label: 'Terms of Service', desc: 'Platform usage terms', href: LEGAL_LINKS.terms },
+            { icon: '🛡️', label: 'Safety Centre', desc: 'Reporting and blocking users', href: 'https://about.lokips.com' },
           ].map((link, i) => (
             <div key={i} style={{
               padding: 16, borderRadius: 12, border: '1px solid #EFF3F4',

@@ -291,7 +291,7 @@ export default function Clubs() {
                             {club.isJoined
                               ? 'Joined'
                               : isPending
-                              ? 'Pending'
+                              ? 'Requested · Pending'
                               : club.requiresApproval
                               ? 'Request to Join'
                               : 'Join'}

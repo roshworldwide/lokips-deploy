@@ -37,6 +37,7 @@ import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
 import { useAuth } from '@/hooks/useAuth';
 import { listAccounts, type StoredAccount } from '@/lib/multiAccountStore';
+import { beginAddAccount } from '@/hooks/useAuth';
 import { useDoubleClickRefresh } from '@/hooks/useDoubleClickRefresh';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { Button } from '@/components/ui/button';
@@ -48,6 +49,8 @@ import Social from '@/pages/Social';
 import Marketplace from '@/pages/Marketplace';
 import { Badge } from '@/components/ui/badge';
 import { User as UserType } from '@/lib/followSystem';
+import { fetchSuggestedUsers } from '@/lib/api/users';
+import { followUserApi } from '@/lib/api/follows';
 
 interface XLayoutProps {
   children: React.ReactNode;
@@ -99,10 +102,16 @@ export function XLayout({ children }: XLayoutProps) {
       }
     };
 
+    // Same-tab updates (profile edit, park-on-add-account, login/logout) don't
+    // fire `storage`, so also listen for the custom event the store dispatches.
+    const handleAccountsChanged = () => setStoredAccounts(listAccounts());
+
     window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('lokips-accounts-changed', handleAccountsChanged);
 
     return () => {
       window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('lokips-accounts-changed', handleAccountsChanged);
     };
   }, []);
 
@@ -114,10 +123,16 @@ export function XLayout({ children }: XLayoutProps) {
     }
   }, [showSwitchAccount]);
   
-  // Suggested users loaded from API (placeholder — empty until /users/suggested endpoint exists)
+  // Who to follow. This used to be hardcoded to `[]`, so the panel was an empty
+  // card for everyone (client 2026-08-10). The endpoint falls back to popular
+  // and random accounts, so there is always something real to show.
   useEffect(() => {
-    setSuggestedUsers([]);
-  }, [forceUpdate]);
+    let cancelled = false;
+    fetchSuggestedUsers({ limit: 3 })
+      .then((users) => { if (!cancelled) setSuggestedUsers(users as unknown as UserType[]); })
+      .catch(() => { if (!cancelled) setSuggestedUsers([]); });
+    return () => { cancelled = true; };
+  }, [forceUpdate, user?.id]);
   
   // Simulate new content availability (for demo)
   useEffect(() => {
@@ -217,8 +232,14 @@ export function XLayout({ children }: XLayoutProps) {
   }, [showMoreMenu]);
   
   // Follow system handlers
-  const handleFollow = (_userId: string) => {
-    setSuggestedUsers([]);
+  // Actually follow, then drop that row and pull a replacement suggestion —
+  // this used to just blank the whole panel without following anyone.
+  const handleFollow = (userId: string) => {
+    setSuggestedUsers((prev) => prev.filter((u) => u.id !== userId));
+    void followUserApi(userId)
+      .then(() => fetchSuggestedUsers({ limit: 3 }))
+      .then((users) => setSuggestedUsers(users as unknown as UserType[]))
+      .catch(() => { /* keep the optimistic removal; the panel refills next load */ });
   };
   
   const handleUserClick = (user: UserType) => {
@@ -272,6 +293,13 @@ export function XLayout({ children }: XLayoutProps) {
   const isSocialPage = location.pathname === ROUTE_PATHS.SOCIAL;
   const isVideosPage = location.pathname === ROUTE_PATHS.VIDEOS;
   const isAINetworkPage = location.pathname === ROUTE_PATHS.AI_NETWORK || location.pathname.startsWith('/tool/');
+  // A post — and a reply opened as a post — is the feed's own content, so it
+  // keeps the feed's chrome: same narrow centre column, same right sidebar.
+  // Opened from the feed it inherited that automatically; navigated to
+  // directly it used to land in the generic wide, sidebar-less shell and look
+  // like a different app (client 2026-08-05).
+  const isPostDetail = location.pathname.startsWith('/post/');
+  const isFeedChrome = isHomePage || isSocialPage || isVideosPage || isPostDetail;
 
   // Use shared navigation config
   const navigationItems = getNavigationItems(user?.username);
@@ -284,15 +312,18 @@ export function XLayout({ children }: XLayoutProps) {
       
       {/* Mobile Header - Top Bar Only (Profile, Lokips, Notification) */}
       {/* ROW 1: Top Bar - Always visible */}
-      <div className="lg:hidden mobile-header-row1 sticky top-0 z-50 bg-background border-b border-border h-[52px]">
+      <div
+        className="lg:hidden mobile-header-row1 sticky top-0 z-50 bg-background border-b border-border"
+        style={{ height: 'calc(52px + env(safe-area-inset-top))', paddingTop: 'env(safe-area-inset-top)' }}
+      >
         <div className="flex items-center justify-between px-4 h-full">
-          {/* Left: Hamburger — opens the full navigation drawer */}
+          {/* Left: user avatar — opens the full navigation drawer */}
           <button
             onClick={() => setShowLogoMenu(!showLogoMenu)}
             aria-label="Open menu"
-            className="h-10 w-10 -ml-1 flex items-center justify-center hover:bg-accent/50 rounded-full transition-colors"
+            className="h-10 w-10 -ml-1 flex items-center justify-center rounded-full transition-colors"
           >
-            <Menu className="h-6 w-6" />
+            <UserAvatar name={user?.name || 'U'} imageUrl={user?.avatar} size="sm" />
           </button>
           
           {/* Center: Lokips logo */}
@@ -429,6 +460,7 @@ export function XLayout({ children }: XLayoutProps) {
                           >
                             <span className="text-xl">Ads Office</span>
                           </button>
+                          {/* Innovation temporarily hidden
                           <button
                             onClick={() => {
                               navigate('/innovation');
@@ -438,6 +470,7 @@ export function XLayout({ children }: XLayoutProps) {
                           >
                             <span className="text-xl">Innovation</span>
                           </button>
+                          */}
                           <button
                             onClick={() => {
                               navigate('/dashboard');
@@ -566,7 +599,9 @@ export function XLayout({ children }: XLayoutProps) {
                       <button
                         onClick={() => {
                           setShowProfileOptions(false);
-                          // Navigate to auth page with signup action
+                          // Park the current account + clear the active session so
+                          // /auth renders a clean, unauthenticated slate.
+                          beginAddAccount();
                           navigate('/auth?action=signup');
                         }}
                         className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
@@ -574,11 +609,11 @@ export function XLayout({ children }: XLayoutProps) {
                         <UserPlus className="w-5 h-5" />
                         <span>Create new account</span>
                       </button>
-                      
+
                       <button
                         onClick={() => {
                           setShowProfileOptions(false);
-                          // Navigate to auth page with login action
+                          beginAddAccount();
                           navigate('/auth?action=login');
                         }}
                         className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
@@ -662,12 +697,12 @@ export function XLayout({ children }: XLayoutProps) {
         <div className="flex-1 lg:ml-64 xl:ml-80">
           <div className="flex h-screen overflow-hidden">
             {/* Center Content */}
-            <div id="main-scroll-container" className={`flex-1 w-full ${(isHomePage || isSocialPage || isVideosPage) ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[52px] lg:pt-0 pb-8 lg:pb-0`}>
+            <div id="main-scroll-container" className={`flex-1 w-full ${isFeedChrome ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[calc(52px_+_env(safe-area-inset-top))] lg:pt-0 pb-8 lg:pb-0`}>
               {children}
             </div>
 
-            {/* Right Sidebar - Show on home page, social page, and videos page */}
-            {(isHomePage || isSocialPage || isVideosPage) && (
+            {/* Right Sidebar — feed, videos, and post/reply detail */}
+            {isFeedChrome && (
                 <div className="w-80 hidden lg:flex flex-col h-screen overflow-hidden sticky top-0">
                   {/* Fixed Search Bar - Never scrolls */}
                   <div className="flex-shrink-0 px-4 py-3 bg-background w-full">
@@ -881,6 +916,7 @@ export function XLayout({ children }: XLayoutProps) {
               <button
                 onClick={() => {
                   setShowSwitchAccount(false);
+                  beginAddAccount();
                   navigate('/auth?action=login');
                 }}
                 className="w-full flex items-center justify-center gap-2 p-3 rounded-xl bg-primary text-primary-foreground hover:opacity-90 transition-opacity font-semibold"

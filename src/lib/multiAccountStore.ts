@@ -48,6 +48,14 @@ function writeAll(accounts: StoredAccount[]): void {
   } catch {
     /* quota / private mode — silently degrade */
   }
+  // The `storage` event only fires in OTHER tabs. Dispatch a same-tab event so
+  // the account switcher UI in this tab re-reads the list immediately (e.g.
+  // after a profile edit updates the avatar/name).
+  try {
+    window.dispatchEvent(new Event('lokips-accounts-changed'));
+  } catch {
+    /* SSR / no window */
+  }
 }
 
 /** Return every stored account, most-recently-added first. */

@@ -196,7 +196,7 @@ function EngagementPieChart({ likes, comments, reposts, saves }: PieChartProps) 
 
   const data = [
     { label: 'Likes', value: likes, color: '#F91880' },
-    { label: 'Comments', value: comments, color: '#1D9BF0' },
+    { label: 'Replies', value: comments, color: '#1D9BF0' },
     { label: 'Reposts', value: reposts, color: '#00BA7C' },
     { label: 'Saves', value: saves, color: '#7C3AED' },
   ].filter(d => d.value > 0);

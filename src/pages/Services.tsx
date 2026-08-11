@@ -8,6 +8,8 @@ import { useAuth } from '@/hooks/useAuth';
 // Issue 2: "AI for Everyone" (srv-4) links out to the education portal instead of
 // opening the in-app detail/booking flow.
 const AI_COURSE_URL = 'https://education.lokips.com';
+// "Developer Help" (srv-1) also links out — every entry point opens this site.
+const DEVELOPER_HELP_URL = 'https://developerhelp.lokips.com';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface ServiceStat {
@@ -48,7 +50,7 @@ function getServicesData(): Service[] {
   return [
     {
       id: 'srv-1',
-      name: 'Developer Consultation',
+      name: 'Developer Help',
       icon: '💻',
       category: 'Consultation',
       price: 199,
@@ -139,14 +141,14 @@ function getServicesData(): Service[] {
       name: 'Startup Consultation',
       icon: '🚀',
       category: 'Consultation',
-      price: 1999,
+      price: 3999,
       priceNote: 'per session',
       responseTime: 'First session in 48 hrs',
       tagline: 'Honest guidance. No scams. No fake promises.',
       problemText: "Indian auditing companies sell overpriced compliance packages to non-finance founders at 2-3x the actual cost. They promise government-backed seed funding, charge heavy fees, and deliver nothing. Founders feel helpless because they don't know what GST, compliance, and audits should actually cost.",
       solutionText: "Lokips Startup Consultation gives founders honest, practical guidance. We help you choose the right compliance partner without getting scammed, understand GST and filings in simple language, apply for government grants yourself for free, and navigate fundraising without paying someone lakhs for an introduction.",
       stats: [
-        { value: '₹1,999', label: 'Per session' },
+        { value: '₹3,999', label: 'Per session' },
         { value: '10x', label: 'Cheaper than consultants' },
         { value: '0', label: 'Fake promises' },
       ],
@@ -166,7 +168,7 @@ function getServicesData(): Service[] {
           'Non-transparent pricing',
         ],
         lokips: [
-          'Just ₹1,999 per session',
+          'Just ₹3,999 per session',
           'Zero fake promises — honest advice only',
           'Guide you to do it yourself when possible',
           'Follow-up support included',
@@ -234,51 +236,6 @@ function getServicesData(): Service[] {
         { title: 'Get detailed feedback', desc: "Written report on what worked, what didn't, and how to improve." },
       ],
       shortDesc: 'Practice your startup pitch with realistic investor simulation. Get detailed feedback on your deck and delivery.',
-    },
-    {
-      id: 'srv-6',
-      name: 'A Day Before Interview',
-      icon: '📝',
-      category: 'Interview',
-      price: 999,
-      priceNote: 'per session',
-      responseTime: 'Same day if booked by 2 PM',
-      tagline: "Interview tomorrow? We've got you.",
-      problemText: "You have an interview tomorrow. You're nervous. You've been grinding LeetCode but you don't know if it's enough. You don't know what format they use. Interview coaching costs ₹5,000-15,000 and requires weeks of booking.",
-      solutionText: "Book a session and get paired with a senior developer who knows your target company's interview format. Mock interview, resume review, system design walkthrough, DSA session, and tactical advice — all in one session, the day before your interview. Book before 2 PM, get the session same day.",
-      stats: [
-        { value: '₹999', label: 'Per session' },
-        { value: 'Same day', label: 'If booked by 2 PM' },
-        { value: '1:1', label: 'Personalised prep' },
-      ],
-      includes: [
-        'Mock interview matching target company format',
-        'Resume review and quick improvements',
-        'System design walkthrough (if applicable)',
-        'DSA problem-solving session',
-        'Tactical advice for your specific company and role',
-        'Interview day checklist and confidence tips',
-      ],
-      comparison: {
-        others: [
-          'Interview coaching: ₹5,000-15,000',
-          'Requires weeks of advance booking',
-          'Generic preparation',
-          'No last-minute availability',
-        ],
-        lokips: [
-          'Just ₹999',
-          'Same-day sessions available',
-          'Personalised to your target company',
-          'Mock interview + resume + strategy',
-        ],
-      },
-      steps: [
-        { title: 'Book your session', desc: 'Tell us the company, role, and interview date.' },
-        { title: 'Get matched with an expert', desc: 'A senior developer who knows your target company preps with you.' },
-        { title: 'Walk in confident', desc: "Mock interview done, resume polished, strategy clear. You're ready." },
-      ],
-      shortDesc: 'Personalised interview prep the day before your interview. Mock interview + resume review + strategy.',
     },
   ];
 }
@@ -3224,19 +3181,28 @@ export default function Services() {
           key={service.id}
           service={service}
           onViewDetails={() => {
-            // Issue 2: AI for Everyone opens the external education portal (covers
-            // card click, "View Details", and "Apply Now" — all route here for srv-4).
+            // External-redirect services open their site (covers card click,
+            // "View Details", and "Apply Now" — all route here): srv-4 → education,
+            // srv-1 (Developer Help) → developerhelp.lokips.com.
             if (service.id === 'srv-4') {
               window.open(AI_COURSE_URL, '_blank', 'noopener,noreferrer');
               return;
             }
+            if (service.id === 'srv-1') {
+              window.open(DEVELOPER_HELP_URL, '_blank', 'noopener,noreferrer');
+              return;
+            }
             setSelectedService(service);
           }}
-          onBookNow={() =>
-            service.id === 'srv-4'
-              ? window.open(AI_COURSE_URL, '_blank', 'noopener,noreferrer')
-              : handleBookNow(service)
-          }
+          onBookNow={() => {
+            if (service.id === 'srv-4') {
+              window.open(AI_COURSE_URL, '_blank', 'noopener,noreferrer');
+            } else if (service.id === 'srv-1') {
+              window.open(DEVELOPER_HELP_URL, '_blank', 'noopener,noreferrer');
+            } else {
+              handleBookNow(service);
+            }
+          }}
         />
       ))}
 

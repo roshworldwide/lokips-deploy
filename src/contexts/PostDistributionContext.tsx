@@ -11,7 +11,7 @@ import {
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import { completeOnboarding } from '@/lib/api/auth';
 import { useAuth } from '@/hooks/useAuth';
-import { ApiError } from '@/lib/apiClient';
+import { ApiError, isOfflineError } from '@/lib/apiClient';
 
 /**
  * PostDistributionContext — backend-backed.
@@ -78,9 +78,19 @@ interface PostDistributionContextType {
   isLoadingMore: boolean;
   isRefreshing: boolean;
   error: ApiError | null;
+  /** True when the last call failed because the API was unreachable. */
+  isOffline: boolean;
   hasMore: boolean;
   refreshPosts: () => Promise<void>;
   loadMore: () => Promise<void>;
+
+  // Background "someone else posted" updates
+  /** Posts fetched by the background poller that the user hasn't seen yet. */
+  newPostsCount: number;
+  /** Prepend the buffered posts to the top of the feed (called by the pill). */
+  applyNewPosts: () => void;
+  /** Poll once for new posts without disturbing the current scroll position. */
+  checkForNewPosts: () => Promise<void>;
 
   // CRUD
   addPost: (payload: Post | CreatePostPayload) => Promise<Post | null>;
@@ -110,6 +120,15 @@ interface PostDistributionContextType {
 const PostDistributionContext = createContext<PostDistributionContextType | undefined>(undefined);
 
 const PAGE_SIZE = 20;
+
+/**
+ * How often we ask the API whether anyone else has posted. The backend has no
+ * "posts since <t>" endpoint (see backend/src/routes/posts.routes.ts — the only
+ * `since` there is the 48h window inside /feed/trending), so we poll page 1 of
+ * /feed and diff it against what we already hold. That's a single cheap,
+ * already-cursor-paginated request.
+ */
+const POLL_INTERVAL_MS = 45_000;
 
 function extractHashtags(content: string): string[] {
   const out = new Set<string>();
@@ -194,6 +213,111 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
+  // ── Background "someone else posted" polling ──────────────────────────────
+  // New posts are buffered rather than spliced straight in, so the feed never
+  // jumps under the user's thumb. Social renders a "N new posts" pill that
+  // calls `applyNewPosts()`.
+  const [pendingPosts, setPendingPosts] = useState<Post[]>([]);
+  const postsRef = useRef<Post[]>(posts);
+  postsRef.current = posts;
+  const pendingRef = useRef<Post[]>(pendingPosts);
+  pendingRef.current = pendingPosts;
+  const pollInflight = useRef<boolean>(false);
+
+  const checkForNewPosts = useCallback(async () => {
+    if (!isAuthenticated) return;
+    if (pollInflight.current || refreshInflight.current) return;
+    pollInflight.current = true;
+    try {
+      const page = await fetchFeed({ limit: PAGE_SIZE });
+      const fresh = page.posts.map((p) => p);
+      const byId = new Map(fresh.map((p) => [p.id, p]));
+
+      // 1. Refresh the engagement counters of posts we already show, so reply /
+      //    like counts stay truthful without a disruptive full reload.
+      setPosts((prev) =>
+        prev.map((p) => {
+          const server = byId.get(p.id);
+          if (!server) return p;
+          if (
+            server.likes === p.likes &&
+            server.reposts === p.reposts &&
+            server.comments === p.comments &&
+            server.shares === p.shares
+          ) {
+            return p;
+          }
+          return {
+            ...p,
+            likes: server.likes,
+            reposts: server.reposts,
+            comments: server.comments,
+            shares: server.shares,
+            impressions: server.impressions ?? p.impressions,
+          };
+        }),
+      );
+
+      // 2. Buffer genuinely new posts. Our own posts are already prepended by
+      //    `addPost`, so they'd only produce a bogus "1 new post" pill.
+      const known = new Set([
+        ...postsRef.current.map((p) => p.id),
+        ...pendingRef.current.map((p) => p.id),
+      ]);
+      const incoming = fresh.filter((p) => !known.has(p.id) && p.userId !== user?.id);
+      if (incoming.length > 0) {
+        setPendingPosts((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...incoming.filter((p) => !seen.has(p.id)), ...prev];
+        });
+      }
+      setError(null);
+    } catch (err) {
+      // Background poll — surface offline state but never a blocking error.
+      if (err instanceof ApiError && err.status === 0) setError(err);
+    } finally {
+      pollInflight.current = false;
+    }
+  }, [isAuthenticated, user?.id]);
+
+  const applyNewPosts = useCallback(() => {
+    const buffered = pendingRef.current;
+    if (buffered.length === 0) return;
+    setPosts((prev) => {
+      const seen = new Set(prev.map((p) => p.id));
+      return [...buffered.filter((p) => !seen.has(p.id)), ...prev];
+    });
+    setPendingPosts([]);
+  }, []);
+
+  // Poll on an interval, and immediately whenever the tab regains focus or
+  // becomes visible again (covers the "left the app for 10 minutes" case).
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void checkForNewPosts();
+    };
+    const id = window.setInterval(tick, POLL_INTERVAL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void checkForNewPosts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [isAuthenticated, checkForNewPosts]);
+
+  // Clear the buffer on sign-in/out — it belongs to the previous session.
+  useEffect(() => {
+    setPendingPosts([]);
+  }, [isAuthenticated, user?.id]);
+
   // Trending — derived locally from the feed we already have.
   const trendingHashtags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -237,6 +361,7 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
           parentId: (payload as Post).parentId ?? undefined,
           isThreadHead: (payload as Post).isThreadHead,
           replyPermission: (payload as Post).replySettings?.permission,
+          scheduledAt: (payload as Post).scheduledAt ?? undefined,
         }
       : (payload as CreatePostPayload);
 
@@ -247,7 +372,11 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     }
     try {
       const created = await createPost(body);
-      setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
+      // Scheduled posts aren't live yet — keep them out of the visible feed.
+      // They'll surface automatically once due (the backend filters by time).
+      if (!created.isScheduled) {
+        setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
+      }
       return created;
     } catch (err) {
       console.error('[PostDistributionContext] createPost failed:', err);
@@ -404,9 +533,13 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
         isLoadingMore,
         isRefreshing,
         error,
+        isOffline: isOfflineError(error),
         hasMore,
         refreshPosts,
         loadMore,
+        newPostsCount: pendingPosts.length,
+        applyNewPosts,
+        checkForNewPosts,
         addPost,
         updatePost,
         deletePost,

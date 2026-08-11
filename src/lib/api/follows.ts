@@ -39,3 +39,11 @@ export async function fetchPendingFollowRequests(): Promise<FollowRequester[]> {
 export async function isFollowerOf(_viewerId: string, _targetId: string): Promise<boolean> {
   return false;
 }
+
+/**
+ * Remove a FOLLOWER (the mirror of unfollow): drops `userId`'s follow of the
+ * signed-in account. Works for public and private, individual and company.
+ */
+export async function removeFollowerApi(userId: string): Promise<void> {
+  await apiDelete(`/follows/followers/${encodeURIComponent(userId)}`);
+}

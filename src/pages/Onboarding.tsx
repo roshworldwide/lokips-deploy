@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { MOCK_USERS } from '@/lib/index';
 import { apiErrorMessage } from '@/lib/apiClient';
-import { searchUsers } from '@/lib/api/users';
+import { fetchSuggestedUsers } from '@/lib/api/users';
 import { completeOnboarding } from '@/lib/api/auth';
 
 const TOPICS = [
@@ -57,19 +57,14 @@ export default function Onboarding() {
   const handleNext = async () => {
     if (step === 1 && selectedTopics.length >= 3) {
       try {
-        const users = await searchUsers('a', 20);
-        const scored = users
-          .map((u) => {
-            const overlap = (u.interests || []).filter((i) => selectedTopics.includes(i)).length;
-            let score = overlap * 10;
-            if (u.isVerified) score += 5;
-            score += Math.min((u.followers || 0) / 1000, 10);
-            if (u.type === 'company') score += 3;
-            return { ...u, relevanceScore: score };
-          })
-          .filter((u) => u.relevanceScore > 0)
-          .sort((a, b) => b.relevanceScore - a.relevanceScore);
-        setSuggestedUsers(scored);
+        // Lokips' own accounts first for EVERY new signup, then accounts matched
+        // to the topics just picked (client 2026-08-10). This used to call
+        // searchUsers('a'), which returned whoever had an "a" in their name and
+        // then filtered to relevanceScore > 0 — frequently leaving the step
+        // empty and falling through to the MOCK_USERS placeholder.
+        setSuggestedUsers(
+          await fetchSuggestedUsers({ limit: 15, interests: selectedTopics, context: 'signup' }),
+        );
       } catch (err) {
         console.warn('[onboarding] failed to fetch suggestions:', apiErrorMessage(err));
         setSuggestedUsers([]);
@@ -134,9 +129,19 @@ export default function Onboarding() {
             <p className="text-[#536471] mb-6">Follow at least 3 accounts</p>
             
             <div className="space-y-4 mb-8 max-h-[400px] overflow-y-auto pr-2">
-              {(suggestedUsers.length > 0 ? suggestedUsers : MOCK_USERS).map((user: any) => {
+              {(suggestedUsers.length > 0 ? suggestedUsers : MOCK_USERS).map((user: any, idx: number, arr: any[]) => {
                 const matchingInterests = user.interests?.filter((i: string) => selectedTopics.includes(i)) || [];
+                // Lokips' own accounts come first for everyone; the rest are
+                // matched to the topics picked on the previous step and get
+                // their own heading.
+                const firstRecommended =
+                  user.suggestionReason && user.suggestionReason !== 'internal' &&
+                  (idx === 0 || arr[idx - 1]?.suggestionReason === 'internal');
                 return (
+                <React.Fragment key={`g-${user.id}`}>
+                {firstRecommended && (
+                  <p className="text-sm font-semibold text-[#0F1419] pt-2">Recommended accounts</p>
+                )}
                 <div key={user.id} className="flex items-center justify-between p-3 rounded-xl border border-[#CFD9DE] bg-[#FFFFFF]">
                   <div className="flex items-center gap-3">
                     <Avatar>
@@ -167,6 +172,7 @@ export default function Onboarding() {
                     {followedUsers.includes(user.id) ? 'Following' : 'Follow'}
                   </Button>
                 </div>
+                </React.Fragment>
                 );
               })}
             </div>

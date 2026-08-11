@@ -20,8 +20,14 @@ export interface ApiTool {
   likesCount: number;
   savesCount: number;
   commentsCount: number;
+  /** Accepted collaborators (migration 024 batch). */
+  collaboratorsCount?: number;
+  /** Tool views — recorded via POST /tools/:id/view. */
+  viewsCount?: number;
   isLiked: boolean;
   isSaved: boolean;
+  /** Viewer's own collaboration request state: none | pending | accepted | rejected. */
+  myCollaborationStatus?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -54,7 +60,47 @@ export type ToolListQuery = {
   category?: string;
   ownerId?: string;
   limit?: number;
+  /** Opaque base64url cursor from a previous page's `nextCursor`. */
+  cursor?: string;
 };
+
+/** Server-generated (OpenAI) search answer; null when the LLM layer is off. */
+export interface SearchAnswer {
+  title: string;
+  content: string;
+}
+
+export interface GuidanceStep {
+  title: string;
+  body: string;
+}
+
+/**
+ * Category-aware structured insight: the query was classified (single tool
+ * category vs a multi-category workflow), real tools were fetched per
+ * category, and the model wrote an AI Insight + step-by-step Guidance.
+ */
+export interface AiInsightMeta {
+  insight: string;
+  guidance: GuidanceStep[];
+  /** Standout tool names, drawn only from the tools in this response. */
+  recommendedTools: string[];
+  /** Category groups; toolIds reference entries in the response's tools. */
+  sections: { category: string; toolIds: string[] }[];
+}
+
+/** A single page of the cursor-paginated `GET /tools` response. */
+export interface ToolsPage {
+  tools: ApiTool[];
+  /** Pass back as `?cursor=` to fetch the next page; null when exhausted. */
+  nextCursor: string | null;
+  /** Set when the backend spell-corrected the query ("showing results for…"). */
+  correctedQuery?: string | null;
+  /** LLM-written answer for the query, when the backend has it enabled. */
+  answer?: SearchAnswer | null;
+  /** Structured category-aware insight (supersedes `answer` when present). */
+  aiInsight?: AiInsightMeta | null;
+}
 
 export function adaptApiTool(t: ApiTool): AITool {
   return {
@@ -76,7 +122,7 @@ export function adaptApiTool(t: ApiTool): AITool {
     tags: t.tags,
     hashtags: t.tags.map((tag) => `#${tag}`),
     type: 'Tools',
-    imageUrl: t.imageUrl ?? '/placeholder-tool.png',
+    imageUrl: t.imageUrl ?? '/placeholder.svg',
     allowMessages: true,
     publishedAt: new Date(t.createdAt).toISOString(),
     version: '1.0',
@@ -94,9 +140,40 @@ function qs(params: Record<string, string | number | undefined>): string {
   return s ? `?${s}` : '';
 }
 
+/**
+ * Fetch a single cursor-paginated page of tools. Returns both the tools and the
+ * `nextCursor` (null when there are no more pages). Prefer this over
+ * {@link fetchTools} anywhere infinite pagination is wired.
+ */
+export async function fetchToolsPage(query: ToolListQuery = {}): Promise<ToolsPage> {
+  const r = await apiGet<{
+    tools: ApiTool[];
+    nextCursor?: string | null;
+    searchMeta?: { correctedQuery: string | null; answer?: SearchAnswer | null; aiInsight?: AiInsightMeta | null };
+  }>(`/tools${qs(query)}`);
+  return {
+    tools: r.tools ?? [],
+    nextCursor: r.nextCursor ?? null,
+    correctedQuery: r.searchMeta?.correctedQuery ?? null,
+    answer: r.searchMeta?.answer ?? null,
+    aiInsight: r.searchMeta?.aiInsight ?? null,
+  };
+}
+
+/**
+ * Fetch just the first page's tools array. Kept for callers that only want a
+ * bounded, single-page list (e.g. an owner's tools). For the full paginated
+ * list use {@link fetchToolsPage} + its `nextCursor`.
+ */
 export async function fetchTools(query: ToolListQuery = {}): Promise<ApiTool[]> {
-  const r = await apiGet<{ tools: ApiTool[] }>(`/tools${qs(query)}`);
-  return r.tools;
+  const { tools } = await fetchToolsPage(query);
+  return tools;
+}
+
+/** GET /tools/saved — tools the viewer has bookmarked, newest save first. */
+export async function fetchSavedTools(): Promise<ApiTool[]> {
+  const r = await apiGet<{ tools: ApiTool[] }>('/tools/saved');
+  return r.tools ?? [];
 }
 
 export async function fetchTool(id: string): Promise<ApiTool> {
@@ -132,6 +209,26 @@ export async function saveTool(id: string): Promise<void> {
 
 export async function unsaveTool(id: string): Promise<void> {
   await apiDelete<{ isSaved: boolean }>(`/tools/${encodeURIComponent(id)}/save`);
+}
+
+/** Record a view; returns the fresh count. Server dedups per viewer per hour. */
+export async function recordToolView(id: string): Promise<number | undefined> {
+  const r = await apiPost<{ ok: true; viewsCount: number }>(`/tools/${encodeURIComponent(id)}/view`);
+  return r?.viewsCount;
+}
+
+export interface ToolCollaborator {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string | null;
+  acceptedAt: number;
+}
+
+/** Accepted collaborators on a tool — powers the detail page's Collaborators tab. */
+export async function fetchToolCollaborators(id: string): Promise<ToolCollaborator[]> {
+  const r = await apiGet<{ collaborators: ToolCollaborator[] }>(`/tools/${encodeURIComponent(id)}/collaborators`);
+  return r.collaborators ?? [];
 }
 
 export async function fetchToolComments(id: string): Promise<ApiToolComment[]> {

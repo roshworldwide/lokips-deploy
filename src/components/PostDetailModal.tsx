@@ -9,6 +9,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
 import { Post } from '@/lib/index';
 import { formatCompactNumber, getRelativeTime } from '@/lib/index';
+import { ReplyBody } from '@/components/composer/ReplyBody';
 import { demoUsers } from '@/data/index';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { useReplies } from '@/contexts/ReplyContext';
@@ -175,7 +176,7 @@ export function PostDetailModal({
 
               {/* Engagement Stats */}
               <div className="flex items-center gap-6 text-sm mb-4 pb-4 border-b border-border">
-                <span><strong>{formatCompactNumber(totalReplyCount || post.comments)}</strong> Comments</span>
+                <span><strong>{formatCompactNumber(Math.max(totalReplyCount, post.comments ?? 0))}</strong> Replies</span>
                 <span><strong>{formatCompactNumber(post.reposts)}</strong> Reposts</span>
                 <span><strong>{formatCompactNumber(post.likes)}</strong> Likes</span>
                 <span><strong>{formatCompactNumber(Math.floor(Math.random() * 1000))}</strong> Bookmarks</span>
@@ -276,7 +277,7 @@ export function PostDetailModal({
                             <span className="text-muted-foreground text-sm">@{replyAuthor?.username || 'user'}</span>
                             <span className="text-muted-foreground text-xs">• {getRelativeTime(reply.timestamp)}</span>
                           </div>
-                          <p className="mb-2 text-sm">{reply.content}</p>
+                          <ReplyBody content={reply.content} className="mb-2 text-sm" />
                           <div className="flex items-center gap-6 text-muted-foreground">
                             <button className="flex items-center gap-1 hover:text-blue-500 transition-colors">
                               <MessageSquare className="w-4 h-4" />

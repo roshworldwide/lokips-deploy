@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, MessageSquare, Share2 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { usePostDistribution } from '@/contexts/PostDistributionContext';
+import { fetchPost, fetchFeed } from '@/lib/api/posts';
+import type { Post } from '@/lib/index';
 
 interface Reel {
   id: string;
@@ -21,114 +24,23 @@ interface Reel {
   timestamp?: string;
 }
 
-function getDemoReels(): Reel[] {
-  return [
-    {
-      id: 'reel-demo-1',
-      authorName: 'Sarah Chen',
-      authorHandle: 'sarah_ai',
-      authorId: 'mock-sarah',
-      authorAvatar: null,
-      content: 'Check out our new AI model in action! Real-time object detection running at 60fps.',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4',
-      mediaType: 'video',
-      likes: 456,
-      reposts: 89,
-      comments: 34,
-      createdAt: Date.now() - 3600000,
-      timestamp: new Date(Date.now() - 3600000).toISOString(),
-    },
-    {
-      id: 'reel-demo-2',
-      authorName: 'Alex Rivera',
-      authorHandle: 'alex_dev',
-      authorId: 'mock-alex',
-      authorAvatar: null,
-      content: 'Built this dashboard in 2 hours using our new component library. What do you think?',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4',
-      mediaType: 'video',
-      likes: 789,
-      reposts: 156,
-      comments: 67,
-      createdAt: Date.now() - 7200000,
-      timestamp: new Date(Date.now() - 7200000).toISOString(),
-    },
-    {
-      id: 'reel-demo-3',
-      authorName: 'Emma Wilson',
-      authorHandle: 'emma_w',
-      authorId: 'mock-emma',
-      authorAvatar: null,
-      content: 'Voice cloning demo — input any text and hear it in any voice. The future of TTS is here!',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4',
-      mediaType: 'video',
-      likes: 1234,
-      reposts: 345,
-      comments: 123,
-      createdAt: Date.now() - 14400000,
-      timestamp: new Date(Date.now() - 14400000).toISOString(),
-    },
-    {
-      id: 'reel-demo-4',
-      authorName: 'Mike Johnson',
-      authorHandle: 'mike_j',
-      authorId: 'mock-mike',
-      authorAvatar: null,
-      content: 'Startup pitch day! Here is our 60-second elevator pitch for the AI marketplace.',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4',
-      mediaType: 'video',
-      likes: 567,
-      reposts: 98,
-      comments: 45,
-      createdAt: Date.now() - 28800000,
-      timestamp: new Date(Date.now() - 28800000).toISOString(),
-    },
-    {
-      id: 'reel-demo-5',
-      authorName: 'Lisa Wang',
-      authorHandle: 'lisa_wang',
-      authorId: 'mock-lisa',
-      authorAvatar: null,
-      content: 'Tutorial: How to deploy your ML model in under 5 minutes using our platform.',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4',
-      mediaType: 'video',
-      likes: 890,
-      reposts: 234,
-      comments: 89,
-      createdAt: Date.now() - 43200000,
-      timestamp: new Date(Date.now() - 43200000).toISOString(),
-    },
-    {
-      id: 'reel-demo-6',
-      authorName: 'David Park',
-      authorHandle: 'david_p',
-      authorId: 'mock-david',
-      authorAvatar: null,
-      content: 'Live coding session: Building a neural network from scratch in Python.',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4',
-      mediaType: 'video',
-      likes: 2341,
-      reposts: 567,
-      comments: 234,
-      createdAt: Date.now() - 86400000,
-      timestamp: new Date(Date.now() - 86400000).toISOString(),
-    },
-    {
-      id: 'reel-demo-7',
-      authorName: 'Rachel Kim',
-      authorHandle: 'rachel_k',
-      authorId: 'mock-rachel',
-      authorAvatar: null,
-      content: 'Product demo: Our new AI-powered video editor can remove backgrounds in real-time!',
-      video: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4',
-      mediaType: 'video',
-      likes: 3456,
-      reposts: 890,
-      comments: 456,
-      createdAt: Date.now() - 172800000,
-      timestamp: new Date(Date.now() - 172800000).toISOString(),
-    },
-  ];
+// Ids of the demo reels this page used to seed into localStorage. Kept only so
+// previously-seeded entries can be cleaned out of `lokips_all_posts` on load.
+const LEGACY_DEMO_REEL_ID_PREFIX = 'reel-demo-';
+
+/** Drop previously-seeded demo reels from lokips_all_posts (one-time cleanup). */
+function purgeLegacyDemoReels(allPosts: any[]): any[] {
+  const cleaned = allPosts.filter(
+    (p: any) => typeof p?.id !== 'string' || !p.id.startsWith(LEGACY_DEMO_REEL_ID_PREFIX),
+  );
+  if (cleaned.length !== allPosts.length) {
+    try {
+      localStorage.setItem('lokips_all_posts', JSON.stringify(cleaned));
+    } catch {
+      /* quota/serialization issues — worst case the demo entries linger */
+    }
+  }
+  return cleaned;
 }
 
 interface ReelItemProps {
@@ -145,8 +57,12 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  // Shown when unmuted autoplay was blocked and we fell back to muted playback.
+  const [showUnmuteHint, setShowUnmuteHint] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  // Playback progress 0..1 for the Instagram-style bar below "View Post".
+  const [progress, setProgress] = useState(0);
   const isSelf = reel.authorId === currentUserId;
 
   // ── Engagement state ─────────────────────────────────────────────────────────
@@ -193,9 +109,9 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const idx = allPosts.findIndex((p: any) => p.id === reel.id);
     if (idx === -1) {
-      // Demo reel — add it to localStorage so we can track engagement
-      const demoPost = { ...reel, likedBy: [currentUser.id] as string[], likes: (reel.likes || 0) + 1, reposts: reel.reposts || 0, repostedBy: [] as string[] };
-      allPosts.unshift(demoPost);
+      // Reel not cached locally (API-only post) — add it so engagement is tracked
+      const cachedPost = { ...reel, likedBy: [currentUser.id] as string[], likes: (reel.likes || 0) + 1, reposts: reel.reposts || 0, repostedBy: [] as string[] };
+      allPosts.unshift(cachedPost);
       localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
       setEngagement(prev => ({ ...prev, isLiked: true, likes: prev.likes + 1 }));
       return;
@@ -224,8 +140,8 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const idx = allPosts.findIndex((p: any) => p.id === reel.id);
     if (idx === -1) {
-      const demoPost = { ...reel, repostedBy: [currentUser.id] as string[], reposts: (reel.reposts || 0) + 1, likedBy: [] as string[] };
-      allPosts.unshift(demoPost);
+      const cachedPost = { ...reel, repostedBy: [currentUser.id] as string[], reposts: (reel.reposts || 0) + 1, likedBy: [] as string[] };
+      allPosts.unshift(cachedPost);
       localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
       setEngagement(prev => ({ ...prev, isReposted: true, reposts: prev.reposts + 1 }));
       return;
@@ -261,17 +177,51 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
   
 
 
-  // Auto-play when active, pause when not
+  // Auto-play when active, pause when not. Reels play WITH sound by default;
+  // browsers may block unmuted autoplay (NotAllowedError), so fall back to
+  // muted playback and surface a "Tap to unmute" affordance. Once the user has
+  // interacted with the page, unmuted play() succeeds again, so subsequent
+  // reels automatically come back with sound.
   useEffect(() => {
-    if (!videoRef.current) return;
+    const v = videoRef.current;
+    if (!v) return;
     if (isActive) {
-      videoRef.current.play().catch(() => {}); // Catch autoplay errors
       setIsPaused(false);
+      v.muted = false;
+      setIsMuted(false);
+      v.play()
+        .then(() => setShowUnmuteHint(false))
+        .catch(() => {
+          // Unmuted autoplay blocked — retry muted so the reel still plays.
+          v.muted = true;
+          setIsMuted(true);
+          setShowUnmuteHint(true);
+          v.play().catch(() => {});
+        });
     } else {
-      videoRef.current.pause();
-      videoRef.current.currentTime = 0;
+      v.pause();
+      v.currentTime = 0;
+      setShowUnmuteHint(false);
+      setProgress(0);
     }
   }, [isActive]);
+
+  // React doesn't reliably re-apply the `muted` prop after the first render,
+  // so mirror the state onto the element imperatively.
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = isMuted;
+  }, [isMuted]);
+
+  const handleUnmute = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const v = videoRef.current;
+    if (v) {
+      v.muted = false;
+      v.play().catch(() => {});
+    }
+    setIsMuted(false);
+    setShowUnmuteHint(false);
+  }, []);
 
   // Tap to pause/play
   function handleTap(e: React.MouseEvent) {
@@ -345,7 +295,37 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       >
         <ArrowLeft className="w-5 h-5" />
       </button>
-      
+
+      {/* "Tap to unmute" — visible only when unmuted autoplay was blocked */}
+      {showUnmuteHint && isMuted && (
+        <button
+          onClick={handleUnmute}
+          style={{
+            position: 'absolute',
+            top: 20,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 30,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 14px',
+            borderRadius: 9999,
+            background: 'rgba(0,0,0,0.65)',
+            border: '1px solid rgba(255,255,255,0.35)',
+            color: '#FFFFFF',
+            fontSize: 13,
+            fontWeight: 700,
+            cursor: 'pointer',
+            backdropFilter: 'blur(8px)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <VolumeX style={{ width: 16, height: 16 }} />
+          Tap to unmute
+        </button>
+      )}
+
       {/* Video — always render, show graceful overlay for expired blob URLs */}
       <>
         <video
@@ -357,6 +337,12 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           playsInline
           onLoadedData={() => { setIsLoading(false); setVideoError(false); }}
           onCanPlay={() => { setIsLoading(false); setVideoError(false); }}
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget;
+            if (Number.isFinite(el.duration) && el.duration > 0) {
+              setProgress(el.currentTime / el.duration);
+            }
+          }}
           onError={() => {
             console.warn('⚠️ Video load issue for reel:', reel.id, videoUrl.substring(0, 80));
             setIsLoading(false);
@@ -451,12 +437,14 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         pointerEvents: 'none',
       }} />
 
-      {/* Bottom content — user info + view post */}
+      {/* Bottom content — user info + view post. right:76 leaves room for the
+          right-side action rail (44px buttons at right:12) so the View Post
+          button and follow row never slide underneath it on narrow screens. */}
       <div style={{
         position: 'absolute',
         bottom: 80,
         left: 16,
-        right: 16,
+        right: 76,
         zIndex: 10,
       }}>
         {/* User info row */}
@@ -541,6 +529,25 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         >
           View Post →
         </button>
+
+        {/* Instagram-style playback progress bar — below the View Post area */}
+        <div
+          style={{
+            marginTop: 12,
+            height: 3,
+            borderRadius: 2,
+            background: 'rgba(255,255,255,0.35)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              width: `${Math.min(100, Math.max(0, progress * 100))}%`,
+              height: '100%',
+              background: '#FFFFFF',
+            }}
+          />
+        </div>
       </div>
 
       {/* ── Right-side action bar: Like, Repost, Comment, Share, Mute ────────── */}
@@ -651,7 +658,15 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 
         {/* Mute/Unmute */}
         <button
-          onClick={(e) => { e.stopPropagation(); setIsMuted(!isMuted); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isMuted) {
+              handleUnmute(e);
+            } else {
+              if (videoRef.current) videoRef.current.muted = true;
+              setIsMuted(true);
+            }
+          }}
           style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
             background: 'none', border: 'none', cursor: 'pointer', padding: 0,
@@ -674,16 +689,102 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 }
 
 
+/** Best-effort video URL for an API post (media[] / videos[] / media string). */
+function apiPostVideoUrl(post: Post): string | null {
+  const anyPost = post as unknown as { videos?: string[]; media?: string | string[]; mediaType?: string };
+  if (Array.isArray(anyPost.videos) && anyPost.videos[0]) return anyPost.videos[0];
+  const media = anyPost.media;
+  const first = Array.isArray(media) ? media[0] : media;
+  if (!first) return null;
+  const looksVideo =
+    anyPost.mediaType === 'video' ||
+    /\.(mp4|webm|ogg|mov)(\?|$)/i.test(first) ||
+    first.startsWith('data:video/') ||
+    first.includes('video');
+  return looksVideo ? first : null;
+}
+
+function apiPostToReel(post: Post, video: string): Reel {
+  return {
+    id: post.id,
+    authorName: post.authorName || 'User',
+    authorHandle: post.authorHandle || 'user',
+    authorId: post.userId,
+    authorAvatar: post.authorAvatar ?? null,
+    content: post.content,
+    video,
+    mediaType: 'video',
+    likes: post.likes,
+    reposts: post.reposts,
+    comments: post.comments,
+    timestamp: post.timestamp,
+  };
+}
+
 export default function Videos() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  // Deep link from the social feed: /videos?post=<id> opens positioned on it.
+  const requestedPostId = searchParams.get('post');
+
+  const { posts: apiPosts, isLoading: feedLoading } = usePostDistribution();
   const [reels, setReels] = useState<Reel[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
+  // `false` until the first load pass has actually run. Without this the empty
+  // state renders on the very first paint (reels still []) and flashes
+  // "No Videos Yet" before the list arrives.
+  const [hasLoaded, setHasLoaded] = useState(false);
+  // A requested post that wasn't in the feed page we already have — fetched
+  // on demand so a deep link always resolves.
+  const [extraReel, setExtraReel] = useState<Reel | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // PRIMARY source: the personalized video feed. The backend ranks video posts
+  // followed-users → interest-matched → recent (same algorithm as the social
+  // feed), so reels open in the viewer's priority order instead of whatever
+  // videos happened to be on page 1 of the mixed feed.
+  const [videoFeedReels, setVideoFeedReels] = useState<Reel[]>([]);
+  const [videoFeedSettled, setVideoFeedSettled] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const page = await fetchFeed({ contentType: 'video', limit: 20 }); // 20-post interleaved page (refresh for more)
+        if (cancelled) return;
+        const out: Reel[] = [];
+        for (const p of page.posts) {
+          const v = apiPostVideoUrl(p);
+          if (v) out.push(apiPostToReel(p, v));
+        }
+        setVideoFeedReels(out);
+      } catch {
+        // Offline / error: the merge below still has the mixed-feed + local
+        // fallbacks, so the page degrades instead of going empty.
+      } finally {
+        if (!cancelled) setVideoFeedSettled(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Supplemental: video posts already present in the mixed social feed —
+  // catches brand-new uploads that postdate the video-feed fetch above.
+  const apiReels = useMemo<Reel[]>(() => {
+    const out: Reel[] = [];
+    for (const p of apiPosts) {
+      const v = apiPostVideoUrl(p);
+      if (v) out.push(apiPostToReel(p, v));
+    }
+    return out;
+  }, [apiPosts]);
 
   // Load video posts — extracted so it can be called on mount AND on post changes
   const loadReels = useCallback(() => {
-    const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
+    // Also removes demo reels an older build seeded into localStorage.
+    const allPosts = purgeLegacyDemoReels(JSON.parse(localStorage.getItem('lokips_all_posts') || '[]'));
 
     // Filter posts that have video media
     const videoPosts = allPosts.filter((post: any) =>
@@ -704,27 +805,32 @@ export default function Videos() {
       ))
     );
 
-    // Get demo reels
-    const demoReels = getDemoReels();
-
-    // Add demo reels to localStorage if they don't exist yet
-    const existingIds = new Set(allPosts.map((p: any) => p.id));
-    const newDemoReels = demoReels.filter(r => !existingIds.has(r.id));
-    if (newDemoReels.length > 0) {
-      localStorage.setItem('lokips_all_posts', JSON.stringify([...newDemoReels, ...allPosts]));
-    }
-
     // Map userId → authorId for real video posts
     const mappedVideoPosts = videoPosts.map((post: any) => ({
       ...post,
       authorId: post.userId || post.authorId,
     }));
 
-    // Combine: demo reels first, then real user video posts (no duplicates)
-    const demoIds = new Set(demoReels.map(r => r.id));
-    const userVideos = mappedVideoPosts.filter((p: any) => !demoIds.has(p.id));
-    setReels([...demoReels, ...userVideos]);
-  }, []);
+    // Combine, de-duplicating by id. Real posts only — no demo filler.
+    const seen = new Set<string>();
+    const combined: Reel[] = [];
+    const push = (r: Reel) => {
+      if (!r?.id || seen.has(r.id)) return;
+      seen.add(r.id);
+      combined.push(r);
+    };
+    if (extraReel) push(extraReel);
+    // Personalized video feed first (followed → interests → recent), then any
+    // extra videos from the mixed feed, then locally-cached user videos.
+    videoFeedReels.forEach(push);
+    apiReels.forEach(push);
+    (mappedVideoPosts as Reel[]).forEach(push);
+
+    setReels(combined);
+    // Don't declare the list "loaded" until the personalized fetch settled —
+    // otherwise the first paint briefly shows demo-only content.
+    if (videoFeedSettled) setHasLoaded(true);
+  }, [apiReels, extraReel, videoFeedReels, videoFeedSettled]);
 
   // Load on mount; reload when social feed posts change
   useEffect(() => {
@@ -732,6 +838,47 @@ export default function Videos() {
     window.addEventListener('lokips-posts-changed', loadReels);
     return () => window.removeEventListener('lokips-posts-changed', loadReels);
   }, [loadReels]);
+
+  // Deep link: if the requested post isn't in anything we've loaded, fetch it
+  // directly so the link still resolves to the right video.
+  useEffect(() => {
+    if (!requestedPostId) return;
+    if (reels.some((r) => r.id === requestedPostId)) return;
+    if (extraReel?.id === requestedPostId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const post = await fetchPost(requestedPostId);
+        const v = apiPostVideoUrl(post);
+        if (!cancelled && v) setExtraReel(apiPostToReel(post, v));
+      } catch {
+        /* post gone / not a video — fall through to the normal list */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [requestedPostId, reels, extraReel]);
+
+  // Position the reel viewer on the requested post once it's in the list.
+  const positionedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedPostId || reels.length === 0) return;
+    if (positionedForRef.current === requestedPostId) return;
+    const index = reels.findIndex((r) => r.id === requestedPostId);
+    if (index < 0) return;
+    positionedForRef.current = requestedPostId;
+    setCurrentIndex(index);
+    // Jump (not smooth-scroll) so the user lands on the video immediately.
+    requestAnimationFrame(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const previous = el.style.scrollBehavior;
+      el.style.scrollBehavior = 'auto';
+      el.scrollTop = index * el.clientHeight;
+      el.style.scrollBehavior = previous;
+    });
+  }, [requestedPostId, reels]);
 
   // Handle vertical swipe/scroll
   function handleScroll() {
@@ -777,6 +924,10 @@ export default function Videos() {
     setReels(prev => [...prev]);
   }
 
+  // "Still loading" = we haven't run a load pass yet, OR the feed request that
+  // supplies the real videos is still in flight and we have nothing to show.
+  const isVideosLoading = !hasLoaded || (feedLoading && reels.length === 0);
+
   function isFollowing(userId: string): boolean {
     if (!user) return false;
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
@@ -799,7 +950,32 @@ export default function Videos() {
           position: 'relative',
         }}
       >
-        {reels.length === 0 ? (
+        {/* Three distinct states, in order:
+              1. not loaded yet (or the feed is still fetching) → spinner
+              2. loaded AND genuinely empty                     → empty state
+              3. otherwise                                      → the reels
+            Gating (2) on both flags is what stops "No Videos Yet" flashing for
+            a frame before the list arrives. */}
+        {isVideosLoading ? (
+          <div style={{
+            height: '100vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                border: '3px solid rgba(255,255,255,0.25)',
+                borderTopColor: '#FFFFFF',
+                borderRadius: '50%',
+                animation: 'lokips-reels-spin 0.8s linear infinite',
+              }}
+            />
+            <style>{`@keyframes lokips-reels-spin { to { transform: rotate(360deg); } }`}</style>
+          </div>
+        ) : reels.length === 0 ? (
           <div style={{
             height: '100vh',
             display: 'flex',
@@ -832,47 +1008,33 @@ export default function Videos() {
         )}
 
 
-        {/* Back button — top left */}
-        <button
-          onClick={() => navigate(-1)}
-          style={{
-            position: 'absolute',
-            top: 16,
-            left: 16,
-            background: 'rgba(0,0,0,0.5)',
-            border: 'none',
-            borderRadius: '50%',
-            width: 40,
-            height: 40,
-            color: '#FFFFFF',
-            cursor: 'pointer',
-            zIndex: 100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backdropFilter: 'blur(8px)',
-          }}
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-
-        {/* Reel counter — top right */}
-        {reels.length > 0 && (
-          <div style={{
-            position: 'absolute',
-            top: 16,
-            right: 16,
-            background: 'rgba(0,0,0,0.5)',
-            borderRadius: 20,
-            padding: '4px 12px',
-            color: '#FFFFFF',
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 100,
-            backdropFilter: 'blur(8px)',
-          }}>
-            {currentIndex + 1} / {reels.length}
-          </div>
+        {/* Back button — top left. Only rendered for the loading/empty states:
+            each ReelItem carries its own back button, so rendering this one too
+            stacked two identical buttons on the first reel (and, being inside
+            the scroll container, it scrolled out of view on later reels). */}
+        {reels.length === 0 && (
+          <button
+            onClick={() => navigate(-1)}
+            style={{
+              position: 'absolute',
+              top: 16,
+              left: 16,
+              background: 'rgba(0,0,0,0.5)',
+              border: 'none',
+              borderRadius: '50%',
+              width: 40,
+              height: 40,
+              color: '#FFFFFF',
+              cursor: 'pointer',
+              zIndex: 100,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backdropFilter: 'blur(8px)',
+            }}
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
         )}
       </div>
     </div>

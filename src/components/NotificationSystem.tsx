@@ -268,7 +268,7 @@ function generateRandomNotification(): Omit<Notification, 'id' | 'timestamp' | '
   
   const messages = {
     like: 'Someone liked your post',
-    comment: 'Someone commented on your post',
+    comment: 'Someone replied to your post',
     follow: 'Someone started following you',
     share: 'Someone shared your content'
   };

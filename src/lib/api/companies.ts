@@ -10,6 +10,7 @@ export interface ApiCompany {
   country: string | null;
   city: string | null;
   address: string | null;
+  contactEmail: string | null;
   description: string;
   tagline: string | null;
   avatar: string | null;
@@ -26,6 +27,7 @@ export interface CreateCompanyPayload {
   country?: string;
   city?: string;
   address?: string;
+  contactEmail?: string | null;
   description?: string;
   tagline?: string;
   avatar?: string | null;

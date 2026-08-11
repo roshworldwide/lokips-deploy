@@ -1,13 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Bookmark } from 'lucide-react';
-import { PostCard } from '@/components/Cards';
+import { AIToolCard, PostCard } from '@/components/Cards';
 import { fetchSavedPosts } from '@/lib/api/posts';
-import type { Post } from '@/lib/index';
+import { adaptApiTool, fetchSavedTools } from '@/lib/api/tools';
+import type { AITool, Post } from '@/lib/index';
+
+type SavedTab = 'posts' | 'tools';
 
 export default function Saved() {
+  const [tab, setTab] = useState<SavedTab>('posts');
+
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [tools, setTools] = useState<AITool[]>([]);
+  const [toolsLoading, setToolsLoading] = useState(true);
+  const [toolsError, setToolsError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -16,6 +25,17 @@ export default function Saved() {
       .then((rows) => { if (!cancelled) setPosts(rows); })
       .catch((e: Error) => { if (!cancelled) setError(e.message || 'Failed to load saved posts'); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Saved tools load alongside posts so both tab counts are accurate up front.
+  useEffect(() => {
+    let cancelled = false;
+    setToolsLoading(true);
+    fetchSavedTools()
+      .then((rows) => { if (!cancelled) setTools(rows.map(adaptApiTool)); })
+      .catch((e: Error) => { if (!cancelled) setToolsError(e.message || 'Failed to load saved tools'); })
+      .finally(() => { if (!cancelled) setToolsLoading(false); });
     return () => { cancelled = true; };
   }, []);
 
@@ -30,34 +50,76 @@ export default function Saved() {
     return () => window.removeEventListener('lokips-post-saved-changed', onChange);
   }, []);
 
+  const tabs: { id: SavedTab; label: string; count: number }[] = [
+    { id: 'posts', label: 'Posts', count: posts.length },
+    { id: 'tools', label: 'Tools', count: tools.length },
+  ];
+
   return (
     <div className="min-h-screen">
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
         <div className="p-4">
-          <h1 className="text-2xl font-bold">Saved ({posts.length})</h1>
-          <p className="text-muted-foreground">Posts you've saved for later</p>
+          <h1 className="text-2xl font-bold">Saved ({posts.length + tools.length})</h1>
+          <p className="text-muted-foreground">Posts and tools you've saved for later</p>
+        </div>
+        <div className="flex px-4">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`px-4 py-3 -mb-px border-b-2 font-medium transition-colors ${
+                tab === t.id
+                  ? 'border-primary text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {t.label} ({t.count})
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="p-4">
-        {loading ? (
+        {tab === 'posts' ? (
+          loading ? (
+            <div className="flex items-center justify-center py-20 text-muted-foreground">Loading…</div>
+          ) : error ? (
+            <div className="flex items-center justify-center py-20 text-destructive">{error}</div>
+          ) : posts.length > 0 ? (
+            <div className="space-y-4">
+              {posts.map((p) => <PostCard key={p.id} post={p} />)}
+            </div>
+          ) : (
+            <EmptyState
+              title="No saved posts yet"
+              body="When you save posts, they'll appear here. Save items by clicking the bookmark icon."
+            />
+          )
+        ) : toolsLoading ? (
           <div className="flex items-center justify-center py-20 text-muted-foreground">Loading…</div>
-        ) : error ? (
-          <div className="flex items-center justify-center py-20 text-destructive">{error}</div>
-        ) : posts.length > 0 ? (
-          <div className="space-y-4">
-            {posts.map((p) => <PostCard key={p.id} post={p} />)}
+        ) : toolsError ? (
+          <div className="flex items-center justify-center py-20 text-destructive">{toolsError}</div>
+        ) : tools.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {tools.map((t) => <AIToolCard key={t.id} tool={t} />)}
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <Bookmark className="w-16 h-16 text-muted-foreground/30 mb-4" />
-            <h2 className="text-xl font-semibold mb-2">No saved items yet</h2>
-            <p className="text-muted-foreground max-w-md">
-              When you save posts, they'll appear here. Save items by clicking the bookmark icon.
-            </p>
-          </div>
+          <EmptyState
+            title="No saved tools yet"
+            body="Save a tool from Web Network and it'll show up here."
+          />
         )}
       </div>
+    </div>
+  );
+}
+
+function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-20 text-center">
+      <Bookmark className="w-16 h-16 text-muted-foreground/30 mb-4" />
+      <h2 className="text-xl font-semibold mb-2">{title}</h2>
+      <p className="text-muted-foreground max-w-md">{body}</p>
     </div>
   );
 }

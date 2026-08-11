@@ -55,6 +55,7 @@ export interface User {
   isVerified: boolean;
   isPremium?: boolean;
   isPrivate?: boolean;
+  whoCanMessage?: "everyone" | "following" | "followers";
   joinedDate: string;
   location?: string;
   website?: string;
@@ -79,6 +80,7 @@ export interface User {
   companySize?: string;
   country?: string;
   city?: string;
+  address?: string;
   description?: string;
   // Subscription tier (drives the badge shown next to the name platform-wide)
   subscriptionTier?: 'free' | 'portfolio' | 'bureaucrat';
@@ -203,6 +205,9 @@ export interface Post {
     permission: 'everyone' | 'following' | 'mentioned' | 'verified';
     canChange: boolean;
   };
+  // Scheduled posts (#14): epoch millis UTC when the post goes live
+  scheduledAt?: number | null;
+  isScheduled?: boolean;
 }
 
 export interface Message {

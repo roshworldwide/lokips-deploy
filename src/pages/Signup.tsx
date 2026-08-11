@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
@@ -407,13 +408,23 @@ export default function Signup() {
                   />
                   <label htmlFor="terms" className="text-sm text-muted-foreground">
                     I agree to the{' '}
-                    <Button variant="link" size="sm" className="p-0 h-auto text-primary">
+                    <a
+                      href={LEGAL_LINKS.terms}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    >
                       Terms of Service
-                    </Button>
+                    </a>
                     {' '}and{' '}
-                    <Button variant="link" size="sm" className="p-0 h-auto text-primary">
+                    <a
+                      href={LEGAL_LINKS.privacy}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    >
                       Privacy Policy
-                    </Button>
+                    </a>
                   </label>
                 </div>
 

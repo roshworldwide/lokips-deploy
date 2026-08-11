@@ -3,6 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import { reportPost } from '@/lib/api/posts';
+import { apiErrorMessage } from '@/lib/apiClient';
 import type { Post } from '@/lib/index';
 
 interface ReportPostModalProps {
@@ -17,6 +19,7 @@ export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostMod
   const { toast } = useToast();
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
@@ -29,7 +32,7 @@ export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostMod
     'Other'
   ];
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!reason) {
       toast({
         title: "Please select a reason",
@@ -39,12 +42,24 @@ export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostMod
     }
 
     const clubId = post.clubId;
+
+    // Ordinary (non-club) posts go to the Lokips moderation team via the API.
+    // This path used to bail out with "Cannot report a non-club post", which
+    // is why Report Post appeared to do nothing outside clubs.
     if (!clubId) {
-      toast({
-        title: "Error",
-        description: "Cannot report a non-club post.",
-        variant: "destructive"
-      });
+      setSubmitting(true);
+      try {
+        await reportPost(post.id, reason, notes || undefined);
+        toast({
+          title: 'Report submitted',
+          description: 'Thanks — the Lokips team will review this post.',
+        });
+        onClose();
+      } catch (e) {
+        toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 

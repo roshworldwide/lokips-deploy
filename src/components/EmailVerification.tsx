@@ -1,10 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
+import {
+  requestEmailVerification,
+  confirmEmailVerification,
+  type EmailVerifyConfirmResponse,
+} from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
 
 interface EmailVerificationProps {
   email: string;
-  onVerified: () => void;
+  /**
+   * Receives the raw confirm response. For a pending signup it carries
+   * `{ token, user }` — the caller establishes the session from it. May throw
+   * / reject to surface a failure back into this step.
+   */
+  onVerified: (result: EmailVerifyConfirmResponse) => void | Promise<void>;
   onBack: () => void;
 }
 
@@ -33,29 +42,35 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }, [resendTimer]);
 
+  // In the "add another account" flow a stale OTP from the previous account
+  // (A) must never be offered/autofilled into B's boxes, so turn off
+  // autocomplete for the whole flow.
+  const isAddingAccount = (() => {
+    try {
+      return sessionStorage.getItem('lokips_adding_account') === '1';
+    } catch {
+      return false;
+    }
+  })();
+
+  // Clear the code on mount so nothing carries over from a previous mount.
+  useEffect(() => {
+    setCode(['', '', '', '', '', '']);
+  }, []);
+
   // Auto-focus first input on mount — use a short delay so the DOM is ready
   // This ensures the mobile keyboard pops up on iOS/Android
   useEffect(() => {
     const t = setTimeout(() => {
-      const el = inputRefs[0].current;
-      if (el) {
-        el.removeAttribute('readonly');
-        el.focus();
-      }
+      inputRefs[0].current?.focus();
     }, 300);
     return () => clearTimeout(t);
   }, []);
 
-  // Send the verification code once when the step opens (guarded against
-  // React 18 StrictMode double-invoke).
-  const requestedRef = useRef(false);
-  useEffect(() => {
-    if (requestedRef.current || !email) return;
-    requestedRef.current = true;
-    requestEmailVerification(email).catch(() => {
-      setError('Could not send a code. Tap “Resend code” to try again.');
-    });
-  }, [email]);
+  // NOTE: we deliberately do NOT request a code on mount. POST /auth/signup
+  // already sends one as part of creating the pending signup, so firing
+  // /auth/email-verify/request here would email a SECOND code and invalidate
+  // the first. It stays wired to the explicit "Resend code" button only.
 
   // Handle input change — auto-advance to next box
   function handleChange(index: number, value: string) {
@@ -99,14 +114,15 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }
 
-  // Verify code against the backend.
+  // Verify code against the backend. On a pending signup this is the call that
+  // actually creates the account and returns the session.
   async function verifyCode(fullCode: string) {
     setIsVerifying(true);
     setError('');
     try {
-      await confirmEmailVerification(email, fullCode);
+      const result = await confirmEmailVerification(email, fullCode);
+      await onVerified(result);
       setIsVerifying(false);
-      onVerified();
     } catch (err) {
       setIsVerifying(false);
       setError(apiErrorMessage(err) || 'Invalid code. Please try again.');
@@ -162,29 +178,13 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
             pattern="[0-9]*"
             maxLength={1}
             value={digit}
-            // All boxes start readOnly — iOS won't show keyboard on a readOnly input
-            // We remove it immediately on any interaction so the keyboard opens reliably
-            readOnly
-            autoComplete={i === 0 ? 'one-time-code' : 'off'}
+            // Normal editable inputs: Backspace / clearing works as expected.
+            // No `readOnly`-until-touch hack (it broke clearing) and no OTP
+            // autofill in the add-account flow (it leaked A's code into B).
+            name={`otp-${i}`}
+            autoComplete={isAddingAccount ? 'off' : i === 0 ? 'one-time-code' : 'off'}
             onChange={(e) => handleChange(i, e.target.value)}
             onKeyDown={(e) => handleKeyDown(i, e)}
-            onTouchStart={(e) => {
-              // iOS: remove readOnly then focus to force keyboard to appear
-              const el = e.currentTarget;
-              el.removeAttribute('readonly');
-              setTimeout(() => { el.focus(); }, 0);
-            }}
-            onTouchEnd={(e) => {
-              // Double-ensure keyboard stays open after touch ends
-              const el = e.currentTarget;
-              el.removeAttribute('readonly');
-            }}
-            onClick={(e) => {
-              // Android / desktop: remove readOnly on click too
-              const el = e.currentTarget;
-              el.removeAttribute('readonly');
-              el.focus();
-            }}
             style={{
               width: 48, height: 56, textAlign: 'center' as const,
               fontSize: 22, fontWeight: 700, color: '#0F1419',
@@ -193,7 +193,7 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
               transition: 'border-color 0.2s',
               WebkitUserSelect: 'text' as const,
             }}
-            onFocus={(e) => { e.currentTarget.removeAttribute('readonly'); e.currentTarget.style.borderColor = '#1D9BF0'; }}
+            onFocus={(e) => { e.currentTarget.style.borderColor = '#1D9BF0'; }}
             onBlur={(e) => { if (!digit) e.currentTarget.style.borderColor = '#CFD9DE'; }}
           />
         ))}

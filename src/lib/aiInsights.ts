@@ -1,5 +1,125 @@
 import { AIInsight } from '@/components/AIInsightCard';
 
+import type { AITool } from '@/lib/index';
+
+/** Trim a tagline to a compact clause for inline mentions. */
+function shortTagline(tagline: string | undefined | null, max = 70): string {
+  const t = (tagline ?? '').trim().replace(/[.\s]+$/, '');
+  if (!t) return '';
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${cut.slice(0, lastSpace > 40 ? lastSpace : max)}…`;
+}
+
+/** Lowercase the first character for mid-sentence mentions — but leave
+ * acronyms ("AI writing assistant") alone. */
+const lcFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
+const priceTag = (t: AITool): string => {
+  // Defensive: an absent/malformed price must never render as "₹NaN".
+  const p = typeof t.price === 'number' && Number.isFinite(t.price) ? t.price : 0;
+  return t.price === 'free' || p === 0 ? 'free' : `₹${p.toLocaleString('en-IN')}`;
+};
+
+/**
+ * The search "answer" shown above results — written like a helpful expert
+ * reply, but built entirely from the REAL result data: which tool fits best
+ * and why, how the alternatives differ, what's free, and how to refine.
+ *
+ * When the backend has the OpenAI answer layer enabled (OPENAI_API_KEY),
+ * `searchMeta.answer` from the server supersedes this; this is the
+ * always-available fallback that needs no key and no network.
+ */
+export function buildSearchInsight(query: string, tools: AITool[], correctedQuery?: string | null): AIInsight {
+  const q = query.trim();
+  const lines: string[] = [];
+  if (correctedQuery && correctedQuery.toLowerCase() !== q.toLowerCase()) {
+    lines.push(`Showing results for \u201c${correctedQuery}\u201d (corrected from \u201c${q}\u201d).`);
+  }
+
+  // \u2500\u2500 Empty state: be genuinely helpful, not a dead end \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+  if (tools.length === 0) {
+    lines.push(
+      `I couldn't find a match for \u201c${q}\u201d in the Lokips catalogue. That usually means the wording is more specific than the listings \u2014 tools here are described by what they do (\u201cimage generation\u201d, \u201cresume builder\u201d, \u201cgrammar checker\u201d) rather than by brand names or long phrases.`,
+      `Three things worth trying: search a broader term (\u201cimage\u201d instead of a product name), describe the goal in one or two words (\u201cwrite faster\u201d \u2192 \u201cwriting\u201d), or open the category filter and browse \u2014 the right tool is often filed under a name you haven't tried yet.`,
+      `And if it genuinely isn't here, you've found a gap in the catalogue \u2014 publishing your own tool on Lokips takes only a couple of minutes.`,
+    );
+    return { title: `No matches for \u201c${q}\u201d`, content: lines.join('\n\n') };
+  }
+
+  const byLikes = [...tools].sort((a, b) => (b.likesCount ?? 0) - (a.likesCount ?? 0));
+  const top = byLikes[0];
+  const freeCount = tools.filter((t) => t.price === 'free' || t.price === 0).length;
+
+  // Category clustering for the opener
+  const byCat = new Map<string, number>();
+  for (const t of tools) {
+    const c = (t.customCategory || t.category || '').toString().trim();
+    if (c) byCat.set(c, (byCat.get(c) ?? 0) + 1);
+  }
+  const topCats = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+  // \u2500\u2500 Single result: a direct, complete answer \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+  if (tools.length === 1) {
+    const tag = shortTagline(top.tagline, 120);
+    const likes = top.likesCount ?? 0;
+    lines.push(
+      `${top.name} is the match for \u201c${q}\u201d${tag ? ` \u2014 ${lcFirst(tag)}` : ''}. It's ${priceTag(top)}${
+        likes > 0 ? ` and has ${likes} ${likes === 1 ? 'like' : 'likes'} from the community` : ''
+      }.`,
+      `Only one result usually means the query is quite specific. If this isn't quite it, try a broader term \u2014 e.g. just \u201c${q.split(/\s+/)[0]}\u201d \u2014 or browse the ${(top.customCategory || top.category || 'same').toString()} category for close neighbours.`,
+    );
+    return { title: `Best match for \u201c${q}\u201d`, content: lines.join('\n\n') };
+  }
+
+  // \u2500\u2500 Multiple results: opener \u2192 top pick + why \u2192 compare \u2192 pricing \u2192 refine \u2500\u2500
+  const catPhrase =
+    topCats.length >= 2
+      ? `, mostly across ${topCats.map(([c, n]) => `${c} (${n})`).join(', ')}`
+      : topCats.length === 1
+        ? ` in ${topCats[0][0]}`
+        : '';
+  lines.push(`Good news \u2014 ${tools.length} tools on Lokips can help with \u201c${q}\u201d${catPhrase}. Here's how I'd choose between them.`);
+
+  const likes = top.likesCount ?? 0;
+  const why =
+    likes > 0
+      ? `it's the community favourite for this, with ${likes} ${likes === 1 ? 'like' : 'likes'}`
+      : `it's the closest match to what you asked for`;
+  const topTag = shortTagline(top.tagline, 90);
+  lines.push(`Start with ${top.name} \u2014 ${why}${topTag ? `. ${topTag}` : ''}. It's ${priceTag(top)}.`);
+
+  const alts = byLikes.slice(1, 4);
+  if (alts.length > 0) {
+    const altClauses = alts.map((t) => {
+      const tag = shortTagline(t.tagline, 55);
+      return `${t.name}${tag ? ` (${lcFirst(tag)})` : ''}`;
+    });
+    lines.push(
+      `Worth comparing before you commit: ${altClauses.join('; ')}. Open two or three side by side \u2014 the taglines and screenshots make the differences obvious in under a minute.`,
+    );
+  }
+
+  if (freeCount === tools.length) {
+    lines.push('Every result here is free to use, so you can try a few without spending anything.');
+  } else if (freeCount > 0) {
+    lines.push(
+      `${freeCount} of the ${tools.length} are free \u2014 starting with a free one is the fastest way to check this category actually solves your problem before paying for a premium option.`,
+    );
+  }
+
+  const canSuggestFree = !/\bfree\b/i.test(q) && freeCount > 0 && freeCount < tools.length;
+  lines.push(
+    canSuggestFree
+      ? `Not quite what you meant? Try \u201cfree ${q}\u201d to see only free options, or use the category filter${topCats.length > 0 ? ` \u2014 ${topCats[0][0]} is the biggest group in these results` : ''}.`
+      : `Not quite what you meant? Add a word about your goal to narrow things down, or use the category filter${topCats.length > 0 ? ` \u2014 ${topCats[0][0]} is the biggest group in these results` : ''}.`,
+  );
+
+  return { title: `Best matches for \u201c${q}\u201d`, content: lines.join('\n\n') };
+}
+
+
 export const MOCK_INSIGHTS: Record<string, AIInsight> = {
   // App Development
   'app|mobile app|build app|create app|develop app': {

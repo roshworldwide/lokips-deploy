@@ -1,17 +1,18 @@
 import React, { useState, useRef } from 'react';
-import { Image, BarChart3, Smile, Calendar, MapPin, X, Video, FileVideo, Globe, Plus } from 'lucide-react';
-import { CodeEditorModal, CodeSnippetPreview, CodeSnippetData } from './CodeSnippet';
+import { BarChart3, Calendar, MapPin, X, Loader2 } from 'lucide-react';
 import { MentionInput } from './MentionInput';
-import { VideoPlayer } from '@/components/VideoPlayer';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
-import { EmojiPicker } from './EmojiPicker';
 import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
+import { useComposerMedia } from '@/components/composer/useComposerMedia';
+import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
 import { ReplySettingsModal, ReplyPermissionIndicator } from './ReplySettings';
 import { ReplyPermission } from '@/hooks/useReplySystem';
 
 import { SchedulePostPicker } from './SchedulePostPicker';
 import { LocationPicker } from './LocationPicker';
+import { formatScheduleLabel, type ScheduleSelection } from '@/lib/timezone';
 
 interface InlinePostCreatorProps {
   onSubmit: (data: any) => void;
@@ -22,65 +23,28 @@ interface InlinePostCreatorProps {
 
 export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: InlinePostCreatorProps) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const [content, setContent] = useState('');
-  const [selectedImages, setSelectedImages] = useState<string[]>([]);
-  const [selectedVideos, setSelectedVideos] = useState<string[]>([]);
+  // Media + code snippets live in the shared composer hook so the post composer
+  // and the reply composer can never drift apart.
+  const media = useComposerMedia();
   const [showPoll, setShowPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(['', '']);
-  const [scheduledDate, setScheduledDate] = useState<Date | null>(null);
+  const [schedule, setSchedule] = useState<ScheduleSelection | null>(null);
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [location, setLocation] = useState<string>('');
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false); // Guard against double submission
 
   const [replyPermission, setReplyPermission] = useState<ReplyPermission>('everyone');
   const [showReplySettings, setShowReplySettings] = useState(false);
   const [threadPosts, setThreadPosts] = useState<Array<{ id: string; content: string; images: string[]; videos: string[] }>>([]);
   const [focusedPostIndex, setFocusedPostIndex] = useState<number>(0);
-  const [codeSnippets, setCodeSnippets] = useState<CodeSnippetData[]>([]);
-  const [showCodeEditor, setShowCodeEditor] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
   
   const characterLimit = 280;
   const remainingChars = characterLimit - content.length;
   const isOverLimit = remainingChars < 0;
   const isNearLimit = remainingChars <= 20 && remainingChars >= 0;
-
-  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (files) {
-      const newImages: string[] = [];
-      Array.from(files).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          newImages.push(e.target?.result as string);
-          if (newImages.length === files.length) {
-            setSelectedImages(prev => [...prev, ...newImages]);
-          }
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-  };
-
-  const handleVideoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (files) {
-      const newVideos: string[] = [];
-      Array.from(files).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          newVideos.push(e.target?.result as string);
-          if (newVideos.length === files.length) {
-            setSelectedVideos(prev => [...prev, ...newVideos]);
-          }
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-  };
 
   const handleSubmit = () => {
     // Guard against double submission
@@ -88,18 +52,27 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
       console.warn('⚠️ Submission already in progress, ignoring duplicate submit');
       return;
     }
-    
-    if ((content.trim() || codeSnippets.length > 0) && !isOverLimit) {
+
+    // Don't submit while media is still uploading — the URLs aren't ready yet.
+    if (media.uploading > 0) {
+      toast({ title: 'Please wait', description: 'Media is still uploading.' });
+      return;
+    }
+
+    if ((content.trim() || media.hasAny) && !isOverLimit) {
       setIsSubmitting(true);
 
       try {
         const postData = {
           content,
-          images: selectedImages,
-          videos: selectedVideos,
+          images: media.images,
+          videos: media.videos,
           poll: showPoll ? pollOptions.filter(opt => opt.trim()) : null,
-          scheduledDate: scheduledDate || null,
-          codeSnippets: codeSnippets.length > 0 ? codeSnippets : undefined,
+          // Epoch millis UTC the post should go live (null = post now).
+          scheduledAt: schedule?.epochMs ?? null,
+          // Human label ("24 Jul, 9:30 PM IST") for the confirmation toast.
+          scheduledAtLabel: schedule ? formatScheduleLabel(schedule.epochMs, schedule.timeZone) : null,
+          codeSnippets: media.codeSnippets.length > 0 ? media.codeSnippets : undefined,
           threadPosts: threadPosts.length > 0 ? threadPosts : null,
           replySettings: {
             permission: replyPermission,
@@ -134,15 +107,12 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
     
     // Clear all content
     setContent('');
-    setSelectedImages([]);
-    setSelectedVideos([]);
+    media.reset();
     setShowPoll(false);
     setPollOptions(['', '']);
-    setScheduledDate(null);
+    setSchedule(null);
     setLocation('');
-    setShowEmojiPicker(false);
     setIsSubmitting(false);
-    setCodeSnippets([]);
 
     // Clear thread posts
     setThreadPosts([]);
@@ -170,7 +140,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
   
   const handleEmojiSelect = (emoji: string) => {
     setContent(prev => prev + emoji);
-
   };
 
   const handleAddThreadPost = () => {
@@ -269,68 +238,17 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               )}
               <Button
                 onClick={handleSubmit}
-                disabled={(!content.trim() && codeSnippets.length === 0) || isOverLimit}
+                disabled={(!content.trim() && !media.hasAny) || isOverLimit || media.uploading > 0}
                 className="rounded-full px-6 font-semibold"
               >
-                {scheduledDate ? 'Schedule' : threadPosts.length > 0 ? 'Post All' : 'Post'}
+                {media.uploading > 0 && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
+                {schedule ? 'Schedule' : threadPosts.length > 0 ? 'Post All' : 'Post'}
               </Button>
             </div>
           </div>
 
-          {/* Selected Images */}
-          {selectedImages.length > 0 && (
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {selectedImages.map((image, index) => (
-                <div key={index} className="relative">
-                  <img 
-                    src={image} 
-                    alt={`Upload ${index + 1}`} 
-                    className="w-full h-32 object-cover rounded-lg border border-border"
-                  />
-                  <button
-                    onClick={() => setSelectedImages(selectedImages.filter((_, i) => i !== index))}
-                    className="absolute top-2 right-2 w-6 h-6 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Selected Videos */}
-          {selectedVideos.length > 0 && (
-            <div className="mt-3 space-y-2">
-              {selectedVideos.map((video, index) => (
-                <div key={index} className="relative">
-                  <VideoPlayer 
-                    src={video}
-                    className="w-full h-64"
-                    autoPlay={false}
-                  />
-                  <button
-                    onClick={() => setSelectedVideos(selectedVideos.filter((_, i) => i !== index))}
-                    className="absolute top-2 right-2 w-6 h-6 bg-black/60 rounded-full flex items-center justify-center text-white hover:bg-black/80 z-10"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Code snippet previews */}
-          {codeSnippets.length > 0 && (
-            <div style={{ marginTop: 10, marginBottom: 4 }}>
-              {codeSnippets.map((snippet, i) => (
-                <CodeSnippetPreview
-                  key={snippet.id}
-                  snippet={snippet}
-                  onRemove={() => setCodeSnippets(codeSnippets.filter((_, idx) => idx !== i))}
-                />
-              ))}
-            </div>
-          )}
+          {/* Attachment previews — shared with the reply composer */}
+          <ComposerAttachments media={media} />
 
           {showPoll && (
             <div className="mt-3 space-y-2">
@@ -366,24 +284,16 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
           )}
 
           {/* Metadata Labels */}
-          {(scheduledDate || location) && (
+          {(schedule || location) && (
             <div className="mt-3 space-y-1">
-              {scheduledDate && (
+              {schedule && (
                 <div className="composer-meta-label">
                   <Calendar className="w-3.5 h-3.5" />
                   <span>
-                    Scheduled for {scheduledDate.toLocaleDateString('en-US', { 
-                      month: 'short', 
-                      day: 'numeric', 
-                      year: 'numeric' 
-                    })} at {scheduledDate.toLocaleTimeString('en-US', { 
-                      hour: 'numeric', 
-                      minute: '2-digit',
-                      hour12: true
-                    })}
+                    Scheduled: {formatScheduleLabel(schedule.epochMs, schedule.timeZone)}
                   </span>
                   <button
-                    onClick={() => setScheduledDate(null)}
+                    onClick={() => setSchedule(null)}
                     className="remove-btn"
                     aria-label="Remove schedule"
                   >
@@ -450,79 +360,39 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
       {/* Actions Bar - Toolbar */}
       <div className="mt-4 pt-3 border-t border-border">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto mobile-action-icons">
-            {/* Image Upload (includes video) */}
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary"
-              title="Add photos or videos"
-            >
-              <Image className="w-5 h-5" />
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,video/*"
-              multiple
-              onChange={(e) => {
-                const files = e.target.files;
-                if (files) {
-                  Array.from(files).forEach(file => {
-                    const reader = new FileReader();
-                    reader.onload = (event) => {
-                      if (file.type.startsWith('image/')) {
-                        setSelectedImages(prev => [...prev, event.target?.result as string]);
-                      } else if (file.type.startsWith('video/')) {
-                        setSelectedVideos(prev => [...prev, event.target?.result as string]);
-                      }
-                    };
-                    reader.readAsDataURL(file);
-                  });
-                }
-              }}
-              className="hidden"
-            />
-
+          {/* Media / emoji / code / thread come from the shared toolbar; the
+              post-only controls (poll, schedule, location, reply permission)
+              are passed through as children. */}
+          <ComposerToolbar
+            media={media}
+            onEmoji={handleEmojiSelect}
+            onAddToThread={handleAddThreadPost}
+            addToThreadDisabled={threadPosts.length >= 9}
+            addToThreadTitle={threadPosts.length >= 9 ? 'Maximum 10 posts per thread' : 'Add to thread'}
+          >
             {/* Poll */}
             <button
+              type="button"
               onClick={() => setShowPoll(!showPoll)}
               className={`p-2 hover:bg-primary/10 rounded-full transition-colors ${
                 showPoll ? 'text-primary bg-primary/10' : 'text-primary'
               }`}
               title="Add a poll"
+              aria-label="Add poll"
             >
               <BarChart3 className="w-5 h-5" />
-            </button>
-
-            {/* Emoji */}
-            <button
-              onClick={() => setShowEmojiPicker(true)}
-              className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary"
-              title="Add emoji"
-            >
-              <Smile className="w-5 h-5" />
-            </button>
-
-            {/* Thread Creation */}
-            <button
-              onClick={handleAddThreadPost}
-              disabled={threadPosts.length >= 9}
-              className={`p-2 hover:bg-primary/10 rounded-full transition-colors ${
-                threadPosts.length >= 9 ? 'text-muted-foreground cursor-not-allowed opacity-50' : 'text-primary'
-              }`}
-              title={threadPosts.length >= 9 ? 'Maximum 10 posts per thread' : 'Add to thread'}
-            >
-              <Plus className="w-5 h-5" />
             </button>
 
             {/* Schedule */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setShowSchedulePicker(!showSchedulePicker)}
                 className={`p-2 hover:bg-primary/10 rounded-full transition-colors ${
-                  scheduledDate ? 'text-primary bg-primary/10' : 'text-primary'
+                  schedule ? 'text-primary bg-primary/10' : 'text-primary'
                 }`}
                 title="Schedule post"
+                aria-label="Schedule post"
               >
                 <Calendar className="w-5 h-5" />
               </button>
@@ -534,8 +404,9 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
                 >
                   <div onClick={(e) => e.stopPropagation()}>
                     <SchedulePostPicker
-                      onSchedule={(date) => {
-                        setScheduledDate(date);
+                      initial={schedule}
+                      onSchedule={(selection) => {
+                        setSchedule(selection);
                         setShowSchedulePicker(false);
                       }}
                       onClose={() => setShowSchedulePicker(false)}
@@ -548,15 +419,17 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
             {/* Location */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setShowLocationPicker(!showLocationPicker)}
                 className={`p-2 hover:bg-primary/10 rounded-full transition-colors ${
                   location ? 'text-primary bg-primary/10' : 'text-primary'
                 }`}
                 title="Add location"
+                aria-label="Add location"
               >
                 <MapPin className="w-5 h-5" />
               </button>
-              
+
               {showLocationPicker && (
                 <div className="absolute bottom-full mb-2 left-0 z-50">
                   <LocationPicker
@@ -569,7 +442,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
                 </div>
               )}
             </div>
-            
+
             {/* Reply Permission */}
             <ReplyPermissionIndicator
               permission={replyPermission}
@@ -578,17 +451,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               size="sm"
               className="p-2 hover:bg-primary/10 rounded-full transition-colors"
             />
-
-            {/* Code snippet button */}
-            <button
-              onClick={() => setShowCodeEditor(true)}
-              className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary"
-              title="Add code snippet"
-              style={{ fontSize: 14, fontFamily: 'monospace', fontWeight: 700 }}
-            >
-              &lt;/&gt;
-            </button>
-          </div>
+          </ComposerToolbar>
 
           {/* Character Count */}
           <div className="flex items-center gap-3 ml-auto">
@@ -627,24 +490,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
           </div>
         </div>
       </div>
-      
-      {/* Code Editor Modal */}
-      {showCodeEditor && (
-        <CodeEditorModal
-          onSubmit={(snippet) => {
-            setCodeSnippets(prev => [...prev, snippet]);
-            setShowCodeEditor(false);
-          }}
-          onClose={() => setShowCodeEditor(false)}
-        />
-      )}
-
-      {/* Emoji Picker */}
-      <EmojiPicker 
-        isOpen={showEmojiPicker}
-        onClose={() => setShowEmojiPicker(false)}
-        onEmojiSelect={handleEmojiSelect}
-      />
       
       {/* Reply Settings Modal */}
       <ReplySettingsModal

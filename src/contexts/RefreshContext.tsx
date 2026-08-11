@@ -1,17 +1,26 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { AITool } from '@/lib/index';
-import { fetchTools, adaptApiTool } from '@/lib/api/tools';
+import { fetchToolsPage, adaptApiTool } from '@/lib/api/tools';
 import { usePostDistribution } from './PostDistributionContext';
+
+/** Page size for the cursor-paginated Web-Network tools list. */
+const TOOLS_PAGE_SIZE = 50;
 
 interface RefreshContextType {
   // AI tools state
   tools: AITool[];
   setTools: React.Dispatch<React.SetStateAction<AITool[]>>;
   refreshAITools: () => Promise<void>;
-  
+  /** Fetch + append the next page of tools. No-op while loading or exhausted. */
+  loadMoreAITools: () => Promise<void>;
+  /** Another page of tools is available from the server. */
+  hasMoreAITools: boolean;
+  /** A `loadMoreAITools()` page fetch is in flight. */
+  isLoadingMoreAITools: boolean;
+
   // Social feed refresh (now integrated with PostDistributionContext)
   refreshSocialFeed: () => Promise<void>;
-  
+
   // Refresh states
   isSocialRefreshing: boolean;
   isAIRefreshing: boolean;
@@ -24,13 +33,53 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
   const [tools, setTools] = useState<AITool[]>([]);
   const [isSocialRefreshing, setIsSocialRefreshing] = useState(false);
   const [isAIRefreshing, setIsAIRefreshing] = useState(false);
+  const [isLoadingMoreAITools, setIsLoadingMoreAITools] = useState(false);
+  const [hasMoreAITools, setHasMoreAITools] = useState(false);
   const [postsVersion, setPostsVersion] = useState(0);
+  // Cursor + in-flight guard in refs so loadMore reads the latest without
+  // being recreated on every render.
+  const toolsCursorRef = useRef<string | null>(null);
+  const toolsLoadingRef = useRef(false);
 
-  // Load tools from API on mount
+  // Load page 1 of tools from API on mount.
   useEffect(() => {
-    fetchTools({ limit: 100 })
-      .then((apiTools) => setTools(apiTools.map(adaptApiTool)))
-      .catch(() => {/* leave tools empty on error */});
+    let cancelled = false;
+    toolsLoadingRef.current = true;
+    fetchToolsPage({ limit: TOOLS_PAGE_SIZE })
+      .then(({ tools: apiTools, nextCursor }) => {
+        if (cancelled) return;
+        setTools(apiTools.map(adaptApiTool));
+        toolsCursorRef.current = nextCursor;
+        setHasMoreAITools(nextCursor != null);
+      })
+      .catch(() => {/* leave tools empty on error */})
+      .finally(() => { toolsLoadingRef.current = false; });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Append the next cursor page, deduping by id.
+  const loadMoreAITools = useCallback(async () => {
+    if (toolsLoadingRef.current) return;
+    const cursor = toolsCursorRef.current;
+    if (cursor == null) return;
+    toolsLoadingRef.current = true;
+    setIsLoadingMoreAITools(true);
+    try {
+      const { tools: apiTools, nextCursor } = await fetchToolsPage({ limit: TOOLS_PAGE_SIZE, cursor });
+      const adapted = apiTools.map(adaptApiTool);
+      setTools((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        const fresh = adapted.filter((t) => !seen.has(t.id));
+        return fresh.length === 0 ? prev : [...prev, ...fresh];
+      });
+      toolsCursorRef.current = nextCursor;
+      setHasMoreAITools(nextCursor != null);
+    } catch {
+      // keep existing tools on error
+    } finally {
+      toolsLoadingRef.current = false;
+      setIsLoadingMoreAITools(false);
+    }
   }, []);
 
   const refreshSocialFeed = useCallback(async () => {
@@ -115,13 +164,18 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshAITools = useCallback(async () => {
+    // A refresh RESETS pagination: re-fetch page 1 and drop the old cursor.
     setIsAIRefreshing(true);
+    toolsLoadingRef.current = true;
     try {
-      const apiTools = await fetchTools({ limit: 100 });
+      const { tools: apiTools, nextCursor } = await fetchToolsPage({ limit: TOOLS_PAGE_SIZE });
       setTools(apiTools.map(adaptApiTool));
+      toolsCursorRef.current = nextCursor;
+      setHasMoreAITools(nextCursor != null);
     } catch {
       // keep existing tools on error
     } finally {
+      toolsLoadingRef.current = false;
       setIsAIRefreshing(false);
     }
   }, []);
@@ -131,6 +185,9 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
       tools,
       setTools,
       refreshAITools,
+      loadMoreAITools,
+      hasMoreAITools,
+      isLoadingMoreAITools,
       refreshSocialFeed,
       isSocialRefreshing,
       isAIRefreshing,

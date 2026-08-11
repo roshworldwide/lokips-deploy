@@ -22,7 +22,8 @@ import {
   FileCode,
   Download,
   GitBranch,
-  History
+  History,
+  X as XIcon
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -96,6 +97,10 @@ function adaptVersion(v: ApiToolVersion) {
     uploadedByName: v.uploaderName || 'Collaborator',
     uploadedAt: v.createdAt,
     fileName: v.fileUrl ? fileNameFromUrl(v.fileUrl) : `Version ${v.version}`,
+    // The owner has to SEE what they're approving. This was dropped here, so
+    // the approve/decline card could only print a filename with nothing behind
+    // it (client 2026-08-10).
+    fileUrl: v.fileUrl,
     fileSize: '',
     description: v.notes || '',
     version: v.version,
@@ -111,6 +116,8 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   const [offlineTools, setOfflineTools] = useState<any[]>([]);
   const [collaborationRequests, setCollaborationRequests] = useState<any[]>([]);
   const [versionUpdates, setVersionUpdates] = useState<any[]>([]);
+  // The submitted file the owner is inspecting before approving/declining.
+  const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
   const [myCollaboratedProjects, setMyCollaboratedProjects] = useState<any[]>([]);
   const [deleteDialog, setDeleteDialog] = useState<{ open: boolean; tool: any | null }>({ open: false, tool: null });
   const [moveDialog, setMoveDialog] = useState<{ open: boolean; tool: any | null; direction: 'live' | 'offline' | null }>({
@@ -719,11 +726,56 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                   Uploaded new version for <span className="font-medium">{tool?.name || 'Unknown Tool'}</span>
                                 </p>
                                 <div className="space-y-1 text-sm">
-                                  <div className="flex items-center gap-2">
+                                  {/* You cannot judge an update you cannot open:
+                                      the filename is a link and the file can be
+                                      viewed or downloaded before deciding. */}
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <FileCode className="w-4 h-4 text-muted-foreground" />
-                                    <span className="font-medium">{update.fileName}</span>
-                                    <span className="text-muted-foreground">({update.fileSize})</span>
+                                    {update.fileUrl ? (
+                                      <a
+                                        href={update.fileUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-medium text-primary hover:underline break-all"
+                                      >
+                                        {update.fileName}
+                                      </a>
+                                    ) : (
+                                      <span className="font-medium">{update.fileName}</span>
+                                    )}
+                                    {update.fileSize && (
+                                      <span className="text-muted-foreground">({update.fileSize})</span>
+                                    )}
+                                    {update.fileUrl && (
+                                      <span className="flex items-center gap-2">
+                                        <Button
+                                          size="sm"
+                                          variant="secondary"
+                                          className="h-7 gap-1.5"
+                                          onClick={() => setPreviewFile({ url: update.fileUrl!, name: update.fileName })}
+                                        >
+                                          <Eye className="w-3.5 h-3.5" />
+                                          View
+                                        </Button>
+                                        <a
+                                          href={update.fileUrl}
+                                          download={update.fileName}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                        >
+                                          <Button size="sm" variant="outline" className="h-7 gap-1.5">
+                                            <Download className="w-3.5 h-3.5" />
+                                            Download
+                                          </Button>
+                                        </a>
+                                      </span>
+                                    )}
                                   </div>
+                                  {!update.fileUrl && (
+                                    <p className="text-xs text-muted-foreground">
+                                      No file was attached to this submission.
+                                    </p>
+                                  )}
                                   {update.description && (
                                     <p className="text-muted-foreground mt-2">
                                       <strong>Description:</strong> {update.description}
@@ -955,6 +1007,112 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Submitted-file viewer. Images, PDFs and text/code render inline;
+          anything the browser can't display falls back to a download. */}
+      {previewFile && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setPreviewFile(null)}
+        >
+          <div
+            className="bg-background rounded-xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden border border-border"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 px-4 py-3 border-b border-border">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileCode className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                <span className="font-medium truncate">{previewFile.name}</span>
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <a href={previewFile.url} download={previewFile.name} target="_blank" rel="noopener noreferrer">
+                  <Button size="sm" variant="outline" className="gap-1.5">
+                    <Download className="w-3.5 h-3.5" />
+                    Download
+                  </Button>
+                </a>
+                <Button size="sm" variant="ghost" onClick={() => setPreviewFile(null)}>
+                  <XIcon className="w-4 h-4" />
+                </Button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-muted/20">
+              <FilePreview url={previewFile.url} name={previewFile.name} />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'];
+const TEXT_EXT = [
+  '.txt', '.md', '.json', '.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.c', '.h',
+  '.cpp', '.css', '.html', '.yml', '.yaml', '.csv', '.sh', '.kt', '.swift', '.ipynb',
+];
+
+/**
+ * Renders a submitted version file so the owner can actually read it before
+ * approving. Text and code are fetched and shown verbatim rather than handed to
+ * the browser, which would otherwise download most of these extensions instead
+ * of displaying them.
+ */
+function FilePreview({ url, name }: { url: string; name: string }) {
+  const lower = name.toLowerCase();
+  const isImage = IMAGE_EXT.some((e) => lower.endsWith(e));
+  const isPdf = lower.endsWith('.pdf');
+  const isText = TEXT_EXT.some((e) => lower.endsWith(e));
+
+  const [text, setText] = useState<string | null>(null);
+  const [textError, setTextError] = useState(false);
+
+  useEffect(() => {
+    if (!isText) return;
+    let cancelled = false;
+    setText(null);
+    setTextError(false);
+    fetch(url)
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      // Very large files would freeze the dialog — show the head and say so.
+      .then((t) => { if (!cancelled) setText(t.length > 200_000 ? `${t.slice(0, 200_000)}\n\n… truncated` : t); })
+      .catch(() => { if (!cancelled) setTextError(true); });
+    return () => { cancelled = true; };
+  }, [url, isText]);
+
+  if (isImage) {
+    return <img src={url} alt={name} className="max-w-full max-h-[74vh] mx-auto object-contain" />;
+  }
+  if (isPdf) {
+    return <iframe src={url} title={name} className="w-full h-[74vh] border-0" />;
+  }
+  if (isText) {
+    if (textError) {
+      return (
+        <div className="p-8 text-center text-muted-foreground">
+          Couldn't load this file for preview — use Download to open it.
+        </div>
+      );
+    }
+    if (text === null) {
+      return <div className="p-8 text-center text-muted-foreground">Loading…</div>;
+    }
+    return (
+      <pre className="p-4 text-xs leading-relaxed whitespace-pre-wrap break-words font-mono">{text}</pre>
+    );
+  }
+  return (
+    <div className="p-8 text-center space-y-3">
+      <FileCode className="w-10 h-10 mx-auto text-muted-foreground" />
+      <p className="text-muted-foreground">
+        This file type can't be previewed in the browser. Download it to review the update.
+      </p>
+      <a href={url} download={name} target="_blank" rel="noopener noreferrer">
+        <Button className="gap-2">
+          <Download className="w-4 h-4" />
+          Download {name}
+        </Button>
+      </a>
     </div>
   );
 }

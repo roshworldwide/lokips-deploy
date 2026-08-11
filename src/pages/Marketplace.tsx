@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Fuse from 'fuse.js';
+import { fetchToolsPage, adaptApiTool } from '@/lib/api/tools';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { 
   Search, 
@@ -38,13 +39,14 @@ import { AIToolCard } from '@/components/Cards';
 import { SEO } from '@/components/SEO';
 import { RefreshableContent } from '@/components/RefreshableContent';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { createSearchIndex, expandQuery } from '@/lib/searchUtils';
 import { buildSuggestionsList, getAutocompleteSuggestions } from '@/lib/autocompleteUtils';
 import { SearchLoadingAnimation } from '@/components/SearchLoadingAnimation';
 import { AIInsightCard, AIInsight } from '@/components/AIInsightCard';
-import { generateMockInsight } from '@/lib/aiInsights';
+import { SearchInsightPanel, SearchInsightLoading } from '@/components/SearchInsightPanel';
+import type { AiInsightMeta } from '@/lib/api/tools';
+import { buildSearchInsight } from '@/lib/aiInsights';
 import { TOOL_CATEGORIES_FLAT } from '@/lib/toolCategories';
 
 // Filter chips for the marketplace use the shared TAAFT taxonomy so uploaders
@@ -52,9 +54,27 @@ import { TOOL_CATEGORIES_FLAT } from '@/lib/toolCategories';
 // 'Other' catches custom uploader-supplied categories.
 const AI_CATEGORIES: string[] = ['All', ...TOOL_CATEGORIES_FLAT, 'Other'];
 
+/** How tall the search box may grow before it starts scrolling internally. */
+const SEARCH_MAX_ROWS = 4;
+
+/**
+ * Grow the search textarea with its content. `scrollHeight` excludes borders
+ * but the box is `border-box`, so the borders have to be added back or the last
+ * line gets clipped.
+ */
+function autoGrowSearch(el: HTMLTextAreaElement) {
+  el.style.height = 'auto';
+  const cs = getComputedStyle(el);
+  const borders = el.offsetHeight - el.clientHeight;
+  const lineHeight = parseFloat(cs.lineHeight) || 20;
+  const padding = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const max = lineHeight * SEARCH_MAX_ROWS + padding + borders;
+  el.style.height = `${Math.min(el.scrollHeight + borders, max)}px`;
+}
+
 export default function Marketplace() {
   const navigate = useNavigate();
-  const { tools, refreshAITools, isAIRefreshing } = useRefresh();
+  const { tools, refreshAITools, isAIRefreshing, loadMoreAITools, hasMoreAITools, isLoadingMoreAITools } = useRefresh();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
@@ -66,6 +86,8 @@ export default function Marketplace() {
   // ✅ Smart search state
   const [searchResults, setSearchResults] = useState<AITool[] | null>(null);
   const [featuredResult, setFeaturedResult] = useState<AITool | null>(null);
+  // Structured category-aware insight (AI Insight → Guidance → Recommended).
+  const [structuredInsight, setStructuredInsight] = useState<AiInsightMeta | null>(null);
   const [fuseIndex, setFuseIndex] = useState<Fuse<AITool & { searchTerms: string }> | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [searchSubmitted, setSearchSubmitted] = useState(false); // Track if user submitted search
@@ -80,7 +102,7 @@ export default function Marketplace() {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [allSuggestions, setAllSuggestions] = useState<string[]>([]);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLTextAreaElement>(null);
   const searchInputFocused = useRef(false);
 
   // ✅ Typing animation placeholder (like Work section)
@@ -129,6 +151,8 @@ export default function Marketplace() {
   const [showComingSoon, setShowComingSoon] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  // Sentinel at the end of the tools grid — drives infinite scroll.
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   
   
   // Handle refresh for mobile pull-to-refresh
@@ -206,6 +230,7 @@ export default function Marketplace() {
       setIsSearching(false);
       setSearchSubmitted(false);
       setAiInsight(null);
+      setStructuredInsight(null);
       setInsightExpanded(false);
       return;
     }
@@ -215,71 +240,64 @@ export default function Marketplace() {
       return;
     }
     
-    // ✅ Check if query is NLP-based
-    const isNLP = isNaturalLanguageQuery(searchQuery);
-    setIsNLPQuery(isNLP);
-    
-    if (isNLP) {
-      // For NLP queries, show "Coming soon" message
-      setIsSearching(false);
-      setSearchResults([]);
-      setFeaturedResult(null);
-      setAiInsight(null);
-      return;
-    }
-    
+    // Natural-language queries now go to the server too — the backend's
+    // websearch parser + OR-recall fallback handles them, so the old
+    // "coming soon" dead-end is gone.
+    setIsNLPQuery(false);
+
     setIsSearching(true);
-    
-    const timer = setTimeout(() => {
-      // Expand query with synonyms
-      const expandedQuery = expandQuery(searchQuery);
-      
-      console.log('🔍 Search query:', searchQuery);
-      console.log('🔍 Expanded query:', expandedQuery);
-      
-      // Run Fuse.js search
-      const results = fuseIndex.search(expandedQuery);
-      const originalResults = fuseIndex.search(searchQuery);
-      
-      // Merge and deduplicate
-      const scoreMap = new Map<string, typeof results[0]>();
-      [...results, ...originalResults].forEach(r => {
-        const existing = scoreMap.get(r.item.id);
-        if (!existing || (r.score !== undefined && existing.score !== undefined && r.score < existing.score)) {
-          scoreMap.set(r.item.id, r);
+
+    // SERVER-side relevance search. The old Fuse.js search only covered the
+    // pages already loaded client-side — most of the 800+ tool catalogue was
+    // invisible to it. The backend ranks by weighted full-text match, exact/
+    // prefix name hits, trigram typo-similarity, tag matches and popularity.
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const { tools: apiResults, correctedQuery, answer, aiInsight: structured } = await fetchToolsPage({ q: searchQuery, limit: 50 });
+        if (cancelled) return;
+        const adapted = apiResults.map(adaptApiTool);
+
+        setStructuredInsight(structured ?? null);
+        // Feature the top hit when it's an obvious name match for the query.
+        const qLower = searchQuery.trim().toLowerCase();
+        const top = adapted[0];
+        const topIsNameHit =
+          !!top && (top.name.toLowerCase() === qLower || top.name.toLowerCase().startsWith(qLower));
+        if (topIsNameHit) {
+          setFeaturedResult(top);
+          setSearchResults(adapted.slice(1));
+        } else {
+          setFeaturedResult(null);
+          setSearchResults(adapted);
         }
-      });
-      
-      const sorted = Array.from(scoreMap.values())
-        .sort((a, b) => (a.score || 0) - (b.score || 0));
-      
-      console.log('🔍 Results found:', sorted.length);
-      
-      // Featured result if top match is very strong (score < 0.2)
-      if (sorted.length > 0 && sorted[0].score !== undefined && sorted[0].score < 0.2) {
-        setFeaturedResult(sorted[0].item);
-        setSearchResults(sorted.slice(1).map(r => r.item));
-      } else {
-        setFeaturedResult(null);
-        setSearchResults(sorted.map(r => r.item));
+
+        // Prefer the server's LLM-written answer when the backend has the
+        // LLM layer enabled; otherwise build the rich deterministic message
+        // from the ACTUAL results (top pick + why, comparisons, pricing).
+        setAiInsight(answer ?? buildSearchInsight(searchQuery, adapted, correctedQuery));
+        setInsightExpanded(false);
+      } catch {
+        if (!cancelled) {
+          setSearchResults([]);
+          setFeaturedResult(null);
+        }
+      } finally {
+        if (!cancelled) setIsSearching(false);
       }
-      
-      // ✅ Generate AI insight for this query
-      const insight = generateMockInsight(searchQuery);
-      setAiInsight(insight);
-      setInsightExpanded(false);
-      
-      // Hide loading after results are ready
-      setIsSearching(false);
-      
-    }, 300); // 300ms debounce
-    
-    return () => clearTimeout(timer);
-  }, [searchQuery, fuseIndex, searchSubmitted]);
+    }, 300); // debounce
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, searchSubmitted]);
   
   // ✅ Keyboard navigation for autocomplete
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Shift+Enter inserts a newline; plain Enter submits (the box is a textarea
+    // so it can wrap, but it must still behave like a search field).
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (showSuggestions && highlightedIndex >= 0) {
         // User selected a suggestion with Enter
@@ -311,6 +329,15 @@ export default function Marketplace() {
     }
   };
   
+  // Once a search is submitted the box collapses back to a single row — the
+  // results, not the query, are what the user is looking at now.
+  useEffect(() => {
+    const el = searchInputRef.current;
+    if (!el) return;
+    if (searchSubmitted) el.style.height = '';
+    else autoGrowSearch(el);
+  }, [searchSubmitted]);
+
   // ✅ Select suggestion
   const selectSuggestion = (suggestion: string) => {
     setSearchQuery(suggestion);
@@ -334,6 +361,26 @@ export default function Marketplace() {
       return matchesCategory;
     }).sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
   }, [tools, searchQuery, selectedCategory, searchResults]);
+
+  // Infinite scroll is only active in the normal (non-submitted-search) grid;
+  // submitted search shows a client-side Fuse subset of already-loaded tools.
+  const infiniteScrollActive = (searchQuery.trim().length === 0 || !searchSubmitted) && hasMoreAITools;
+
+  // Observe a sentinel div at the end of the grid; when it scrolls into view,
+  // fetch the next cursor page. `loadMoreAITools` guards against concurrent /
+  // exhausted loads, so calling on every intersection is safe.
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || !infiniteScrollActive) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) void loadMoreAITools();
+      },
+      { rootMargin: '600px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [infiniteScrollActive, loadMoreAITools, filteredTools.length]);
 
   // featuredTools removed — promoted tools via ads now use AIToolCard directly
 
@@ -450,20 +497,38 @@ export default function Marketplace() {
                 >
                   <Search className="w-4 h-4 sm:w-5 sm:h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 </button>
-                <Input
+                {/* A textarea (not an input) so a long query wraps while it's
+                    being typed instead of scrolling out of sight. */}
+                <textarea
                   ref={searchInputRef}
+                  rows={1}
                   placeholder={searchQuery ? 'Search Web Network...' : (animPlaceholder || 'Search Web Network...')}
-                  className="pl-10 sm:pl-14 pr-[100px] sm:pr-[120px] h-12 sm:h-14 rounded-full border-border/40 bg-muted/30 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary/20 transition-all shadow-sm text-sm sm:text-base"
+                  className="flex w-full resize-none overflow-hidden pl-10 sm:pl-14 pr-[100px] sm:pr-[120px] py-[13px] sm:py-[15px] min-h-[48px] sm:min-h-[56px] rounded-full border border-border/40 bg-muted/30 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:ring-offset-2 ring-offset-background transition-colors shadow-sm text-sm sm:text-base leading-5 sm:leading-6 placeholder:text-muted-foreground"
                   style={{
                     borderRadius: showSuggestions ? '28px 28px 0 0' : '28px',
                   }}
                   value={searchQuery}
                   onChange={(e) => {
-                    setSearchQuery(e.target.value);
+                    const el = e.currentTarget;
+                    // 100-word input limit (client 2026-08-01). Words beyond
+                    // the cap are dropped as typed/pasted; the results and AI
+                    // insight pipeline are untouched.
+                    const words = el.value.split(/(\s+)/);
+                    let count = 0;
+                    let capped = '';
+                    for (const part of words) {
+                      if (!/\S/.test(part)) { capped += part; continue; }
+                      if (count >= 100) break;
+                      capped += part;
+                      count += 1;
+                    }
+                    if (capped !== el.value) el.value = capped;
+                    setSearchQuery(capped);
                     // Reset search submitted when user modifies query after searching
-                    if (searchSubmitted && e.target.value !== searchQuery) {
+                    if (searchSubmitted && el.value !== searchQuery) {
                       setSearchSubmitted(false);
                     }
+                    autoGrowSearch(el);
                   }}
                   onKeyDown={handleKeyDown}
                   onFocus={() => {
@@ -789,8 +854,14 @@ export default function Marketplace() {
                 </div>
               )}
               
-              {/* ✅ AI INSIGHT SECTION — like Google AI Overview */}
-              {!isNLPQuery && !isSearching && aiInsight && (
+              {/* ✅ AI INSIGHT — structured (Insight → Guidance → Recommended)
+                  when the backend classified the query; prose card otherwise. */}
+              {!isNLPQuery && !isSearching && structuredInsight && (
+                <div className="px-4 pt-3">
+                  <SearchInsightPanel insight={structuredInsight} />
+                </div>
+              )}
+              {!isNLPQuery && !isSearching && !structuredInsight && aiInsight && (
                 <AIInsightCard 
                   insight={aiInsight} 
                   expanded={insightExpanded}
@@ -798,9 +869,12 @@ export default function Marketplace() {
                 />
               )}
               
-              {/* ✅ Loading animation */}
+              {/* ✅ Loading — held until the AI insight + guidance are ready,
+                  so tools never pop in before the text (PDF requirement). */}
               {!isNLPQuery && isSearching && (
-                <SearchLoadingAnimation />
+                <div className="px-4 pt-3">
+                  <SearchInsightLoading />
+                </div>
               )}
               
               {/* No results */}
@@ -818,6 +892,7 @@ export default function Marketplace() {
                       setSearchResults(null);
                       setFeaturedResult(null);
                       setAiInsight(null);
+                      setStructuredInsight(null);
                     }}
                     className="px-6 py-3 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
                   >
@@ -826,8 +901,40 @@ export default function Marketplace() {
                 </div>
               )}
               
-{/* SEARCH RESULTS — only matching tools (including featured result) */}
-              {!isNLPQuery && !isSearching && (featuredResult || filteredTools.length > 0) && (
+{/* SEARCH RESULTS — grouped by required category when the AI
+                  planned a workflow; a flat grid otherwise. */}
+              {!isNLPQuery && !isSearching && structuredInsight && filteredTools.length > 0 && (() => {
+                const byId = new Map(filteredTools.map((t) => [t.id, t]));
+                const inSections = new Set(structuredInsight.sections.flatMap((s) => s.toolIds));
+                const rest = filteredTools.filter((t) => !inSections.has(t.id));
+                return (
+                  <div className="px-0 sm:px-0 space-y-6">
+                    {structuredInsight.sections.map((section) => {
+                      const tools = section.toolIds.map((id) => byId.get(id)).filter(Boolean) as AITool[];
+                      if (tools.length === 0) return null;
+                      return (
+                        <div key={section.category}>
+                          <h3 className="text-base font-bold text-foreground mb-3 px-4">
+                            {section.category}
+                          </h3>
+                          <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid">
+                            {tools.map((tool) => <AIToolCard key={tool.id} tool={tool} />)}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {rest.length > 0 && (
+                      <div>
+                        <h3 className="text-base font-bold text-foreground mb-3 px-4">More results</h3>
+                        <div className="grid grid-cols-2 gap-3 sm:gap-6 auto-rows-fr tools-grid">
+                          {rest.map((tool) => <AIToolCard key={tool.id} tool={tool} />)}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              {!isNLPQuery && !isSearching && !structuredInsight && (featuredResult || filteredTools.length > 0) && (
                 <div className="px-0 sm:px-0">
                   <h3 className="text-base font-bold text-foreground mb-3 px-4 flex items-center gap-2">
                     🔧 Tools & Projects on Lokips
@@ -854,9 +961,14 @@ export default function Marketplace() {
                 <div>
                   <div className="flex items-center justify-between mb-6">
                     <h3 className="text-xl font-bold">
-                      {selectedCategory === 'All' ? 'All Tools' : `${selectedCategory} Tools`}
+                      {!selectedCategory || selectedCategory === 'All' ? 'All Tools' : `${selectedCategory} Tools`}
                       <span className="text-muted-foreground font-normal ml-2">
-                        ({filteredTools.length} {filteredTools.length === 1 ? 'tool' : 'tools'})
+                        {/* While more pages exist server-side this is a running
+                            count, not the catalogue total — say "100+", not
+                            "(100 tools)" which reads as if only 100 exist. */}
+                        ({filteredTools.length}
+                        {!selectedCategory && infiniteScrollActive ? '+' : ''}{' '}
+                        {filteredTools.length === 1 ? 'tool' : 'tools'})
                       </span>
                     </h3>
                   </div>
@@ -866,6 +978,21 @@ export default function Marketplace() {
                       <AIToolCard key={tool.id} tool={tool} />
                     ))}
                   </div>
+
+                  {/* Infinite-scroll sentinel + loading spinner. Rendered only
+                      while the server has more pages; the observer above
+                      triggers loadMoreAITools() when it scrolls into view. */}
+                  {hasMoreAITools && (
+                    <div ref={loadMoreSentinelRef} className="flex items-center justify-center py-8">
+                      {isLoadingMoreAITools && (
+                        <div
+                          className="w-6 h-6 rounded-full border-2 border-muted-foreground/30 border-t-primary animate-spin"
+                          role="status"
+                          aria-label="Loading more tools"
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-20 text-center">
