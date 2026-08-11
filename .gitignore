@@ -119,3 +119,11 @@ qa/
 # Local signed APK artifacts (not for VCS)
 android/build-archive/
 *.apk
+.env*
+
+# Local iOS archive/DerivedData output (not for VCS)
+ios/build-archive/
+ios/build/
+
+# Separate project checked out inside this folder — not part of the monorepo
+/About Lokips.com\ /
