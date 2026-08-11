@@ -20,20 +20,29 @@ export interface TestUser {
   auth: { authorization: string };
 }
 
+/**
+ * Full signup: POST /auth/signup parks a pending registration and returns only
+ * `{ pending, email, expiresAt, devCode }` — the account (and the token) is
+ * created by /auth/email-verify/confirm. Tests want a usable account, so this
+ * helper walks both steps.
+ */
 export async function signup(app: FastifyInstance, over: Record<string, unknown> = {}): Promise<TestUser> {
   const s = uniqueSuffix();
-  const res = await app.inject({
+  const payload = {
+    name: 'Test User',
+    username: `u${s}`.replace(/[^a-z0-9_]/g, '').slice(0, 18),
+    email: `e${s}@example.com`,
+    password: 'password123',
+    interests: [] as string[],
+    ...over,
+  };
+  const res = await app.inject({ method: 'POST', url: '/api/v1/auth/signup', payload });
+  const pending = res.json();
+  const verified = await app.inject({
     method: 'POST',
-    url: '/api/v1/auth/signup',
-    payload: {
-      name: 'Test User',
-      username: `u${s}`.replace(/[^a-z0-9_]/g, '').slice(0, 18),
-      email: `e${s}@example.com`,
-      password: 'password123',
-      interests: [],
-      ...over,
-    },
+    url: '/api/v1/auth/email-verify/confirm',
+    payload: { email: payload.email, code: pending.devCode ?? '000000' },
   });
-  const body = res.json();
+  const body = verified.json();
   return { token: body.token, user: body.user, auth: { authorization: `Bearer ${body.token}` } };
 }

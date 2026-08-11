@@ -4,8 +4,23 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
-import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
+import { decodeCursor, decodeFeedCursor, encodeCursor, encodeFeedCursor, makeId } from '../lib/paginate.js';
 import { extractHashtags, publicPost, type PostRow } from '../lib/serializers.js';
+import { hiddenUserIds } from '../lib/blocks.js';
+
+const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * `scheduledAt` accepts either epoch millis (UTC) or an ISO-8601 instant, and is
+ * always normalized to epoch millis. Timezone choice is a client concern: the
+ * client resolves the user's picked wall-clock time to an absolute instant and
+ * sends that; the server only ever stores/compares UTC millis.
+ */
+const ScheduledAt = z
+  .union([z.number().int(), z.string().min(1).max(64)])
+  .transform((v) => (typeof v === 'number' ? v : Date.parse(v)))
+  .refine((v) => Number.isFinite(v), { message: 'scheduledAt must be epoch millis or an ISO-8601 instant' })
+  .refine((v) => v <= Date.now() + ONE_YEAR_MS, { message: 'scheduledAt is more than a year away' });
 
 const CreatePostBody = z
   .object({
@@ -17,6 +32,7 @@ const CreatePostBody = z
     parentId: z.string().min(1).max(128).optional(),
     isThreadHead: z.boolean().default(true),
     replyPermission: z.enum(['everyone', 'following', 'mentioned', 'verified']).default('everyone'),
+    scheduledAt: ScheduledAt.nullish(),
   })
   .strict()
   .refine((b) => b.content.trim().length > 0 || b.media.length > 0, {
@@ -29,11 +45,115 @@ const UpdatePostBody = z
     content: z.string().max(5000).optional(),
     media: z.array(z.string().url()).max(8).optional(),
     replyPermission: z.enum(['everyone', 'following', 'mentioned', 'verified']).optional(),
+    // `null` publishes a scheduled post immediately; a value re-schedules it.
+    scheduledAt: ScheduledAt.nullish(),
   })
   .strict();
 
 const HashtagParam = z.object({ tag: z.string().min(1).max(60) }).strict();
+
+/**
+ * Hashtags that mark a post as "news" for `GET /posts/news`. Lowercased, i.e.
+ * exactly how `post_hashtags.tag` stores tags.
+ */
+const NEWS_TAGS = [
+  'news',
+  'breaking',
+  'breakingnews',
+  'update',
+  'updates',
+  'headline',
+  'headlines',
+  'alert',
+  'currentaffairs',
+  'worldnews',
+  'technews',
+];
+
+const NewsQuery = z
+  .object({
+    cursor: z.string().optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  })
+  .strict();
 const ByUserParam = z.object({ userId: z.string().min(1).max(128) }).strict();
+
+/** `social` = everything that is not a video post; `video` = the video feed. */
+const FeedQuery = Cursor.extend({ contentType: z.enum(['social', 'video']).optional() }).strict();
+
+const ReportPostBody = z
+  .object({
+    reason: z.string().trim().min(1).max(120),
+    details: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+
+/**
+ * SQL predicate: this post is live *right now*. A future `scheduled_at` keeps it
+ * out of every read path until the instant passes, at which point the same
+ * predicate starts matching — i.e. the post publishes itself. See the note on
+ * `GET /feed` for why this is a filter rather than a background sweep.
+ */
+export function publishedSql(alias?: string): string {
+  const p = alias ? `${alias}.` : '';
+  return `(${p}scheduled_at IS NULL OR ${p}scheduled_at <= (EXTRACT(EPOCH FROM now()) * 1000)::bigint)`;
+}
+
+/**
+ * A post counts as "video" if the client tagged it `media_type = 'video'` OR any
+ * attached media URL has a video extension (older posts predate media_type).
+ * COALESCE keeps the expression 3-valued-logic-safe so `NOT (...)` works for the
+ * social feed.
+ */
+const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_json, '') ~* '\\.(mp4|mov|m4v|webm|avi)')`;
+
+/**
+ * v2 feed cursor: an independent keyset position per feed tier, because the
+ * interleaved page is not one sortable stream. Encoded `v2|<json>` base64url;
+ * anything that doesn't decode to that shape is a legacy cursor.
+ */
+type InterleaveCursor = Record<number, { createdAt: number; id: string } | undefined>;
+
+function encodeInterleaveCursor(pos: InterleaveCursor): string {
+  return Buffer.from(`v2|${JSON.stringify(pos)}`, 'utf8').toString('base64url');
+}
+
+function decodeInterleaveCursor(raw?: string): InterleaveCursor | null {
+  if (!raw) return null;
+  try {
+    const s = Buffer.from(raw, 'base64url').toString('utf8');
+    if (!s.startsWith('v2|')) return null;
+    const parsed = JSON.parse(s.slice(3)) as InterleaveCursor;
+    return typeof parsed === 'object' && parsed !== null ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Interest strings are free text chosen at signup ("Artificial Intelligence"),
+ * while post topics live in `post_hashtags.tag` — lowercase [a-z0-9_]. Expand
+ * each interest into the tag spellings it could plausibly match.
+ */
+export function interestTokens(interests: string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of interests) {
+    const lower = raw.trim().toLowerCase();
+    if (!lower) continue;
+    out.add(lower); // "technology"
+    const squashed = lower.replace(/[^a-z0-9]/g, '');
+    if (squashed) out.add(squashed); // "artificial intelligence" → "artificialintelligence"
+    for (const w of lower.split(/[^a-z0-9]+/)) if (w.length >= 3) out.add(w); // → "artificial", "intelligence"
+  }
+  return [...out];
+}
+
+async function loadInterestTokens(userId: string): Promise<string[]> {
+  const rows = (await getDb().prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as {
+    interest: string;
+  }[];
+  return interestTokens(rows.map((r) => r.interest));
+}
 
 type Counts = { likes: number; reposts: number; comments: number; shares: number; impressions: number };
 
@@ -42,19 +162,30 @@ async function loadCounts(postIds: string[]): Promise<Map<string, Counts>> {
   if (postIds.length === 0) return out;
   const db = getDb();
   for (const id of postIds) out.set(id, { likes: 0, reposts: 0, comments: 0, shares: 0, impressions: 0 });
-  // Read the denormalized counters maintained by triggers (one query instead of
-  // five GROUP BY scans per page). Signature unchanged for callers.
+  // Likes/reposts/shares/impressions come from the denormalized trigger-maintained
+  // counters (one query instead of four GROUP BY scans per page).
+  //
+  // The reply count deliberately does NOT: it is counted live from `replies`,
+  // the table the replies actually live in. `posts.replies_count` was silently
+  // drifting to 0 for rows whose reply was inserted while the trigger was not
+  // installed (see migration 017), which is the "A replied to B's post, still
+  // shows 0 replies" bug — and it showed up in the feed, the post detail view
+  // and the profile alike because every read path funnels through here. The
+  // live count also matches what `GET /posts/:id/replies` returns, since both
+  // exclude replies the post author has hidden.
   const ph = postIds.map(() => '?').join(',');
   const rows = (await db
     .prepare(
-      `SELECT id, likes_count, reposts_count, replies_count, shares_count, impressions_count
-         FROM posts WHERE id IN (${ph})`,
+      `SELECT p.id,
+              p.likes_count, p.reposts_count, p.shares_count, p.impressions_count,
+              (SELECT COUNT(*) FROM replies r WHERE r.post_id = p.id AND r.is_hidden = 0) AS replies_live
+         FROM posts p WHERE p.id IN (${ph})`,
     )
     .all(...postIds)) as {
     id: string;
     likes_count: number;
     reposts_count: number;
-    replies_count: number;
+    replies_live: number;
     shares_count: number;
     impressions_count: number;
   }[];
@@ -62,7 +193,7 @@ async function loadCounts(postIds: string[]): Promise<Map<string, Counts>> {
     out.set(r.id, {
       likes: r.likes_count,
       reposts: r.reposts_count,
-      comments: r.replies_count,
+      comments: Number(r.replies_live) || 0,
       shares: r.shares_count,
       impressions: r.impressions_count,
     });
@@ -122,6 +253,10 @@ async function loadViewerState(viewerId: string | null, postIds: string[]) {
 }
 
 export async function decoratePosts(rows: PostRow[], viewerId: string | null) {
+  // Single choke point for every post read path (feed, trending, by-user,
+  // by-hashtag, saved), so a block hides content everywhere consistently.
+  const hidden = await hiddenUserIds(viewerId);
+  if (hidden.size > 0) rows = rows.filter((r) => !hidden.has(r.user_id));
   const ids = rows.map((r) => r.id);
   const counts = await loadCounts(ids);
   const authors = await loadAuthors([...new Set(rows.map((r) => r.user_id))]);
@@ -150,10 +285,13 @@ const routes: FastifyPluginAsync = async (app) => {
       if (!member) throw Forbidden('not a club member');
     }
 
+    // A scheduled instant that has already passed is just "post now".
+    const scheduledAt = body.scheduledAt != null && body.scheduledAt > now ? body.scheduledAt : null;
+
     await db.transaction(async () => {
       await db.prepare(
-        `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at, scheduled_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         userId,
@@ -166,7 +304,12 @@ const routes: FastifyPluginAsync = async (app) => {
         body.parentId ?? null,
         body.isThreadHead ? 1 : 0,
         body.replyPermission,
-        now,
+        // A scheduled post is stamped with its SCHEDULED time — the audience
+        // sees "4:00 PM" on a post that went live at 4:00 PM, not the moment
+        // the author pressed Schedule (client 2026-08-04, issue 5). Ordering
+        // and the live-gate both key off these columns and stay consistent.
+        scheduledAt ?? now,
+        scheduledAt,
       );
       const insTag = db.prepare('INSERT INTO post_hashtags (post_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
       for (const t of hashtags) await insTag.run(id, t);
@@ -177,11 +320,30 @@ const routes: FastifyPluginAsync = async (app) => {
     return { post: (await decoratePosts([row], userId))[0] };
   });
 
+  // The author's own not-yet-published posts, soonest first. Everyone else is
+  // served by the `published` filter and never sees these.
+  app.get('/posts/scheduled', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const q = parseQuery(req, Cursor);
+    const rows = (await getDb()
+      .prepare(
+        `SELECT * FROM posts
+          WHERE user_id = ? AND deleted_at IS NULL
+            AND scheduled_at IS NOT NULL AND scheduled_at > (EXTRACT(EPOCH FROM now()) * 1000)::bigint
+          ORDER BY scheduled_at ASC, id ASC LIMIT ?`,
+      )
+      .all(me, q.limit)) as PostRow[];
+    return { posts: await decoratePosts(rows, me), nextCursor: null };
+  });
+
   app.get('/posts/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
+    const viewer = tryCurrentUserId(req);
     const row = (await getDb().prepare('SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL').get(id)) as PostRow | undefined;
     if (!row) throw NotFound('post not found');
-    return { post: (await decoratePosts([row], tryCurrentUserId(req)))[0] };
+    // A future-scheduled post exists only for its author until it publishes.
+    if (row.scheduled_at && row.scheduled_at > Date.now() && row.user_id !== viewer) throw NotFound('post not found');
+    return { post: (await decoratePosts([row], viewer))[0] };
   });
 
   app.patch('/posts/:id', { preHandler: requireUser }, async (req) => {
@@ -208,6 +370,12 @@ const routes: FastifyPluginAsync = async (app) => {
       sets.push('reply_permission = ?');
       vals.push(body.replyPermission);
     }
+    // `scheduledAt: null` publishes now; a future instant re-schedules; a past
+    // instant is treated as "publish now".
+    if (body.scheduledAt !== undefined) {
+      sets.push('scheduled_at = ?');
+      vals.push(body.scheduledAt != null && body.scheduledAt > Date.now() ? body.scheduledAt : null);
+    }
     await db.transaction(async () => {
       if (sets.length > 0) await db.prepare(`UPDATE posts SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
       if (newHashtags) {
@@ -231,29 +399,191 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /**
+   * PERSONALIZED, INTERLEAVED FEED.
+   *
+   * Every post gets a computed `feed_tier` (disjoint — a post lands in its
+   * BEST tier only):
+   *
+   *   0 — the viewer's own posts and posts by accounts they FOLLOW
+   *   1 — posts whose hashtags overlap the viewer's INTEREST topics
+   *   2 — TRENDING: posted in the last 7 days with engagement (≥1 like)
+   *   3 — everything else (recent fallback)
+   *
+   * The page is assembled by ROTATION, not by exhausting tiers in order: at
+   * most {@link BLOCK} (3) consecutive posts from one tier, then the next tier
+   * takes over (followed → interests → trending → recent → back to followed),
+   * skipping tiers with nothing left. A page holds `limit` (default 20) posts.
+   * Because a tier block never exceeds 3, no author can occupy more than 3
+   * consecutive slots either. Same logic serves the Videos tab via
+   * `contentType=video`.
+   *
+   * Paging: each tier is an independent keyset stream ordered
+   * `(created_at DESC, id DESC)`; the cursor stores a per-tier position
+   * (`v2|{tier→createdAt_id}` base64url). Legacy single-stream cursors from
+   * older clients still page through the pre-interleave path below.
+   *
+   * Degenerate cases fall back gracefully: an anonymous viewer (or one with no
+   * follows/interests) has empty tiers 0–1 and gets trending+recent rotation;
+   * with no trending either it's plain reverse-chronological.
+   */
   app.get('/feed', { preHandler: optionalUser }, async (req) => {
-    const q = parseQuery(req, Cursor);
-    const cur = decodeCursor(q.cursor);
+    const q = parseQuery(req, FeedQuery);
     const viewer = tryCurrentUserId(req);
-    const params: unknown[] = [];
-    let where = 'deleted_at IS NULL AND club_id IS NULL';
-    if (cur) {
-      where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
-      params.push(cur.createdAt, cur.createdAt, cur.id);
+
+    // ── base set + tier CASE (shared by both paths) ───────────────────────
+    const base = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p')];
+    if (q.contentType === 'video') base.push(VIDEO_SQL);
+    else if (q.contentType === 'social') base.push(`NOT ${VIDEO_SQL}`);
+    // Muting a user hides their posts from the muter's feed entirely, until
+    // they unmute (it used to only suppress push notifications).
+    const muteParams: unknown[] = [];
+    if (viewer) {
+      base.push('NOT EXISTS (SELECT 1 FROM user_mutes mu WHERE mu.muter_id = ? AND mu.muted_id = p.user_id)');
+      muteParams.push(viewer);
     }
-    const rows = (await getDb()
-      .prepare(`SELECT * FROM posts WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
-      .all(...params, q.limit)) as PostRow[];
-    const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
-    return { posts: await decoratePosts(rows, viewer), nextCursor: next };
+
+    const TRENDING_SQL = `(p.created_at > ? AND EXISTS (SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id))`;
+    const trendingSince = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+    const tierParams: unknown[] = [];
+    let tierSql: string;
+    if (viewer) {
+      const tokens = await loadInterestTokens(viewer);
+      tierParams.push(viewer, viewer, tokens, trendingSince);
+      tierSql = `CASE
+            WHEN p.user_id = ? THEN 0
+            WHEN EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = p.user_id) THEN 0
+            WHEN EXISTS (
+              SELECT 1 FROM post_hashtags h
+               WHERE h.post_id = p.id AND h.tag = ANY (?::text[])
+            ) THEN 1
+            WHEN ${TRENDING_SQL} THEN 2
+            ELSE 3
+          END`;
+    } else {
+      tierParams.push(trendingSince);
+      tierSql = `CASE WHEN ${TRENDING_SQL} THEN 2 ELSE 3 END`;
+    }
+
+    // ── legacy cursors: keep the old single-stream keyset so clients that
+    //    started paging before this deploy finish their scroll coherently ──
+    const legacyCur = q.cursor && !decodeInterleaveCursor(q.cursor) ? decodeFeedCursor(q.cursor) : null;
+    if (legacyCur) {
+      // Bind order must match SQL text order: SELECT-list tier binds, then the
+      // inner WHERE (mute), then the outer keyset.
+      const params: unknown[] = [...tierParams, ...muteParams];
+      let outer: string;
+      if (legacyCur.tier !== null) {
+        outer =
+          '(ranked.feed_tier > ? OR (ranked.feed_tier = ? AND (ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))))';
+        params.push(legacyCur.tier, legacyCur.tier, legacyCur.createdAt, legacyCur.createdAt, legacyCur.id);
+      } else {
+        outer = '(ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))';
+        params.push(legacyCur.createdAt, legacyCur.createdAt, legacyCur.id);
+      }
+      const rows = (await getDb()
+        .prepare(
+          `SELECT * FROM (
+               SELECT p.*, ${tierSql} AS feed_tier
+                 FROM posts p
+                WHERE ${base.join(' AND ')}
+             ) ranked
+            WHERE ${outer}
+            ORDER BY ranked.feed_tier ASC, ranked.created_at DESC, ranked.id DESC
+            LIMIT ?`,
+        )
+        .all(...params, q.limit)) as (PostRow & { feed_tier: number })[];
+      const last = rows[rows.length - 1];
+      const next = rows.length === q.limit ? encodeFeedCursor(Number(last.feed_tier), last.created_at, last.id) : null;
+      return { posts: await decoratePosts(rows, viewer), nextCursor: next };
+    }
+
+    // ── interleaved path ──────────────────────────────────────────────────
+    const cursorPos = decodeInterleaveCursor(q.cursor) ?? {};
+    const db = getDb();
+    const tiers = viewer ? [0, 1, 2, 3] : [2, 3];
+
+    // Fetch up to `limit` candidates per tier (worst case one tier fills the
+    // whole page). Each tier is its own keyset stream.
+    const pools = new Map<number, (PostRow & { feed_tier: number })[]>();
+    await Promise.all(
+      tiers.map(async (t) => {
+        const params: unknown[] = [...tierParams, ...muteParams, t];
+        let keyset = 'TRUE';
+        const pos = cursorPos[t];
+        if (pos) {
+          keyset = '(ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))';
+          params.push(pos.createdAt, pos.createdAt, pos.id);
+        }
+        const rows = (await db
+          .prepare(
+            `SELECT * FROM (
+                 SELECT p.*, ${tierSql} AS feed_tier
+                   FROM posts p
+                  WHERE ${base.join(' AND ')}
+               ) ranked
+              WHERE ranked.feed_tier = ? AND ${keyset}
+              ORDER BY ranked.created_at DESC, ranked.id DESC
+              LIMIT ?`,
+          )
+          .all(...params, q.limit)) as (PostRow & { feed_tier: number })[];
+        pools.set(t, rows);
+      }),
+    );
+
+    // Rotate: up to BLOCK posts per tier per turn, cycling tiers, skipping
+    // exhausted ones, until the page is full or nothing is left.
+    const BLOCK = 3;
+    const idx = new Map<number, number>(tiers.map((t) => [t, 0]));
+    const page: (PostRow & { feed_tier: number })[] = [];
+    while (page.length < q.limit) {
+      let progressed = false;
+      for (const t of tiers) {
+        const pool = pools.get(t)!;
+        let i = idx.get(t)!;
+        let took = 0;
+        while (took < BLOCK && i < pool.length && page.length < q.limit) {
+          page.push(pool[i]);
+          i++;
+          took++;
+        }
+        idx.set(t, i);
+        if (took > 0) progressed = true;
+        if (page.length >= q.limit) break;
+      }
+      if (!progressed) break;
+    }
+
+    // Per-tier next positions: last consumed row per tier, else carry the
+    // incoming position (an untouched tier keeps its place).
+    const nextPos: InterleaveCursor = {};
+    let anyRemaining = false;
+    for (const t of tiers) {
+      const pool = pools.get(t)!;
+      const consumed = idx.get(t)!;
+      if (consumed > 0) {
+        const lastRow = pool[consumed - 1];
+        nextPos[t] = { createdAt: lastRow.created_at, id: lastRow.id };
+      } else if (cursorPos[t]) {
+        nextPos[t] = cursorPos[t];
+      }
+      // More rows may exist when the pool wasn't fully consumed, or was
+      // fetched full (there could be another page behind it).
+      if (consumed < pool.length || pool.length === q.limit) anyRemaining = true;
+    }
+    const next = page.length === q.limit && anyRemaining ? encodeInterleaveCursor(nextPos) : null;
+    return { posts: await decoratePosts(page, viewer), nextCursor: next };
   });
 
   app.get('/feed/following', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    const q = parseQuery(req, Cursor);
+    const q = parseQuery(req, FeedQuery);
     const cur = decodeCursor(q.cursor);
     const params: unknown[] = [me];
-    let where = 'p.deleted_at IS NULL AND p.club_id IS NULL AND f.follower_id = ?';
+    let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND f.follower_id = ? AND ${publishedSql('p')}`;
+    if (q.contentType === 'video') where += ` AND ${VIDEO_SQL}`;
+    else if (q.contentType === 'social') where += ` AND NOT ${VIDEO_SQL}`;
     if (cur) {
       where += ' AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
@@ -278,7 +608,7 @@ const routes: FastifyPluginAsync = async (app) => {
               + (SELECT COUNT(*) FROM post_reposts r WHERE r.post_id = p.id) * 2
               + (SELECT COUNT(*) FROM replies   c WHERE c.post_id = p.id) * 3 AS score
          FROM posts p
-         WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ?
+         WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ? AND ${publishedSql('p')}
          ORDER BY score DESC, p.created_at DESC LIMIT ?`,
       )
       .all(since, q.limit)) as PostRow[];
@@ -289,8 +619,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const { userId } = parseParams(req, ByUserParam);
     const q = parseQuery(req, Cursor);
     const cur = decodeCursor(q.cursor);
+    const viewer = tryCurrentUserId(req);
     const params: unknown[] = [userId];
     let where = 'user_id = ? AND deleted_at IS NULL AND club_id IS NULL';
+    // Authors see their own pending scheduled posts on their profile; nobody else does.
+    if (viewer !== userId) where += ` AND ${publishedSql()}`;
     if (cur) {
       where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
@@ -299,7 +632,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(`SELECT * FROM posts WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
       .all(...params, q.limit)) as PostRow[];
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
-    return { posts: await decoratePosts(rows, tryCurrentUserId(req)), nextCursor: next };
+    return { posts: await decoratePosts(rows, viewer), nextCursor: next };
   });
 
   // Posts a user has reposted (web Profile "Reposts" tab). Ordered by repost time.
@@ -310,7 +643,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(
         `SELECT p.* FROM post_reposts r
            JOIN posts p ON p.id = r.post_id
-          WHERE r.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+          WHERE r.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')}
           ORDER BY r.created_at DESC LIMIT ?`,
       )
       .all(userId, q.limit)) as PostRow[];
@@ -324,11 +657,35 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(
         `SELECT p.* FROM posts p
            JOIN post_hashtags h ON h.post_id = p.id
-          WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+          WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')}
           ORDER BY p.created_at DESC LIMIT ?`,
       )
       .all(tag.toLowerCase(), q.limit)) as PostRow[];
     return { posts: await decoratePosts(rows, tryCurrentUserId(req)) };
+  });
+
+  /**
+   * Recent posts carrying any news-ish hashtag (NEWS_TAGS). Same visibility
+   * rules as the feed — published, not deleted, not club posts, blocked users
+   * hidden by decoratePosts — with the standard keyset cursor over
+   * (created_at DESC, id DESC). Response: `{ posts, nextCursor }`.
+   */
+  app.get('/posts/news', { preHandler: optionalUser }, async (req) => {
+    const q = parseQuery(req, NewsQuery);
+    const cur = decodeCursor(q.cursor);
+    const viewer = tryCurrentUserId(req);
+    const params: unknown[] = [NEWS_TAGS];
+    let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')}
+      AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))`;
+    if (cur) {
+      where += ' AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))';
+      params.push(cur.createdAt, cur.createdAt, cur.id);
+    }
+    const rows = (await getDb()
+      .prepare(`SELECT p.* FROM posts p WHERE ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`)
+      .all(...params, q.limit)) as PostRow[];
+    const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
+    return { posts: await decoratePosts(rows, viewer), nextCursor: next };
   });
 
   app.get('/posts/saved', { preHandler: requireUser }, async (req) => {
@@ -337,10 +694,59 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM posts p JOIN post_saves s ON s.post_id = p.id
-         WHERE s.user_id = ? AND p.deleted_at IS NULL ORDER BY s.saved_at DESC LIMIT ?`,
+         WHERE s.user_id = ? AND p.deleted_at IS NULL AND ${publishedSql('p')}
+         ORDER BY s.saved_at DESC LIMIT ?`,
       )
       .all(me, q.limit)) as PostRow[];
     return { posts: await decoratePosts(rows, me) };
+  });
+
+  /**
+   * PIN a post to the author's profile. One at a time — pinning replaces any
+   * previous pin. Only the post's author may pin it. `users.pinned_post_id`
+   * holds the pin; the profile feed lifts that post to the top.
+   */
+  app.post('/posts/:id/pin', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const db = getDb();
+    const row = (await db.prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL').get(id)) as
+      | { user_id: string }
+      | undefined;
+    if (!row) throw NotFound('post');
+    if (row.user_id !== me) throw Forbidden('you can only pin your own posts');
+    await db.prepare('UPDATE users SET pinned_post_id = ? WHERE id = ?').run(id, me);
+    return { ok: true, isPinned: true, pinnedPostId: id };
+  });
+
+  /** Unpin — clears the pin only when it still points at this post. */
+  app.delete('/posts/:id/pin', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    await getDb().prepare('UPDATE users SET pinned_post_id = NULL WHERE id = ? AND pinned_post_id = ?').run(me, id);
+    return { ok: true, isPinned: false, pinnedPostId: null };
+  });
+
+  /**
+   * REPORT a post — recorded for the Lokips moderation team (mirrors the tools
+   * report flow). Idempotent per reporter+post so a double tap doesn't spam.
+   */
+  app.post('/posts/:id/report', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const body = parseBody(req, ReportPostBody);
+    const db = getDb();
+    const exists = await db.prepare('SELECT 1 AS ok FROM posts WHERE id = ? AND deleted_at IS NULL').get(id);
+    if (!exists) throw NotFound('post');
+    const already = await db
+      .prepare("SELECT 1 AS ok FROM post_reports WHERE post_id = ? AND reporter_id = ? AND status = 'open'")
+      .get(id, me);
+    if (!already) {
+      await db
+        .prepare('INSERT INTO post_reports (post_id, reporter_id, reason, details, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, me, body.reason, body.details ?? null, 'open', Date.now());
+    }
+    return { ok: true };
   });
 };
 

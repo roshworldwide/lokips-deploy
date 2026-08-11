@@ -15,6 +15,9 @@ const CreateCompanyBody = z
     country: z.string().max(80).optional(),
     city: z.string().max(80).optional(),
     address: z.string().max(400).optional(),
+    // Public contact address for the company — deliberately separate from the
+    // owner account's email (an identity field tied to verification).
+    contactEmail: z.string().email().max(320).nullable().optional(),
     description: z.string().max(4000).default(''),
     tagline: z.string().max(200).optional(),
     avatar: z.string().url().nullable().optional(),
@@ -34,6 +37,7 @@ type CompanyRow = {
   country: string | null;
   city: string | null;
   address: string | null;
+  contact_email: string | null;
   description: string;
   tagline: string | null;
   avatar_url: string | null;
@@ -53,6 +57,7 @@ function decorate(c: CompanyRow) {
     country: c.country,
     city: c.city,
     address: c.address,
+    contactEmail: c.contact_email,
     description: c.description,
     tagline: c.tagline,
     avatar: c.avatar_url,
@@ -71,8 +76,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const id = makeId('cmp');
     const now = Date.now();
     await db.prepare(
-      `INSERT INTO companies (id, owner_id, name, industry, size, website, country, city, address, description, tagline, avatar_url, banner_url, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO companies (id, owner_id, name, industry, size, website, country, city, address, contact_email, description, tagline, avatar_url, banner_url, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       userId,
@@ -83,6 +88,7 @@ const routes: FastifyPluginAsync = async (app) => {
       body.country ?? null,
       body.city ?? null,
       body.address ?? null,
+      body.contactEmail ?? null,
       body.description,
       body.tagline ?? null,
       body.avatar ?? null,
@@ -129,6 +135,7 @@ const routes: FastifyPluginAsync = async (app) => {
       country: 'country',
       city: 'city',
       address: 'address',
+      contactEmail: 'contact_email',
       description: 'description',
       tagline: 'tagline',
       avatar: 'avatar_url',

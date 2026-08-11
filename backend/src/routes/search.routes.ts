@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import { optionalUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseQuery } from '../lib/validate.js';
-import { decoratePosts } from './posts.routes.js';
+import { decoratePosts, publishedSql } from './posts.routes.js';
+import { decorateTool, type ToolRow } from './tools.routes.js';
 import { publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 
 const SearchQuery = z
@@ -25,15 +26,32 @@ const routes: FastifyPluginAsync = async (app) => {
     const out: Record<string, unknown> = {};
 
     if (q.type === 'all' || q.type === 'users') {
+      // "People" results are profiles CONNECTED to the search, not just name
+      // matches: accounts whose name/username matches, accounts that POSTED
+      // with the keyword/hashtag, and accounts that LIKED such a post.
       const rows = (await db
-        .prepare('SELECT * FROM users WHERE username ILIKE ? OR name ILIKE ? ORDER BY is_verified DESC LIMIT ?')
-        .all(like, like, q.limit)) as UserRow[];
+        .prepare(
+          `SELECT * FROM users u
+           WHERE u.deleted_at IS NULL AND (
+             u.username ILIKE ? OR u.name ILIKE ?
+             OR EXISTS (
+               SELECT 1 FROM posts p
+               WHERE p.user_id = u.id AND p.deleted_at IS NULL AND p.content ILIKE ?
+             )
+             OR EXISTS (
+               SELECT 1 FROM post_likes pl JOIN posts p ON p.id = pl.post_id
+               WHERE pl.user_id = u.id AND p.deleted_at IS NULL AND p.content ILIKE ?
+             )
+           )
+           ORDER BY u.is_verified DESC, u.created_at ASC LIMIT ?`,
+        )
+        .all(like, like, like, like, q.limit)) as UserRow[];
       out.users = rows.map((r) => publicUser(r));
     }
     if (q.type === 'all' || q.type === 'posts') {
       const rows = (await db
         .prepare(
-          'SELECT * FROM posts WHERE deleted_at IS NULL AND content ILIKE ? ORDER BY created_at DESC LIMIT ?',
+          `SELECT * FROM posts WHERE deleted_at IS NULL AND ${publishedSql()} AND content ILIKE ? ORDER BY created_at DESC LIMIT ?`,
         )
         .all(like, q.limit)) as PostRow[];
       out.posts = await decoratePosts(rows, viewer);
@@ -43,7 +61,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(
           `SELECT p.* FROM posts p
              JOIN post_hashtags h ON h.post_id = p.id
-            WHERE h.tag = ? AND p.deleted_at IS NULL
+            WHERE h.tag = ? AND p.deleted_at IS NULL AND ${publishedSql('p')}
             ORDER BY p.created_at DESC LIMIT ?`,
         )
         .all(tag, q.limit)) as PostRow[];
@@ -51,13 +69,19 @@ const routes: FastifyPluginAsync = async (app) => {
       out.hashtag = tag;
     }
     if (q.type === 'all' || q.type === 'tools') {
-      out.tools = await db
+      // FULL decorated tool cards — search results render the card itself
+      // (image, publisher, counts), not just a name. Tag matches included.
+      const toolRows = (await db
         .prepare(
-          `SELECT id, name, slug, tagline, category, image_url, price_inr FROM tools
-           WHERE is_published = 1 AND (name ILIKE ? OR tagline ILIKE ? OR description ILIKE ?)
-           ORDER BY created_at DESC LIMIT ?`,
+          `SELECT DISTINCT t.* FROM tools t
+           LEFT JOIN tool_tags tt ON tt.tool_id = t.id
+           WHERE t.is_published = 1 AND (
+             t.name ILIKE ? OR t.tagline ILIKE ? OR t.description ILIKE ? OR tt.tag ILIKE ?
+           )
+           ORDER BY t.created_at DESC LIMIT ?`,
         )
-        .all(like, like, like, q.limit);
+        .all(like, like, like, like, q.limit)) as ToolRow[];
+      out.tools = await Promise.all(toolRows.map((r) => decorateTool(r, viewer)));
     }
     if (q.type === 'all' || q.type === 'clubs') {
       out.clubs = await db

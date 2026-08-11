@@ -15,6 +15,7 @@ import { AppError } from './lib/errors.js';
 import authRoutes from './routes/auth.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import followsRoutes from './routes/follows.routes.js';
+import blocksRoutes from './routes/blocks.routes.js';
 import postsRoutes from './routes/posts.routes.js';
 import repliesRoutes from './routes/replies.routes.js';
 import interactionsRoutes from './routes/interactions.routes.js';
@@ -30,12 +31,14 @@ import premiumRoutes from './routes/premium.routes.js';
 import supportRoutes from './routes/support.routes.js';
 import innovationRoutes from './routes/innovation.routes.js';
 import uploadsRoutes from './routes/uploads.routes.js';
+import professionalRoutes from './routes/professional.routes.js';
 import searchRoutes from './routes/search.routes.js';
 import payoutsRoutes from './routes/payouts.routes.js';
 import devicesRoutes from './routes/devices.routes.js';
 import paymentsRoutes from './routes/payments.routes.js';
 import fundingRoutes from './routes/funding.routes.js';
 import servicesRoutes from './routes/services.routes.js';
+import trendingRoutes from './routes/trending.routes.js';
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -77,7 +80,9 @@ export async function buildServer(): Promise<FastifyInstance> {
     sign: { expiresIn: '7d' },
   });
   await app.register(multipart, {
-    limits: { fileSize: 10 * 1024 * 1024, files: 4 },
+    // Video posts need a much higher per-file cap than images. Kept in sync with
+    // UPLOAD_MAX_BYTES in uploads.routes.ts (the truncation-reject message).
+    limits: { fileSize: 50 * 1024 * 1024, files: 4 },
   });
   await app.register(staticPlugin, {
     root: resolve(process.cwd(), env.UPLOAD_DIR),
@@ -92,6 +97,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(usersRoutes, { prefix: '/users' });
       await api.register(followsRoutes); // mounts /follows + /users/:id/{followers,following}
+      await api.register(blocksRoutes); // mounts /blocks + /mutes
       await api.register(postsRoutes);
       await api.register(repliesRoutes);
       await api.register(interactionsRoutes);
@@ -107,12 +113,14 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(supportRoutes, { prefix: '/support' });
       await api.register(innovationRoutes, { prefix: '/innovation' });
       await api.register(uploadsRoutes, { prefix: '/uploads' });
+      await api.register(professionalRoutes, { prefix: '/professional' });
       await api.register(searchRoutes, { prefix: '/search' });
       await api.register(payoutsRoutes, { prefix: '/payouts' });
       await api.register(devicesRoutes, { prefix: '/devices' });
       await api.register(paymentsRoutes, { prefix: '/payments' });
       await api.register(fundingRoutes, { prefix: '/funding' });
       await api.register(servicesRoutes, { prefix: '/services' });
+      await api.register(trendingRoutes, { prefix: '/trending' });
     },
     { prefix: '/api/v1' },
   );

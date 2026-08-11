@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, type UserRow } from '../lib/serializers.js';
+import { hasBlockedViewer } from '../lib/blocks.js';
 import { revokeAllSessions } from '../lib/sessions.js';
 
 const UpdateMeBody = z
@@ -18,6 +19,9 @@ const UpdateMeBody = z
     companySize: z.string().max(40).nullable().optional(),
     country: z.string().max(80).nullable().optional(),
     city: z.string().max(80).nullable().optional(),
+    address: z.string().max(400).nullable().optional(),
+    birthday: z.string().max(40).nullable().optional(),
+    skills: z.array(z.string().min(1).max(60)).max(80).optional(),
     description: z.string().max(2000).nullable().optional(),
     currentRole: z.string().max(120).nullable().optional(),
     professionalCompany: z.string().max(120).nullable().optional(),
@@ -30,6 +34,7 @@ const UpdateMeBody = z
     isHiring: z.boolean().optional(),
     isPrivate: z.boolean().optional(),
     allowMessages: z.boolean().optional(),
+    whoCanMessage: z.enum(['everyone', 'following', 'followers']).optional(),
     interests: z.array(z.string().min(1).max(60)).max(50).optional(),
   })
   .strict();
@@ -48,6 +53,7 @@ const COL_MAP: Record<string, string> = {
   companySize: 'company_size',
   country: 'country',
   city: 'city',
+  address: 'address',
   description: 'description',
   currentRole: '"current_role"',
   professionalCompany: 'professional_company',
@@ -62,6 +68,9 @@ const COL_MAP: Record<string, string> = {
   isHiring: 'is_hiring',
   isPrivate: 'is_private',
   allowMessages: 'allow_messages',
+  whoCanMessage: 'who_can_message',
+  birthday: 'birthday',
+  // `skills` is an array → serialized to skills_json below, not via COL_MAP.
 };
 
 async function loadExtras(userId: string) {
@@ -78,7 +87,142 @@ async function loadExtras(userId: string) {
   };
 }
 
+/**
+ * Lokips' own accounts, offered to EVERY new signup before any personalised
+ * data exists (client 2026-08-10). Handles that don't exist yet are skipped
+ * silently, so this list can be edited without breaking the endpoint.
+ */
+const INTERNAL_ACCOUNT_HANDLES = [
+  // Verified against production 2026-08-11. The client's list gave display
+  // names rather than handles for two of these: "@bapuseth" is the account
+  // named "Bapu Seth" whose handle is @bapu, and "Roshan tumara" is
+  // @roshworldwide. Handles that don't resolve are skipped silently.
+  'bapu',
+  'quotes',
+  'roshworldwide',
+  'dailymotivation',
+  'cartoonmate',
+];
+
+const SuggestedQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+  /** Comma-separated interests — used at SIGNUP, before the row is saved. */
+  interests: z.string().max(600).optional(),
+  /** `signup` pins the internal accounts to the top; `general` does not. */
+  context: z.enum(['signup', 'general']).default('general'),
+});
+
 const routes: FastifyPluginAsync = async (app) => {
+  /**
+   * Who to follow.
+   *
+   * Returns three tiers, in order, deduped, never including the viewer,
+   * anyone they already follow, or a blocked party:
+   *
+   *   1. `internal`  — Lokips' own accounts (signup only, or as filler).
+   *   2. `interest`  — people sharing the viewer's / the passed interests.
+   *   3. `random`    — popular-then-random fill, so the panel is NEVER empty
+   *                    while recommendation data is still being built.
+   *
+   * Each user carries `suggestionReason` so clients can group them
+   * ("Recommended accounts" vs the fixed internal set).
+   */
+  app.get('/suggested', { preHandler: optionalUser }, async (req) => {
+    const q = parseQuery(req, SuggestedQuery);
+    const db = getDb();
+    const viewerId = tryCurrentUserId(req);
+
+    // Never suggest the viewer, anyone they already follow, or either side of
+    // a block.
+    const excluded = new Set<string>();
+    if (viewerId) {
+      excluded.add(viewerId);
+      for (const r of (await db
+        .prepare('SELECT followed_id FROM follows WHERE follower_id = ?')
+        .all(viewerId)) as { followed_id: string }[]) {
+        excluded.add(r.followed_id);
+      }
+      for (const r of (await db
+        .prepare('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?')
+        .all(viewerId, viewerId)) as { blocker_id: string; blocked_id: string }[]) {
+        excluded.add(r.blocker_id === viewerId ? r.blocked_id : r.blocker_id);
+      }
+    }
+
+    const picked: { row: UserRow; reason: 'internal' | 'interest' | 'random' }[] = [];
+    const take = (rows: UserRow[], reason: 'internal' | 'interest' | 'random') => {
+      for (const row of rows) {
+        if (picked.length >= q.limit) return;
+        if (excluded.has(row.id)) continue;
+        excluded.add(row.id);
+        picked.push({ row, reason });
+      }
+    };
+
+    // 1. Lokips' own accounts, in the order listed above.
+    const internal = (await db
+      .prepare(
+        `SELECT * FROM users
+         WHERE lower(username) = ANY(?::text[]) AND deleted_at IS NULL`,
+      )
+      .all(INTERNAL_ACCOUNT_HANDLES)) as UserRow[];
+    const byHandle = new Map(internal.map((u) => [u.username.toLowerCase(), u]));
+    take(
+      INTERNAL_ACCOUNT_HANDLES.map((h) => byHandle.get(h)).filter((u): u is UserRow => !!u),
+      'internal',
+    );
+
+    // 2. People who share the viewer's interests. At signup the account has no
+    //    saved interests yet, so the client passes them on the query string.
+    const interests = q.interests
+      ? q.interests.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20)
+      : viewerId
+        ? ((await db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(viewerId)) as {
+            interest: string;
+          }[]).map((r) => r.interest)
+        : [];
+    if (interests.length && picked.length < q.limit) {
+      const rows = (await db
+        .prepare(
+          `SELECT u.*, COUNT(DISTINCT ui.interest) AS shared,
+                  (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS followers
+             FROM users u
+             JOIN user_interests ui ON ui.user_id = u.id
+            WHERE ui.interest = ANY(?::text[]) AND u.deleted_at IS NULL AND u.is_private = 0
+            GROUP BY u.id
+            ORDER BY shared DESC, followers DESC, random()
+            LIMIT ?`,
+        )
+        .all(interests, q.limit * 3)) as UserRow[];
+      take(rows, 'interest');
+    }
+
+    // 3. Fill with real accounts so the panel is never empty. Most-followed
+    //    first, then random, so new users see active profiles rather than
+    //    whoever happened to sign up first.
+    if (picked.length < q.limit) {
+      const rows = (await db
+        .prepare(
+          `SELECT u.*, (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS followers
+             FROM users u
+            WHERE u.deleted_at IS NULL AND u.is_private = 0
+            ORDER BY followers DESC, random()
+            LIMIT ?`,
+        )
+        .all(q.limit * 4 + 20)) as UserRow[];
+      take(rows, 'random');
+    }
+
+    return {
+      users: await Promise.all(
+        picked.map(async ({ row, reason }) => ({
+          ...publicUser(row, await loadExtras(row.id)),
+          suggestionReason: reason,
+        })),
+      ),
+    };
+  });
+
   app.get('/search', async (req) => {
     const q = parseQuery(req, SearchQuery);
     const like = `%${q.q.replace(/[%_]/g, '')}%`;
@@ -102,6 +246,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const vals: unknown[] = [];
     for (const [key, val] of Object.entries(body)) {
       if (key === 'interests') continue;
+      if (key === 'skills') {
+        sets.push('skills_json = ?');
+        vals.push(JSON.stringify(val ?? []));
+        continue;
+      }
       const col = COL_MAP[key];
       if (!col) continue;
       sets.push(`${col} = ?`);
@@ -187,6 +336,36 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!row) throw NotFound('user not found');
 
     const viewer = tryCurrentUserId(req);
+
+    // Blocked: the profile collapses to a stub so the client can render the
+    // "@username has blocked you" screen and nothing else.
+    if (await hasBlockedViewer(row.id, viewer)) {
+      return {
+        user: { id: row.id, username: row.username, name: row.name, hasBlockedYou: true },
+        hasBlockedYou: true,
+      };
+    }
+    // Private accounts only expose the full profile to approved followers
+    // (previously the API served everything and the web notice was cosmetic).
+    if ((row as { is_private?: number }).is_private && viewer !== row.id) {
+      const follows = viewer
+        ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, row.id)
+        : null;
+      if (!follows) {
+        return {
+          user: {
+            id: row.id,
+            username: row.username,
+            name: row.name,
+            avatar: row.avatar_url,
+            isPrivate: true,
+            isLocked: true,
+          },
+          isLocked: true,
+        };
+      }
+    }
+
     if (viewer && viewer !== row.id) {
       // Cap to at most one recorded view per viewer/viewed per hour.
       const now = Date.now();
@@ -199,7 +378,12 @@ const routes: FastifyPluginAsync = async (app) => {
            )`,
       ).run(viewer, row.id, now, viewer, row.id, oneHourAgo);
     }
-    return { user: publicUser(row, await loadExtras(row.id)) };
+    // Does the VIEWER block this profile? Lets the client flip Block↔Unblock
+    // instantly and render the "You have blocked @user" banner.
+    const blockedByMe = viewer
+      ? !!(await db.prepare('SELECT 1 AS ok FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(viewer, row.id))
+      : false;
+    return { user: { ...publicUser(row, await loadExtras(row.id)), blockedByMe } };
   });
 };
 

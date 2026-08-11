@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
 import { NotFound } from '../lib/errors.js';
-import { parseParams, parseQuery, IdParam } from '../lib/validate.js';
+import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor } from '../lib/paginate.js';
 
 const ListQuery = z
@@ -90,6 +90,17 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id } = parseParams(req, IdParam);
     const r = await getDb().prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(id, me);
     if (r.changes === 0) throw NotFound('notification not found');
+    return { ok: true };
+  });
+
+  /** Bulk mark-seen — the client sends ids as they scroll into view. */
+  app.post('/read', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const body = parseBody(req, z.object({ ids: z.array(z.string().min(1).max(128)).min(1).max(100) }).strict());
+    const ph = body.ids.map(() => '?').join(',');
+    await getDb()
+      .prepare(`UPDATE notifications SET is_read = 1 WHERE user_id = ? AND id IN (${ph})`)
+      .run(userId, ...body.ids);
     return { ok: true };
   });
 

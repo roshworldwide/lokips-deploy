@@ -4,8 +4,12 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
-import { makeId } from '../lib/paginate.js';
+import { makeId, decodeCursor, encodeCursor } from '../lib/paginate.js';
+import { expandTokens, QUALIFIER_STOPWORDS } from '../lib/searchExpand.js';
+import { generateSearchAnswer } from '../lib/searchAnswer.js';
+import { planSearchInsight, type AiInsightMeta } from '../lib/searchInsight.js';
 import { pushTo } from '../lib/pushNotify.js';
+import { hiddenUserIds } from '../lib/blocks.js';
 
 const slugify = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || `t-${Date.now().toString(36)}`;
@@ -28,10 +32,15 @@ const UpdateToolBody = CreateToolBody.partial();
 
 const ListQuery = z
   .object({
-    q: z.string().max(80).optional(),
+    // 100-WORD queries (client 2026-08-01): the old 80-char cap rejected any
+    // real sentence typed into the Web Network AI search. Chars are bounded
+    // loosely here; the handler caps at 100 words.
+    q: z.string().max(1200).optional(),
     category: z.string().max(60).optional(),
     ownerId: z.string().max(128).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(50),
+    // Opaque keyset cursor (`<createdAt>_<id>`, base64url) for the next page.
+    cursor: z.string().max(200).optional(),
   })
   .strict();
 
@@ -43,12 +52,19 @@ const VersionBody = z
   .object({
     version: z.string().trim().min(1).max(40),
     notes: z.string().max(2000).optional(),
-    fileUrl: z.string().url().max(2048).optional(),
+    // Absolute URL (Supabase storage) or the local-disk form "/uploads/…" —
+    // z.string().url() alone rejected the latter, so dev/self-hosted setups
+    // could never attach a file to a version.
+    fileUrl: z
+      .string()
+      .max(2048)
+      .refine((v) => /^https?:\/\//.test(v) || v.startsWith('/'), 'must be a URL or site-relative path')
+      .optional(),
   })
   .strict();
 const VersionActionParam = z.object({ id: z.string().min(1).max(128), versionId: z.string().min(1).max(128) }).strict();
 
-type ToolRow = {
+export type ToolRow = {
   id: string;
   owner_id: string;
   name: string;
@@ -60,11 +76,49 @@ type ToolRow = {
   website_url: string | null;
   price_inr: number;
   is_published: number;
+  /** migration 024 — maintained by the tool_views trigger. */
+  views_count?: number;
   created_at: number;
   updated_at: number;
 };
 
-async function decorateTool(row: ToolRow, viewerId: string | null) {
+/**
+ * Collapse text that was accidentally submitted twice.
+ *
+ * Some tool descriptions arrived with the whole body — or a paragraph inside it
+ * — repeated verbatim (client report 2026-07-29, "text is duplicated"). Fixing
+ * it here rather than in a one-off data migration means every platform reads
+ * clean copy immediately, and any future double-paste is absorbed too.
+ * Idempotent and whitespace-safe; leaves legitimately repeated short lines
+ * (< 40 chars) alone so real content is never eaten.
+ */
+export function dedupeText(input: string | null | undefined): string {
+  const text = (input ?? '').trim();
+  if (text.length < 80) return text;
+
+  // 1) The entire body pasted twice, with any whitespace between the halves.
+  const half = Math.floor(text.length / 2);
+  const first = text.slice(0, half).trim();
+  const rest = text.slice(half).trim();
+  if (first.length >= 40 && first === rest) return first;
+
+  // 2) Repeated paragraphs (keep first occurrence, preserve order).
+  const paras = text.split(/\n\s*\n/);
+  if (paras.length > 1) {
+    const seen = new Set<string>();
+    const kept = paras.filter((p) => {
+      const key = p.trim().replace(/\s+/g, ' ');
+      if (key.length < 40) return true; // short lines may legitimately repeat
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (kept.length !== paras.length) return kept.join('\n\n').trim();
+  }
+  return text;
+}
+
+export async function decorateTool(row: ToolRow, viewerId: string | null) {
   const db = getDb();
   const owner = (await db.prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?').get(row.owner_id)) as
     | { id: string; name: string; username: string; avatar_url: string | null }
@@ -73,18 +127,34 @@ async function decorateTool(row: ToolRow, viewerId: string | null) {
   const likes = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_likes WHERE tool_id = ?').get(row.id)) as { c: number }).c;
   const saves = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_saves WHERE tool_id = ?').get(row.id)) as { c: number }).c;
   const comments = ((await db.prepare('SELECT COUNT(*) AS c FROM tool_comments WHERE tool_id = ?').get(row.id)) as { c: number }).c;
+  // Accepted collaborators — the tool page shows the list and the count.
+  const collaborators = (
+    (await db
+      .prepare("SELECT COUNT(*) AS c FROM tool_collaboration_requests WHERE tool_id = ? AND status = 'accepted'")
+      .get(row.id)) as { c: number }
+  ).c;
   let isLiked = false;
   let isSaved = false;
+  // 'none' | 'pending' | 'accepted' | 'rejected' — lets the tool page show
+  // "Request Sent" instead of offering the button again after a reload.
+  let myCollaborationStatus = 'none';
   if (viewerId) {
     isLiked = !!(await db.prepare('SELECT 1 FROM tool_likes WHERE tool_id = ? AND user_id = ?').get(row.id, viewerId));
     isSaved = !!(await db.prepare('SELECT 1 FROM tool_saves WHERE tool_id = ? AND user_id = ?').get(row.id, viewerId));
+    const collab = (await db
+      .prepare(
+        `SELECT status FROM tool_collaboration_requests
+         WHERE tool_id = ? AND requester_id = ? ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(row.id, viewerId)) as { status: string } | undefined;
+    if (collab?.status) myCollaborationStatus = collab.status;
   }
   return {
     id: row.id,
     name: row.name,
     slug: row.slug,
     tagline: row.tagline,
-    description: row.description,
+    description: dedupeText(row.description),
     category: row.category,
     imageUrl: row.image_url,
     websiteUrl: row.website_url,
@@ -98,11 +168,221 @@ async function decorateTool(row: ToolRow, viewerId: string | null) {
     likesCount: likes,
     savesCount: saves,
     commentsCount: comments,
+    collaboratorsCount: collaborators,
+    // Maintained by the tool_views trigger (migration 024); tools created
+    // before it exist with 0 rather than null.
+    viewsCount: (row as { views_count?: number }).views_count ?? 0,
     isLiked,
     isSaved,
+    myCollaborationStatus,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+// ─── Relevance-ranked tool search ────────────────────────────────────────────
+
+/** pg_trgm availability, probed once (the extension is optional on some hosts). */
+let trgmAvailable: boolean | null = null;
+async function hasTrgm(): Promise<boolean> {
+  if (trgmAvailable === null) {
+    const row = await getDb().prepare("SELECT 1 AS ok FROM pg_extension WHERE extname = 'pg_trgm'").get();
+    trgmAvailable = !!row;
+  }
+  return trgmAvailable;
+}
+
+/** Lowercased alphanumeric tokens, capped so a pathological query stays cheap. */
+function tokenize(q: string): string[] {
+  return (q.toLowerCase().match(/[a-z0-9]+/g) ?? []).slice(0, 8);
+}
+
+/**
+ * Spell-correct query tokens against the catalogue's OWN vocabulary (distinct
+ * tags + category words), via trigram word-similarity. "imge" → "image",
+ * "trascription" → "transcription". Only called on the recall path (thin
+ * primary results) so the hot path stays a single query. Requires pg_trgm.
+ * The vocabulary is ~7k terms at current catalogue size — a scored scan is
+ * well under a millisecond of real work.
+ */
+async function correctTokens(tokens: string[]): Promise<{ tok: string; term: string }[]> {
+  let candidates = tokens.filter((t) => t.length >= 4);
+  if (candidates.length === 0) return [];
+  // Only treat a token as a typo when it matches NOTHING in the corpus. A word
+  // with real hits ("write", "video") is a real word — "correcting" it to a
+  // similar vocab term ("writing") rewrites valid queries and reads as a bug.
+  const unknown = (await getDb()
+    .prepare(
+      `SELECT tok FROM unnest(?::text[]) AS tok
+       WHERE NOT EXISTS (
+         SELECT 1 FROM tools
+         WHERE is_published = 1 AND search_tsv @@ plainto_tsquery('english', tok)
+       )`,
+    )
+    .all(candidates)) as { tok: string }[];
+  candidates = unknown.map((r) => r.tok);
+  if (candidates.length === 0) return [];
+  // Vocabulary is SINGLE words (multi-word tags are split), compared with the
+  // SYMMETRIC similarity() plus a ±2 length guard. word_similarity() was a trap
+  // here: it matched "grammer" to "programmer" at 0.75 (substring extent), so a
+  // grammar query got corrected into developer tools. A real typo almost never
+  // changes word length by more than 2.
+  const rows = (await getDb()
+    .prepare(
+      `WITH vocab AS (
+         SELECT DISTINCT lower(w) AS term FROM tool_tags, unnest(string_to_array(tag, ' ')) AS w
+         WHERE w <> '' AND length(w) >= 3
+         UNION
+         SELECT DISTINCT lower(w) FROM tools, unnest(string_to_array(coalesce(category, ''), ' ')) AS w
+         WHERE w <> '' AND length(w) >= 3
+       )
+       SELECT DISTINCT ON (tok) tok, v.term
+       FROM unnest(?::text[]) AS tok
+       JOIN vocab v
+         -- 0.35: stress-testing found 0.3 let "hindi" → "hinge" through (0.333);
+         -- real typos measure higher ("imge"→"image" 0.375, "grammer" 0.45).
+         ON similarity(tok, v.term) > 0.35
+        AND v.term <> tok
+        AND abs(length(v.term) - length(tok)) <= 2
+        -- A prefix extension in either direction ("write" → "writer",
+        -- "essays" → "essay") is not a typo fix: the recall pass already
+        -- prefix-matches tok:*, English stemming folds plurals, and showing
+        -- "corrected from write" for a valid word reads as a mistake.
+        AND v.term NOT LIKE tok || '%'
+        AND tok NOT LIKE v.term || '%'
+       ORDER BY tok, similarity(tok, v.term) DESC`,
+    )
+    .all(candidates)) as { tok: string; term: string }[];
+  return rows;
+}
+
+/**
+ * Score-ranked search over the tools catalogue.
+ *
+ * Score components (weights tuned on the live 800-tool dataset):
+ *   - weighted full-text rank: name(A) > tagline/category(B) > description(C)
+ *   - exact / prefix name match: "zapier" must put Zapier first, always
+ *   - trigram similarity on the name: typo tolerance ("gramarly" → Grammarly)
+ *   - tag matches: each query token matching a tool tag counts (capped)
+ *   - category substring match
+ *   - popularity (likes) as a small log-scaled tiebreak
+ *
+ * Recall strategy: the primary pass uses websearch_to_tsquery (AND semantics —
+ * precise for multi-word queries). If that returns nothing, a fallback pass
+ * OR-s prefix-matched tokens (`tok1:* | tok2:*`) so partially-matching queries
+ * still surface the closest tools instead of an empty screen.
+ */
+async function searchTools(
+  raw: string,
+  opts: { category?: string; ownerId?: string; viewerIsOwner: boolean; limit: number },
+): Promise<{ rows: ToolRow[]; corrections: { tok: string; term: string }[] }> {
+  const db = getDb();
+  const trgm = await hasTrgm();
+  const tokens = tokenize(raw);
+  if (tokens.length === 0) return { rows: [], corrections: [] };
+  const lower = raw.toLowerCase().trim();
+  const likeSafe = `%${raw.replace(/[%_]/g, '')}%`;
+  // Intent expansion: everyday words → catalogue vocabulary ("pictures" →
+  // "image", "cv" → "resume"), qualifiers ("best free ai tool") stripped.
+  // Feeds tag matching + the recall pass; the raw query still drives precision.
+  const expanded = (() => {
+    const e = expandTokens(tokens);
+    return e.length > 0 ? e : tokens;
+  })();
+
+  const run = async (tsquery: string, tsqueryArg: string): Promise<ToolRow[]> => {
+    // `?` placeholders bind positionally in TEXT order (toPg rewrites them to
+    // $1..$n as encountered), so every push() below MUST happen in the same
+    // order its placeholder appears in the assembled SQL: score → tsquery →
+    // scope → match → limit.
+    const params: unknown[] = [];
+    const push = (v: unknown) => {
+      params.push(v);
+      return '?';
+    };
+
+    // 1. SELECT score expression (first in text order)
+    const scoreParts = [
+      `4.0 * ts_rank_cd(t.search_tsv, q.tsq)`,
+      `CASE WHEN lower(t.name) = ${push(lower)} THEN 5.0 ELSE 0 END`,
+      `CASE WHEN lower(t.name) LIKE ${push(lower.replace(/[%_]/g, ''))} || '%' THEN 1.5 ELSE 0 END`,
+      `0.6 * LEAST((SELECT COUNT(*) FROM tool_tags tt WHERE tt.tool_id = t.id AND lower(tt.tag) = ANY(${push(expanded)}::text[])), 3)`,
+      `CASE WHEN t.category ILIKE ${push(likeSafe)} THEN 0.8 ELSE 0 END`,
+      `0.05 * ln(1 + (SELECT COUNT(*) FROM tool_likes tl WHERE tl.tool_id = t.id))`,
+    ];
+    // word_similarity matches the query against the best word-bounded substring
+    // of the name, so "notoin" scores against "Notion" inside "Notion AI" rather
+    // than being diluted by the whole string.
+    // CATEGORY-INTENT: query concepts hitting the tool's own category words is
+    // the strongest topical signal we have ("song" → music → Music Generation).
+    scoreParts.push(
+      `0.9 * LEAST((SELECT COUNT(*) FROM unnest(string_to_array(lower(coalesce(t.category, '')), ' ')) cw WHERE cw = ANY(${push(expanded)}::text[])), 2)`,
+    );
+    // CONCEPT COVERAGE: tools matching MORE distinct query concepts outrank
+    // tools matching one concept heavily ("ai video editor" prefers a video
+    // editor over a tool that merely says "editor" five times).
+    scoreParts.push(
+      `0.35 * LEAST((SELECT COUNT(*) FROM unnest(${push(expanded)}::text[]) AS tk WHERE t.search_tsv @@ to_tsquery('english', tk || ':*')), 5)`,
+    );
+    // PHRASE MATCH: the words in order ("cover letter", "image generation")
+    // beat the same words scattered across a description.
+    if (tokens.length >= 2) {
+      scoreParts.push(`CASE WHEN t.search_tsv @@ phraseto_tsquery('english', ${push(raw)}) THEN 1.5 ELSE 0 END`);
+      scoreParts.push(`CASE WHEN t.tagline ILIKE ${push(likeSafe)} THEN 0.7 ELSE 0 END`);
+    }
+    if (trgm) scoreParts.push(`2.0 * GREATEST(similarity(t.name, ${push(raw)}), word_similarity(${push(raw)}, t.name))`);
+
+    // 2. FROM: the tsquery
+    const tsq = `${tsquery}('english', ${push(tsqueryArg)})`;
+
+    // 3. WHERE: visibility scope
+    let scope = 'is_published = 1';
+    if (opts.ownerId) {
+      scope = opts.viewerIsOwner ? `owner_id = ${push(opts.ownerId)}` : `owner_id = ${push(opts.ownerId)} AND is_published = 1`;
+    }
+    if (opts.category) scope += ` AND category = ${push(opts.category)}`;
+
+    // 4. WHERE: match conditions
+    const matchParts = [
+      `t.search_tsv @@ q.tsq`,
+      `t.name ILIKE ${push(likeSafe)}`,
+      `EXISTS (SELECT 1 FROM tool_tags tt WHERE tt.tool_id = t.id AND lower(tt.tag) = ANY(${push(expanded)}::text[]))`,
+      `t.category ILIKE ${push(likeSafe)}`,
+    ];
+    if (trgm) matchParts.push(`(similarity(t.name, ${push(raw)}) > 0.25 OR word_similarity(${push(raw)}, t.name) > 0.4)`);
+
+    const sql = `
+      SELECT t.*, (${scoreParts.join(' + ')}) AS search_score
+      FROM tools t, (SELECT ${tsq} AS tsq) q
+      WHERE ${scope} AND (${matchParts.join(' OR ')})
+      ORDER BY search_score DESC, t.created_at DESC
+      LIMIT ${push(opts.limit)}`;
+    return (await db.prepare(sql).all(...params)) as ToolRow[];
+  };
+
+  // Precise pass: websearch AND semantics over CONTENT tokens — filler words
+  // ("new", "my") must not veto the AND match ("learn a new language" would
+  // otherwise exclude every tool that never says "new"). Name lookups are
+  // unaffected: exact/prefix/ILIKE/trigram channels all still see the raw query.
+  const contentText = tokens.filter((t) => !QUALIFIER_STOPWORDS.has(t)).join(' ') || raw;
+  const primary = await run('websearch_to_tsquery', contentText);
+  // Recall fallback fires not only on ZERO results but whenever the precise
+  // pass is thin — a single weak AND-match must not block obviously-related
+  // tools. The fallback searches the EXPANDED vocabulary (synonyms/intent) plus
+  // any spell-corrected tokens, OR-ed with prefix matching.
+  if (primary.length >= 5 || (tokens.length < 2 && expanded.length < 2 && primary.length > 0)) {
+    return { rows: primary, corrections: [] };
+  }
+  const recallTokens = new Set(expanded);
+  const corrections = trgm ? await correctTokens(expanded) : [];
+  for (const c of corrections) recallTokens.add(c.term);
+  const fallback = await run('to_tsquery', [...recallTokens].map((t) => `${t}:*`).join(' | '));
+  const seen = new Set(primary.map((r) => r.id));
+  const rows = [...primary, ...fallback.filter((r) => !seen.has(r.id))].slice(0, opts.limit);
+  // Only report corrections that changed a token THE USER TYPED (not one our
+  // own synonym expansion introduced) — that's what "showing results for" means.
+  const typed = new Set(tokens);
+  return { rows, corrections: corrections.filter((c) => typed.has(c.tok)) };
 }
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -143,26 +423,138 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.get('/', { preHandler: optionalUser }, async (req) => {
     const q = parseQuery(req, ListQuery);
+    const viewer = tryCurrentUserId(req);
+    const hidden = await hiddenUserIds(viewer);
+
+    // ── Relevance-ranked search path ─────────────────────────────────────────
+    if (q.q?.trim()) {
+      // Cap at 100 words (the input-side contract); truncating beats a 400.
+      const raw = q.q.trim().split(/\s+/).slice(0, 100).join(' ');
+      const { rows, corrections } = await searchTools(raw, {
+        category: q.category,
+        ownerId: q.ownerId,
+        viewerIsOwner: q.ownerId != null && q.ownerId === viewer,
+        limit: q.limit,
+      });
+      const visible = hidden.size ? rows.filter((r) => !hidden.has(r.owner_id)) : rows;
+      // "Showing results for ..." — the query with the user's typos replaced by
+      // the vocabulary words the engine actually searched. Null when nothing
+      // was corrected.
+      let correctedQuery: string | null = null;
+      if (corrections.length > 0) {
+        correctedQuery = raw.toLowerCase();
+        for (const c of corrections) correctedQuery = correctedQuery.replace(new RegExp(`\\b${c.tok}\\b`, 'g'), c.term);
+        if (correctedQuery === raw.toLowerCase()) correctedQuery = null;
+      }
+      const decorated = await Promise.all(visible.map((r) => decorateTool(r, viewer)));
+
+      // ── Category-aware AI planning ─────────────────────────────────────────
+      // The query is first CLASSIFIED (searchInsight.ts): a tool-type query
+      // maps to one category; a goal/project query ("create cartoon animation
+      // videos like MJO") maps to a WORKFLOW of several. When a plan lands,
+      // real tools are fetched per category so the page shows the combination
+      // the goal needs, grouped, with an AI Insight + Guidance block on top.
+      const plan = await planSearchInsight(raw);
+      let aiInsight: AiInsightMeta | null = null;
+      let finalTools = decorated;
+      if (plan) {
+        const sections: AiInsightMeta['sections'] = [];
+        const grouped: typeof decorated = [];
+        const recommended: string[] = [];
+        const seen = new Set<string>();
+        for (const category of plan.categories) {
+          // Top tools of this category, community favourites first.
+          const rows = (await getDb()
+            .prepare(
+              `SELECT t.* FROM tools t
+               WHERE t.is_published = 1 AND t.category = ?
+               ORDER BY (SELECT COUNT(*) FROM tool_likes tl WHERE tl.tool_id = t.id) DESC, t.created_at DESC
+               LIMIT 6`,
+            )
+            .all(category)) as ToolRow[];
+          const catTools = await Promise.all(
+            rows.filter((r) => !hidden.has(r.owner_id) && !seen.has(r.id)).map((r) => decorateTool(r, viewer)),
+          );
+          if (catTools.length === 0) continue;
+          for (const t of catTools) seen.add(t.id);
+          grouped.push(...catTools);
+          sections.push({ category, toolIds: catTools.map((t) => t.id) });
+          for (const t of catTools.slice(0, 2)) {
+            if (recommended.length < 6) recommended.push(t.name);
+          }
+        }
+        if (sections.length > 0) {
+          // Category groups lead; the relevance results that aren't already
+          // shown follow, so nothing the old search surfaced is lost.
+          finalTools = [...grouped, ...decorated.filter((t) => !seen.has(t.id))];
+          aiInsight = {
+            insight: plan.insight,
+            guidance: plan.guidance,
+            recommendedTools: recommended,
+            sections,
+          };
+        }
+      }
+
+      // Legacy prose `answer` — older app builds (≤ v1.0.18) and the deployed
+      // web bundle render this field. Derive it from the plan when we have
+      // one (no second model call); otherwise fall back to the prose engine.
+      const answer = aiInsight
+        ? {
+            title: 'AI Insight',
+            content: [
+              aiInsight.insight,
+              ...aiInsight.guidance.map((g, i) => `${i + 1}. ${g.title}${g.body ? ` — ${g.body}` : ''}`),
+            ].join('\n\n'),
+          }
+        : await generateSearchAnswer(
+            raw,
+            decorated.map((t) => ({
+              name: t.name,
+              tagline: t.tagline,
+              category: t.category ?? null,
+              likesCount: t.likesCount,
+              priceInr: t.priceInr,
+            })),
+            correctedQuery,
+          );
+      // Search returns the top-relevance page; no cursor (relevance order has no
+      // stable keyset, and nobody pages past the top 100 of a search).
+      return {
+        tools: finalTools,
+        nextCursor: null,
+        searchMeta: { correctedQuery, answer, aiInsight },
+      };
+    }
+
+    // ── Browse path: keyset pagination, newest first ─────────────────────────
     const params: unknown[] = [];
     let where = 'is_published = 1';
     if (q.ownerId) {
       // The owner sees all their tools (live + offline); others see only published.
-      where = q.ownerId === tryCurrentUserId(req) ? 'owner_id = ?' : 'owner_id = ? AND is_published = 1';
+      where = q.ownerId === viewer ? 'owner_id = ?' : 'owner_id = ? AND is_published = 1';
       params.push(q.ownerId);
     }
     if (q.category) {
       where += ' AND category = ?';
       params.push(q.category);
     }
-    if (q.q) {
-      where += ' AND (name ILIKE ? OR tagline ILIKE ? OR description ILIKE ?)';
-      const like = `%${q.q.replace(/[%_]/g, '')}%`;
-      params.push(like, like, like);
+    // Keyset pagination (mirrors /posts): page through the full catalogue instead
+    // of only ever returning the first `limit` rows. With 800+ tools this is what
+    // lets clients load more than one page.
+    const cur = decodeCursor(q.cursor);
+    if (cur) {
+      where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
+      params.push(cur.createdAt, cur.createdAt, cur.id);
     }
     const rows = (await getDb()
-      .prepare(`SELECT * FROM tools WHERE ${where} ORDER BY created_at DESC LIMIT ?`)
+      .prepare(`SELECT * FROM tools WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
       .all(...params, q.limit)) as ToolRow[];
-    return { tools: await Promise.all(rows.map((r) => decorateTool(r, tryCurrentUserId(req)))) };
+    // nextCursor comes from the raw page (before block-filtering) so paging stays
+    // consistent; null once a short page signals the end.
+    const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
+    const visible = hidden.size ? rows.filter((r) => !hidden.has(r.owner_id)) : rows;
+    return { tools: await Promise.all(visible.map((r) => decorateTool(r, viewer))), nextCursor: next };
   });
 
   // GET /saved — viewer's saved tools. MUST be declared before /:id below,
@@ -316,6 +708,77 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /**
+   * Record a tool view. Deduped to one row per viewer per hour (mirrors
+   * profile_views) so refreshing a page doesn't inflate the number; anonymous
+   * viewers are counted once per hour per tool as well. Views were previously
+   * never recorded anywhere, so every surface read zero.
+   */
+  app.post('/:id/view', { preHandler: optionalUser }, async (req) => {
+    const { id } = parseParams(req, IdParam);
+    const viewer = tryCurrentUserId(req);
+    const db = getDb();
+    const tool = (await db.prepare('SELECT id, owner_id, views_count FROM tools WHERE id = ?').get(id)) as
+      | { id: string; owner_id: string; views_count: number }
+      | undefined;
+    if (!tool) throw NotFound('tool not found');
+    // The owner browsing their own tool is not an audience metric.
+    if (viewer && viewer === tool.owner_id) return { ok: true, viewsCount: tool.views_count ?? 0 };
+    const now = Date.now();
+    const oneHourAgo = now - 60 * 60 * 1000;
+    if (viewer) {
+      await db
+        .prepare(
+          `INSERT INTO tool_views (tool_id, viewer_id, ts)
+             SELECT ?, ?, ?
+             WHERE NOT EXISTS (
+               SELECT 1 FROM tool_views WHERE tool_id = ? AND viewer_id = ? AND ts > ?
+             )`,
+        )
+        .run(id, viewer, now, id, viewer, oneHourAgo);
+    } else {
+      await db.prepare('INSERT INTO tool_views (tool_id, viewer_id, ts) VALUES (?, NULL, ?)').run(id, now);
+    }
+    const fresh = (await db.prepare('SELECT views_count FROM tools WHERE id = ?').get(id)) as { views_count: number };
+    return { ok: true, viewsCount: fresh?.views_count ?? 0 };
+  });
+
+  /**
+   * Accepted collaborators on a tool — public, so the tool page's
+   * Collaborators tab matches what Manage Projects shows the owner. Previously
+   * there was no endpoint at all, which is why the tab always read zero.
+   */
+  app.get('/:id/collaborators', { preHandler: optionalUser }, async (req) => {
+    const { id } = parseParams(req, IdParam);
+    const db = getDb();
+    if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
+    const rows = (await db
+      .prepare(
+        `SELECT u.id, u.name, u.username, u.avatar_url, r.responded_at, r.created_at
+           FROM tool_collaboration_requests r
+           JOIN users u ON u.id = r.requester_id
+          WHERE r.tool_id = ? AND r.status = 'accepted'
+          ORDER BY COALESCE(r.responded_at, r.created_at) DESC`,
+      )
+      .all(id)) as {
+      id: string;
+      name: string;
+      username: string;
+      avatar_url: string | null;
+      responded_at: number | null;
+      created_at: number;
+    }[];
+    return {
+      collaborators: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        username: r.username,
+        avatar: r.avatar_url,
+        acceptedAt: r.responded_at ?? r.created_at,
+      })),
+    };
+  });
+
   app.post('/:id/like', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
@@ -400,6 +863,18 @@ const routes: FastifyPluginAsync = async (app) => {
     const tool = (await db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id)) as { owner_id: string; name: string } | undefined;
     if (!tool) throw NotFound('tool not found');
     if (tool.owner_id === userId) throw Forbidden('cannot collaborate on own tool');
+    // Idempotent: a pending request already exists, so don't insert a duplicate
+    // or re-notify the owner. The client renders this as "Request Sent".
+    const pending = (await db
+      .prepare(
+        `SELECT id FROM tool_collaboration_requests
+         WHERE tool_id = ? AND requester_id = ? AND status = 'pending' LIMIT 1`,
+      )
+      .get(id, userId)) as { id: string } | undefined;
+    if (pending) {
+      reply.code(200);
+      return { requestId: pending.id, alreadyRequested: true };
+    }
     const reqId = makeId('col');
     await db.prepare(
       `INSERT INTO tool_collaboration_requests (id, tool_id, requester_id, message, created_at) VALUES (?, ?, ?, ?, ?)`,
@@ -477,18 +952,44 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   }
 
-  app.get('/:id/versions', { preHandler: requireUser }, async (req) => {
-    const userId = currentUserId(req);
+  /**
+   * Library/version list for a tool — COLLABORATOR-ONLY (client 2026-08-04).
+   *
+   * Owner: every submission. Accepted collaborator: approved versions plus
+   * their own. Any other signed-in uploader: only their own submissions (a
+   * pending requester keeps sight of their upload's status). Everyone else —
+   * anonymous included — gets `locked: true` and no files; the client shows
+   * the "request collaboration to access" prompt instead.
+   */
+  app.get('/:id/versions', { preHandler: optionalUser }, async (req) => {
+    const userId = tryCurrentUserId(req);
     const { id } = parseParams(req, IdParam);
     const db = getDb();
     const tool = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
     if (!tool) throw NotFound('tool not found');
-    // Owner sees every submission; others see only their own.
-    const rows =
-      tool.owner_id === userId
-        ? await db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? ORDER BY created_at DESC').all(id)
-        : await db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? AND uploader_id = ? ORDER BY created_at DESC').all(id, userId);
-    return { versions: await Promise.all((rows as Parameters<typeof decorateVersion>[0][]).map(decorateVersion)) };
+    if (!userId) return { versions: [], locked: true };
+    if (tool.owner_id === userId) {
+      const rows = await db.prepare('SELECT * FROM tool_versions WHERE tool_id = ? ORDER BY created_at DESC').all(id);
+      return { versions: await Promise.all((rows as Parameters<typeof decorateVersion>[0][]).map(decorateVersion)) };
+    }
+    const accepted = await db
+      .prepare("SELECT 1 AS ok FROM tool_collaboration_requests WHERE tool_id = ? AND requester_id = ? AND status = 'accepted'")
+      .get(id, userId);
+    const rows = accepted
+      ? await db
+          .prepare(
+            `SELECT * FROM tool_versions
+              WHERE tool_id = ? AND (status = 'approved' OR uploader_id = ?)
+              ORDER BY created_at DESC`,
+          )
+          .all(id, userId)
+      : await db
+          .prepare('SELECT * FROM tool_versions WHERE tool_id = ? AND uploader_id = ? ORDER BY created_at DESC')
+          .all(id, userId);
+    const decorated = await Promise.all((rows as Parameters<typeof decorateVersion>[0][]).map(decorateVersion));
+    return accepted || decorated.length > 0
+      ? { versions: decorated }
+      : { versions: [], locked: true };
   });
 
   app.post('/:id/versions', { preHandler: requireUser }, async (req, reply) => {
@@ -498,11 +999,16 @@ const routes: FastifyPluginAsync = async (app) => {
     const db = getDb();
     if (!(await db.prepare('SELECT 1 FROM tools WHERE id = ?').get(id))) throw NotFound('tool not found');
     const vid = makeId('tv');
+    const tool = (await db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id)) as { owner_id: string; name: string };
+    // The OWNER's own upload is live immediately — self-approval is a dead
+    // end (nothing ever prompted it, so owner files sat 'pending' forever and
+    // never appeared in the public Libraries tab). Collaborator submissions
+    // still await the owner's review.
+    const status = tool.owner_id === userId ? 'approved' : 'pending';
     await db.prepare(
       `INSERT INTO tool_versions (id, tool_id, uploader_id, version, notes, file_url, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
-    ).run(vid, id, userId, body.version, body.notes ?? null, body.fileUrl ?? null, Date.now());
-    const tool = (await db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id)) as { owner_id: string; name: string };
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(vid, id, userId, body.version, body.notes ?? null, body.fileUrl ?? null, status, Date.now());
     if (tool.owner_id !== userId) {
       const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
         | { name: string; username: string; avatar_url: string | null } | undefined;

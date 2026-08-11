@@ -28,6 +28,7 @@ export type UserRow = {
   company_size: string | null;
   country: string | null;
   city: string | null;
+  address: string | null;
   description: string | null;
   current_role: string | null;
   professional_company: string | null;
@@ -39,6 +40,17 @@ export type UserRow = {
   subscription_tier: 'free' | 'portfolio' | 'bureaucrat';
   subscription_started_at: number | null;
 };
+
+/** Parse a JSON string column into a string[], never throwing on bad data. */
+function safeJsonArray(json: string | null | undefined): string[] {
+  if (!json) return [];
+  try {
+    const v = JSON.parse(json);
+    return Array.isArray(v) ? (v as string[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function publicUser(
   row: UserRow,
@@ -68,6 +80,7 @@ export function publicUser(
     companySize: row.company_size,
     country: row.country,
     city: row.city,
+    address: row.address,
     description: row.description,
     currentRole: row.current_role,
     professionalCompany: row.professional_company,
@@ -76,7 +89,12 @@ export function publicUser(
     location: row.location,
     openToWork: !!row.open_to_work,
     isHiring: !!row.is_hiring,
+    // migration 023 — pinned post + individual-profile fields.
+    pinnedPostId: (row as { pinned_post_id?: string | null }).pinned_post_id ?? null,
+    birthday: (row as { birthday?: string | null }).birthday ?? null,
+    skills: safeJsonArray((row as { skills_json?: string }).skills_json),
     isPrivate: !!(row as { is_private?: number }).is_private,
+    whoCanMessage: (row as { who_can_message?: string }).who_can_message ?? 'everyone',
     subscriptionTier: row.subscription_tier,
     subscriptionStartedAt: row.subscription_started_at,
     followers: extra.followers ?? 0,
@@ -99,6 +117,8 @@ export type PostRow = {
   is_thread_head: number;
   reply_permission: 'everyone' | 'following' | 'mentioned' | 'verified';
   created_at: number;
+  /** Epoch millis (UTC) the post becomes visible. NULL = already published. */
+  scheduled_at?: number | null;
 };
 
 export function publicPost(
@@ -131,6 +151,11 @@ export function publicPost(
     replySettings: { permission: row.reply_permission, canChange: true },
     timestamp: new Date(row.created_at).toISOString(),
     createdAt: row.created_at,
+    // Scheduled publishing: absolute UTC instant in epoch millis, null once the
+    // post is live (or if it was never scheduled). `isScheduled` is the derived
+    // convenience flag clients render the "Scheduled" chip from.
+    scheduledAt: row.scheduled_at ?? null,
+    isScheduled: !!row.scheduled_at && row.scheduled_at > Date.now(),
     likes: counts.likes,
     reposts: counts.reposts,
     comments: counts.comments,

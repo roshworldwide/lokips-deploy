@@ -1,0 +1,222 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import { basename, extname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { getDb } from '../db.js';
+import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
+import { BadRequest, NotFound } from '../lib/errors.js';
+import { parseBody, parseParams } from '../lib/validate.js';
+import { putObject } from '../lib/storage.js';
+import { hasBlockedViewer } from '../lib/blocks.js';
+import { EMPTY_PROFESSIONAL, parseResume, resumeParsingEnabled, type ProfessionalData } from '../lib/resumeParse.js';
+
+/** Resumes are documents, not media — 10 MB is plenty and bounds parse cost. */
+const RESUME_MAX_BYTES = 10 * 1024 * 1024;
+
+const ExperienceSchema = z.object({
+  company: z.string().max(160).default(''),
+  title: z.string().max(160).default(''),
+  startDate: z.string().max(40).default(''),
+  endDate: z.string().max(40).default(''),
+  location: z.string().max(120).default(''),
+  description: z.array(z.string().max(600)).max(30).default([]),
+  achievements: z.array(z.string().max(600)).max(30).default([]),
+});
+
+const EducationSchema = z.object({
+  institution: z.string().max(200).default(''),
+  degree: z.string().max(160).default(''),
+  fieldOfStudy: z.string().max(160).default(''),
+  startYear: z.string().max(20).default(''),
+  endYear: z.string().max(20).default(''),
+  grade: z.string().max(40).default(''),
+  location: z.string().max(120).default(''),
+});
+
+const CertificationSchema = z.object({
+  name: z.string().max(200).default(''),
+  issuer: z.string().max(200).default(''),
+  year: z.string().max(20).default(''),
+});
+
+const ProfessionalSchema = z
+  .object({
+    currentRole: z.string().max(160).default(''),
+    currentCompany: z.string().max(160).default(''),
+    industry: z.string().max(120).default(''),
+    yearsOfExperience: z.string().max(20).default(''),
+    summary: z.string().max(2000).default(''),
+    experiences: z.array(ExperienceSchema).max(25).default([]),
+    education: z.array(EducationSchema).max(15).default([]),
+    skills: z.array(z.string().min(1).max(60)).max(80).default([]),
+    certifications: z.array(CertificationSchema).max(30).default([]),
+    achievements: z.array(z.string().max(600)).max(30).default([]),
+    portfolioUrl: z.string().max(2048).default(''),
+    linkedinUrl: z.string().max(2048).default(''),
+    githubUrl: z.string().max(2048).default(''),
+  })
+  .strict();
+
+const UsernameParam = z.object({ username: z.string().min(1).max(60) }).strict();
+
+interface ProRow {
+  user_id: string;
+  resume_url: string | null;
+  resume_name: string | null;
+  parsed_at: number | null;
+  data_json: string;
+  updated_at: number;
+}
+
+function readData(row: ProRow | undefined): ProfessionalData {
+  if (!row) return { ...EMPTY_PROFESSIONAL };
+  try {
+    return { ...EMPTY_PROFESSIONAL, ...(JSON.parse(row.data_json) as ProfessionalData) };
+  } catch {
+    return { ...EMPTY_PROFESSIONAL };
+  }
+}
+
+async function loadRow(userId: string): Promise<ProRow | undefined> {
+  return (await getDb().prepare('SELECT * FROM user_professional WHERE user_id = ?').get(userId)) as ProRow | undefined;
+}
+
+async function save(userId: string, patch: Partial<ProRow>): Promise<void> {
+  const db = getDb();
+  const now = Date.now();
+  const existing = await loadRow(userId);
+  if (existing) {
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    for (const [k, v] of Object.entries(patch)) {
+      sets.push(`${k} = ?`);
+      vals.push(v);
+    }
+    sets.push('updated_at = ?');
+    vals.push(now);
+    await db.prepare(`UPDATE user_professional SET ${sets.join(', ')} WHERE user_id = ?`).run(...vals, userId);
+  } else {
+    await db
+      .prepare(
+        'INSERT INTO user_professional (user_id, resume_url, resume_name, parsed_at, data_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        userId,
+        patch.resume_url ?? null,
+        patch.resume_name ?? null,
+        patch.parsed_at ?? null,
+        patch.data_json ?? JSON.stringify(EMPTY_PROFESSIONAL),
+        now,
+      );
+  }
+}
+
+/**
+ * Structured professional details — the data behind each user's Corporate View
+ * page, and the redesigned "Professional Details" section of Edit Profile.
+ *
+ * Routes (mounted at /professional):
+ *   GET    /me                  — the viewer's own details (always readable)
+ *   PUT    /me                  — replace the whole structured document
+ *   POST   /me/resume           — upload a PDF resume, AI-parse it, and return
+ *                                 the parsed data for review (does NOT save it)
+ *   DELETE /me/resume           — drop the stored resume reference
+ *   GET    /:username           — public read for Corporate View
+ */
+const routes: FastifyPluginAsync = async (app) => {
+  app.get('/me', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const row = await loadRow(me);
+    return {
+      data: readData(row),
+      resumeUrl: row?.resume_url ?? null,
+      resumeName: row?.resume_name ?? null,
+      parsedAt: row?.parsed_at ?? null,
+      parsingAvailable: resumeParsingEnabled(),
+    };
+  });
+
+  app.put('/me', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const data = parseBody(req, ProfessionalSchema);
+    await save(me, { data_json: JSON.stringify(data) });
+    // Mirror the headline fields onto `users` so existing profile surfaces
+    // (and the post serializer) keep working without a second fetch.
+    await getDb()
+      .prepare('UPDATE users SET "current_role" = ?, professional_company = ?, skills_json = ?, updated_at = ? WHERE id = ?')
+      .run(data.currentRole || null, data.currentCompany || null, JSON.stringify(data.skills), Date.now(), me);
+    return { ok: true, data };
+  });
+
+  app.post('/me/resume', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    if (!req.isMultipart()) throw BadRequest('multipart/form-data expected');
+    const file = await req.file();
+    if (!file) throw BadRequest('no file uploaded');
+
+    const safeName = basename(file.filename || 'resume.pdf').replace(/[^\w.\-]/g, '_').slice(0, 80);
+    if (extname(safeName).toLowerCase() !== '.pdf') throw BadRequest('resume must be a PDF');
+
+    const buf = await file.toBuffer();
+    if (file.file.truncated || buf.length > RESUME_MAX_BYTES) throw BadRequest('resume exceeds the 10 MB limit');
+
+    const id = `resume_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}.pdf`;
+    const url = await putObject(id, buf, 'application/pdf');
+
+    const outcome = await parseResume(buf);
+    await save(me, { resume_url: url, resume_name: safeName, parsed_at: outcome.ok ? Date.now() : null });
+
+    // The parsed data is RETURNED for review, not saved — the user edits it in
+    // the form and an explicit PUT /me commits it (their manual edits must
+    // never be clobbered by a re-parse).
+    return {
+      ok: true,
+      resumeUrl: url,
+      resumeName: safeName,
+      parsed: outcome.ok,
+      data: outcome.ok ? outcome.data : null,
+      message: outcome.ok
+        ? "We've auto-filled your details from the resume. Please review and edit if needed."
+        : outcome.message,
+    };
+  });
+
+  /** Re-run parsing on the already-uploaded resume ("Parse Resume Again"). */
+  app.post('/me/resume/reparse', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const row = await loadRow(me);
+    if (!row?.resume_url) throw NotFound('resume');
+    const res = await fetch(row.resume_url);
+    if (!res.ok) throw BadRequest('stored resume could not be read');
+    const outcome = await parseResume(Buffer.from(await res.arrayBuffer()));
+    if (outcome.ok) await save(me, { parsed_at: Date.now() });
+    return {
+      ok: true,
+      parsed: outcome.ok,
+      data: outcome.ok ? outcome.data : null,
+      message: outcome.ok
+        ? "We've re-parsed your resume. Please review and edit if needed."
+        : outcome.message,
+    };
+  });
+
+  app.delete('/me/resume', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    await save(me, { resume_url: null, resume_name: null, parsed_at: null });
+    return { ok: true };
+  });
+
+  /** Public read for Corporate View. Respects blocks. */
+  app.get('/:username', { preHandler: optionalUser }, async (req) => {
+    const { username } = parseParams(req, UsernameParam);
+    const owner = (await getDb()
+      .prepare('SELECT id FROM users WHERE username = ? AND deleted_at IS NULL')
+      .get(username.replace(/^@/, ''))) as { id: string } | undefined;
+    if (!owner) throw NotFound('user');
+    if (await hasBlockedViewer(owner.id, tryCurrentUserId(req))) throw NotFound('user');
+    const row = await loadRow(owner.id);
+    return { data: readData(row), updatedAt: row?.updated_at ?? null };
+  });
+};
+
+export default routes;

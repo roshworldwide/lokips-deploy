@@ -1,11 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
+import { hiddenUserIds } from '../lib/blocks.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Conflict, Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
-import { decoratePosts } from './posts.routes.js';
+import { decoratePosts, publishedSql } from './posts.routes.js';
 import type { PostRow } from '../lib/serializers.js';
 
 const slugify = (s: string) =>
@@ -156,7 +157,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(`SELECT * FROM clubs WHERE ${where} ORDER BY created_at DESC LIMIT ?`)
       .all(...params, q.limit)) as ClubRow[];
-    return { clubs: await Promise.all(rows.map((r) => decorateClub(r, tryCurrentUserId(req)))) };
+    const viewer = tryCurrentUserId(req);
+    // Hide clubs created by blocked/blocking users.
+    const hidden = await hiddenUserIds(viewer);
+    const visible = hidden.size ? rows.filter((r) => !hidden.has(r.owner_id)) : rows;
+    return { clubs: await Promise.all(visible.map((r) => decorateClub(r, viewer))) };
   });
 
   // Clubs a user belongs to (web Profile "Clubs" tab).
@@ -224,9 +229,23 @@ const routes: FastifyPluginAsync = async (app) => {
       | { requires_approval: number }
       | undefined;
     if (!club) throw NotFound('club not found');
-    const exists = await db.prepare('SELECT 1 FROM club_members WHERE club_id = ? AND user_id = ?').get(id, userId);
-    if (exists) throw Conflict('already a member');
     const status = club.requires_approval ? 'pending' : 'active';
+    const existing = (await db.prepare('SELECT status FROM club_members WHERE club_id = ? AND user_id = ?').get(id, userId)) as
+      | { status: string }
+      | undefined;
+    if (existing) {
+      // A second tap while the request is pending is a no-op, not an error.
+      if (existing.status === 'pending') return { status: 'pending' };
+      // A denied user may re-request: flip the declined row back to pending
+      // (or straight to active if the club no longer requires approval).
+      if (existing.status === 'declined') {
+        await db
+          .prepare('UPDATE club_members SET status = ?, joined_at = ? WHERE club_id = ? AND user_id = ?')
+          .run(status, Date.now(), id, userId);
+        return { status };
+      }
+      throw Conflict('already a member');
+    }
     await db.prepare(`INSERT INTO club_members (club_id, user_id, role, status, joined_at) VALUES (?, ?, 'member', ?, ?)`).run(
       id,
       userId,
@@ -249,23 +268,60 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /**
+   * `members` only ever contains ACTIVE members — a pending join request must
+   * not surface the requester publicly. When the viewer is the club owner or an
+   * admin, a `pending` array (same row shape) is included so the approval UI
+   * can list open requests; everyone else gets no pending data at all.
+   */
   app.get('/:id/members', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
-    const rows = (await getDb()
-      .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, cm.role, cm.status, cm.joined_at
-         FROM club_members cm JOIN users u ON u.id = cm.user_id
-         WHERE cm.club_id = ? ORDER BY cm.joined_at ASC LIMIT 500`,
-      )
-      .all(id)) as { id: string; name: string; username: string; avatar_url: string | null; role: string; status: string; joined_at: number }[];
-    return {
-      members: rows.map((r) => ({
-        user: { id: r.id, name: r.name, username: r.username, avatar: r.avatar_url },
-        role: r.role,
-        status: r.status,
-        joinedAt: r.joined_at,
-      })),
-    };
+    const db = getDb();
+    type MemberRow = { id: string; name: string; username: string; avatar_url: string | null; role: string; status: string; joined_at: number };
+    const fetchByStatus = async (status: string) =>
+      (await db
+        .prepare(
+          `SELECT u.id, u.name, u.username, u.avatar_url, cm.role, cm.status, cm.joined_at
+           FROM club_members cm JOIN users u ON u.id = cm.user_id
+           WHERE cm.club_id = ? AND cm.status = ? ORDER BY cm.joined_at ASC LIMIT 500`,
+        )
+        .all(id, status)) as MemberRow[];
+    const shape = (r: MemberRow) => ({
+      user: { id: r.id, name: r.name, username: r.username, avatar: r.avatar_url },
+      role: r.role,
+      status: r.status,
+      joinedAt: r.joined_at,
+    });
+
+    const viewer = tryCurrentUserId(req);
+    let viewerIsAdmin = false;
+    if (viewer) {
+      const m = (await db
+        .prepare("SELECT role FROM club_members WHERE club_id = ? AND user_id = ? AND status = 'active'")
+        .get(id, viewer)) as { role: string } | undefined;
+      viewerIsAdmin = !!m && (m.role === 'admin' || m.role === 'owner');
+    }
+
+    const members = (await fetchByStatus('active')).map(shape);
+    if (!viewerIsAdmin) return { members };
+    return { members, pending: (await fetchByStatus('pending')).map(shape) };
+  });
+
+  /**
+   * Deny a PENDING join request. Deliberately not a row delete: the row flips
+   * to 'declined' so the requester's client can render the denied state (and
+   * `POST /:id/join` lets them re-request later). Kicking an ACTIVE member is a
+   * different operation and still removes the row (see /:id/leave for self-removal).
+   */
+  app.post('/:id/members/:userId/deny', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id, userId } = parseParams(req, MemberParam);
+    await ensureAdmin(id, me);
+    const r = await getDb()
+      .prepare("UPDATE club_members SET status = 'declined' WHERE club_id = ? AND user_id = ? AND status = 'pending'")
+      .run(id, userId);
+    if (r.changes === 0) throw NotFound('no pending request for this user');
+    return { ok: true };
   });
 
   app.post('/:id/members/:userId/approve', { preHandler: requireUser }, async (req) => {
@@ -296,7 +352,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/:id/posts', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const rows = (await getDb()
-      .prepare('SELECT * FROM posts WHERE club_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100')
+      .prepare(`SELECT * FROM posts WHERE club_id = ? AND deleted_at IS NULL AND ${publishedSql()} ORDER BY created_at DESC LIMIT 100`)
       .all(id)) as PostRow[];
     return { posts: await decoratePosts(rows, tryCurrentUserId(req)) };
   });

@@ -62,6 +62,16 @@ const EnvSchema = z
     // Public web base URL — used to build links inside emails (password reset etc.)
     APP_BASE_URL: z.string().default('https://lokips.com'),
 
+    // ─── AI search answers: OpenAI API. Optional — when OPENAI_API_KEY is
+    // unset, Web Network search falls back to the deterministic client-side
+    // message and no network call is made. ───────────────────────────────────────
+    OPENAI_API_KEY: z.string().optional(),
+    SEARCH_ANSWER_MODEL: z.string().default('gpt-5-mini'),
+    // Reasoning effort for gpt-5/o-series models. Stress-tested 2026-07-26:
+    // 'minimal' answers in ~3-4s vs ~6-8s at 'low' with no visible quality
+    // loss on catalogue-grounded search blurbs — so it's the default.
+    SEARCH_ANSWER_EFFORT: z.enum(['minimal', 'low', 'medium', 'high']).default('minimal'),
+
     // ─── Push: APNs (Phase 6). Optional; push is a no-op when unset. ─────────────
     APNS_KEY_ID: z.string().optional(),
     APNS_TEAM_ID: z.string().optional(),

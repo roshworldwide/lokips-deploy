@@ -9,7 +9,17 @@ const ALLOWED_EXT = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
   '.mp4', '.webm', '.mov',
   '.pdf', '.txt', '.md', '.csv',
+  // Web Network project libraries (client 2026-08-01): the publish and
+  // version-upload flows advertise these, but the route rejected them all —
+  // every project-file upload died here with "disallowed file type".
+  '.zip', '.rar', '.7z', '.tar', '.gz', '.tgz',
+  '.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.cpp', '.c', '.h',
+  '.html', '.css', '.json', '.ipynb',
 ]);
+
+// Must match the multipart `fileSize` limit registered in server.ts. Videos need
+// the larger cap; images are far smaller.
+const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 
 const routes: FastifyPluginAsync = async (app) => {
   app.post('/', { preHandler: requireUser }, async (req) => {
@@ -22,7 +32,7 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!ALLOWED_EXT.has(ext)) throw BadRequest(`disallowed file type: ${ext || '(none)'}`);
 
     const body = await file.toBuffer();
-    if (file.file.truncated) throw BadRequest('file exceeds 10 MB limit');
+    if (file.file.truncated) throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
 
     // Supabase Storage when configured (absolute URL), else local disk (/uploads/<id>).
     const id = `${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;

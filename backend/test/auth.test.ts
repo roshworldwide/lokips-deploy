@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup } from './helpers.js';
+import { getDb } from '../src/db.js';
 
 const BASE = '/api/v1';
 
@@ -13,10 +14,85 @@ describe('auth + sessions', () => {
     await app.close();
   });
 
-  it('signup creates an UNVERIFIED user and returns a token', async () => {
+  it('signup does NOT create the account or a token — email-verify does', async () => {
+    const email = `pend_${Date.now()}@x.com`;
+    const username = `pnd${Date.now() % 100000}`;
+    const res = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/signup`,
+      payload: { name: 'Pending', username, email, password: 'password123', interests: ['Technology'] },
+    });
+    expect(res.statusCode).toBe(201);
+    const pending = res.json();
+    expect(pending.pending).toBe(true);
+    expect(pending.token).toBeUndefined();
+    expect(pending.user).toBeUndefined();
+
+    // The account does not exist yet, so the credentials cannot log in.
+    const early = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'password123' } });
+    expect(early.statusCode).toBe(401);
+
+    // Confirming the OTP creates the user and returns the token.
+    const ok = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/email-verify/confirm`,
+      payload: { email, code: pending.devCode },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().token).toBeTruthy();
+    expect(ok.json().user.emailVerified).toBe(true);
+    expect(ok.json().user.username).toBe(username);
+    expect(ok.json().user.interests).toContain('Technology');
+
+    const login = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'password123' } });
+    expect(login.statusCode).toBe(200);
+  });
+
+  it('a username held by a pending signup is blocked, and freed once it expires', async () => {
+    const username = `race${Date.now() % 100000}`;
+    const first = `r1_${Date.now()}@x.com`;
+    const second = `r2_${Date.now()}@x.com`;
+
+    const a = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/signup`,
+      payload: { name: 'A', username, email: first, password: 'password123' },
+    });
+    expect(a.statusCode).toBe(201);
+
+    // Someone else cannot grab the same username while it is reserved.
+    const b = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/signup`,
+      payload: { name: 'B', username, email: second, password: 'password123' },
+    });
+    expect(b.statusCode).toBe(409);
+
+    // Abandoned: once the reservation's TTL passes, the sweep frees the name.
+    await getDb().prepare('UPDATE pending_signups SET expires_at = 1 WHERE username = ?').run(username);
+    const c = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/signup`,
+      payload: { name: 'B', username, email: second, password: 'password123' },
+    });
+    expect(c.statusCode).toBe(201);
+    const verified = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/email-verify/confirm`,
+      payload: { email: second, code: c.json().devCode },
+    });
+    expect(verified.json().user.username).toBe(username);
+    expect(verified.json().user.email).toBe(second);
+  });
+
+  it('a username owned by a REAL user stays taken', async () => {
     const u = await signup(app);
-    expect(u.token).toBeTruthy();
-    expect(u.user.emailVerified).toBe(false);
+    const dup = await app.inject({
+      method: 'POST',
+      url: `${BASE}/auth/signup`,
+      payload: { name: 'X', username: u.user.username, email: `dup_${Date.now()}@x.com`, password: 'password123' },
+    });
+    expect(dup.statusCode).toBe(409);
   });
 
   it('login works and /auth/me returns the user', async () => {

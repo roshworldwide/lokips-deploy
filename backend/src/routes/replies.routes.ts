@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
+import { hiddenUserIds } from '../lib/blocks.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
@@ -17,6 +18,15 @@ const CreateReplyBody = z
 
 const ReplyIdParam = z.object({ id: z.string().min(1).max(128) }).strict();
 
+// Cursor + optional parent reply — Cursor itself is .strict(), so extend here.
+const RepliesQuery = z
+  .object({
+    cursor: z.string().optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    parent: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+
 type ReplyRow = {
   id: string;
   post_id: string;
@@ -30,6 +40,9 @@ type ReplyRow = {
 };
 
 async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
+  // Comments from blocked/blocking users disappear everywhere too.
+  const hiddenAuthors = await hiddenUserIds(viewerId);
+  if (hiddenAuthors.size > 0) rows = rows.filter((r) => !hiddenAuthors.has(r.user_id));
   const ids = rows.map((r) => r.id);
   const userIds = [...new Set(rows.map((r) => r.user_id))];
   const db = getDb();
@@ -44,6 +57,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   }
 
   const likeCounts = new Map<string, number>();
+  const childCounts = new Map<string, number>();
   const repostCounts = new Map<string, number>();
   const saveCounts = new Map<string, number>();
   const liked = new Set<string>();
@@ -57,6 +71,9 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       | { reply_id: string; c: number }[]) repostCounts.set(r.reply_id, r.c);
     for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_saves WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
       | { reply_id: string; c: number }[]) saveCounts.set(r.reply_id, r.c);
+    for (const r of (await db
+      .prepare(`SELECT parent_reply_id, COUNT(*) AS c FROM replies WHERE parent_reply_id IN (${ph}) AND is_hidden = 0 GROUP BY parent_reply_id`)
+      .all(...ids)) as { parent_reply_id: string; c: number }[]) childCounts.set(r.parent_reply_id, r.c);
     if (viewerId) {
       for (const r of (await db.prepare(`SELECT reply_id FROM reply_likes WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids)) as
         | { reply_id: string }[]) liked.add(r.reply_id);
@@ -84,6 +101,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       timestamp: new Date(r.created_at).toISOString(),
       createdAt: r.created_at,
       likes: likeCounts.get(r.id) ?? 0,
+      repliesCount: childCounts.get(r.id) ?? 0,
       reposts: repostCounts.get(r.id) ?? 0,
       saves: saveCounts.get(r.id) ?? 0,
       isLiked: liked.has(r.id),
@@ -162,35 +180,44 @@ const routes: FastifyPluginAsync = async (app) => {
     return { reply: (await decorateReplies([row], userId))[0] };
   });
 
+  /**
+   * ONE level of the conversation, X.com style. Without `parent`: the post's
+   * direct replies (parent_reply_id IS NULL). With `?parent=<replyId>`: that
+   * reply's direct children. Nested replies are NEVER bundled into the parent
+   * page — the client opens a reply as its own post to go deeper.
+   */
   app.get('/posts/:id/replies', { preHandler: optionalUser }, async (req) => {
     const { id: postId } = parseParams(req, IdParam);
-    const q = parseQuery(req, Cursor);
+    const q = parseQuery(req, RepliesQuery);
     const cur = decodeCursor(q.cursor);
     const params: unknown[] = [postId];
-    let where = 'post_id = ? AND parent_reply_id IS NULL AND is_hidden = 0';
+    let where = 'post_id = ? AND is_hidden = 0';
+    if (q.parent) {
+      where += ' AND parent_reply_id = ?';
+      params.push(q.parent);
+    } else {
+      where += ' AND parent_reply_id IS NULL';
+    }
     if (cur) {
       where += ' AND (created_at > ? OR (created_at = ? AND id > ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const topRows = (await getDb()
+    const rows = (await getDb()
       .prepare(`SELECT * FROM replies WHERE ${where} ORDER BY created_at ASC, id ASC LIMIT ?`)
       .all(...params, q.limit)) as ReplyRow[];
     const nextCursor =
-      topRows.length === q.limit ? encodeCursor(topRows[topRows.length - 1].created_at, topRows[topRows.length - 1].id) : null;
-    // Eagerly include all nested replies for these top-level replies. The
-    // assumption is that nested-reply counts per top-level are small. Clients
-    // build the visual hierarchy from `parentReplyId`.
-    let nestedRows: ReplyRow[] = [];
-    if (topRows.length > 0) {
-      const ph = topRows.map(() => '?').join(',');
-      nestedRows = (await getDb()
-        .prepare(
-          `SELECT * FROM replies WHERE post_id = ? AND parent_reply_id IN (${ph}) AND is_hidden = 0 ORDER BY created_at ASC LIMIT 1000`,
-        )
-        .all(postId, ...topRows.map((r) => r.id))) as ReplyRow[];
-    }
-    const all = [...topRows, ...nestedRows];
-    return { replies: await decorateReplies(all, tryCurrentUserId(req)), nextCursor };
+      rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
+    return { replies: await decorateReplies(rows, tryCurrentUserId(req)), nextCursor };
+  });
+
+  /** A single reply, decorated — lets the client open any reply as a full post. */
+  app.get('/replies/:id', { preHandler: optionalUser }, async (req) => {
+    const { id } = parseParams(req, ReplyIdParam);
+    const row = (await getDb().prepare('SELECT * FROM replies WHERE id = ? AND is_hidden = 0').get(id)) as ReplyRow | undefined;
+    if (!row) throw NotFound('reply not found');
+    const [decorated] = await decorateReplies([row], tryCurrentUserId(req));
+    if (!decorated) throw NotFound('reply not found');
+    return { reply: decorated };
   });
 
   app.post('/replies/:id/like', { preHandler: requireUser }, async (req) => {

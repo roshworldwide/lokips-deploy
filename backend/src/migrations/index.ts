@@ -1,5 +1,13 @@
 import type { Db } from '../db.js';
 import type { Migration } from './helpers.js';
+import { m017 } from './017_feed_signup_scheduling.js';
+import { m018 } from './018_address_contact_email.js';
+import { m019 } from './019_club_member_declined.js';
+import { m020 } from './020_tools_search.js';
+import { m021 } from './021_message_delivery.js';
+import { m022 } from './022_remove_mock_jobs.js';
+import { m023 } from './023_profile_social_fixes.js';
+import { m024 } from './024_tool_views.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -11,7 +19,14 @@ import type { Migration } from './helpers.js';
  * `backend/migrations-sqlite-legacy/` for reference.
  */
 const ALL: Migration[] = [
-  // e.g. m017Something,
+  m017,
+  m018,
+  m019,
+  m020,
+  m021,
+  m022,
+  m023,
+  m024,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

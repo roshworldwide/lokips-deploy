@@ -4,15 +4,53 @@ import { getDb } from '../db.js';
 import { hashPassword, verifyPassword } from '../auth/hash.js';
 import { currentUserId, currentSessionId, requireUser } from '../auth/middleware.js';
 import { Conflict, Unauthorized, BadRequest } from '../lib/errors.js';
-import { parseBody } from '../lib/validate.js';
+import { parseBody, parseQuery } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
-import { publicUser, type UserRow } from '../lib/serializers.js';
+import { publicUser, safeParse, type UserRow } from '../lib/serializers.js';
 import { createSession, revokeSession, revokeAllSessions } from '../lib/sessions.js';
 import { emailProvider, verificationEmail, passwordResetEmail } from '../providers/email.js';
 import { smsProvider } from '../providers/sms.js';
 import { env } from '../env.js';
 
 const usernameRegex = /^[a-z][a-z0-9_]{2,19}$/;
+
+/**
+ * How long an unverified signup holds its username/email before the row is
+ * swept and the name becomes available again.
+ */
+const PENDING_SIGNUP_TTL_MS = 24 * 60 * 60 * 1000;
+const EMAIL_OTP_TTL_MS = 10 * 60 * 1000;
+
+/** Postgres unique-violation. */
+const isUniqueViolation = (e: unknown): boolean => (e as { code?: string })?.code === '23505';
+
+/**
+ * Lazy TTL sweep. Called at the top of every signup (and on verify), which is
+ * the only place stale rows can get in the way, so no background job is needed.
+ */
+async function sweepExpiredPendingSignups(): Promise<void> {
+  await getDb().prepare('DELETE FROM pending_signups WHERE expires_at <= ?').run(Date.now());
+}
+
+/** Store/refresh the email OTP and mail it. Shared by signup and resend. */
+async function issueEmailOtp(req: FastifyRequest, email: string): Promise<{ code: string; expiresAt: number }> {
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + EMAIL_OTP_TTL_MS;
+  await getDb()
+    .prepare(
+      `INSERT INTO email_verifications (email, code, expires_at) VALUES (?, ?, ?)
+       ON CONFLICT (email) DO UPDATE SET code = EXCLUDED.code, expires_at = EXCLUDED.expires_at`,
+    )
+    .run(email, code, expiresAt);
+  const msg = verificationEmail(code);
+  msg.to = email;
+  try {
+    await emailProvider().send(msg);
+  } catch (err) {
+    req.log.error({ err }, 'verification email failed to send');
+  }
+  return { code, expiresAt };
+}
 
 // A fixed OTP accepted ONLY in non-production, so developers can test verify
 // flows without a live SMS/email provider. Never accepted when NODE_ENV=production.
@@ -36,6 +74,8 @@ const LoginBody = z
     password: z.string().min(1).max(200),
   })
   .strict();
+
+const ExistsQuery = z.object({ identifier: z.string().trim().min(1).max(254) }).strict();
 
 const PasswordResetRequestBody = z.object({ identifier: z.string().min(1).max(254) }).strict();
 const PasswordResetConfirmBody = z
@@ -82,36 +122,88 @@ async function loadUserExtras(userId: string) {
 }
 
 const routes: FastifyPluginAsync = async (app) => {
+  /**
+   * SIGNUP — parks the registration, it does NOT create an account.
+   *
+   * Previously this inserted a `users` row and handed back a JWT, so a user who
+   * bailed out at the email-verification step had still permanently burned the
+   * username. Now the registration lives in `pending_signups` (24h TTL) and the
+   * real `users` row is created only by `POST /auth/email-verify/confirm`.
+   *
+   * Contract change for clients: the response contains NO `token` and NO `user`.
+   *   201 { pending: true, email, expiresAt, devCode? }
+   * The token + user arrive from `/auth/email-verify/confirm`.
+   */
   app.post('/signup', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = parseBody(req, SignupBody);
     const db = getDb();
+
+    // Free up any abandoned reservations before testing availability, so a
+    // username parked by a signup nobody finished becomes claimable again.
+    await sweepExpiredPendingSignups();
 
     const existsUsername = await db.prepare('SELECT 1 FROM users WHERE username = ?').get(body.username);
     if (existsUsername) throw Conflict('username already taken');
     const existsEmail = await db.prepare('SELECT 1 FROM users WHERE email = ?').get(body.email);
     if (existsEmail) throw Conflict('email already registered');
 
-    const id = makeId('usr');
+    // Same person restarting signup (possibly with a different username):
+    // drop their old reservation so it does not collide with itself.
+    await db.prepare('DELETE FROM pending_signups WHERE email = ?').run(body.email);
+
+    const pendingUsername = await db.prepare('SELECT 1 FROM pending_signups WHERE username = ?').get(body.username);
+    if (pendingUsername) throw Conflict('username already taken');
+
     const now = Date.now();
     const passwordHash = await hashPassword(body.password);
-    const joined = new Date(now).toISOString();
+    try {
+      await db
+        .prepare(
+          `INSERT INTO pending_signups (id, name, username, email, password_hash, type, interests_json, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          makeId('psg'),
+          body.name,
+          body.username,
+          body.email,
+          passwordHash,
+          body.type,
+          JSON.stringify(body.interests),
+          now,
+          now + PENDING_SIGNUP_TTL_MS,
+        );
+    } catch (err) {
+      // Lost a race against a concurrent signup for the same username/email.
+      if (isUniqueViolation(err)) throw Conflict('username already taken');
+      throw err;
+    }
 
-    // Users are created UNVERIFIED (email_verified defaults to 0). They verify
-    // via the email-verify flow which the client triggers after signup.
-    const tx = db.transaction(async () => {
-      await db.prepare(
-        `INSERT INTO users (id, name, username, email, password_hash, type, joined_date, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, body.name, body.username, body.email, passwordHash, body.type, joined, now, now);
-      const ins = db.prepare('INSERT INTO user_interests (user_id, interest) VALUES (?, ?) ON CONFLICT DO NOTHING');
-      for (const i of body.interests) await ins.run(id, i);
-    });
-    await tx();
-
-    const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id)) as UserRow;
-    const token = await issueToken(app, req, row);
+    const { code, expiresAt } = await issueEmailOtp(req, body.email);
     reply.code(201);
-    return { token, user: publicUser(row, await loadUserExtras(id)) };
+    const res: Record<string, unknown> = { pending: true, email: body.email, expiresAt };
+    if (env.NODE_ENV !== 'production') res.devCode = code;
+    return res;
+  });
+
+  /**
+   * Does this email/username exist? Used by the "add an existing account" flow
+   * so the identifier step can say "not registered" BEFORE asking for a
+   * password, instead of failing after it.
+   *
+   * This deliberately confirms account existence (the product asks for that
+   * exact message), so it is rate-limited harder than login to blunt
+   * enumeration sweeps, and returns nothing else about the account.
+   */
+  app.get('/exists', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const { identifier } = parseQuery(req, ExistsQuery);
+    const ident = identifier.trim().toLowerCase().replace(/^@/, '');
+    const row = (await getDb()
+      .prepare('SELECT id FROM users WHERE (email = ? OR username = ?) AND deleted_at IS NULL LIMIT 1')
+      .get(ident, ident)) as { id: string } | undefined;
+    // `userId` lets the client check its own device's signed-in accounts
+    // without a second round trip. It is not sensitive on its own.
+    return { exists: !!row, userId: row?.id ?? null };
   });
 
   app.post('/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
@@ -216,27 +308,27 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /** Send (or re-send) the email OTP. Works for a pending signup and for an
+   *  existing user re-verifying their address — both are keyed by email. */
   app.post('/email-verify/request', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req) => {
     const body = parseBody(req, EmailVerifyRequestBody);
     const email = body.email.toLowerCase();
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    await getDb()
-      .prepare(
-        `INSERT INTO email_verifications (email, code, expires_at) VALUES (?, ?, ?)
-         ON CONFLICT (email) DO UPDATE SET code = EXCLUDED.code, expires_at = EXCLUDED.expires_at`,
-      )
-      .run(email, code, Date.now() + 1000 * 60 * 10);
-    const msg = verificationEmail(code);
-    msg.to = email;
-    try {
-      await emailProvider().send(msg);
-    } catch (err) {
-      req.log.error({ err }, 'verification email failed to send');
-    }
+    const { code } = await issueEmailOtp(req, email);
     if (env.NODE_ENV !== 'production') return { ok: true, devCode: code };
     return { ok: true };
   });
 
+  /**
+   * CONFIRM the email OTP. Two cases, distinguished by whether a pending signup
+   * exists for the address:
+   *
+   *   a) pending signup → the `users` row is created HERE, and the response
+   *      carries the auth token + user:  { ok: true, token, user }
+   *   b) existing user  → marks the address verified (old behaviour):
+   *      { ok: true }
+   *
+   * Clients drive the whole signup off (a): read `token`/`user` from this call.
+   */
   app.post('/email-verify/confirm', async (req) => {
     const body = parseBody(req, EmailVerifyConfirmBody);
     const email = body.email.toLowerCase();
@@ -247,6 +339,49 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!devBypass(body.code)) {
       if (!row || row.code !== body.code || row.expires_at < Date.now()) throw BadRequest('invalid or expired code');
     }
+
+    await sweepExpiredPendingSignups();
+    const pending = (await db
+      .prepare('SELECT * FROM pending_signups WHERE email = ?')
+      .get(email)) as
+      | {
+          id: string;
+          name: string;
+          username: string;
+          email: string;
+          password_hash: string;
+          type: string;
+          interests_json: string;
+        }
+      | undefined;
+
+    if (pending) {
+      const id = makeId('usr');
+      const now = Date.now();
+      const joined = new Date(now).toISOString();
+      const interests = (safeParse<string[]>(pending.interests_json) ?? []).slice(0, 50);
+      try {
+        await db.transaction(async () => {
+          await db
+            .prepare(
+              `INSERT INTO users (id, name, username, email, password_hash, type, joined_date, created_at, updated_at, email_verified, email_verified_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+            )
+            .run(id, pending.name, pending.username, pending.email, pending.password_hash, pending.type, joined, now, now, now);
+          const ins = db.prepare('INSERT INTO user_interests (user_id, interest) VALUES (?, ?) ON CONFLICT DO NOTHING');
+          for (const i of interests) await ins.run(id, i);
+          await db.prepare('DELETE FROM pending_signups WHERE id = ?').run(pending.id);
+          await db.prepare('DELETE FROM email_verifications WHERE email = ?').run(email);
+        })();
+      } catch (err) {
+        if (isUniqueViolation(err)) throw Conflict('username or email already registered');
+        throw err;
+      }
+      const userRow = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id)) as UserRow;
+      const token = await issueToken(app, req, userRow);
+      return { ok: true, token, user: publicUser(userRow, await loadUserExtras(id)) };
+    }
+
     await db.prepare('UPDATE users SET email_verified = 1, email_verified_at = ?, updated_at = ? WHERE email = ?')
       .run(Date.now(), Date.now(), email);
     await db.prepare('DELETE FROM email_verifications WHERE email = ?').run(email);

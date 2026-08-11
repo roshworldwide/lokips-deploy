@@ -22,10 +22,10 @@ const JOB_CREDIT_PRICES = { hot_job: 499, hot_app: 199 } as const;
 export const SERVICE_PRICES: Record<string, number> = {
   'srv-1': 199, // Developer Consultation
   'srv-2': 0, // Incorporation Certificate (free)
-  'srv-3': 1999, // Startup Consultation
+  'srv-3': 3999, // Startup Consultation
   'srv-4': 4999, // AI for Everyone
   'srv-5': 1499, // Mock Startup Pitch
-  'srv-6': 999, // A Day Before Interview
+  // 'srv-6' (A Day Before Interview) retired 2026-07-29 — no longer offered.
   'srv-7': 4999, // Pitch Your Project
   'srv-8': 4999, // Full Stack Web Development
   'srv-9': 7999, // Android/iOS Development
