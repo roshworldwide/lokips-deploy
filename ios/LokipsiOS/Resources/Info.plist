@@ -65,6 +65,13 @@
 	<string>Save images you've shared on Lokips back to your library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose photos to attach to posts and update your avatar.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe your voice to search Lokips hands-free.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Inter.ttf</string>
+		<string>JetBrainsMono.ttf</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

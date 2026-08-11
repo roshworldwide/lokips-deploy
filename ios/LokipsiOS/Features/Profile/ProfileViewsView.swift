@@ -14,7 +14,9 @@ struct ProfileViewsView: View {
         ScrollView {
             if isLoading && views.isEmpty {
                 ProgressView().padding(40).frame(maxWidth: .infinity)
-            } else if views.isEmpty {
+            } else if !views.contains(where: { $0.viewer != nil }) {
+                // Android parity: visits whose viewer row is gone count as
+                // nothing to show.
                 EmptyStateView(systemImage: "eye", title: "No profile views yet",
                                message: "People who view your profile will show up here.")
                     .padding(.top, 50)

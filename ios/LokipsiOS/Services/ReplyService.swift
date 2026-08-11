@@ -7,15 +7,28 @@ struct ReplyService {
         self.client = client
     }
 
-    /// Paginated thread for a post.
-    func replies(for postId: String, cursor: String? = nil, limit: Int = 50) async throws -> (replies: [Reply], nextCursor: String?) {
+    /// Paginated thread for a post. ONE level per call (X.com model):
+    /// no `parent` → the post's direct replies; `parent: <replyId>` → that
+    /// reply's direct children.
+    func replies(for postId: String, parent: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> (replies: [Reply], nextCursor: String?) {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
+        if let parent { query.append(.init(name: "parent", value: parent)) }
         let env = try await client.request(
             Endpoint(path: "/posts/\(postId)/replies", method: .GET, query: query, requiresAuth: false),
             as: ReplyListEnvelope.self
         )
         return (env.replies, env.nextCursor)
+    }
+
+    /// GET /replies/:id — a single reply, letting the client open any reply
+    /// as a full post.
+    func fetch(_ replyId: String) async throws -> Reply {
+        let env = try await client.request(
+            Endpoint(path: "/replies/\(replyId)", method: .GET, requiresAuth: false),
+            as: ReplyEnvelope.self
+        )
+        return env.reply
     }
 
     func create(forPost postId: String, _ payload: CreateReplyPayload) async throws -> Reply {
@@ -43,6 +56,16 @@ struct ReplyService {
             as: R.self
         )
         return result.isReposted
+    }
+
+    /// POST /replies/:id/save — toggle; server returns the resulting state.
+    func toggleSave(_ replyId: String) async throws -> Bool {
+        struct R: Decodable { let isSaved: Bool }
+        let result = try await client.request(
+            Endpoint(path: "/replies/\(replyId)/save", method: .POST),
+            as: R.self
+        )
+        return result.isSaved
     }
 
     func hide(_ replyId: String) async throws {

@@ -164,7 +164,9 @@ struct MainTabView: View {
                 ProfileView(username: handle, path: $profilePath)
             }
         case .hashtag(let tag):
-            HashtagFeedView(tag: tag, path: $profilePath)
+            // A hashtag opens the SAME results a typed search does
+            // (client 2026-08-10).
+            SearchResultsScreen(query: "#\(tag)", path: $profilePath)
         }
     }
 
@@ -172,9 +174,7 @@ struct MainTabView: View {
     @ToolbarContentBuilder
     private var profileToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            Button { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } } label: {
-                Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
-            }
+            DrawerAvatar { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } }
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -188,9 +188,10 @@ struct MainTabView: View {
                     Button {
                         profilePath.append(MoreRoute.tools)
                     } label: { Label("Services", systemImage: "wrench.and.screwdriver.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.innovation)
-                    } label: { Label("Innovation", systemImage: "lightbulb.fill") }
+                    // Innovation temporarily hidden
+                    // Button {
+                    //     profilePath.append(MoreRoute.innovation)
+                    // } label: { Label("Innovation", systemImage: "lightbulb.fill") }
                 }
                 Section("You") {
                     Button {

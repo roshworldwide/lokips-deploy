@@ -7,12 +7,19 @@ struct LoginView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
 
+    private let authService = AuthService()
+
     @State private var identifier: String = ""
     @State private var password: String = ""
     @State private var showPassword: Bool = false
     @State private var isLoading: Bool = false
     @State private var step: Int = 1
     @State private var localError: String?
+    /// Error from the identifier pre-check or the sign-in attempt itself —
+    /// held locally so a previous account's stale error never leaks in.
+    @State private var serverError: String?
+    /// True while the step-1 identifier pre-check runs.
+    @State private var isCheckingIdentifier = false
     @State private var showForgot: Bool = false
     @State private var showSocialMessage = false
     @State private var socialProvider = ""
@@ -20,6 +27,9 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                Image("LokipsLogo").resizable().scaledToFill()
+                    .frame(width: 56, height: 56).clipShape(Circle())
+
                 Text("Sign in to Lokips")
                     .font(LokipsFont.sans(30, .bold))
                     .foregroundStyle(.lokipsInk)
@@ -69,11 +79,16 @@ struct LoginView: View {
 
             errorText
 
-            Button { next() } label: { Text("Next") }
-                .buttonStyle(LokipsPillButtonStyle(kind: .filled,
-                            isEnabled: !identifier.trimmingCharacters(in: .whitespaces).isEmpty))
-                .disabled(identifier.trimmingCharacters(in: .whitespaces).isEmpty)
-                .padding(.top, 8)
+            Button { Task { await next() } } label: {
+                HStack(spacing: 8) {
+                    if isCheckingIdentifier { ProgressView().tint(.white) }
+                    Text("Next")
+                }
+            }
+            .buttonStyle(LokipsPillButtonStyle(kind: .filled,
+                        isEnabled: !identifier.trimmingCharacters(in: .whitespaces).isEmpty))
+            .disabled(identifier.trimmingCharacters(in: .whitespaces).isEmpty || isCheckingIdentifier)
+            .padding(.top, 8)
 
             Button { showForgot = true } label: { Text("Forgot password?") }
                 .buttonStyle(LokipsPillButtonStyle(kind: .outlineBrand))
@@ -98,6 +113,11 @@ struct LoginView: View {
                     .accessibilityIdentifier("revealPassword")
                 )
             )
+            .onChange(of: password) { _, _ in
+                // Editing clears the previous attempt's "password incorrect".
+                localError = nil
+                serverError = nil
+            }
 
             errorText
 
@@ -131,11 +151,9 @@ struct LoginView: View {
         }
     }
 
-    private var displayError: String? {
-        if let localError { return localError }
-        if step == 2, let err = authStore.lastError { return err.errorDescription ?? "Sign-in failed" }
-        return nil
-    }
+    // The identifier pre-check reports on step 1, so the server error renders
+    // on both steps (previously only step 2 showed one).
+    private var displayError: String? { localError ?? serverError }
 
     private var signupFooter: some View {
         HStack(spacing: 4) {
@@ -164,24 +182,58 @@ struct LoginView: View {
     // MARK: - Actions
 
     private func back() {
-        if step == 2 { step = 1; localError = nil } else { dismiss() }
+        if step == 2 { step = 1; localError = nil; serverError = nil } else { dismiss() }
     }
 
-    private func next() {
-        guard !identifier.trimmingCharacters(in: .whitespaces).isEmpty else {
-            localError = "Enter email or username"; return
-        }
+    /// Validate the identifier BEFORE asking for a password:
+    ///   1. is it a registered account at all?
+    ///   2. is that exact account already signed in on this device?
+    /// Step 2 opens only when both checks pass. Multiple DIFFERENT accounts
+    /// remain supported — only a duplicate of one already present is blocked.
+    private func next() async {
+        let ident = identifier.trimmingCharacters(in: .whitespaces)
+        guard !ident.isEmpty else { localError = "Enter email or username"; return }
         localError = nil
+        serverError = nil
+        isCheckingIdentifier = true
+        defer { isCheckingIdentifier = false }
+        do {
+            let stripped = ident.hasPrefix("@") ? String(ident.dropFirst()) : ident
+            let response = try await authService.exists(identifier: stripped)
+            if !response.exists {
+                serverError = "This username/email is not registered. Please check and try again."
+                return
+            }
+            if let userId = response.userId,
+               MultiAccountStore.accounts.contains(where: { $0.id == userId }) || userId == authStore.user?.id {
+                serverError = "This account is already logged in on this device. Please switch to it or log out first."
+                return
+            }
+        } catch {
+            // Never strand the user on a network hiccup — let them try the
+            // password; login itself will report the real problem.
+        }
         step = 2
     }
 
     private func login() async {
         guard !password.isEmpty else { localError = "Please enter your password"; return }
         localError = nil
+        serverError = nil
         isLoading = true
+        // Judge success by the ACTIVE account changing, not "is anyone signed
+        // in": when adding an account while signed in as A, a failed sign-in
+        // (e.g. APIError.invalidCredentials) leaves the phase at signedIn(A),
+        // which an isSignedIn check would misread as success — and must never
+        // sign A out.
+        let priorId = authStore.user?.id
         await authStore.signIn(identifier: identifier, password: password)
         isLoading = false
-        if authStore.isSignedIn { dismiss() }
+        if let newUser = authStore.user, newUser.id != priorId {
+            dismiss()
+        } else {
+            serverError = authStore.lastError?.errorDescription ?? "Sign-in failed"
+        }
     }
 }
 

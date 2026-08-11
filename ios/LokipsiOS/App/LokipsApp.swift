@@ -64,7 +64,9 @@ struct LokipsApp: App {
             await pushTokenStore.handleSignOut()
             notificationStore.reset()
             inboxStore.reset()
-        case .bootstrapping:
+        case .bootstrapping, .pendingEmailVerification:
+            // Pending signup: no account exists yet — nothing to start/stop,
+            // and the previous account's polling state is left as-is.
             break
         }
     }

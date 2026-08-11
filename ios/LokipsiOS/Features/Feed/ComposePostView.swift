@@ -3,6 +3,9 @@ import SwiftUI
 import PhotosUI
 #endif
 
+/// Shared with the reply composers in PostDetailView.
+let lokipsCommonEmojis = ["😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍"]
+
 struct ComposePostView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.feedStore) private var feedStore
@@ -16,6 +19,12 @@ struct ComposePostView: View {
     /// to insert the new post into its local list without round-tripping
     /// through the global FeedStore.
     var onPosted: ((Post) -> Void)?
+
+    /// An additional post chained onto the head — mirrors web `threadPosts`.
+    private struct ThreadPost: Identifiable {
+        let id = UUID()
+        var content: String = ""
+    }
 
     @State private var text: String = ""
     @State private var isSubmitting: Bool = false
@@ -32,11 +41,23 @@ struct ComposePostView: View {
     @State private var codeText = ""
     @State private var codeLang = "swift"
 
+    // Schedule (sent as `scheduledAt` epoch-millis UTC) / location (client-only).
+    @State private var scheduledAt: Int64?
+    @State private var showSchedule = false
+    @State private var location: String?
+    @State private var showLocationAlert = false
+    @State private var locationDraft = ""
+
+    // Thread posts — up to 10 total per thread (head + 9).
+    @State private var threadPosts: [ThreadPost] = []
+    private let maxThreadPosts = 9
+
     private let postService = PostService()
     private let uploadService = UploadService()
 
     private let charLimit: Int = 5000
-    private let commonEmojis = ["😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍"]
+    /// Keep in sync with the backend multipart fileSize cap.
+    private let maxVideoBytes = 50 * 1024 * 1024
 
     var body: some View {
         ScrollView {
@@ -58,6 +79,38 @@ struct ComposePostView: View {
                             .font(LokipsFont.sans(17))
                             .foregroundStyle(.lokipsInk)
                             .lineLimit(6, reservesSpace: true)
+                    }
+                }
+
+                // Thread posts — chained "add another post" rows.
+                ForEach(Array(threadPosts.enumerated()), id: \.element.id) { index, threadPost in
+                    Divider().overlay(Color.lokipsBorder.opacity(0.5))
+                    HStack(alignment: .top, spacing: 10) {
+                        UserAvatar(
+                            name: authStore.user?.name ?? "?",
+                            imageURL: authStore.user?.avatar
+                        )
+                        ZStack(alignment: .topLeading) {
+                            if threadPost.content.isEmpty {
+                                Text("Post \(index + 2) of thread...")
+                                    .font(LokipsFont.sans(17))
+                                    .foregroundStyle(.lokipsMuted)
+                                    .allowsHitTesting(false)
+                            }
+                            TextField("", text: threadPostBinding(threadPost.id), axis: .vertical)
+                                .font(LokipsFont.sans(17))
+                                .foregroundStyle(.lokipsInk)
+                                .lineLimit(4, reservesSpace: true)
+                        }
+                        Button {
+                            threadPosts.removeAll { $0.id == threadPost.id }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.lokipsMuted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove thread post")
                     }
                 }
 
@@ -100,8 +153,8 @@ struct ComposePostView: View {
 
                 Divider().overlay(Color.lokipsBorder).padding(.vertical, 4)
 
-                // Composer toolbar (web InlinePostCreator): media · poll · emoji ·
-                // schedule · location · code.
+                // Composer toolbar (web InlinePostCreator): media · poll ·
+                // thread · emoji · schedule · location · code.
                 HStack(spacing: 16) {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
                         Image(systemName: "photo").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
@@ -114,15 +167,54 @@ struct ComposePostView: View {
                         }
                     }
                     toolbarIcon("chart.bar.xaxis") { comingSoon("Polls") }
+                    toolbarIcon("plus") { addThreadPost() }
                     Menu {
-                        ForEach(commonEmojis, id: \.self) { e in Button(e) { text += e } }
+                        ForEach(lokipsCommonEmojis, id: \.self) { e in Button(e) { text += e } }
                     } label: {
                         Image(systemName: "face.smiling").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
                     }
-                    toolbarIcon("calendar") { comingSoon("Scheduling") }
-                    toolbarIcon("mappin.and.ellipse") { comingSoon("Location") }
+                    // Calendar icon is filled while a schedule is set.
+                    toolbarIcon(scheduledAt != nil ? "calendar.circle.fill" : "calendar") { showSchedule = true }
+                    toolbarIcon(location != nil ? "mappin.circle.fill" : "mappin.and.ellipse") {
+                        locationDraft = location ?? ""
+                        showLocationAlert = true
+                    }
                     toolbarIcon("chevron.left.forwardslash.chevron.right") { showCodeEditor = true }
                     Spacer()
+                }
+
+                // Scheduled / location chips.
+                if let scheduledAt {
+                    HStack(spacing: 8) {
+                        Image(systemName: "calendar").font(.system(size: 13)).foregroundStyle(.lokipsBlue)
+                        Text("Scheduled for \(formatScheduledAt(scheduledAt))")
+                            .font(LokipsFont.sans(14))
+                            .foregroundStyle(.lokipsBlue)
+                        Spacer()
+                        Button {
+                            self.scheduledAt = nil
+                        } label: {
+                            Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsBlue)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove schedule")
+                    }
+                }
+                if let location {
+                    HStack(spacing: 8) {
+                        Image(systemName: "mappin.and.ellipse").font(.system(size: 13)).foregroundStyle(.lokipsBlue)
+                        Text(location)
+                            .font(LokipsFont.sans(14))
+                            .foregroundStyle(.lokipsBlue)
+                        Spacer()
+                        Button {
+                            self.location = nil
+                        } label: {
+                            Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsBlue)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove location")
+                    }
                 }
 
                 HStack {
@@ -168,7 +260,8 @@ struct ComposePostView: View {
                         if isSubmitting {
                             ProgressView().tint(.white)
                         } else {
-                            Text("Post").font(LokipsFont.sans(15, .bold)).foregroundStyle(.white)
+                            Text(threadPosts.isEmpty ? "Post" : "Post All")
+                                .font(LokipsFont.sans(15, .bold)).foregroundStyle(.white)
                         }
                     }
                     .padding(.horizontal, 18)
@@ -191,6 +284,32 @@ struct ComposePostView: View {
                 codeText = ""
             }
         }
+        .sheet(isPresented: $showSchedule) {
+            SchedulePostDialog(initialMillis: scheduledAt) { millis in
+                scheduledAt = millis
+            }
+            .presentationDetents([.medium])
+        }
+        .alert("Add location", isPresented: $showLocationAlert) {
+            TextField("Where are you?", text: $locationDraft)
+            Button("Add") {
+                let trimmed = locationDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                location = trimmed.isEmpty ? nil : trimmed
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// Binding into `threadPosts` by stable id (index bindings break on remove).
+    private func threadPostBinding(_ id: UUID) -> Binding<String> {
+        Binding(
+            get: { threadPosts.first(where: { $0.id == id })?.content ?? "" },
+            set: { newValue in
+                if let i = threadPosts.firstIndex(where: { $0.id == id }) {
+                    threadPosts[i].content = newValue
+                }
+            }
+        )
     }
 
     private func toolbarIcon(_ name: String, action: @escaping () -> Void) -> some View {
@@ -229,6 +348,16 @@ struct ComposePostView: View {
         }
     }
 
+    // MARK: - Thread posts (mirror InlinePostCreator add/remove logic)
+
+    private func addThreadPost() {
+        if threadPosts.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        if let last = threadPosts.last,
+           last.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        guard threadPosts.count < maxThreadPosts else { return }
+        threadPosts.append(ThreadPost())
+    }
+
     // MARK: - Actions
 
     private func loadPickedImage(_ item: PhotosPickerItem?) async {
@@ -246,6 +375,13 @@ struct ComposePostView: View {
         defer { uploadingVideo = false }
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { return }
+            // Reject oversize videos up front instead of uploading for minutes
+            // only to have the server truncate + reject them.
+            guard data.count <= maxVideoBytes else {
+                error = "Video is too large (max \(maxVideoBytes / (1024 * 1024)) MB)."
+                videoPickerItem = nil
+                return
+            }
             let resp = try await uploadService.upload(data: data, filename: "clip.mp4", mime: "video/mp4")
             uploadedVideoURL = resp.url
             // A post carries one media kind; choosing a video clears any image.
@@ -281,24 +417,54 @@ struct ComposePostView: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let media: [String]? = uploadedVideoURL.map { [$0] } ?? uploadedImageURL.map { [$0] }
         let mediaType: PostMediaType? = uploadedVideoURL != nil ? .video : (attachedImage != nil ? .image : nil)
+        let threadContents = threadPosts
+            .map { $0.content.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         let payload = CreatePostPayload(
             content: trimmed,
             media: media,
             mediaType: mediaType,
             clubId: clubId,
-            replyPermission: replyPermission
+            isThreadHead: threadContents.isEmpty ? nil : true,
+            replyPermission: replyPermission,
+            scheduledAt: scheduledAt
         )
 
         do {
             let post = try await postService.create(payload)
-            if clubId == nil {
+
+            // Chain the remaining thread posts onto the head. A scheduled head
+            // schedules its continuation for the same instant, so no part of
+            // the thread leaks into feeds before the head is live.
+            let threadId = post.threadId ?? post.id
+            var parentId = post.id
+            for content in threadContents {
+                let next = try? await postService.create(CreatePostPayload(
+                    content: content,
+                    clubId: clubId,
+                    threadId: threadId,
+                    parentId: parentId,
+                    isThreadHead: false,
+                    replyPermission: replyPermission,
+                    scheduledAt: scheduledAt
+                ))
+                if let next { parentId = next.id }
+            }
+
+            // Don't prepend club posts (filtered out of main feeds) or
+            // scheduled posts (not live yet — they'd render as a phantom row).
+            if clubId == nil && scheduledAt == nil {
                 feedStore.prepend(post)
                 // Web parity (`lokips-posts-changed`): let the author's profile
                 // prepend this immediately so new posts/videos show up there.
                 NotificationCenter.default.post(name: .lokipsPostCreated, object: nil, userInfo: ["post": post])
             }
             onPosted?(post)
-            ToastCenter.shared.show("Posted", systemImage: "checkmark.circle.fill", tint: .green)
+            if let scheduledAt {
+                ToastCenter.shared.show("Scheduled for \(formatScheduledAt(scheduledAt))", systemImage: "calendar", tint: .lokipsBlue)
+            } else {
+                ToastCenter.shared.show("Posted", systemImage: "checkmark.circle.fill", tint: .green)
+            }
             dismiss()
         } catch let err as APIError {
             error = err.errorDescription
@@ -310,8 +476,8 @@ struct ComposePostView: View {
 
 /// Code-snippet editor — web `CodeEditorModal`. Pick a language, type code, and
 /// "Add" inserts a fenced ```code block``` into the post (rendered as a styled
-/// block by PostCardView).
-private struct CodeEditorSheet: View {
+/// block by PostCardView). Also reused by the reply composers in PostDetailView.
+struct CodeEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var language: String
     @Binding var code: String

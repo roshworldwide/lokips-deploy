@@ -79,9 +79,9 @@ struct InboxView: View {
         } else if conversations.isEmpty {
             EmptyStateView(
                 systemImage: "envelope",
-                title: "No conversations yet",
-                message: "Start a thread from someone's profile or with the compose button above.",
-                action: ("New message", { showNewMessage = true })
+                title: "No messages yet",
+                message: "Start a conversation!",
+                action: ("New Message", { showNewMessage = true })
             )
         } else {
             List {
@@ -107,15 +107,10 @@ struct InboxView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
+                    // Display name only — no @username in inbox rows.
                     Text(other?.name ?? "Unknown")
                         .font(.system(size: 15, weight: conv.unreadCount > 0 ? .bold : .semibold))
                         .lineLimit(1)
-                    if let handle = other?.username {
-                        Text("@\(handle)")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.lokipsMuted)
-                            .lineLimit(1)
-                    }
                     Spacer()
                     if let when = conv.lastMessage?.createdAt ?? conv.lastMessageAt {
                         Text(RelativeTime.short(fromUnixMs: when))
@@ -145,7 +140,7 @@ struct InboxView: View {
     }
 
     private func previewText(for conv: Conversation, viewerId: String) -> String {
-        guard let preview = conv.lastMessage else { return "Start the conversation…" }
+        guard let preview = conv.lastMessage else { return "Start chatting..." }
         let prefix = preview.senderId == viewerId ? "You: " : ""
         let body = preview.body.isEmpty ? "📷 Photo" : preview.body
         return prefix + body

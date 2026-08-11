@@ -51,6 +51,14 @@ enum MoreRoute: Hashable {
 
     // Manage Projects (tool/collaboration/version management)
     case manageProjects
+    case editTool(String)
+    case collaboration(String)
+
+    // Analytics Pro dashboard (Android `AnalyticsProRoute` — drawer "Dashboard")
+    case analyticsPro
+
+    // Help Centre FAQ (Android `HelpCentreRoute`)
+    case helpCentre
 
     // Profile views (who viewed your profile)
     case profileViews(String)

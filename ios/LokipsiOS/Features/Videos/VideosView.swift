@@ -1,7 +1,7 @@
 import SwiftUI
 import AVKit
 
-/// A runtime reel — backed by a real Post (`postId` set) or a demo clip.
+/// A runtime reel — backed by a real Post (`postId` set).
 struct VideoReel: Identifiable {
     let id: String
     let authorId: String
@@ -18,23 +18,42 @@ struct VideoReel: Identifiable {
     let postId: String?
 }
 
-/// Demo clips (web `getDemoReels()` — public Big Buck Bunny samples). Shown when
-/// there are no real video posts yet so the player is never empty.
-enum DemoReels {
-    static let all: [VideoReel] = [
-        .init(id: "reel-1", authorId: "demo-sarahchen", authorName: "Sarah Chen", authorHandle: "sarahchen", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", caption: "Check out our new AI model in action! Real-time object detection running at 60fps. 🚀", likes: 456, reposts: 89, comments: 34, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-2", authorId: "demo-marcuslee", authorName: "Marcus Lee", authorHandle: "marcuslee", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", caption: "Built this dashboard in 2 hours using our new component library. What do you think?", likes: 1203, reposts: 210, comments: 88, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-3", authorId: "demo-priyanair", authorName: "Priya Nair", authorHandle: "priyanair", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", caption: "Voice cloning demo — input any text and hear it in any voice. The future of TTS is here! 🎙️", likes: 902, reposts: 142, comments: 61, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-4", authorId: "demo-diegot", authorName: "Diego Torres", authorHandle: "diegot", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", caption: "Startup pitch day! Here is our 60-second elevator pitch for the AI marketplace.", likes: 318, reposts: 44, comments: 19, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-5", authorId: "demo-aishak", authorName: "Aisha Khan", authorHandle: "aishak", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", caption: "Fine-tuning a model live — watch the loss curve drop in real time. 📉", likes: 2104, reposts: 388, comments: 175, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-6", authorId: "demo-tombecker", authorName: "Tom Becker", authorHandle: "tombecker", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", caption: "Shipping a feature end-to-end before lunch. Let's go. 🛠️", likes: 76, reposts: 9, comments: 4, liked: false, reposted: false, postId: nil),
-        .init(id: "reel-7", authorId: "demo-linapark", authorName: "Lina Park", authorHandle: "linapark", authorAvatar: nil, video: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", caption: "Designing the new onboarding flow in Figma → production in a day. ✨", likes: 540, reposts: 70, comments: 28, liked: false, reposted: false, postId: nil),
-    ]
+// `.lokipsOpenVideos` is declared in Features/Feed/FeedVideoAutoplay.swift —
+// the feed posts it (userInfo["postId"]) when a feed video is tapped; this
+// screen consumes it to start the pager positioned on that post.
+
+/// Latches the most recent `.lokipsOpenVideos` request so a `VideosView`
+/// created AFTER the notification fired can still start on the right post
+/// (NotificationCenter posts are synchronous; a view pushed by the same tap
+/// subscribes too late to hear them).
+@MainActor
+final class VideosLaunch {
+    static let shared = VideosLaunch()
+    private var startPostId: String?
+    private var token: NSObjectProtocol?
+
+    private init() {
+        token = NotificationCenter.default.addObserver(
+            forName: .lokipsOpenVideos, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.startPostId = note.userInfo?["postId"] as? String
+            }
+        }
+    }
+
+    /// One-shot read of the pending start post.
+    func consume() -> String? {
+        defer { startPostId = nil }
+        return startPostId
+    }
 }
 
-/// Videos / Reels — vertical TikTok-style player (web `Videos.tsx`). Real video
-/// posts (full like/repost/comment/share/follow) appear first; demo clips fill in.
-/// Tap to pause/play; loading spinner while buffering.
+/// Videos / Reels — vertical TikTok-style player (web `Videos.tsx`). Only real
+/// video posts (full like/repost/comment/share/follow) loaded from the
+/// personalized video feed (`contentType: "video"`) with cursor pagination —
+/// no demo/mock clips: an empty result renders the (truthful) empty state once
+/// loading settles. Tap to pause/play; loading spinner while buffering.
 struct VideosView: View {
     @Binding var path: NavigationPath
     @Environment(\.dismiss) private var dismiss
@@ -43,15 +62,81 @@ struct VideosView: View {
 
     @State private var reels: [VideoReel] = []
     @State private var currentId: String?
-    @State private var muted = true
+    // Reels autoplay WITH sound; the rail's mute toggle is the opt-out.
+    @State private var muted = false
     @State private var paused = false
     @State private var followed: Set<String> = []
     @State private var loadingReels: Set<String> = []
+    @State private var isLoading = true
+    @State private var isLoadingMore = false
+    @State private var nextCursor: String?
+    /// Post id the pager should open on (feed video tap), applied once loaded.
+    @State private var pendingStartPostId: String?
 
     private let postService = PostService()
     private let followService = FollowService()
 
     var body: some View {
+        Group {
+            if isLoading && reels.isEmpty {
+                // Still fetching: a black screen with a spinner, NOT "No Videos
+                // Yet". The empty state is only truthful once the load settled.
+                ZStack {
+                    Color.black
+                    ProgressView().tint(.white)
+                }
+            } else if reels.isEmpty {
+                emptyState
+            } else {
+                pager
+            }
+        }
+        .ignoresSafeArea()
+        .background(.black)
+        .toolbar(.hidden, for: .navigationBar)
+        .statusBarHidden()
+        .onChange(of: currentId) { _, newValue in
+            paused = false   // resume when swiping to a new reel
+            maybeLoadMore(after: newValue)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenVideos)) { note in
+            guard let postId = note.userInfo?["postId"] as? String else { return }
+            pendingStartPostId = postId
+            // While the initial load is in flight, `load()` applies the pending
+            // start itself once the page lands (avoids racing the reels reset).
+            if !isLoading { Task { await applyPendingStart() } }
+        }
+        .task {
+            // A feed tap may have latched a start post before this view existed.
+            if let latched = VideosLaunch.shared.consume() { pendingStartPostId = latched }
+            await load()
+        }
+    }
+
+    private var emptyState: some View {
+        ZStack {
+            Color.black
+            VStack(spacing: 8) {
+                Text("🎬").font(.system(size: 64)).padding(.bottom, 8)
+                Text("No Videos Yet")
+                    .font(LokipsFont.sans(24, .bold)).foregroundStyle(.white)
+                Text("When users post videos on the Social feed, they'll appear here as reels.")
+                    .font(LokipsFont.sans(15)).foregroundStyle(.white.opacity(0.7))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(20)
+            VStack {
+                HStack {
+                    backButton
+                    Spacer()
+                }
+                .padding(.horizontal, 16).padding(.top, 56)
+                Spacer()
+            }
+        }
+    }
+
+    private var pager: some View {
         GeometryReader { geo in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
@@ -66,12 +151,14 @@ struct VideosView: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $currentId)
         }
-        .ignoresSafeArea()
-        .background(.black)
-        .toolbar(.hidden, for: .navigationBar)
-        .statusBarHidden()
-        .onChange(of: currentId) { _, _ in paused = false }   // resume when swiping to a new reel
-        .task { await load() }
+    }
+
+    private var backButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "arrow.left").font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white).frame(width: 40, height: 40)
+                .background(.black.opacity(0.35)).clipShape(Circle())
+        }
     }
 
     private func reelPage(_ reel: VideoReel, size: CGSize) -> some View {
@@ -101,11 +188,7 @@ struct VideosView: View {
 
             VStack {
                 HStack {
-                    Button { dismiss() } label: {
-                        Image(systemName: "arrow.left").font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white).frame(width: 40, height: 40)
-                            .background(.black.opacity(0.35)).clipShape(Circle())
-                    }
+                    backButton
                     Spacer()
                     Text("\(idx(reel) + 1) / \(reels.count)")
                         .font(LokipsFont.sans(13, .semibold)).foregroundStyle(.white)
@@ -210,10 +293,7 @@ struct VideosView: View {
     private func toggleFollow(_ reel: VideoReel) {
         let wasFollowing = followed.contains(reel.authorId)
         if wasFollowing { followed.remove(reel.authorId) } else { followed.insert(reel.authorId) }
-        // Real authors (from a post) hit the backend; demo authors stay local.
-        if reel.postId != nil, !reel.authorId.hasPrefix("demo-") {
-            Task { _ = wasFollowing ? try? await followService.unfollow(reel.authorId) : try? await followService.follow(reel.authorId) }
-        }
+        Task { _ = wasFollowing ? try? await followService.unfollow(reel.authorId) : try? await followService.follow(reel.authorId) }
     }
 
     private func openComments(_ reel: VideoReel) {
@@ -224,23 +304,68 @@ struct VideosView: View {
     // MARK: - Load
 
     private func load() async {
-        var loaded: [VideoReel] = []
-        if let result = try? await postService.feed(.forYou, limit: 50) {
-            for p in result.posts where p.mediaType == .video {
-                guard let url = p.heroMediaURL?.absoluteString else { continue }
-                if feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
-                loaded.append(VideoReel(
-                    id: p.id, authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
-                    video: url, caption: p.content, likes: p.likes, reposts: p.reposts, comments: p.comments,
-                    liked: p.isLiked, reposted: p.isReposted, postId: p.id
-                ))
-            }
+        defer { isLoading = false }
+        // Personalized VIDEO feed: the backend returns only video posts, ranked
+        // followed → interest-matched → recent (same priority algorithm as the
+        // social feed).
+        if let result = try? await postService.feed(.forYou, limit: 20, contentType: "video") {
+            reels = result.posts.compactMap(makeReel)
+            nextCursor = result.nextCursor
         }
-        loaded.append(contentsOf: DemoReels.all)
-        reels = loaded
-        if currentId == nil { currentId = reels.first?.id }
         // Pre-seed the viewer's follow state for real authors.
         if let following = authStore.user?.followingList { followed.formUnion(following) }
+        await applyPendingStart()
+        if currentId == nil { currentId = reels.first?.id }
+    }
+
+    /// Fetch the next feed page when the viewer nears the end of the loaded reels.
+    private func maybeLoadMore(after id: String?) {
+        guard let id,
+              let index = reels.firstIndex(where: { $0.id == id }),
+              index >= reels.count - 3,
+              nextCursor != nil,
+              !isLoadingMore else { return }
+        Task { await loadMore() }
+    }
+
+    private func loadMore() async {
+        guard let cursor = nextCursor, !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        guard let result = try? await postService.feed(.forYou, cursor: cursor, limit: 20, contentType: "video") else { return }
+        let existing = Set(reels.map(\.id))
+        reels.append(contentsOf: result.posts.filter { !existing.contains($0.id) }.compactMap(makeReel))
+        nextCursor = result.nextCursor
+    }
+
+    /// Position the pager on the feed-tapped post (`.lokipsOpenVideos`). If the
+    /// post isn't in the loaded pages, fetch it and put it first.
+    private func applyPendingStart() async {
+        guard let startId = pendingStartPostId else { return }
+        if reels.contains(where: { $0.id == startId }) {
+            pendingStartPostId = nil
+            currentId = startId
+            return
+        }
+        if let p = try? await postService.fetch(startId),
+           p.mediaType == .video,
+           let reel = makeReel(p) {
+            reels.insert(reel, at: 0)
+            currentId = reel.id
+        }
+        pendingStartPostId = nil
+    }
+
+    /// Maps a video post to a reel and seeds it into the shared FeedStore
+    /// (`cache`, not `prepend` — engagement sync without reordering the feed).
+    private func makeReel(_ p: Post) -> VideoReel? {
+        guard let url = p.heroMediaURL?.absoluteString else { return nil }
+        feedStore.cache([p])
+        return VideoReel(
+            id: p.id, authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
+            video: url, caption: p.content, likes: p.likes, reposts: p.reposts, comments: p.comments,
+            liked: p.isLiked, reposted: p.isReposted, postId: p.id
+        )
     }
 }
 

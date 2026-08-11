@@ -22,8 +22,49 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
 
     var likes: Int
     var reposts: Int
-    var isLiked: Bool
-    var isReposted: Bool
+    /// DIRECT children only — X.com model: a reply is a full post of its own.
+    var repliesCount: Int = 0
+    var saves: Int = 0
+    var isLiked: Bool = false
+    var isReposted: Bool = false
+    var isSaved: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, postId, parentReplyId, userId
+        case authorName, authorHandle, authorAvatar
+        case content, mentionedUsers, isHidden, hiddenBy
+        case timestamp, createdAt
+        case likes, reposts, repliesCount, saves
+        case isLiked, isReposted, isSaved
+    }
+}
+
+extension Reply {
+    /// Tolerant decode: newer fields (repliesCount/saves/isSaved) default when
+    /// absent so older cached payloads still decode.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        postId = try c.decode(String.self, forKey: .postId)
+        parentReplyId = try c.decodeIfPresent(String.self, forKey: .parentReplyId)
+        userId = try c.decode(String.self, forKey: .userId)
+        authorName = try c.decode(String.self, forKey: .authorName)
+        authorHandle = try c.decode(String.self, forKey: .authorHandle)
+        authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
+        content = try c.decode(String.self, forKey: .content)
+        mentionedUsers = try c.decodeIfPresent([String].self, forKey: .mentionedUsers) ?? []
+        isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
+        hiddenBy = try c.decodeIfPresent(String.self, forKey: .hiddenBy)
+        timestamp = try c.decode(String.self, forKey: .timestamp)
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        likes = try c.decode(Int.self, forKey: .likes)
+        reposts = try c.decode(Int.self, forKey: .reposts)
+        repliesCount = try c.decodeIfPresent(Int.self, forKey: .repliesCount) ?? 0
+        saves = try c.decodeIfPresent(Int.self, forKey: .saves) ?? 0
+        isLiked = try c.decodeIfPresent(Bool.self, forKey: .isLiked) ?? false
+        isReposted = try c.decodeIfPresent(Bool.self, forKey: .isReposted) ?? false
+        isSaved = try c.decodeIfPresent(Bool.self, forKey: .isSaved) ?? false
+    }
 }
 
 extension Reply {

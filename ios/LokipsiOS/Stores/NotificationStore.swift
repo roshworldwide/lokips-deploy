@@ -57,6 +57,12 @@ final class NotificationStore {
 
     // MARK: - Mark-read helpers (used by NotificationsView)
 
+    /// Local bulk-seen decrement — the server call is handled by the caller
+    /// (NotificationsView batches visible ids into one POST /notifications/read).
+    func decrementUnread() {
+        if unreadCount > 0 { unreadCount -= 1 }
+    }
+
     func markRead(_ id: String) async {
         // Optimistic decrement (don't go below 0).
         if unreadCount > 0 { unreadCount -= 1 }

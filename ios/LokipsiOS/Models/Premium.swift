@@ -11,4 +11,8 @@ struct PremiumStatus: Codable, Sendable {
 /// cancel, hit `POST /premium/cancel`.
 struct SubscribePayload: Encodable {
     let tier: SubscriptionTier
+    /// "individual" | "group" — mirrors Android `SubscribePayload.plan`.
+    let plan: String
+    /// "monthly" | "yearly" — mirrors Android `SubscribePayload.period`.
+    let period: String
 }

@@ -58,7 +58,22 @@ actor HTTPClient {
         filename: String,
         mime: String
     ) async throws -> UploadResponse {
-        let url = baseURL.appendingPathComponent("uploads")
+        try await uploadMultipart(
+            path: "uploads", fileData: fileData, filename: filename, mime: mime,
+            as: UploadResponse.self
+        )
+    }
+
+    /// Generic multipart POST (part name `file`) to any path — used by
+    /// `/uploads` and `/professional/me/resume`.
+    func uploadMultipart<T: Decodable>(
+        path: String,
+        fileData: Data,
+        filename: String,
+        mime: String,
+        as type: T.Type
+    ) async throws -> T {
+        let url = baseURL.appendingPathComponent(path)
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         if let token = await tokenStore.read() {
@@ -75,8 +90,12 @@ actor HTTPClient {
         body.append("\r\n--\(boundary)--\r\n")
         req.httpBody = body
 
-        let (data, response) = try await session.upload(for: req, from: body)
-        return try await decode(UploadResponse.self, from: data, response: response)
+        do {
+            let (data, response) = try await session.upload(for: req, from: body)
+            return try await decode(T.self, from: data, response: response)
+        } catch let urlError as URLError {
+            throw APIError.network(urlError)
+        }
     }
 
     // MARK: - Internals
@@ -144,13 +163,23 @@ actor HTTPClient {
 
         switch http.statusCode {
         case 401:
+            // A 401 from a credential endpoint means "wrong password / bad
+            // code", NOT "your session expired" — it must never clear the
+            // token of the account that's already signed in (wrong password
+            // while adding a second account was signing the first account out).
+            if HTTPClient.isCredentialPath(http.url?.path ?? "") {
+                throw APIError.invalidCredentials
+            }
             await tokenStore.delete()
             await MainActor.run {
                 NotificationCenter.default.post(name: .lokipsUnauthorized, object: nil)
             }
             throw APIError.unauthorized
         case 403:
-            throw APIError.forbidden(message: envelope?.message ?? "Forbidden")
+            throw APIError.forbidden(
+                message: envelope?.message ?? "Forbidden",
+                code: envelope?.error
+            )
         case 404:
             throw APIError.notFound(resource: envelope?.message)
         case 409:
@@ -174,6 +203,18 @@ actor HTTPClient {
                 requestId: envelope?.requestId
             )
         }
+    }
+}
+
+extension HTTPClient {
+    /// Endpoints where a 401 speaks about the SUBMITTED credentials, not the
+    /// session (mirrors Android `isCredentialPath`). `forgot|reset` also
+    /// matches the `/auth/password-reset/*` paths.
+    nonisolated static func isCredentialPath(_ path: String) -> Bool {
+        path.range(
+            of: "/auth/(login|signup|email-verify|forgot|reset)",
+            options: .regularExpression
+        ) != nil
     }
 }
 

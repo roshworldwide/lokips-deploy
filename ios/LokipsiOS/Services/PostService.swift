@@ -25,15 +25,44 @@ struct PostService {
         }
     }
 
-    func feed(_ kind: FeedKind, cursor: String? = nil, limit: Int = 20) async throws -> (posts: [Post], nextCursor: String?) {
+    /// `contentType` ("social" | "video" | nil = everything) filters the
+    /// personalized feed server-side while keeping its priority ranking
+    /// (followed → interest-matched → recent). The Videos screen passes "video".
+    /// (Ignored by `/feed/trending`.)
+    func feed(_ kind: FeedKind, cursor: String? = nil, limit: Int = 20, contentType: String? = nil) async throws -> (posts: [Post], nextCursor: String?) {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
+        if let contentType, kind != .trending {
+            query.append(.init(name: "contentType", value: contentType))
+        }
         let env = try await client.request(
             Endpoint(path: kind.path, method: .GET, query: query,
                      requiresAuth: kind == .following),
             as: PostListEnvelope.self
         )
         return (env.posts, env.nextCursor)
+    }
+
+    /// Editorial/news posts feed — same Post shape + cursor as the social feed.
+    func newsPosts(cursor: String? = nil, limit: Int = 20) async throws -> (posts: [Post], nextCursor: String?) {
+        var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if let cursor { query.append(.init(name: "cursor", value: cursor)) }
+        let env = try await client.request(
+            Endpoint(path: "/posts/news", method: .GET, query: query, requiresAuth: false),
+            as: PostListEnvelope.self
+        )
+        return (env.posts, env.nextCursor)
+    }
+
+    /// GET /posts/scheduled — the author's pending scheduled posts, soonest
+    /// first. `nextCursor` is always nil (no pagination on the queue).
+    func scheduledPosts(limit: Int = 50) async throws -> [Post] {
+        let env = try await client.request(
+            Endpoint(path: "/posts/scheduled", method: .GET,
+                     query: [.init(name: "limit", value: String(limit))]),
+            as: PostListEnvelope.self
+        )
+        return env.posts
     }
 
     // MARK: - Per-user / per-hashtag
@@ -109,6 +138,33 @@ struct PostService {
 
     func delete(_ id: String) async throws {
         try await client.request(Endpoint(path: "/posts/\(id)", method: .DELETE))
+    }
+
+    // MARK: - Pin / report
+
+    /// One pinned post per profile; only the author may pin (users.pinned_post_id).
+    @discardableResult
+    func pin(_ id: String) async throws -> PinResponse {
+        try await client.request(
+            Endpoint(path: "/posts/\(id)/pin", method: .POST),
+            as: PinResponse.self
+        )
+    }
+
+    @discardableResult
+    func unpin(_ id: String) async throws -> PinResponse {
+        try await client.request(
+            Endpoint(path: "/posts/\(id)/pin", method: .DELETE),
+            as: PinResponse.self
+        )
+    }
+
+    /// Recorded in post_reports for the Lokips moderation team.
+    func report(_ id: String, reason: String? = nil) async throws {
+        struct Body: Encodable { var reason: String? }
+        try await client.request(
+            Endpoint(path: "/posts/\(id)/report", method: .POST, body: Body(reason: reason))
+        )
     }
 
     // MARK: - Engagement

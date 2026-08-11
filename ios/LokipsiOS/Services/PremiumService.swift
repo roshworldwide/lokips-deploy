@@ -16,12 +16,14 @@ struct PremiumService {
 
     /// Creates the subscription order. In dev it comes back already `paid`;
     /// in prod the caller drives the returned order through `PaymentsService`.
-    func subscribe(to tier: SubscriptionTier) async throws -> OrderResponse {
+    func subscribe(to tier: SubscriptionTier,
+                   plan: String = "individual",
+                   period: String = "monthly") async throws -> OrderResponse {
         try await client.request(
             Endpoint(
                 path: "/premium/subscribe",
                 method: .POST,
-                body: SubscribePayload(tier: tier)
+                body: SubscribePayload(tier: tier, plan: plan, period: period)
             ),
             as: OrderResponse.self
         )

@@ -31,4 +31,13 @@ struct SearchService {
             as: SearchResults.self
         )
     }
+
+    /// GET /trending/topics — ranked trending hashtags over recent live posts.
+    func trendingTopics() async throws -> [TrendingTopic] {
+        let r = try await client.request(
+            Endpoint(path: "/trending/topics", method: .GET, requiresAuth: false),
+            as: TrendingTopicsResponse.self
+        )
+        return r.topics
+    }
 }

@@ -1,13 +1,20 @@
 import SwiftUI
 
-/// Manage Projects — owner dashboard for published tools + collaboration
-/// (web `ManageProjects.tsx`). Tabs: My Tools · Requests · Versions · Collaborating.
+/// Manage Projects — owner dashboard for tools + collaboration, port of the web
+/// `ManageProjects` page (Android `ManageProjectsScreen`). Five tabs mirroring
+/// web: Web Network (live) · Offline · Requests · Updates · My Collabs — each
+/// with a live count. Live/Offline tool cards carry Edit / View / Make
+/// Private-or-Publish / Delete actions plus a Collaborators section
+/// (per-collaborator Remove). Pushed screen → back arrow.
 struct ManageProjectsView: View {
     @Binding var path: NavigationPath
     @Environment(\.authStore) private var authStore
 
-    enum Tab: String, CaseIterable { case mine = "My Tools", requests = "Requests", versions = "Versions", collab = "Collaborating" }
-    @State private var tab: Tab = .mine
+    enum Tab: String, CaseIterable {
+        case live = "Web Network", offline = "Offline"
+        case requests = "Requests", versions = "Updates", collab = "My Collabs"
+    }
+    @State private var tab: Tab = .live
 
     @State private var myTools: [Tool] = []
     @State private var collabs: MyCollaborations?
@@ -15,21 +22,29 @@ struct ManageProjectsView: View {
     @State private var versionHistory: [ToolVersion] = []
     @State private var myUploadsByTool: [String: [ToolVersion]] = [:]
     @State private var isLoading = false
+
+    // Upload-version still presents locally; Edit-Tool and Collaboration are
+    // pushed via MoreRoute (`.editTool` / `.collaboration`), mirroring Android's
+    // EditToolRoute / CollaborationRoute.
     @State private var uploadFor: Tool?
+
+    // Confirmation dialogs.
+    @State private var deleteTarget: Tool?
+    @State private var showDeleteAlert = false
+    /// Publish/make-offline confirm: the tool + intended new "live" state.
+    @State private var moveTarget: Tool?
+    @State private var moveToLive = false
+    @State private var showMoveAlert = false
 
     private let service = ToolService()
     private var meId: String { authStore.user?.id ?? "" }
 
+    private var liveTools: [Tool] { myTools.filter(\.isPublished) }
+    private var offlineTools: [Tool] { myTools.filter { !$0.isPublished } }
+
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { t in
-                    Text(t.rawValue).tag(t)
-                        .badge(t == .requests ? (collabs?.incoming.count ?? 0) : (t == .versions ? pendingVersions.count : 0))
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(12)
+            tabStrip
             Divider().overlay(Color.lokipsBorder)
 
             ScrollView {
@@ -37,7 +52,8 @@ struct ManageProjectsView: View {
                     ProgressView().padding(40).frame(maxWidth: .infinity)
                 } else {
                     switch tab {
-                    case .mine:     myToolsTab
+                    case .live:     ownedToolsTab(liveTools, live: true)
+                    case .offline:  ownedToolsTab(offlineTools, live: false)
                     case .requests: requestsTab
                     case .versions: versionsTab
                     case .collab:   collabTab
@@ -50,7 +66,14 @@ struct ManageProjectsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { path.append(MoreRoute.publishTool) } label: { Label("New", systemImage: "plus") }
+                // Web renders a labelled "New Project" button; mirror the wording.
+                Button { path.append(MoreRoute.publishTool) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus")
+                        Text("New Project").font(LokipsFont.sans(14, .semibold))
+                    }
+                    .foregroundStyle(.lokipsBlue)
+                }
             }
         }
         .task { await load() }
@@ -58,18 +81,71 @@ struct ManageProjectsView: View {
         .sheet(item: $uploadFor) { tool in
             NavigationStack { UploadVersionView(tool: tool) { Task { await load() } } }
         }
+        .alert(moveToLive ? "Make Project Live?" : "Make Project Offline?",
+               isPresented: $showMoveAlert, presenting: moveTarget) { tool in
+            Button("Confirm") { Task { await moveTool(tool, toLive: moveToLive) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { tool in
+            Text(moveToLive
+                 ? "This will make \"\(tool.name)\" visible to all users on Web Network. Make sure you've added all required information (keywords, pricing, contact info)."
+                 : "This will hide \"\(tool.name)\" from Web Network. Only your followers will be able to see it on your profile.")
+        }
+        .alert("Delete Project?", isPresented: $showDeleteAlert, presenting: deleteTarget) { tool in
+            Button("Delete", role: .destructive) { Task { await deleteTool(tool) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { tool in
+            Text("Are you sure you want to delete \"\(tool.name)\"? This action cannot be undone.")
+        }
+    }
+
+    /// Chip-style tab strip with per-tab counts (web's tab row).
+    private var tabStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Tab.allCases, id: \.self) { t in
+                    let isSel = tab == t
+                    Button { tab = t } label: {
+                        Text("\(t.rawValue) (\(count(for: t)))")
+                            .font(LokipsFont.sans(13, .semibold))
+                            .lineLimit(1)
+                            .foregroundStyle(isSel ? Color.white : Color.lokipsInk)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(isSel ? Color.lokipsBlue : Color.lokipsHover)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    private func count(for t: Tab) -> Int {
+        switch t {
+        case .live:     return liveTools.count
+        case .offline:  return offlineTools.count
+        case .requests: return collabs?.incoming.count ?? 0
+        case .versions: return pendingVersions.count
+        case .collab:   return collabs?.collaborating.count ?? 0
+        }
     }
 
     // MARK: - Tabs
 
-    @ViewBuilder private var myToolsTab: some View {
-        if myTools.isEmpty {
-            empty("globe", "No Live Projects", "You haven't published any projects to Web Network yet.", "Publish Your First Project") { path.append(MoreRoute.publishTool) }
+    @ViewBuilder
+    private func ownedToolsTab(_ tools: [Tool], live: Bool) -> some View {
+        if tools.isEmpty {
+            empty(live ? "globe" : "eye.slash",
+                  live ? "No Live Projects" : "No Offline Projects",
+                  live ? "You haven't published any projects to Web Network yet"
+                       : "You haven't saved any projects to your profile yet",
+                  live ? "Publish Your First Project" : "Create Private Project") {
+                path.append(MoreRoute.publishTool)
+            }
         } else {
             LazyVStack(spacing: 0) {
-                ForEach(myTools) { tool in
-                    Button { path.append(MoreRoute.tool(tool.id)) } label: { toolRow(tool, badge: tool.isPublished ? "Live" : "Private", badgeColor: tool.isPublished ? .lokipsSuccess : .lokipsMuted) }
-                        .buttonStyle(.plain)
+                ForEach(tools) { tool in
+                    ownedToolCard(tool, live: live)
                     Divider().overlay(Color.lokipsBorder)
                 }
             }
@@ -79,30 +155,12 @@ struct ManageProjectsView: View {
     @ViewBuilder private var requestsTab: some View {
         let reqs = collabs?.incoming ?? []
         if reqs.isEmpty {
-            empty("tray", "No Pending Requests", "Collaboration requests on your tools show up here.", nil, nil)
+            empty("tray", "No Pending Requests",
+                  "You don't have any collaboration requests at the moment", nil, nil)
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(reqs) { req in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            UserAvatar(name: req.requester.name, imageURL: req.requester.avatar, size: 36)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(req.requester.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                                Text("wants to collaborate on \(req.toolName)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                            }
-                            Spacer()
-                        }
-                        if let m = req.message, !m.isEmpty {
-                            Text(m).font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)
-                        }
-                        HStack(spacing: 10) {
-                            Button("Accept") { Task { await accept(req) } }
-                                .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 40))
-                            Button("Reject") { Task { await reject(req) } }
-                                .buttonStyle(LokipsPillButtonStyle(kind: .outline, height: 40))
-                        }
-                    }
-                    .padding(16)
+                    requestRow(req)
                     Divider().overlay(Color.lokipsBorder)
                 }
             }
@@ -111,7 +169,8 @@ struct ManageProjectsView: View {
 
     @ViewBuilder private var versionsTab: some View {
         if pendingVersions.isEmpty && versionHistory.isEmpty {
-            empty("clock.arrow.circlepath", "No Version Updates", "Version submissions from collaborators show up here.", nil, nil)
+            empty("clock.arrow.circlepath", "No Pending Updates",
+                  "You don't have any version updates waiting for approval", nil, nil)
         } else {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !pendingVersions.isEmpty {
@@ -122,7 +181,7 @@ struct ManageProjectsView: View {
                     }
                 }
                 if !versionHistory.isEmpty {
-                    sectionHeader("History")
+                    sectionHeader("Version History")
                     ForEach(versionHistory) { v in
                         versionRow(v, showActions: false)
                         Divider().overlay(Color.lokipsBorder)
@@ -135,54 +194,151 @@ struct ManageProjectsView: View {
     @ViewBuilder private var collabTab: some View {
         let tools = collabs?.collaborating ?? []
         if tools.isEmpty {
-            empty("person.2", "No Collaboration Tasks", "Tools you collaborate on appear here.", nil, nil)
+            empty("person.2", "No Collaboration Tasks",
+                  "You haven't been accepted as a collaborator on any project yet.",
+                  "Explore Projects") { path.append(MoreRoute.tools) }
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(tools) { tool in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button { path.append(MoreRoute.tool(tool.id)) } label: {
-                            toolRow(tool, badge: "Collaborator", badgeColor: .lokipsBlue)
-                        }.buttonStyle(.plain)
-                        if let ups = myUploadsByTool[tool.id], !ups.isEmpty {
-                            ForEach(ups) { v in
-                                HStack(spacing: 8) {
-                                    Image(systemName: "doc").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
-                                    Text("v\(v.version)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
-                                    Spacer()
-                                    statusBadge(v.status)
-                                }
-                                .padding(.leading, 16)
-                            }
-                        }
-                        Button { uploadFor = tool } label: {
-                            Label("Upload a version", systemImage: "arrow.up.doc")
-                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
-                        }
-                        .padding(.top, 2)
-                    }
-                    .padding(16)
+                    collabRow(tool, uploads: myUploadsByTool[tool.id] ?? [])
                     Divider().overlay(Color.lokipsBorder)
                 }
             }
         }
     }
 
-    // MARK: - Rows
+    // MARK: - Rows / pieces
 
-    private func toolRow(_ tool: Tool, badge: String, badgeColor: Color) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(tool.name).font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                    Text(badge).font(LokipsFont.sans(10, .bold)).foregroundStyle(badgeColor)
-                        .padding(.horizontal, 7).padding(.vertical, 2).background(badgeColor.opacity(0.12)).clipShape(Capsule())
-                }
-                Text(tool.category ?? "").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+    /// A tool the viewer owns — name + status badge, description,
+    /// likes/comments, Edit/View/Make-Private-or-Publish/Delete actions, and a
+    /// Collaborators section (web ManageProjects live/offline cards).
+    private func ownedToolCard(_ tool: Tool, live: Bool) -> some View {
+        let collaborators = collabs?.collaboratorsByTool[tool.id] ?? []
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(tool.name).font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                badge(live ? "Live" : "Private", live ? .lokipsSuccess : .lokipsMuted)
             }
-            Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+            if !tool.description.isEmpty {
+                Text(tool.description).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
+            }
+            HStack(spacing: 10) {
+                if let cat = tool.category, !cat.isEmpty {
+                    Text(cat).font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsMuted)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                }
+                Text("\(tool.likes) likes • \(tool.comments) comments")
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            }
+
+            // Action buttons — Edit / View / Make Private-or-Publish / Delete.
+            HStack(spacing: 8) {
+                cardActionButton("Edit", icon: "pencil") { path.append(MoreRoute.editTool(tool.id)) }
+                cardActionButton("View", icon: "eye") { path.append(MoreRoute.tool(tool.id)) }
+                if live {
+                    cardActionButton("Make Private", icon: "eye.slash") {
+                        moveTarget = tool; moveToLive = false; showMoveAlert = true
+                    }
+                } else {
+                    cardActionButton("Publish", icon: "globe") {
+                        moveTarget = tool; moveToLive = true; showMoveAlert = true
+                    }
+                }
+                Button { deleteTarget = tool; showDeleteAlert = true } label: {
+                    Image(systemName: "trash").font(.system(size: 16)).foregroundStyle(.lokipsError)
+                        .frame(width: 38, height: 38)
+                        .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                }.buttonStyle(.plain)
+            }
+
+            // Collaborators section.
+            if !collaborators.isEmpty {
+                Divider().overlay(Color.lokipsBorder)
+                Button { path.append(MoreRoute.collaboration(tool.id)) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.2.fill").font(.system(size: 14)).foregroundStyle(.lokipsInk)
+                        Text("Collaborators (\(collaborators.count))")
+                            .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+                    }
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                ForEach(collaborators) { c in
+                    HStack(spacing: 10) {
+                        UserAvatar(name: c.userName, imageURL: c.userAvatar, size: 32)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(c.userName).font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                            Text("@\(c.userHandle)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                        }
+                        Spacer()
+                        Button { Task { await removeCollaborator(toolId: tool.id, c) } } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "person.badge.minus").font(.system(size: 13))
+                                Text("Remove").font(LokipsFont.sans(13, .semibold))
+                            }
+                            .foregroundStyle(.lokipsError)
+                            .padding(6)
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    .padding(10)
+                    .background(Color.lokipsHover)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
         }
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+    }
+
+    private func cardActionButton(_ text: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(.lokipsInk)
+                Text(text).font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func requestRow(_ req: IncomingCollabRequest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                UserAvatar(name: req.requester.name, imageURL: req.requester.avatar, size: 36)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(req.requester.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                        // Request date badge.
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(.lokipsMuted)
+                            Text(RelativeTime.absolute(fromUnixMs: req.createdAt))
+                                .font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsMuted)
+                        }
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                    }
+                    Text((req.message?.isEmpty == false) ? req.message! : "Wants to collaborate on \"\(req.toolName)\"")
+                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                    HStack(spacing: 4) {
+                        Text("Project:").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                        Button { path.append(MoreRoute.tool(req.toolId)) } label: {
+                            Text(req.toolName).font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsBlue)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                Button("Accept") { Task { await accept(req) } }
+                    .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 40))
+                Button("Reject") { Task { await reject(req) } }
+                    .buttonStyle(LokipsPillButtonStyle(kind: .outline, height: 40))
+            }
+        }
+        .padding(16)
     }
 
     private func versionRow(_ v: ToolVersion, showActions: Bool) -> some View {
@@ -190,13 +346,46 @@ struct ManageProjectsView: View {
             HStack(spacing: 10) {
                 UserAvatar(name: v.uploaderName ?? "User", imageURL: v.uploaderAvatar, size: 32)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(v.uploaderName ?? "Someone") · v\(v.version)").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+                    Text("\(v.uploaderName ?? "Someone") · v\(v.version)")
+                        .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
                     Text(RelativeTime.short(fromUnixMs: v.createdAt)).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                 }
                 Spacer()
                 if !showActions { statusBadge(v.status) }
             }
             if let n = v.notes, !n.isEmpty { Text(n).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted) }
+            // You cannot judge an update you cannot open. The submitted file
+            // was shown as a bare name with nothing behind it, so the owner had
+            // to approve blind (client 2026-08-10). Tapping opens it in the
+            // browser, which previews images/PDFs/text and downloads anything
+            // else.
+            if let fileUrl = v.fileUrl, !fileUrl.isEmpty, let url = URL(string: fileUrl) {
+                Link(destination: url) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "doc.text")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.lokipsBlue)
+                        Text(fileNameFromUrl(fileUrl))
+                            .font(LokipsFont.sans(13, .medium))
+                            .foregroundStyle(.lokipsBlue)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        Text("View")
+                            .font(LokipsFont.sans(13, .semibold))
+                            .foregroundStyle(.lokipsBlue)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Color.lokipsSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("No file was attached to this submission.")
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            }
             if showActions {
                 HStack(spacing: 10) {
                     Button("Approve") { Task { await approve(v) } }
@@ -207,6 +396,62 @@ struct ManageProjectsView: View {
             }
         }
         .padding(16)
+    }
+
+    /// Last path segment of an upload URL, percent-decoded — mirrors the web.
+    private func fileNameFromUrl(_ url: String) -> String {
+        let last = url.split(separator: "/").last.map(String.init) ?? ""
+        let decoded = last.removingPercentEncoding ?? last
+        return decoded.isEmpty ? "attachment" : decoded
+    }
+
+    private func collabRow(_ tool: Tool, uploads: [ToolVersion]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { path.append(MoreRoute.tool(tool.id)) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tool.name).font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                    if !tool.description.isEmpty {
+                        Text(tool.description).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
+                    }
+                    HStack(spacing: 8) {
+                        if let cat = tool.category, !cat.isEmpty {
+                            Text(cat).font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsMuted)
+                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+                        }
+                        badge("Collaborator", .lokipsBlue)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+
+            ForEach(uploads) { v in
+                HStack(spacing: 8) {
+                    Image(systemName: "doc").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                    Text("v\(v.version)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                    Spacer()
+                    statusBadge(v.status)
+                }
+                .padding(.leading, 16)
+            }
+
+            Button { uploadFor = tool } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.doc").font(.system(size: 15)).foregroundStyle(.lokipsBlue)
+                    Text("Upload a version").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
+        }
+        .padding(16)
+    }
+
+    private func badge(_ text: String, _ color: Color) -> some View {
+        Text(text).font(LokipsFont.sans(10, .bold)).foregroundStyle(color)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(color.opacity(0.12)).clipShape(Capsule())
     }
 
     private func statusBadge(_ status: String) -> some View {
@@ -265,19 +510,63 @@ struct ManageProjectsView: View {
     }
 
     private func accept(_ r: IncomingCollabRequest) async {
-        try? await service.acceptCollaboration(toolId: r.toolId, requestId: r.requestId)
+        do {
+            try await service.acceptCollaboration(toolId: r.toolId, requestId: r.requestId)
+            ToastCenter.shared.show("Accepted collaboration from \(r.requester.name)",
+                                    systemImage: "checkmark.circle.fill", tint: .green)
+        } catch {}
         await load()
     }
+
     private func reject(_ r: IncomingCollabRequest) async {
-        try? await service.rejectCollaboration(toolId: r.toolId, requestId: r.requestId)
+        do {
+            try await service.rejectCollaboration(toolId: r.toolId, requestId: r.requestId)
+            ToastCenter.shared.show("Declined request from \(r.requester.name)",
+                                    systemImage: "xmark.circle", tint: .lokipsMuted)
+        } catch {}
         await load()
     }
+
     private func approve(_ v: ToolVersion) async {
-        try? await service.approveVersion(toolId: v.toolId, versionId: v.id)
+        do {
+            try await service.approveVersion(toolId: v.toolId, versionId: v.id)
+            ToastCenter.shared.show("Update approved", systemImage: "checkmark.circle.fill", tint: .green)
+        } catch {}
         await load()
     }
+
     private func rejectVersion(_ v: ToolVersion) async {
-        try? await service.rejectVersion(toolId: v.toolId, versionId: v.id)
+        do {
+            try await service.rejectVersion(toolId: v.toolId, versionId: v.id)
+            ToastCenter.shared.show("Update rejected", systemImage: "xmark.circle", tint: .lokipsMuted)
+        } catch {}
+        await load()
+    }
+
+    private func deleteTool(_ tool: Tool) async {
+        do {
+            try await service.delete(tool.id)
+            ToastCenter.shared.show("Project deleted", systemImage: "trash", tint: .red)
+        } catch {}
+        await load()
+    }
+
+    private func moveTool(_ tool: Tool, toLive: Bool) async {
+        do {
+            _ = try await service.update(tool.id, UpdateToolPayload(isPublished: toLive))
+            ToastCenter.shared.show(toLive ? "Project is now live" : "Project made offline",
+                                    systemImage: toLive ? "globe" : "eye.slash", tint: .lokipsBlue)
+        } catch {}
+        await load()
+    }
+
+    /// Removing an accepted collaborator reuses the reject endpoint (the
+    /// request row is the collaboration record) — same as web/Android.
+    private func removeCollaborator(toolId: String, _ c: ToolCollaborator) async {
+        do {
+            try await service.rejectCollaboration(toolId: toolId, requestId: c.requestId)
+            ToastCenter.shared.show("Collaborator removed", systemImage: "person.badge.minus", tint: .lokipsMuted)
+        } catch {}
         await load()
     }
 }

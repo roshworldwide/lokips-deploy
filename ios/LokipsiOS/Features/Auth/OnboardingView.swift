@@ -94,7 +94,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 24)
 
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     if suggestedUsers.isEmpty {
                         Text("Loading suggestions…")
                             .font(LokipsFont.sans(15))
@@ -102,8 +102,22 @@ struct OnboardingView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
                     }
-                    ForEach(suggestedUsers) { user in
+                    // Lokips' own accounts sit at the top for every new user;
+                    // anything matched to their chosen interests follows under
+                    // its own heading.
+                    let internalAccounts = suggestedUsers.filter { $0.suggestionReason == "internal" }
+                    let recommended = suggestedUsers.filter { $0.suggestionReason != "internal" }
+                    ForEach(internalAccounts) { user in
                         suggestionRow(user)
+                    }
+                    if !recommended.isEmpty {
+                        Text("Recommended accounts")
+                            .font(LokipsFont.sans(15, .bold))
+                            .foregroundStyle(.lokipsInk)
+                            .padding(.top, 8)
+                        ForEach(recommended) { user in
+                            suggestionRow(user)
+                        }
                     }
                 }
             }
@@ -111,8 +125,17 @@ struct OnboardingView: View {
             .padding(.bottom, 16)
         }
         .task {
+            // Accounts to follow at signup: Lokips' own accounts first, for
+            // everyone, then accounts matched to the interests chosen on the
+            // previous step (client 2026-08-10). This used to call
+            // `search("a")`, which just returned whoever happened to have an
+            // "a" in their name.
             guard suggestedUsers.isEmpty else { return }
-            if let users = try? await userService.search("a", limit: 10) {
+            if let users = try? await userService.suggested(
+                limit: 12,
+                interests: Array(selectedInterests),
+                context: "signup"
+            ) {
                 suggestedUsers = users.filter { $0.id != authStore.user?.id }
             }
         }

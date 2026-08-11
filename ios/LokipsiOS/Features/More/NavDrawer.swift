@@ -45,14 +45,15 @@ struct NavDrawer: View {
         ]
     }
 
-    // The web "More" submenu (LogoDropdownMenu.tsx).
+    // The web "More" submenu (LogoDropdownMenu.tsx / Android `NavDrawer.MoreRow`).
     private var moreItems: [(label: String, action: DrawerAction)] {
         [
             ("Clubs",       .more(.clubs)),
             ("Ads Office",  .more(.ads)),
-            ("Innovation",  .more(.innovation)),
-            ("Dashboard",   .more(.revenueAnalytics)),
-            ("Help Centre", .more(.support)),
+            // ("Innovation",  .more(.innovation)), // temporarily hidden
+            ("Dashboard",   .more(.analyticsPro)),
+            ("Revenue",     .more(.revenueAnalytics)),
+            ("Help Centre", .more(.helpCentre)),
         ]
     }
 

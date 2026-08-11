@@ -9,28 +9,12 @@ struct SearchResults: Decodable, Sendable {
     /// the query starts with `#`. Used to render the "Trending: #xyz" header.
     var hashtag: String?
     var hashtagPosts: [Post]?
-    var tools: [SearchTool]?
+    /// FULL decorated tool cards (backend upgraded 2026-07-27, runs rows
+    /// through `decorateTool`) — the results page renders the card itself,
+    /// not just a name.
+    var tools: [Tool]?
     var clubs: [SearchClub]?
     var jobs: [SearchJob]?
-}
-
-/// Tool result shape returned by /search — slimmer than the full Tool model.
-/// Real `Tool` shipped in P6.
-struct SearchTool: Decodable, Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    let slug: String?
-    var tagline: String?
-    var category: String?
-    var imageUrl: String?
-    var priceInr: Int?
-
-    // /search returns raw tool rows (snake_case), not decorateTool output.
-    enum CodingKeys: String, CodingKey {
-        case id, name, slug, tagline, category
-        case imageUrl = "image_url"
-        case priceInr = "price_inr"
-    }
 }
 
 struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
@@ -55,6 +39,27 @@ struct SearchJob: Decodable, Identifiable, Hashable, Sendable {
     var location: String?
     var mode: String?
     var type: String?
+}
+
+/// One trending hashtag row — `GET /trending/topics` → `{ topics: [{ tag, count }] }`.
+struct TrendingTopic: Decodable, Identifiable, Hashable, Sendable {
+    /// The hashtag WITHOUT the leading `#` (e.g. "ai").
+    let tag: String
+    /// Number of posts carrying the tag.
+    let count: Int
+
+    var id: String { tag }
+}
+
+struct TrendingTopicsResponse: Decodable {
+    var topics: [TrendingTopic] = []
+
+    enum CodingKeys: String, CodingKey { case topics }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        topics = try c.decodeIfPresent([TrendingTopic].self, forKey: .topics) ?? []
+    }
 }
 
 /// What kind of search the user is performing. Mirrors backend `type` enum.

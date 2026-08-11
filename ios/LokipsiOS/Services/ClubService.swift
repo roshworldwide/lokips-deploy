@@ -68,17 +68,32 @@ struct ClubService {
     }
 
     func members(_ id: String) async throws -> [ClubMember] {
+        try await membersWithPending(id).members
+    }
+
+    /// GET /clubs/:id/members with the full envelope: `members` holds only
+    /// ACTIVE members (server-filtered); `pending` is non-nil only when the
+    /// viewer is the club owner/admin and holds outstanding join requests.
+    func membersWithPending(_ id: String) async throws -> (members: [ClubMember], pending: [ClubMember]) {
         let env = try await client.request(
             Endpoint(path: "/clubs/\(id)/members", method: .GET, requiresAuth: false),
             as: ClubMemberListEnvelope.self
         )
-        return env.members
+        return (env.members, env.pending ?? [])
     }
 
     /// Admin-only.
     func approveMember(clubId: String, userId: String) async throws {
         try await client.request(
             Endpoint(path: "/clubs/\(clubId)/members/\(userId)/approve", method: .POST)
+        )
+    }
+
+    /// Admin-only. Marks a pending join request 'declined' (the user may
+    /// re-request later).
+    func denyMember(clubId: String, userId: String) async throws {
+        try await client.request(
+            Endpoint(path: "/clubs/\(clubId)/members/\(userId)/deny", method: .POST)
         )
     }
 

@@ -39,6 +39,9 @@ struct SignupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                Image("LokipsLogo").resizable().scaledToFill()
+                    .frame(width: 56, height: 56).clipShape(Circle())
+
                 Text(heading).font(LokipsFont.sans(30, .bold)).foregroundStyle(.lokipsInk).padding(.bottom, 8)
                 switch step {
                 case 1: step1
@@ -217,11 +220,22 @@ struct SignupView: View {
         stepError = nil
         guard password.count >= 8 else { stepError = "Password must be at least 8 characters"; return }
         isLoading = true
-        await authStore.signUp(name: name, username: username.lowercased(), email: email.lowercased(),
+        let submitted = email.lowercased()
+        await authStore.signUp(name: name, username: username.lowercased(), email: submitted,
                                password: password, type: .individual)
         isLoading = false
-        if authStore.isSignedIn { dismiss() }
-        else if let err = authStore.lastError { stepError = err.errorDescription }
+        // Signup returns no token/user any more — success is exactly: the call
+        // went through and we are parked on THIS email awaiting its code (the
+        // root gate then shows the email-verification screen). Judging by
+        // "is anyone signed in" misreads a failed add-account signup while
+        // signed in as A as success.
+        let success = authStore.lastError == nil &&
+            authStore.pendingEmail?.caseInsensitiveCompare(submitted) == .orderedSame
+        if success {
+            dismiss()
+        } else {
+            stepError = authStore.lastError?.errorDescription ?? "Couldn't create account. Please try again."
+        }
     }
 
     private func isValidEmail(_ s: String) -> Bool {

@@ -133,11 +133,30 @@ struct NewMessageView: View {
             onCreated(id, user.name)
         } catch let e as APIError {
             error = e
-            ToastCenter.shared.show(e.errorDescription ?? "Couldn't open conversation",
+            ToastCenter.shared.show(createErrorCopy(e, user: user),
                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {
             ToastCenter.shared.show("Couldn't open conversation",
                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    /// POST /conversations 403s carry a machine code + human copy — surface the
+    /// backend's typed message (it already names the @username). The switch is a
+    /// fallback in case the message ever arrives empty:
+    ///   Blocked               → "You can no longer message this account"
+    ///   MessagesFollowingOnly → "@x doesn't allow messages from everyone"
+    ///   MessagesFollowersOnly → "Follow @x to send a message"
+    private func createErrorCopy(_ e: APIError, user: User) -> String {
+        guard case .forbidden(let message, let code) = e else {
+            return e.errorDescription ?? "Couldn't open conversation"
+        }
+        if !message.isEmpty { return message }
+        switch code {
+        case "Blocked":               return "You can no longer message this account"
+        case "MessagesFollowingOnly": return "@\(user.username) doesn't allow messages from everyone"
+        case "MessagesFollowersOnly": return "Follow @\(user.username) to send a message"
+        default:                      return "Couldn't open conversation"
         }
     }
 }

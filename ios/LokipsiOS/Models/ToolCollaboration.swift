@@ -54,5 +54,18 @@ struct MyCollaborations: Codable, Sendable {
     let collaboratorsByTool: [String: [ToolCollaborator]]
 }
 
-struct ToolVersionsEnvelope: Decodable { let versions: [ToolVersion] }
+/// `GET /tools/:id/versions`. A viewer with no version access (anonymous
+/// included) gets `{ versions: [], locked: true }` and no files.
+struct ToolVersionsEnvelope: Decodable {
+    let versions: [ToolVersion]
+    var locked: Bool = false
+
+    enum CodingKeys: String, CodingKey { case versions, locked }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        versions = try c.decode([ToolVersion].self, forKey: .versions)
+        locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
+    }
+}
 struct ToolVersionEnvelope: Decodable { let version: ToolVersion }

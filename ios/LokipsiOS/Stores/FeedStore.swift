@@ -157,6 +157,45 @@ final class FeedStore {
         }
     }
 
+    /// Seed posts into the single-source-of-truth cache without assigning them
+    /// to a tab. Used by PostDetail / HashtagFeed / Profile so their cards read
+    /// the same authoritative `postsById` (keeping engagement in sync
+    /// everywhere).
+    func cache(_ posts: [Post]) {
+        mergePosts(posts)
+    }
+
+    /// Adjust a cached post's reply ("comments") count — called after a reply
+    /// is successfully submitted so the feed card's count updates immediately
+    /// instead of waiting for the next refresh.
+    func adjustComments(_ id: String, by delta: Int) {
+        guard var post = postsById[id] else { return }
+        post.comments = max(0, post.comments + delta)
+        postsById[id] = post
+    }
+
+    /// Poll page 1 WITHOUT touching tab order/scroll: fetches the newest page,
+    /// merges it into the SSOT cache, and returns the posts not already in the
+    /// tab. Used by the feed's background "new posts" poll — the caller buffers
+    /// them behind a pill instead of yanking the list.
+    func peekNewPosts(_ kind: PostService.FeedKind) async throws -> [Post] {
+        let (posts, _) = try await service.feed(kind, cursor: nil, limit: 20)
+        mergePosts(posts)
+        let known = Set(state(kind).postIds)
+        return posts.filter { !known.contains($0.id) }
+    }
+
+    /// Prepend a batch of posts (buffered "new posts"), preserving their order.
+    func prependAll(_ posts: [Post], into kind: PostService.FeedKind = .forYou) {
+        guard !posts.isEmpty else { return }
+        mergePosts(posts)
+        let ids = posts.map(\.id)
+        let idSet = Set(ids)
+        var s = state(kind)
+        s.postIds = ids + s.postIds.filter { !idSet.contains($0) }
+        setState(s, for: kind)
+    }
+
     /// Insert a freshly-created post at the top of the For You feed. Used by
     /// ComposePostView after a successful post.
     func prepend(_ post: Post, into kind: PostService.FeedKind = .forYou) {

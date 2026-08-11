@@ -81,6 +81,7 @@ targets:
         NSPhotoLibraryAddUsageDescription: Save images you've shared on Lokips back to your library.
         NSContactsUsageDescription: Find friends from your contacts who are already on Lokips. (Optional — never uploaded without your permission.)
         NSMicrophoneUsageDescription: Record voice messages and video clips for posts and direct messages.
+        NSSpeechRecognitionUsageDescription: Transcribe your voice to search Lokips hands-free.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
           NSExceptionDomains:

@@ -4,6 +4,10 @@ import SwiftUI
 /// bar (Account · Privacy · Notifications · Content · Blocked · About) with the
 /// selected category's content below. Matches the web copy + controls.
 struct SettingsView: View {
+    /// Navigation path of the enclosing stack — used to push Help Centre /
+    /// Contact Support from the About tab (Android parity).
+    var path: Binding<NavigationPath>? = nil
+
     @Environment(\.authStore) private var authStore
     @Environment(\.openURL) private var openURL
 
@@ -31,9 +35,10 @@ struct SettingsView: View {
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
 
-    // Privacy (isPrivate is backend; the rest mirror the web's local settings)
+    // Privacy (isPrivate + whoCanMessage are backend-backed via PATCH
+    // /users/me; the rest mirror the web's local settings)
     @State private var isPrivate = false
-    @AppStorage("set_whoCanMessage") private var whoCanMessage = "everyone"
+    @State private var whoCanMessage = "everyone"
     @AppStorage("set_discoverability") private var discoverability = true
     @AppStorage("set_showLocation") private var showLocation = false
 
@@ -53,9 +58,12 @@ struct SettingsView: View {
     @State private var mutedWords: [String] = MutedWords.all
     @State private var newMutedWord = ""
 
-    // Blocked & muted accounts
+    // Blocked & muted accounts (server truth via /blocks + /mutes, mirrored
+    // into AccountBlockStore for the feed filters)
     @State private var blockedUsers: [BlockedAccount] = []
     @State private var mutedUsers: [BlockedAccount] = []
+    private let blockService = BlockService()
+
 
     private let topics = [
         "AI Research", "Machine Learning", "Deep Learning", "NLP", "Computer Vision",
@@ -213,8 +221,15 @@ struct SettingsView: View {
             heading("Privacy & Safety", subtitle: nil)
             toggleRow("Private account", "Only approved followers can see your posts and lists. New follows become requests.",
                       isOn: $isPrivate) { new in Task { await authStore.updateProfile(UpdateProfilePayload(isPrivate: new)) } }
-            selectRow("Who can message you", selection: $whoCanMessage,
-                      options: [("everyone", "Everyone"), ("following", "People you follow"), ("none", "No one")])
+            // A private account already restricts DMs to approved followers, so
+            // the choice would be meaningless — hide it rather than show a dead
+            // control (Android parity).
+            if !isPrivate {
+                selectRow("Who can message you", selection: $whoCanMessage,
+                          options: [("everyone", "Everyone"), ("following", "People you follow"), ("followers", "Followers")]) { new in
+                    Task { await authStore.updateProfile(UpdateProfilePayload(whoCanMessage: new)) }
+                }
+            }
             toggleRow("Discoverability", "Let others find you by email or phone", isOn: $discoverability)
             toggleRow("Show location in posts", "Add location information to your posts", isOn: $showLocation)
         }
@@ -228,7 +243,7 @@ struct SettingsView: View {
             toggleRow("Push notifications", "Receive push notifications on this device", isOn: $pushNotifications)
             toggleRow("Email notifications", "Receive email updates about your activity", isOn: $emailNotifications)
             toggleRow("Likes", "Notify when someone likes your post", isOn: $notifyLikes)
-            toggleRow("Comments", "Notify when someone comments on your post", isOn: $notifyComments)
+            toggleRow("Replies", "Notify when someone replies to your post", isOn: $notifyComments)
             toggleRow("New followers", "Notify when someone follows you", isOn: $notifyFollowers)
             toggleRow("Mentions", "Notify when someone mentions you", isOn: $notifyMentions)
             toggleRow("Direct messages", "Notify when you receive a message", isOn: $notifyMessages)
@@ -306,13 +321,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Blocked & Muted", subtitle: nil)
             accountListSection("Blocked Accounts", users: blockedUsers, action: "Unblock", emptyText: "No blocked accounts.") { id in
-                AccountBlockStore.unblock(id); blockedUsers = AccountBlockStore.blocked
+                Task { await unblock(id) }
             }
             accountListSection("Muted Accounts", users: mutedUsers, action: "Unmute", emptyText: "No muted accounts.") { id in
-                AccountBlockStore.unmute(id); mutedUsers = AccountBlockStore.muted
+                Task { await unmute(id) }
             }
             .padding(.top, 24)
         }
+        // Refresh the local mirrors from server truth whenever the tab opens.
+        .task { await refreshBlockLists() }
     }
 
     private func accountListSection(_ title: String, users: [BlockedAccount], action: String, emptyText: String, onAction: @escaping (String) -> Void) -> some View {
@@ -352,11 +369,13 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity).padding(.vertical, 24)
             settingsDivider
 
-            aboutLink("Terms of Service") { openURL(URL(string: "https://info.lokips.com")!) }
-            aboutLink("Privacy Policy") { openURL(URL(string: "https://info.lokips.com")!) }
-            aboutLink("Community Guidelines") { openURL(URL(string: "https://info.lokips.com")!) }
-            aboutLink("Help Centre") { openURL(URL(string: "https://info.lokips.com")!) }
-            aboutLink("Contact Support") { openURL(URL(string: "https://info.lokips.com")!) }
+            // Each label opens ITS document (LegalLinks SSOT), not the
+            // marketing-site root (client 2026-08-10).
+            aboutLink("Terms of Service") { openURL(URL(string: LegalLinks.terms)!) }
+            aboutLink("Privacy Policy") { openURL(URL(string: LegalLinks.privacy)!) }
+            aboutLink("Community Guidelines") { openURL(URL(string: LegalLinks.guidelines)!) }
+            aboutLink("Help Centre") { path?.wrappedValue.append(MoreRoute.helpCentre) }
+            aboutLink("Contact Support") { path?.wrappedValue.append(MoreRoute.support) }
 
             Button { Task { await authStore.signOut() } } label: {
                 Text("Log out @\(authStore.user?.username ?? "")")
@@ -420,14 +439,17 @@ struct SettingsView: View {
         }
     }
 
-    private func selectRow(_ label: String, selection: Binding<String>, options: [(String, String)]) -> some View {
+    private func selectRow(_ label: String, selection: Binding<String>, options: [(String, String)], onSelect: ((String) -> Void)? = nil) -> some View {
         VStack(spacing: 0) {
             HStack {
                 Text(label).font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
                 Spacer()
                 Menu {
                     ForEach(options, id: \.0) { opt in
-                        Button(opt.1) { selection.wrappedValue = opt.0 }
+                        Button(opt.1) {
+                            selection.wrappedValue = opt.0
+                            onSelect?(opt.0)
+                        }
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -456,10 +478,52 @@ struct SettingsView: View {
 
     private func hydrate() {
         isPrivate = authStore.user?.isPrivate ?? false
+        whoCanMessage = authStore.user?.whoCanMessage ?? "everyone"
         interests = Set(authStore.user?.interests ?? [])
         mutedWords = MutedWords.all
         blockedUsers = AccountBlockStore.blocked
         mutedUsers = AccountBlockStore.muted
+    }
+
+    /// Fetch server truth (`GET /blocks` / `GET /mutes`) and overwrite the
+    /// local mirrors. Falls back to the cached lists on failure.
+    private func refreshBlockLists() async {
+        if let blocked = try? await blockService.blockedUsers() {
+            let list = blocked.map(BlockedAccount.init)
+            AccountBlockStore.replaceBlocked(list)
+            blockedUsers = list
+        }
+        if let muted = try? await blockService.mutedUsers() {
+            let list = muted.map(BlockedAccount.init)
+            AccountBlockStore.replaceMuted(list)
+            mutedUsers = list
+        }
+    }
+
+    private func unblock(_ id: String) async {
+        let username = blockedUsers.first { $0.id == id }?.username ?? ""
+        do {
+            try await blockService.unblock(id)
+            AccountBlockStore.unblock(id)
+            blockedUsers = AccountBlockStore.blocked
+            ToastCenter.shared.show("Unblocked @\(username)", systemImage: "checkmark.circle.fill", tint: .green)
+        } catch {
+            ToastCenter.shared.show("Couldn't unblock. Try again.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    private func unmute(_ id: String) async {
+        let username = mutedUsers.first { $0.id == id }?.username ?? ""
+        do {
+            try await blockService.unmute(id)
+            AccountBlockStore.unmute(id)
+            mutedUsers = AccountBlockStore.muted
+            ToastCenter.shared.show("Unmuted @\(username)", systemImage: "checkmark.circle.fill", tint: .green)
+        } catch {
+            ToastCenter.shared.show("Couldn't unmute. Try again.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
     }
 
     private func saveName() async {

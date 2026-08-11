@@ -1,75 +1,192 @@
 import SwiftUI
 
-/// The Search tab. Debounced TextField + segmented result categories. The
-/// backend returns *all* categories on `type=all`, so we render whichever
-/// the user has selected from a single response. Switching scope re-fetches.
+/// The Search section — mirror of Android `SearchScreen` / desktop
+/// `src/pages/SearchPage.tsx`:
+/// - Browse mode: rounded pill search bar + three underline tabs
+///   (Trending | News | People, default Trending).
+/// - Live autocomplete dropdown while typing (300 ms debounce): hashtags,
+///   people, then a "Search for …" row.
+/// - Results mode on submit: Posts / Web Network / People / Work sections
+///   with Top·Latest sort pills for Posts. Back steps out of results into
+///   browse (never out of the app).
+/// - Voice search: full-screen SFSpeechRecognizer overlay from the mic.
 struct SearchView: View {
     @Environment(\.feedStore) private var feedStore
 
-    @State private var query: String = ""
-    @State private var scope: SearchScope = .all
-    @State private var results = SearchResults()
-    @State private var isSearching = false
-    @State private var lastError: APIError?
+    /// The browse tab set — mirrors web `SearchPage` (`SearchTab`).
+    enum BrowseTab: String, CaseIterable {
+        case trending = "Trending"
+        case news = "News"
+        case people = "People"
 
-    /// Cancellation token for debouncing.
-    @State private var searchTask: Task<Void, Never>?
+        var icon: String {
+            switch self {
+            case .trending: return "chart.line.uptrend.xyaxis"
+            case .news:     return "newspaper"
+            case .people:   return "person.2"
+            }
+        }
+    }
+
+    /// Tabs of the submitted-search results view (desktop/Android parity).
+    enum ResultTab: String, CaseIterable {
+        case posts = "Posts"
+        case webNetwork = "Web Network"
+        case people = "People"
+        case work = "Work"
+    }
+
+    /// Sort for the Posts results: Top = most engaged, Latest = newest.
+    enum PostSortOption: String, CaseIterable {
+        case top = "Top"
+        case latest = "Latest"
+    }
+
+    // MARK: - State
+
+    @State private var query: String = ""
+    @State private var browseTab: BrowseTab = .trending
+
+    // Trending
+    @State private var topics: [TrendingTopic] = []
+    @State private var topicsLoading = false
+
+    // News (cursor-paged)
+    @State private var news: [Post] = []
+    @State private var newsCursor: String?
+    @State private var newsLoading = false
+    @State private var newsLoadingMore = false
+
+    // People (live user search)
+    @State private var people: [User] = []
+    @State private var isSearching = false
+    /// Per-user follow state, keyed by user id (default = not following).
+    @State private var followState: [String: Bool] = [:]
+
+    // Autocomplete (desktop parity): suggestions appear AS YOU TYPE.
+    @State private var suggestions: SearchResults?
+    @State private var suggestLoading = false
+
+    // Submitted-search RESULTS mode. The fetch + tab UI live in
+    // `SearchResultsPane` (shared with the pushed hashtag results screen).
+    @State private var searchSubmitted = false
+    @State private var submittedQuery = ""
+
     @State private var recentSearches: [String] = RecentSearches.all
+    @State private var searchTask: Task<Void, Never>?
+    @State private var showVoiceSearch = false
+    @State private var didLoad = false
 
     @State private var path = NavigationPath()
 
-    private let service = SearchService()
+    private let searchService = SearchService()
+    private let postService = PostService()
+    private let userService = UserService()
+    private let followService = FollowService()
 
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
                 searchField
-                scopeBar
-                Divider()
-                resultsList
+                if searchSubmitted {
+                    SearchResultsPane(query: submittedQuery, path: $path)
+                } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    suggestionsList
+                } else {
+                    browseTabBar
+                    Divider().overlay(Color.lokipsBorder)
+                    browseContent
+                }
             }
             .background(Color.lokipsBackground)
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
-                        Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+                    if searchSubmitted {
+                        // Back steps OUT of results into browse — never out of
+                        // the section (Android BackHandler parity).
+                        Button { exitResults() } label: {
+                            Image(systemName: "chevron.backward").foregroundStyle(.lokipsInk)
+                        }
+                    } else {
+                        Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
+                        }
                     }
                 }
             }
             .navigationDestination(for: FeedTabView.Route.self) { route in
                 switch route {
-                case .post(let id):       PostDetailView(postId: id, path: $path)
+                case .post(let id):        PostDetailView(postId: id, path: $path)
                 case .profile(let handle): ProfileView(username: handle, path: $path)
-                case .hashtag(let tag):    HashtagFeedView(tag: tag, path: $path)
+                // A hashtag opens the SAME results a typed search does
+                // (client 2026-08-10).
+                case .hashtag(let tag):    SearchResultsScreen(query: "#\(tag)", path: $path)
                 }
+            }
+            // Tool and job results push through the shared MoreRoute table —
+            // same way the home stack reaches ToolDetailView/JobDetailView.
+            .navigationDestination(for: MoreRoute.self) { route in
+                MoreRouteView(route: route, path: $path)
+            }
+            .fullScreenCover(isPresented: $showVoiceSearch) {
+                VoiceSearchOverlay(
+                    onSubmit: { spoken in
+                        showVoiceSearch = false
+                        let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !t.isEmpty else { return }
+                        query = t
+                        submitSearch()
+                    },
+                    onCancel: { showVoiceSearch = false }
+                )
+            }
+            .task {
+                guard !didLoad else { return }
+                didLoad = true
+                async let trending: Void = loadTrending()
+                async let news: Void = loadNews()
+                _ = await (trending, news)
             }
         }
     }
 
-    // MARK: - Search input
+    // MARK: - Search field
 
+    /// Rounded pill search field with a leading search icon (spinner while a
+    /// search is in flight) and a trailing mic/clear.
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
-            TextField("Search for people, topics, or AI", text: $query)
-                .onSubmit {
-                    let q = query.trimmingCharacters(in: .whitespaces)
-                    if q.count >= 2 { RecentSearches.add(q); recentSearches = RecentSearches.all }
-                }
+            if isSearching {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.lokipsBlue)
+                    .frame(width: 20, height: 20)
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.lokipsMuted)
+                    .frame(width: 20, height: 20)
+            }
+            TextField("Search for people, topics, or AI tools...", text: $query)
                 .font(LokipsFont.sans(16))
                 .foregroundStyle(.lokipsInk)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .onSubmit { submitSearch() }
             if query.isEmpty {
-                Image(systemName: "mic").foregroundStyle(.lokipsMuted)
+                Button { showVoiceSearch = true } label: {
+                    Image(systemName: "mic").foregroundStyle(.lokipsMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Voice search")
             } else {
                 Button { clearQuery() } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
             }
         }
         .padding(.horizontal, 14)
@@ -79,312 +196,453 @@ struct SearchView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .onChange(of: query) { _, _ in scheduleSearch() }
-        .onChange(of: scope) { _, _ in if !query.isEmpty { scheduleSearch() } }
     }
 
-    private var scopeBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                ForEach(SearchScope.allCases, id: \.self) { s in
-                    let isSelected = scope == s
-                    Button { scope = s } label: {
-                        VStack(spacing: 6) {
-                            Text(s.label)
-                                .font(LokipsFont.sans(15, isSelected ? .bold : .regular))
-                                .foregroundStyle(isSelected ? Color.lokipsInk : Color.lokipsMuted)
-                                .padding(.horizontal, 16)
-                            Capsule()
-                                .fill(isSelected ? Color.lokipsBlue : Color.clear)
-                                .frame(height: 3)
+    // MARK: - Browse tabs (Trending | News | People)
+
+    private var browseTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(BrowseTab.allCases, id: \.self) { tab in
+                let isSelected = browseTab == tab
+                Button { browseTab = tab } label: {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 14))
+                                .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
+                            Text(tab.rawValue)
+                                .font(LokipsFont.sans(14, isSelected ? .bold : .medium))
+                                .foregroundStyle(isSelected ? Color.lokipsBlue : Color.lokipsMuted)
                         }
+                        .frame(maxHeight: .infinity)
+                        Capsule()
+                            .fill(isSelected ? Color.lokipsBlue : Color.clear)
+                            .frame(height: 3)
+                            .padding(.horizontal, 24)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(height: 44)
+    }
+
+    @ViewBuilder
+    private var browseContent: some View {
+        switch browseTab {
+        case .trending: trendingTab
+        case .news:     newsTab
+        case .people:   peopleTab
+        }
+    }
+
+    // MARK: - Trending tab
+
+    @ViewBuilder
+    private var trendingTab: some View {
+        if topicsLoading && topics.isEmpty {
+            ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
+            Spacer()
+        } else if topics.isEmpty {
+            VStack(spacing: 4) {
+                Text("No trending topics currently")
+                    .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                Text("Trending topics appear as people post")
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            }
+            .padding(.vertical, 48)
+            .frame(maxWidth: .infinity)
+            Spacer()
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(topics.enumerated()), id: \.element.tag) { index, topic in
+                        trendingRow(rank: index + 1, topic: topic)
+                    }
+                }
+            }
+        }
+    }
+
+    private func trendingRow(rank: Int, topic: TrendingTopic) -> some View {
+        let clean = topic.tag.hasPrefix("#") ? String(topic.tag.dropFirst()) : topic.tag
+        return VStack(spacing: 0) {
+            Button { path.append(FeedTabView.Route.hashtag(clean)) } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(rank) · Trending")
+                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    Text("#\(clean)")
+                        .font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
+                    Text("\(CompactNumber.format(topic.count)) \(topic.count == 1 ? "post" : "posts")")
+                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Divider().overlay(Color.lokipsBorder)
+        }
+    }
+
+    // MARK: - News tab
+
+    @ViewBuilder
+    private var newsTab: some View {
+        if newsLoading && news.isEmpty {
+            ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
+            Spacer()
+        } else if news.isEmpty {
+            Text("No news right now")
+                .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                .padding(.vertical, 48)
+                .frame(maxWidth: .infinity)
+            Spacer()
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(news) { post in
+                        PostCardView(
+                            postId: post.id,
+                            onOpenDetail: { p in path.append(FeedTabView.Route.post(p.id)) },
+                            onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
+                            onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) }
+                        )
+                        .onAppear {
+                            // Cursor paging: reaching the last card loads more.
+                            if post.id == news.last?.id { Task { await loadMoreNews() } }
+                        }
+                    }
+                    if newsLoadingMore {
+                        ProgressView().tint(.lokipsBlue).padding(16)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - People tab (browse)
+
+    @ViewBuilder
+    private var peopleTab: some View {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            if recentSearches.isEmpty {
+                Text("Search for people to connect with")
+                    .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                    .padding(.vertical, 48)
+                    .frame(maxWidth: .infinity)
+                Spacer()
+            } else {
+                recentsList
+            }
+        } else if isSearching && people.isEmpty {
+            ProgressView().tint(.lokipsBlue).padding(40).frame(maxWidth: .infinity)
+            Spacer()
+        } else if people.isEmpty {
+            Text("No people found for '\(trimmed)'")
+                .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                .padding(.vertical, 48)
+                .frame(maxWidth: .infinity)
+            Spacer()
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(people) { user in userRow(user) }
+                }
+            }
+        }
+    }
+
+    /// Recent search terms — most-recent first, per-item delete + Clear.
+    private var recentsList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Recent").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
+                    Spacer()
+                    Button("Clear") { RecentSearches.clear(); recentSearches = [] }
+                        .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                ForEach(recentSearches, id: \.self) { term in
+                    Button { query = term } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "clock.arrow.circlepath").foregroundStyle(.lokipsMuted)
+                            Text(term).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
+                            Spacer()
+                            Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: {
+                                Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove")
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
-        .frame(height: 44)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: - Results
+    // MARK: - Autocomplete dropdown
 
-    @ViewBuilder
-    private var resultsList: some View {
-        if query.trimmingCharacters(in: .whitespaces).isEmpty {
-            if recentSearches.isEmpty {
-                EmptyStateView(
-                    systemImage: "magnifyingglass",
-                    title: "Search Lokips",
-                    message: "Find people, posts, hashtags, tools, clubs, and jobs."
-                )
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        HStack {
-                            Text("Recent").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
-                            Spacer()
-                            Button("Clear") { RecentSearches.clear(); recentSearches = [] }
-                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+    /// Live autocomplete — hashtags first, then people, then a row that runs
+    /// the full search. Debounced 300 ms.
+    private var suggestionsList: some View {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let hashtags = suggestionHashtags
+        let suggestedPeople = Array((suggestions?.users ?? []).prefix(6))
+
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                Text("Search results for \"\(trimmed)\"")
+                    .font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsMuted)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider().overlay(Color.lokipsBorder)
+
+                if !hashtags.isEmpty {
+                    Text("Hashtags")
+                        .font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsMuted)
+                        .padding(.leading, 16).padding(.top, 12).padding(.bottom, 4)
+                    ForEach(hashtags, id: \.self) { tag in
+                        Button { path.append(FeedTabView.Route.hashtag(tag)) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "chart.line.uptrend.xyaxis")
+                                    .font(.system(size: 16)).foregroundStyle(.lokipsMuted)
+                                Text("#\(tag)")
+                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        ForEach(recentSearches, id: \.self) { term in
-                            Button { query = term } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(.lokipsMuted)
-                                    Text(term).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
-                                    Spacer()
-                                    Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: {
-                                        Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
-                                    }.buttonStyle(.plain)
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if !suggestedPeople.isEmpty {
+                    Text("People")
+                        .font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsMuted)
+                        .padding(.leading, 16).padding(.top, 12).padding(.bottom, 4)
+                    ForEach(suggestedPeople) { u in
+                        Button { path.append(FeedTabView.Route.profile(u.username)) } label: {
+                            HStack(spacing: 10) {
+                                UserAvatar(name: u.name, imageURL: u.avatar, size: 38)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 4) {
+                                        Text(u.name)
+                                            .font(LokipsFont.sans(14, .semibold))
+                                            .foregroundStyle(.lokipsInk).lineLimit(1)
+                                        if u.isVerified { VerifiedBadge(userType: u.type, size: 13) }
+                                    }
+                                    Text("@\(u.username)")
+                                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                                    if !u.bio.isEmpty {
+                                        Text(u.bio)
+                                            .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                                    }
                                 }
-                                .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                                Spacer()
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-            }
-        } else if isSearching && allResultsEmpty {
-            ProgressView().padding(40).frame(maxWidth: .infinity)
-        } else if allResultsEmpty {
-            EmptyStateView(
-                systemImage: "questionmark.circle",
-                title: "No results",
-                message: "Try a different word or phrase."
-            )
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if shouldShow(.people), let users = results.users, !users.isEmpty {
-                        sectionHeader("People")
-                        ForEach(users) { userRow($0) }
-                    }
-                    if shouldShow(.posts) {
-                        let posts = combinedPosts
-                        if !posts.isEmpty {
-                            sectionHeader("Posts")
-                            ForEach(posts) { post in
-                                postRow(post)
-                            }
-                        }
-                    }
-                    if shouldShow(.hashtags), let tag = results.hashtag {
-                        sectionHeader("Hashtag")
-                        hashtagRow(tag)
-                    }
-                    if shouldShow(.tools), let tools = results.tools, !tools.isEmpty {
-                        sectionHeader("Tools")
-                        ForEach(tools) { toolRow($0) }
-                    }
-                    if shouldShow(.clubs), let clubs = results.clubs, !clubs.isEmpty {
-                        sectionHeader("Clubs")
-                        ForEach(clubs) { clubRow($0) }
-                    }
-                    if shouldShow(.jobs), let jobs = results.jobs, !jobs.isEmpty {
-                        sectionHeader("Jobs")
-                        ForEach(jobs) { jobRow($0) }
-                    }
+
+                if suggestLoading && hashtags.isEmpty && suggestedPeople.isEmpty {
+                    ProgressView().tint(.lokipsBlue).padding(28).frame(maxWidth: .infinity)
                 }
+
+                // Always offer the full search, exactly like pressing enter.
+                Divider().overlay(Color.lokipsBorder)
+                Button { submitSearch() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 16)).foregroundStyle(.lokipsBlue)
+                        Text("Search for \"\(trimmed)\"")
+                            .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    // MARK: - Section helpers
-
-    private func sectionHeader(_ title: String) -> some View {
-        HStack {
-            Text(title).font(LokipsFont.sans(14, .bold))
-            Spacer()
+    /// Hashtag suggestions: the echoed query hashtag first, then hashtags
+    /// embedded in matching posts. Distinct, capped at 4.
+    private var suggestionHashtags: [String] {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "#", with: "").lowercased()
+        var out: [String] = []
+        func add(_ raw: String) {
+            let clean = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+            guard !clean.isEmpty, !out.contains(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) else { return }
+            out.append(clean)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 4)
+        if let echoed = suggestions?.hashtag { add(echoed) }
+        for post in suggestions?.posts ?? [] {
+            for tag in post.hashtags where tag.lowercased().contains(needle) { add(tag) }
+        }
+        return Array(out.prefix(4))
     }
 
+    // MARK: - Shared rows
+
+    /// Person row with a Follow/Following pill — used by the browse People
+    /// tab and the results People tab.
     @ViewBuilder
     private func userRow(_ user: User) -> some View {
-        Button { path.append(FeedTabView.Route.profile(user.username)) } label: {
+        VStack(spacing: 0) {
             HStack(spacing: 10) {
-                UserAvatar(name: user.name, imageURL: user.avatar, size: 42)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(user.name).font(LokipsFont.sans(15, .semibold))
-                        if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
+                Button { path.append(FeedTabView.Route.profile(user.username)) } label: {
+                    HStack(spacing: 10) {
+                        UserAvatar(name: user.name, imageURL: user.avatar, size: 42)
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 4) {
+                                Text(user.name)
+                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                                if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
+                            }
+                            Text("@\(user.username)")
+                                .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                            if !user.bio.isEmpty {
+                                Text(user.bio)
+                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
+                            }
+                            Text("\(CompactNumber.format(user.followers)) followers")
+                                .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Text("@\(user.username)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                    if !user.bio.isEmpty {
-                        Text(user.bio).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                    }
+                    .contentShape(Rectangle())
                 }
-                Spacer()
+                .buttonStyle(.plain)
+                FollowPillButton(isFollowing: followState[user.id] ?? false) {
+                    toggleFollow(user.id)
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .contentShape(Rectangle())
+            Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
         }
-        .buttonStyle(.plain)
-        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
     }
 
-    @ViewBuilder
-    private func postRow(_ post: Post) -> some View {
-        Button { path.append(FeedTabView.Route.post(post.id)) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(post.authorName).font(LokipsFont.sans(14, .semibold))
-                    Text("@\(post.authorHandle)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                    Spacer()
-                    Text(RelativeTime.short(fromUnixMs: post.createdAt))
-                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                }
-                Text(post.content).font(LokipsFont.sans(14)).lineLimit(4).foregroundStyle(.lokipsInk)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        Divider().overlay(Color.lokipsBorder).padding(.leading, 16)
+    // MARK: - Data
+
+    private func loadTrending() async {
+        topicsLoading = true
+        defer { topicsLoading = false }
+        topics = (try? await searchService.trendingTopics()) ?? []
     }
 
-    @ViewBuilder
-    private func hashtagRow(_ tag: String) -> some View {
-        Button { path.append(FeedTabView.Route.hashtag(tag.replacingOccurrences(of: "#", with: ""))) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "number")
-                    .foregroundStyle(.lokipsBlue)
-                    .frame(width: 42, height: 42)
-                    .background(Color.lokipsBlue.opacity(0.12))
-                    .clipShape(Circle())
-                Text(tag).font(LokipsFont.sans(15, .semibold))
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.lokipsMuted).font(.footnote)
-            }
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
+    private func loadNews() async {
+        newsLoading = true
+        defer { newsLoading = false }
+        guard let page = try? await postService.newsPosts(limit: 20) else { return }
+        feedStore.cache(page.posts)
+        news = page.posts
+        newsCursor = page.nextCursor
     }
 
-    @ViewBuilder
-    private func toolRow(_ tool: SearchTool) -> some View {
-        HStack(spacing: 10) {
-            UserAvatar(name: tool.name, imageURL: tool.imageUrl, size: 42)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(tool.name).font(LokipsFont.sans(15, .semibold))
-                if let tagline = tool.tagline {
-                    Text(tagline).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                }
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
+    private func loadMoreNews() async {
+        guard let cursor = newsCursor, !newsLoadingMore else { return }
+        newsLoadingMore = true
+        defer { newsLoadingMore = false }
+        guard let page = try? await postService.newsPosts(cursor: cursor, limit: 20) else { return }
+        feedStore.cache(page.posts)
+        let existing = Set(news.map(\.id))
+        news += page.posts.filter { !existing.contains($0.id) }
+        newsCursor = page.nextCursor
     }
 
-    @ViewBuilder
-    private func clubRow(_ club: SearchClub) -> some View {
-        HStack(spacing: 10) {
-            UserAvatar(name: club.name, imageURL: club.avatarUrl, size: 42)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(club.name).font(LokipsFont.sans(15, .semibold))
-                if let desc = club.description {
-                    Text(desc).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                }
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
-    }
-
-    @ViewBuilder
-    private func jobRow(_ job: SearchJob) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "briefcase.fill")
-                .frame(width: 42, height: 42)
-                .background(Color.lokipsHover)
-                .clipShape(Circle())
-            VStack(alignment: .leading, spacing: 1) {
-                Text(job.title).font(LokipsFont.sans(15, .semibold))
-                Text([job.company, job.location].compactMap { $0 }.joined(separator: " · "))
-                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        Divider().overlay(Color.lokipsBorder).padding(.leading, 68)
-    }
-
-    // MARK: - Logic
-
-    private var combinedPosts: [Post] {
-        var seen = Set<String>()
-        var combined: [Post] = []
-        for source in [results.posts ?? [], results.hashtagPosts ?? []] {
-            for post in source where !seen.contains(post.id) {
-                seen.insert(post.id)
-                combined.append(post)
-                // Push into feed store so deep nav reads the same source.
-                if feedStore.post(for: post.id) == nil {
-                    feedStore.prepend(post)
-                }
-            }
-        }
-        return combined
-    }
-
-    private var allResultsEmpty: Bool {
-        (results.users?.isEmpty ?? true)
-        && (results.posts?.isEmpty ?? true)
-        && (results.hashtagPosts?.isEmpty ?? true)
-        && results.hashtag == nil
-        && (results.tools?.isEmpty ?? true)
-        && (results.clubs?.isEmpty ?? true)
-        && (results.jobs?.isEmpty ?? true)
-    }
-
-    private func shouldShow(_ s: SearchScope) -> Bool {
-        scope == .all || scope == s
-    }
-
-    private func clearQuery() {
-        query = ""
-        results = SearchResults()
-        searchTask?.cancel()
-        searchTask = nil
-        isSearching = false
-    }
-
-    /// Debounced 300 ms search. Cancelling the previous Task is enough —
-    /// no separate timer object needed.
+    /// Debounced (300 ms) live search: users for the People tab, plus the
+    /// autocomplete payload (hashtags + accounts).
     private func scheduleSearch() {
         searchTask?.cancel()
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else {
+            // Empty query = BROWSE, not "no results": fill the People tab with
+            // who-to-follow suggestions so it isn't blank until you type
+            // (client 2026-08-10). Search RESULTS stay query-driven.
             isSearching = false
-            results = SearchResults()
+            suggestions = nil
+            suggestLoading = false
+            searchTask = Task {
+                let fallback = (try? await userService.suggested(limit: 10)) ?? []
+                if query.trimmingCharacters(in: .whitespaces).isEmpty { people = fallback }
+            }
             return
         }
         searchTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000) // 300 ms
+            try? await Task.sleep(nanoseconds: 300_000_000)
             if Task.isCancelled { return }
-            await performSearch(q: q, scope: scope)
+            isSearching = true
+            suggestLoading = true
+            if let users = try? await userService.search(q, limit: 20), !Task.isCancelled {
+                people = users
+            }
+            isSearching = false
+            let sugg = try? await searchService.search(q, scope: .all, limit: 8)
+            if Task.isCancelled { return }
+            suggestions = sugg
+            suggestLoading = false
         }
     }
 
-    private func performSearch(q: String, scope: SearchScope) async {
-        isSearching = true
-        defer { isSearching = false }
-        do {
-            let r = try await service.search(q, scope: scope)
-            if Task.isCancelled { return }
-            results = r
-        } catch let err as APIError {
-            lastError = err
-        } catch {
-            lastError = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
+    /// Enter RESULTS mode (Posts / Web Network / People / Work) for the typed
+    /// query, leaving the browse tabs untouched. The fetch itself lives in
+    /// `SearchResultsPane`.
+    private func submitSearch() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        if q.count >= 2 {
+            RecentSearches.add(q)
+            recentSearches = RecentSearches.all
+        }
+        submittedQuery = q
+        searchSubmitted = true
+    }
+
+    /// Leave results mode (back chevron) — back to Trending/News/People.
+    private func exitResults() {
+        searchSubmitted = false
+        submittedQuery = ""
+    }
+
+    private func clearQuery() {
+        exitResults()
+        searchTask?.cancel()
+        searchTask = nil
+        query = ""
+        people = []
+        isSearching = false
+        suggestions = nil
+        suggestLoading = false
+    }
+
+    /// Follow / unfollow a matched account.
+    private func toggleFollow(_ userId: String) {
+        let currentlyFollowing = followState[userId] ?? false
+        Task {
+            do {
+                let now = currentlyFollowing
+                    ? try await followService.unfollow(userId)
+                    : try await followService.follow(userId)
+                followState[userId] = now
+            } catch {
+                // Leave state unchanged on failure.
+            }
         }
     }
+
 }
 
 #Preview {

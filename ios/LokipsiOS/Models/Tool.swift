@@ -28,26 +28,164 @@ struct Tool: Codable, Identifiable, Hashable, Sendable {
     var likes: Int
     var saves: Int
     var comments: Int = 0
+    /// Real, server-counted views (migration 024) — was always 0 before.
+    var views: Int = 0
+    /// Accepted collaborators count (backend `collaboratorsCount`).
+    var collaborators: Int = 0
     var isLiked: Bool = false
     var isSaved: Bool = false
 
+    /// The viewer's own collaboration-request state on this tool:
+    /// "none" | "pending" | "accepted" | "rejected".
+    var myCollaborationStatus: String = "none"
+
     // decorateTool's JSON keys differ from these property names
-    // (sellerId/imageUrl/likesCount/savesCount/commentsCount). tags/isLiked/isSaved
-    // ARE sent and decode by name; their defaults above are just a fallback if absent.
+    // (sellerId/imageUrl/likesCount/savesCount/commentsCount/viewsCount/
+    // collaboratorsCount). tags/isLiked/isSaved ARE sent and decode by name;
+    // their defaults above are just a fallback if absent.
     enum CodingKeys: String, CodingKey {
         case id, name, slug, tagline, description, category, websiteUrl, priceInr, isPublished, createdAt
-        case tags, isLiked, isSaved
+        case tags, isLiked, isSaved, myCollaborationStatus
         case publisherName, publisherHandle, publisherAvatar
         case ownerId = "sellerId"
         case image = "imageUrl"
         case likes = "likesCount"
         case saves = "savesCount"
         case comments = "commentsCount"
+        case views = "viewsCount"
+        case collaborators = "collaboratorsCount"
     }
+}
+
+extension Tool {
+    /// Tolerant decode — every field decorateTool may omit (or added later)
+    /// falls back to its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        ownerId = try c.decode(String.self, forKey: .ownerId)
+        name = try c.decode(String.self, forKey: .name)
+        slug = try c.decode(String.self, forKey: .slug)
+        tagline = try c.decodeIfPresent(String.self, forKey: .tagline) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        category = try c.decodeIfPresent(String.self, forKey: .category)
+        image = try c.decodeIfPresent(String.self, forKey: .image)
+        websiteUrl = try c.decodeIfPresent(String.self, forKey: .websiteUrl)
+        priceInr = try c.decodeIfPresent(Int.self, forKey: .priceInr) ?? 0
+        isPublished = try c.decodeIfPresent(Bool.self, forKey: .isPublished) ?? false
+        createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        publisherName = try c.decodeIfPresent(String.self, forKey: .publisherName)
+        publisherHandle = try c.decodeIfPresent(String.self, forKey: .publisherHandle)
+        publisherAvatar = try c.decodeIfPresent(String.self, forKey: .publisherAvatar)
+        likes = try c.decodeIfPresent(Int.self, forKey: .likes) ?? 0
+        saves = try c.decodeIfPresent(Int.self, forKey: .saves) ?? 0
+        comments = try c.decodeIfPresent(Int.self, forKey: .comments) ?? 0
+        views = try c.decodeIfPresent(Int.self, forKey: .views) ?? 0
+        collaborators = try c.decodeIfPresent(Int.self, forKey: .collaborators) ?? 0
+        isLiked = try c.decodeIfPresent(Bool.self, forKey: .isLiked) ?? false
+        isSaved = try c.decodeIfPresent(Bool.self, forKey: .isSaved) ?? false
+        myCollaborationStatus = try c.decodeIfPresent(String.self, forKey: .myCollaborationStatus) ?? "none"
+    }
+}
+
+// MARK: - AI search meta
+
+/// LLM-written search answer from the backend; nil when the LLM layer is off.
+struct SearchAnswer: Codable, Hashable, Sendable {
+    var title: String?
+    let content: String
+}
+
+/// One step of the AI Guidance block.
+struct GuidanceStep: Codable, Hashable, Sendable {
+    var title: String = ""
+    var body: String = ""
+
+    enum CodingKeys: String, CodingKey { case title, body }
+
+    init(title: String = "", body: String = "") {
+        self.title = title
+        self.body = body
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+    }
+}
+
+/// A category group inside AI-planned search results.
+struct InsightSection: Codable, Hashable, Sendable {
+    let category: String
+    var toolIds: [String] = []
+
+    enum CodingKeys: String, CodingKey { case category, toolIds }
+
+    init(category: String, toolIds: [String] = []) {
+        self.category = category
+        self.toolIds = toolIds
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        category = try c.decode(String.self, forKey: .category)
+        toolIds = try c.decodeIfPresent([String].self, forKey: .toolIds) ?? []
+    }
+}
+
+/// Category-aware structured insight: the query was classified (single tool
+/// category vs a multi-category workflow), real tools were fetched per
+/// category, and the model wrote an AI Insight + step-by-step Guidance.
+struct AiInsightMeta: Codable, Hashable, Sendable {
+    let insight: String
+    var guidance: [GuidanceStep] = []
+    var recommendedTools: [String] = []
+    var sections: [InsightSection] = []
+
+    enum CodingKeys: String, CodingKey { case insight, guidance, recommendedTools, sections }
+
+    init(insight: String, guidance: [GuidanceStep] = [], recommendedTools: [String] = [], sections: [InsightSection] = []) {
+        self.insight = insight
+        self.guidance = guidance
+        self.recommendedTools = recommendedTools
+        self.sections = sections
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        insight = try c.decode(String.self, forKey: .insight)
+        guidance = try c.decodeIfPresent([GuidanceStep].self, forKey: .guidance) ?? []
+        recommendedTools = try c.decodeIfPresent([String].self, forKey: .recommendedTools) ?? []
+        sections = try c.decodeIfPresent([InsightSection].self, forKey: .sections) ?? []
+    }
+}
+
+struct ToolSearchMeta: Codable, Hashable, Sendable {
+    /// Set when the backend spell-corrected the query ("showing results for…").
+    var correctedQuery: String?
+    /// LLM-generated answer for the query (supersedes the local template).
+    var answer: SearchAnswer?
+    /// Structured category-aware insight (supersedes `answer` when present).
+    var aiInsight: AiInsightMeta?
 }
 
 struct ToolListEnvelope: Decodable {
     let tools: [Tool]
+    /// Opaque keyset cursor for the next page; nil when there are no more
+    /// (search-path responses always send null).
+    var nextCursor: String?
+    var searchMeta: ToolSearchMeta?
+
+    enum CodingKeys: String, CodingKey { case tools, nextCursor, searchMeta }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tools = try c.decode([Tool].self, forKey: .tools)
+        nextCursor = try c.decodeIfPresent(String.self, forKey: .nextCursor)
+        searchMeta = try c.decodeIfPresent(ToolSearchMeta.self, forKey: .searchMeta)
+    }
 }
 
 struct ToolEnvelope: Decodable {
@@ -93,7 +231,55 @@ struct ToolCommentListEnvelope: Decodable {
 
 // MARK: - Collaboration requests
 
-/// `POST /tools/:id/collaborate` returns `{ requestId }`.
+/// `POST /tools/:id/collaborate` returns `{ requestId }` — idempotent: a
+/// repeat request returns 200 `{ requestId, alreadyRequested: true }`.
 struct CollabRequestResponse: Decodable {
     let requestId: String
+    var alreadyRequested: Bool?
+}
+
+/// A publicly-listed accepted collaborator (`GET /tools/:id/collaborators`).
+/// Distinct from `ToolCollaborator`, which is the owner's request-centric view.
+struct ToolCollaboratorPublic: Codable, Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let username: String
+    var avatar: String?
+    var acceptedAt: Int64 = 0
+
+    enum CodingKeys: String, CodingKey { case id, name, username, avatar, acceptedAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        username = try c.decode(String.self, forKey: .username)
+        avatar = try c.decodeIfPresent(String.self, forKey: .avatar)
+        acceptedAt = try c.decodeIfPresent(Int64.self, forKey: .acceptedAt) ?? 0
+    }
+}
+
+struct ToolCollaboratorsEnvelope: Decodable {
+    var collaborators: [ToolCollaboratorPublic] = []
+
+    enum CodingKeys: String, CodingKey { case collaborators }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        collaborators = try c.decodeIfPresent([ToolCollaboratorPublic].self, forKey: .collaborators) ?? []
+    }
+}
+
+/// `POST /tools/:id/view` → the tool's fresh view count.
+struct ToolViewResponse: Decodable {
+    var ok: Bool = true
+    var viewsCount: Int = 0
+
+    enum CodingKeys: String, CodingKey { case ok, viewsCount }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? true
+        viewsCount = try c.decodeIfPresent(Int.self, forKey: .viewsCount) ?? 0
+    }
 }

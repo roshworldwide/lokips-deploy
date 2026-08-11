@@ -72,11 +72,13 @@ enum ClubRole: String, Codable, Sendable {
     case owner
 }
 
-/// Club member status (private clubs use 'pending' before admin approval).
+/// Club member status (private clubs use 'pending' before admin approval;
+/// 'declined' marks a denied join request — the user may re-request later).
 enum ClubMemberStatus: String, Codable, Sendable {
     case active
     case pending
     case banned
+    case declined
 }
 
 /// Job application status.

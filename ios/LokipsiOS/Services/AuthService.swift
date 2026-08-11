@@ -15,7 +15,10 @@ struct AuthService {
 
     // MARK: - Sign up / Sign in
 
-    func signUp(_ payload: SignUpPayload) async throws -> AuthResponse {
+    /// POST /auth/signup. The account is NOT created here any more — the
+    /// backend only reserves the name/email for 24h and emails a 6-digit code.
+    /// The session comes from `confirmEmailVerification` once the code lands.
+    func signUp(_ payload: SignUpPayload) async throws -> SignUpPendingResponse {
         try await client.request(
             Endpoint(
                 path: "/auth/signup",
@@ -23,7 +26,21 @@ struct AuthService {
                 body: payload,
                 requiresAuth: false
             ),
-            as: AuthResponse.self
+            as: SignUpPendingResponse.self
+        )
+    }
+
+    /// GET /auth/exists?identifier= — is this email/username registered?
+    /// Pre-password check in the add-account flow.
+    func exists(identifier: String) async throws -> ExistsResponse {
+        try await client.request(
+            Endpoint(
+                path: "/auth/exists",
+                method: .GET,
+                query: [.init(name: "identifier", value: identifier)],
+                requiresAuth: false
+            ),
+            as: ExistsResponse.self
         )
     }
 
@@ -96,14 +113,20 @@ struct AuthService {
         )
     }
 
-    func confirmEmailVerification(email: String, code: String) async throws {
+    /// POST /auth/email-verify/confirm. Two shapes on the wire:
+    ///  - a pending signup was confirmed → `{ ok, token, user }`; the account
+    ///    is created right here and this is where the client gets its session;
+    ///  - an existing user re-verifying their email → `{ ok }` only.
+    @discardableResult
+    func confirmEmailVerification(email: String, code: String) async throws -> EmailVerifyConfirmResponse {
         try await client.request(
             Endpoint(
                 path: "/auth/email-verify/confirm",
                 method: .POST,
                 body: ["email": email, "code": code],
                 requiresAuth: false
-            )
+            ),
+            as: EmailVerifyConfirmResponse.self
         )
     }
 
@@ -186,6 +209,52 @@ struct AuthResponse: Decodable {
     let user: User
 }
 
+/// `201` from `POST /auth/signup`. The account is NOT created yet — the
+/// backend only reserves the name/email for 24h and emails a 6-digit code.
+/// There is no token and no user until `email-verify/confirm` succeeds, which
+/// is what stops an abandoned signup from permanently burning a username.
+///
+/// `devCode` is echoed by non-production backends only.
+struct SignUpPendingResponse: Decodable {
+    var pending: Bool = true
+    var email: String = ""
+    var expiresAt: Int64?
+    var devCode: String?
+
+    enum CodingKeys: String, CodingKey { case pending, email, expiresAt, devCode }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pending = try c.decodeIfPresent(Bool.self, forKey: .pending) ?? true
+        email = try c.decodeIfPresent(String.self, forKey: .email) ?? ""
+        expiresAt = try c.decodeIfPresent(Int64.self, forKey: .expiresAt)
+        devCode = try c.decodeIfPresent(String.self, forKey: .devCode)
+    }
+}
+
+/// `POST /auth/email-verify/confirm` — `token`/`user` are present only when a
+/// pending signup was just confirmed (the account was created by this call).
+struct EmailVerifyConfirmResponse: Decodable {
+    var ok: Bool = true
+    var token: String?
+    var user: User?
+
+    enum CodingKeys: String, CodingKey { case ok, token, user }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? true
+        token = try c.decodeIfPresent(String.self, forKey: .token)
+        user = try c.decodeIfPresent(User.self, forKey: .user)
+    }
+
+    /// The `{ ok, token, user }` branch — a brand-new account was just created.
+    var session: AuthResponse? {
+        guard let token, let user else { return nil }
+        return AuthResponse(token: token, user: user)
+    }
+}
+
 /// All fields are optional; only set what you're changing. Phone-verify path
 /// sets `phone` + `phoneVerified`. EditProfile sets name/bio/etc.
 struct UpdateProfilePayload: Encodable {
@@ -204,12 +273,17 @@ struct UpdateProfilePayload: Encodable {
     var companyLink: String?
     var website: String?
     var location: String?
+    var address: String?
     var phone: String?
     var phoneVerified: Bool?
     var openToWork: Bool?
     var isHiring: Bool?
+    var birthday: String?
+    var skills: [String]?
     var isPrivate: Bool?
     var allowMessages: Bool?
+    /// "everyone" | "following" | "followers".
+    var whoCanMessage: String?
     var interests: [String]?
 }
 

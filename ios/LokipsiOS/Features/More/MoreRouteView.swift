@@ -12,7 +12,7 @@ struct MoreRouteView: View {
         switch route {
         case .clubs:            ClubsListView(path: $path)
         case .club(let id):     ClubDetailView(clubId: id, path: $path)
-        case .clubAdmin(let id): ClubAdminView(clubId: id)
+        case .clubAdmin(let id): ClubAdminView(clubId: id, path: $path)
 
         case .jobs:             JobsListView(path: $path)
         case .job(let id):      JobDetailView(jobId: id, path: $path)
@@ -40,16 +40,20 @@ struct MoreRouteView: View {
             }
         case .premium:          PremiumView()
         case .revenueAnalytics: RevenueAnalyticsView(path: $path)
+        case .analyticsPro:     AnalyticsProView(path: $path)
         case .payouts:          PayoutsView(path: $path)
         case .banking:          BankingDetailsView()
 
-        case .saved:    SavedView(path: $path)
-        case .settings: SettingsView()
-        case .support:  SupportView()
+        case .saved:      SavedView(path: $path)
+        case .settings:   SettingsView(path: $path)
+        case .support:    SupportView()
+        case .helpCentre: HelpCentreView(path: $path)
 
         case .services:            ServicesView()
         case .videos:              VideosView(path: $path)
         case .manageProjects:      ManageProjectsView(path: $path)
+        case .editTool(let id):       EditToolView(toolId: id)
+        case .collaboration(let id):  CollaborationView(toolId: id)
         case .profileViews(let id): ProfileViewsView(userId: id, path: $path)
         }
     }

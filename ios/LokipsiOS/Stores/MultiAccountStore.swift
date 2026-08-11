@@ -34,5 +34,9 @@ enum MultiAccountStore {
 
     static func remove(_ id: String) { write(accounts.filter { $0.id != id }) }
 
+    /// Drop the row holding a specific (dead) token — used by forceSignOut so
+    /// a revoked session can't be replayed from the account switcher.
+    static func removeByToken(_ token: String) { write(accounts.filter { $0.token != token }) }
+
     static func token(for id: String) -> String? { accounts.first { $0.id == id }?.token }
 }

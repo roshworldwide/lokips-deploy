@@ -2,24 +2,38 @@ import SwiftUI
 
 /// Shown during the brief `bootstrapping` phase while AuthStore decides
 /// whether the cached JWT is still valid.
+///
+/// Client (2026-07-27): the full logo must sit INSIDE a circle, 40% smaller
+/// than before. Same treatment as the web/Android splash: a 90pt white circle
+/// with a hairline border, the mark fit at 60% of it (54pt) so nothing is
+/// cropped by the circle. "Lokips" + a spinner below.
 struct SplashView: View {
     var body: some View {
-        VStack(spacing: 20) {
-            // Asset is added in Resources/Assets.xcassets later. Falls back
-            // to a system glyph during the foundation phase.
-            Image("Lokips-Logo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 96, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-                .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            ZStack {
+                Circle()
+                    .fill(Color.lokipsSurface)
+                Circle()
+                    .stroke(Color.lokipsBorder, lineWidth: 1)
+                Image("LokipsLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 54, height: 54)
+            }
+            .frame(width: 90, height: 90)
+            .accessibilityHidden(true)
+
             Text("Lokips")
-                .font(.system(size: 28, weight: .bold))
+                .font(LokipsFont.sans(28, .bold))
+                .foregroundStyle(.lokipsInk)
+                .padding(.top, 20)
+
             ProgressView()
-                .padding(.top, 8)
+                .tint(.lokipsBlue)
+                .padding(.top, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground).ignoresSafeArea())
+        .background(Color.lokipsBackground.ignoresSafeArea())
     }
 }
 

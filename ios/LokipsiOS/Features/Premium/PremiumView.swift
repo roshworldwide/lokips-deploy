@@ -1,84 +1,472 @@
 import SwiftUI
 
-/// Premium subscription screen. Three tiers: Basic (free), Portfolio,
-/// Bureaucrat. Subscribe/cancel is mock per the backend; we surface the
-/// current state via /premium/me and let the user upgrade or cancel.
+// Web palette (Premium.tsx button/badge styles) — mirrors Android PremiumScreen.
+private let blue500 = Color(hex: 0x3B82F6)   // portfolio card border
+private let blue600 = Color(hex: 0x2563EB)   // portfolio price + upgrade-from-free button
+private let gold = Color(hex: 0xF5A623)      // portfolio crown / active button
+private let red = Color(hex: 0xE53935)       // bureaucrat crown / active button
+private let darkInk = Color(hex: 0x0F1419)   // bureaucrat upgrade-from-free button
+private let green600 = Color(hex: 0x16A34A)  // savings hint
+private let createCompanyBlue = Color(hex: 0x1D9BF0)
+private let disabledBg = Color(hex: 0xE0E0E0)
+private let disabledFg = Color(hex: 0x9E9E9E)
+
+/// Premium subscription screen — port of web `Premium.tsx` (mirrors the Android
+/// `PremiumScreen`). An Individual/Company subscription-type toggle drives both
+/// the three pricing cards (Basic / Portfolio / Bureaucrat) and the comparison
+/// table; a Monthly/Yearly billing toggle drives the prices. Individual users
+/// can preview Company plans behind a blur with a "Create Company Account"
+/// prompt.
+///
+/// Digital-goods gating (App Store 3.1.1): when `BuildConfig.purchasesEnabled`
+/// is false the upgrade buttons don't open real checkout (a simulated
+/// activation dialog is shown) and a "managed on the web" note is displayed.
+/// Web-purchased entitlements still display (current tier highlighted).
 struct PremiumView: View {
     @Environment(\.authStore) private var authStore
 
     @State private var status: PremiumStatus?
     @State private var isLoading = false
     @State private var processingTier: SubscriptionTier?
-    @State private var activatedTier: SubscriptionTier?
+    /// Tier shown in the activation dialog — real purchase or simulated
+    /// (digital-goods gating).
+    @State private var successTier: SubscriptionTier?
+
+    @State private var yearly = false
+    @State private var subscriptionType = "individual"   // "individual" | "group"
+    @State private var showCreateCompany = false
 
     private let service = PremiumService()
+
+    private var isCompany: Bool { authStore.user?.type == .company }
+    private var currentTier: SubscriptionTier { status?.tier ?? .free }
+    private var daysRemaining: Int { Self.daysRemaining(startedAt: status?.startedAt) }
+    private var isWithinPeriod: Bool { daysRemaining > 0 }
+    private var accountKind: String { subscriptionType == "group" ? "company" : "individual" }
+    private var previewingCompany: Bool { !isCompany && subscriptionType == "group" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                Picker("Billing", selection: $yearly) {
-                    Text("Monthly").tag(false)
-                    Text("Yearly").tag(true)
+
+                // Subscription type toggle (individual users only)
+                if !isCompany {
+                    iconSegmentedToggle
                 }
-                .pickerStyle(.segmented)
-                ForEach(tiers, id: \.tier) { card in
-                    tierCard(card)
+
+                // Billing period toggle (with yearly savings hint)
+                billingToggle
+
+                // Pricing cards (blur + create-company prompt for company preview)
+                VStack(spacing: 14) {
+                    ForEach(specs, id: \.tier) { spec in
+                        tierCard(spec)
+                    }
                 }
+                .blur(radius: previewingCompany ? 6 : 0)
+                .overlay {
+                    if previewingCompany {
+                        ZStack {
+                            Color.white.opacity(0.3)
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                            Button { showCreateCompany = true } label: {
+                                Text("Create Company Account")
+                                    .font(LokipsFont.sans(16, .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 32)
+                                    .padding(.vertical, 14)
+                                    .background(createCompanyBlue)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+
+                // Money-back guarantee
+                Text("Cancel anytime. 30-day money-back guarantee.")
+                    .font(LokipsFont.sans(13))
+                    .foregroundStyle(.lokipsMuted)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+
                 if !BuildConfig.purchasesEnabled {
                     Text("Subscriptions are managed on the web. Plans you already have stay active here.")
-                        .font(.footnote).foregroundStyle(.lokipsMuted)
-                        .padding(.top, 8)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
                 }
-                comparison
+
+                // Comparison table
+                comparisonTable
             }
             .padding(20)
         }
-        .navigationTitle("Premium")
+        .background(Color.lokipsBackground)
+        .navigationTitle("Lokips Subscription")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task {
+            if isCompany { subscriptionType = "group" }
+            await load()
+        }
         .refreshable { await load() }
-        .alert("Plan Activated", isPresented: Binding(
-            get: { activatedTier != nil },
-            set: { if !$0 { activatedTier = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
+        .sheet(isPresented: $showCreateCompany) {
+            NavigationStack {
+                CreateCompanyView { _ in showCreateCompany = false }
+            }
+        }
+        .alert(
+            "\(tierLabel(successTier ?? .free)) Activated!",
+            isPresented: Binding(
+                get: { successTier != nil },
+                set: { if !$0 { dismissSuccess() } }
+            )
+        ) {
+            Button("Continue") { dismissSuccess() }
         } message: {
-            if let t = activatedTier {
-                Text("Your \(t.rawValue.capitalized) plan is now active.")
+            if let t = successTier {
+                let crown = t == .portfolio ? "gold crown" : "red crown"
+                Text("Your \(tierLabel(t)) subscription is now active. Your \(crown) is now visible across the platform.")
             }
         }
     }
 
+    private func dismissSuccess() {
+        successTier = nil
+        // Refresh the signed-in user so a new tier lands in the session
+        // immediately — this is what makes the crown appear next to the
+        // username on the profile and in feed author rows after upgrade.
+        Task { await authStore.refreshMe(silently: true) }
+    }
+
+    // MARK: - Header
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Lokips Premium")
-                .font(LokipsFont.sans(28, .bold))
-            Text(currentTierDescription)
-                .font(.system(size: 15))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(gold).frame(width: 40, height: 40)
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.white)
+                }
+                Text("Lokips Subscription")
+                    .font(LokipsFont.sans(24, .bold))
+                    .foregroundStyle(.lokipsInk)
+            }
+            Text("Unlock the full potential of Lokips")
+                .font(LokipsFont.sans(15))
                 .foregroundStyle(.lokipsMuted)
+
+            // Active subscription banner
+            if currentTier != .free && isWithinPeriod {
+                let accent = currentTier == .bureaucrat ? red : gold
+                let bannerBg = currentTier == .bureaucrat ? Color(hex: 0xFFF0F0) : Color(hex: 0xFFF8E7)
+                let bannerBorder = currentTier == .bureaucrat ? Color(hex: 0xFFCDD2) : Color(hex: 0xFFE082)
+                HStack(spacing: 8) {
+                    SubscriptionBadge(tier: currentTier, size: 18)
+                    Text("\(tierLabel(currentTier)) — Active")
+                        .font(LokipsFont.sans(13, .semibold))
+                        .foregroundStyle(accent)
+                    Text("· \(daysRemaining) \(daysRemaining != 1 ? "days" : "day") remaining")
+                        .font(LokipsFont.sans(12))
+                        .foregroundStyle(.lokipsMuted)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(bannerBg)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(bannerBorder, lineWidth: 1))
+            }
         }
     }
 
-    private var currentTierDescription: String {
-        guard let status else { return "Loading…" }
-        switch status.tier {
-        case .free:       return "You're on the Basic plan."
-        case .portfolio:  return "You're on Portfolio — thanks for supporting Lokips."
-        case .bureaucrat: return "You're on Bureaucrat — premium support enabled."
+    // MARK: - Toggles
+
+    private var iconSegmentedToggle: some View {
+        HStack(spacing: 2) {
+            toggleOption("Individual", icon: "person.fill", on: subscriptionType == "individual") {
+                subscriptionType = "individual"
+            }
+            toggleOption("Company", icon: "building.2.fill", on: subscriptionType == "group") {
+                subscriptionType = "group"
+            }
+        }
+        .padding(2)
+        .background(Color.lokipsHover)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    private func toggleOption(_ label: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.lokipsInk)
+                Text(label)
+                    .font(LokipsFont.sans(13, on ? .semibold : .regular))
+                    .foregroundStyle(.lokipsInk)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(on ? Color.lokipsSurface : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var billingToggle: some View {
+        HStack(spacing: 2) {
+            Button { yearly = false } label: {
+                Text("Monthly")
+                    .font(LokipsFont.sans(13, !yearly ? .semibold : .regular))
+                    .foregroundStyle(.lokipsInk)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(!yearly ? Color.lokipsSurface : .clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            Button { yearly = true } label: {
+                HStack(spacing: 6) {
+                    Text("Yearly")
+                        .font(LokipsFont.sans(13, yearly ? .semibold : .regular))
+                        .foregroundStyle(.lokipsInk)
+                    if subscriptionType == "individual" {
+                        Text("Save ₹500")
+                            .font(LokipsFont.sans(11, .semibold))
+                            .foregroundStyle(green600)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(yearly ? Color.lokipsSurface : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(2)
+        .background(Color.lokipsHover)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    // MARK: - Tier card
+
+    private struct TierSpec {
+        let tier: SubscriptionTier
+        let label: String
+        let features: [String]
+    }
+
+    private var specs: [TierSpec] {
+        accountKind == "company" ? Self.companyTiers : Self.individualTiers
+    }
+
+    @ViewBuilder
+    private func tierCard(_ spec: TierSpec) -> some View {
+        let isCurrent = currentTier == spec.tier
+        let accent: Color = {
+            switch spec.tier {
+            case .portfolio: return blue500
+            case .bureaucrat: return red
+            default: return .lokipsBorder
+            }
+        }()
+        // Portfolio always outlined; Bureaucrat outlined only when current; Basic plain.
+        let outlined = spec.tier == .portfolio || (spec.tier == .bureaucrat && isCurrent)
+
+        VStack(alignment: .leading, spacing: 14) {
+            // Badge row (POPULAR / ACTIVE)
+            if spec.tier == .portfolio && isCurrent && isWithinPeriod {
+                tierBadge("ACTIVE", gold, crown: true)
+            } else if spec.tier == .portfolio {
+                tierBadge("POPULAR", blue500, crown: false)
+            } else if spec.tier == .bureaucrat && isCurrent && isWithinPeriod {
+                tierBadge("ACTIVE", red, crown: true)
+            }
+
+            // Title + price
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    switch spec.tier {
+                    case .portfolio:
+                        Image(systemName: "sparkles").font(.system(size: 17)).foregroundStyle(blue500)
+                    case .bureaucrat:
+                        Image(systemName: "crown.fill").font(.system(size: 17)).foregroundStyle(gold)
+                    default:
+                        EmptyView()
+                    }
+                    Text(spec.label)
+                        .font(LokipsFont.sans(22, .bold))
+                        .foregroundStyle(.lokipsInk)
+                }
+                if spec.tier == .free {
+                    Text("₹0").font(LokipsFont.sans(34, .bold)).foregroundStyle(.lokipsInk)
+                    Text("per month").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                } else {
+                    Text("₹\(Self.price(spec.tier, subscriptionType, yearly: yearly))")
+                        .font(LokipsFont.sans(34, .bold))
+                        .foregroundStyle(.lokipsInk)
+                    Text(subscriptionType == "group" ? "per user/month" : "per month")
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
+                    if yearly {
+                        let savings = Self.savings(spec.tier, subscriptionType)
+                        HStack(spacing: 4) {
+                            Text("Billed ₹\(Self.yearlyTotal(spec.tier, subscriptionType)) annually")
+                                .font(LokipsFont.sans(11))
+                                .foregroundStyle(.lokipsMuted)
+                            if savings > 0 {
+                                Text("• Save ₹\(savings)")
+                                    .font(LokipsFont.sans(11, .semibold))
+                                    .foregroundStyle(green600)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Action button
+            if spec.tier == .free {
+                disabledButton(currentTier == .free ? "Current Plan" : "Free Plan")
+            } else {
+                let state = spec.tier == .portfolio
+                    ? Self.portfolioButtonState(currentTier, within: isWithinPeriod, days: daysRemaining)
+                    : Self.bureaucratButtonState(currentTier, within: isWithinPeriod, days: daysRemaining)
+                let actionable = state.isSubscribe && !state.disabled
+                tierButton(
+                    state: state,
+                    enabled: actionable && processingTier == nil,
+                    loading: BuildConfig.purchasesEnabled && processingTier == spec.tier
+                ) {
+                    triggerSubscribe(spec.tier)
+                }
+                if let note = state.note {
+                    Text(note)
+                        .font(LokipsFont.sans(11))
+                        .foregroundStyle(.lokipsMuted)
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                }
+            }
+
+            // Feature bullets
+            ForEach(spec.features, id: \.self) { f in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accent)
+                        .padding(.top, 2)
+                    Text(f)
+                        .font(LokipsFont.sans(14))
+                        .foregroundStyle(.lokipsInk)
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.lokipsSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(outlined ? accent : .lokipsBorder, lineWidth: outlined ? 2 : 1)
+        )
+    }
+
+    private func tierBadge(_ text: String, _ color: Color, crown: Bool) -> some View {
+        HStack(spacing: 4) {
+            if crown {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white)
+            }
+            Text(text)
+                .font(LokipsFont.sans(12, .semibold))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(color)
+        .clipShape(Capsule())
+    }
+
+    // MARK: - Button state (getPortfolioButtonState / getBureaucratButtonState)
+
+    private struct BtnState {
+        let label: String
+        let disabled: Bool
+        let note: String?
+        let isSubscribe: Bool
+        let bg: Color
+        let fg: Color
+    }
+
+    private static func daysText(_ n: Int) -> String { "\(n) \(n != 1 ? "days" : "day")" }
+
+    private static func portfolioButtonState(_ currentTier: SubscriptionTier, within: Bool, days: Int) -> BtnState {
+        switch currentTier {
+        case .portfolio:
+            return within
+                ? BtnState(label: "Current Plan", disabled: true, note: "Renews in \(daysText(days))", isSubscribe: false, bg: gold, fg: .white)
+                : BtnState(label: "Renew Portfolio", disabled: false, note: "Your previous period has ended", isSubscribe: true, bg: gold, fg: .white)
+        case .bureaucrat:
+            return within
+                ? BtnState(label: "Downgrade Unavailable", disabled: true, note: "Cannot downgrade for \(daysText(days))", isSubscribe: false, bg: disabledBg, fg: disabledFg)
+                : BtnState(label: "Switch to Portfolio", disabled: false, note: "Your previous period has ended", isSubscribe: true, bg: gold, fg: .white)
+        default:
+            return BtnState(label: "Upgrade to Portfolio", disabled: false, note: nil, isSubscribe: true, bg: blue600, fg: .white)
         }
     }
 
-    // MARK: - Tier cards
+    private static func bureaucratButtonState(_ currentTier: SubscriptionTier, within: Bool, days: Int) -> BtnState {
+        switch currentTier {
+        case .bureaucrat:
+            return within
+                ? BtnState(label: "Current Plan", disabled: true, note: "Renews in \(daysText(days))", isSubscribe: false, bg: red, fg: .white)
+                : BtnState(label: "Renew Bureaucrat", disabled: false, note: "Your previous period has ended", isSubscribe: true, bg: red, fg: .white)
+        case .portfolio:
+            return BtnState(label: "Upgrade to Bureaucrat", disabled: false, note: nil, isSubscribe: true, bg: red, fg: .white)
+        default:
+            return BtnState(label: "Upgrade to Bureaucrat", disabled: false, note: nil, isSubscribe: true, bg: darkInk, fg: .white)
+        }
+    }
 
-    @State private var yearly = false
-    @State private var compareKind = "individual"
+    private func tierButton(state: BtnState, enabled: Bool, loading: Bool, onClick: @escaping () -> Void) -> some View {
+        let bg = state.disabled ? state.bg : (enabled ? state.bg : state.bg.opacity(0.55))
+        return Button(action: onClick) {
+            Group {
+                if loading {
+                    ProgressView().tint(.white)
+                } else {
+                    Text(state.label)
+                        .font(LokipsFont.sans(15, .semibold))
+                        .foregroundStyle(state.fg)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .background(bg)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+    }
 
-    // MARK: - Comparison table (web `COMPARE_ROWS`)
+    private func disabledButton(_ text: String) -> some View {
+        Text(text)
+            .font(LokipsFont.sans(15, .semibold))
+            .foregroundStyle(.lokipsMuted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
+    }
 
-    private struct CompareRow: Identifiable { let id = UUID(); let feature, free, portfolio, bureaucrat: String }
+    // MARK: - Comparison table (web COMPARE_ROWS)
 
-    private let compareIndividual: [CompareRow] = [
+    private struct CompareRow {
+        let feature, free, portfolio, bureaucrat: String
+    }
+
+    private static let compareIndividual: [CompareRow] = [
         .init(feature: "Web Network uploads", free: "3", portfolio: "6", bureaucrat: "10"),
         .init(feature: "Private uploads", free: "6", portfolio: "15", bureaucrat: "Unlimited"),
         .init(feature: "Per-project size", free: "200 MB", portfolio: "4 GB", bureaucrat: "5 GB"),
@@ -96,197 +484,219 @@ struct PremiumView: View {
         .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
         .init(feature: "Support", free: "Standard", portfolio: "Quick", bureaucrat: "Quick + Call back"),
     ]
-    private let compareCompany: [CompareRow] = [
+
+    private static let compareCompany: [CompareRow] = [
         .init(feature: "Visibility", free: "Standard", portfolio: "Increased", bureaucrat: "Highest"),
         .init(feature: "Job postings", free: "10 free", portfolio: "Unlimited", bureaucrat: "Unlimited"),
         .init(feature: "Hot Job Postings", free: "—", portfolio: "5", bureaucrat: "10"),
         .init(feature: "RPM", free: "Standard", portfolio: "+15%", bureaucrat: "+30%"),
-        .init(feature: "Ad credits", free: "—", portfolio: "₹10,000", bureaucrat: "₹25,000"),
+        .init(feature: "Ad credits", free: "—", portfolio: "Up to ₹10,000", bureaucrat: "Up to ₹25,000"),
         .init(feature: "Club ownerships", free: "2", portfolio: "20", bureaucrat: "Unlimited"),
-        .init(feature: "Ads on feed", free: "Shown", portfolio: "Hidden", bureaucrat: "Ad-free"),
+        .init(feature: "Ads on feed & videos", free: "Shown", portfolio: "Hidden", bureaucrat: "Ad-free"),
         .init(feature: "Ask AI", free: "—", portfolio: "✓", bureaucrat: "✓"),
         .init(feature: "Startup consultation", free: "—", portfolio: "—", bureaucrat: "Free"),
         .init(feature: "Recruitment support", free: "—", portfolio: "—", bureaucrat: "✓"),
         .init(feature: "Analytics", free: "Basic", portfolio: "Advanced", bureaucrat: "Advanced"),
         .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
-        .init(feature: "Support", free: "Standard", portfolio: "Quick + Call", bureaucrat: "Quick + Call"),
+        .init(feature: "Support", free: "Standard", portfolio: "Quick + Call back", bureaucrat: "Quick + Call back"),
     ]
 
-    @ViewBuilder
-    private var comparison: some View {
-        let rows = compareKind == "company" ? compareCompany : compareIndividual
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Compare plans").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk).padding(.top, 12)
-            Picker("Kind", selection: $compareKind) {
-                Text("Individual").tag("individual")
-                Text("Company").tag("company")
-            }.pickerStyle(.segmented)
+    private var comparisonTable: some View {
+        let company = accountKind == "company"
+        let rows = company ? Self.compareCompany : Self.compareIndividual
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Compare \(company ? "Company" : "Individual") Plans")
+                .font(LokipsFont.sans(18, .bold))
+                .foregroundStyle(.lokipsInk)
+                .padding(.top, 12)
 
-            // Header
-            compareRowView(.init(feature: "", free: "Free", portfolio: "Portfolio", bureaucrat: "Bureaucrat"), header: true)
+            // Header — feature slot blank, then the three tier column labels.
+            HStack(spacing: 4) {
+                Spacer()
+                Text("Basic")
+                    .font(LokipsFont.sans(11, .bold))
+                    .foregroundStyle(.lokipsMuted)
+                    .frame(width: 62)
+                    .multilineTextAlignment(.center)
+                Text("Portfolio")
+                    .font(LokipsFont.sans(11, .bold))
+                    .foregroundStyle(blue600)
+                    .frame(width: 62)
+                    .multilineTextAlignment(.center)
+                Text("Bureaucrat")
+                    .font(LokipsFont.sans(11, .bold))
+                    .foregroundStyle(red)
+                    .frame(width: 62)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.vertical, 6)
             Divider().overlay(Color.lokipsBorder)
-            ForEach(rows) { row in
-                compareRowView(row, header: false)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 4) {
+                    Text(row.feature)
+                        .font(LokipsFont.sans(11, .medium))
+                        .foregroundStyle(.lokipsInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    compareCell(row.free, currentTier == .free ? .lokipsBlue : .lokipsMuted, active: currentTier == .free)
+                    compareCell(row.portfolio, blue600, active: currentTier == .portfolio)
+                    compareCell(row.bureaucrat, red, active: currentTier == .bureaucrat)
+                }
+                .padding(.vertical, 6)
                 Divider().overlay(Color.lokipsBorder.opacity(0.5))
             }
         }
     }
 
-    private func compareRowView(_ row: CompareRow, header: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(row.feature).font(LokipsFont.sans(11, header ? .bold : .medium))
-                .foregroundStyle(header ? .lokipsMuted : .lokipsInk)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach([row.free, row.portfolio, row.bureaucrat], id: \.self) { v in
-                Text(v).font(LokipsFont.sans(11, header ? .bold : .regular))
-                    .foregroundStyle(header ? .lokipsInk : .lokipsMuted)
-                    .frame(width: 62, alignment: .center)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .padding(.vertical, 6)
+    private func compareCell(_ value: String, _ color: Color, active: Bool) -> some View {
+        Text(value)
+            .font(LokipsFont.sans(11, active ? .bold : .regular))
+            .foregroundStyle(color)
+            .frame(width: 62)
+            .multilineTextAlignment(.center)
     }
 
-    private struct TierCard {
-        let tier: SubscriptionTier
-        let title: String
-        let monthlyINR: Int
-        let yearlySaveINR: Int
-        let highlights: [String]
-        let color: Color
+    // MARK: - Pricing (Premium.tsx portfolioPricing / bureaucratePricing)
 
-        func priceLabel(yearly: Bool) -> String {
-            guard monthlyINR > 0 else { return "Free" }
-            if yearly { return "₹\((monthlyINR * 12 - yearlySaveINR).formatted())/yr" }
-            return "₹\(monthlyINR.formatted())/mo"
-        }
-        func savingLabel() -> String? {
-            yearlySaveINR > 0 ? "Save ₹\(yearlySaveINR.formatted())/yr" : nil
-        }
+    private struct Pricing {
+        let monthly: Int
+        let yearly: Int
+        let savings: Int
     }
 
-    private var tiers: [TierCard] {
-        [
-            TierCard(
-                tier: .free,
-                title: "Basic",
-                monthlyINR: 0,
-                yearlySaveINR: 0,
-                highlights: [
-                    "All core features",
-                    "Up to 10M impressions/mo",
-                    "Standard support",
-                ],
-                color: .gray
-            ),
-            TierCard(
-                tier: .portfolio,
-                title: "Portfolio",
-                monthlyINR: 499,
-                yearlySaveINR: 500,
-                highlights: [
-                    "Everything in Basic",
-                    "Verified badge",
-                    "Up to 8M impressions/mo before higher revenue tier",
-                    "Priority feed placement",
-                ],
-                color: .blue
-            ),
-            TierCard(
-                tier: .bureaucrat,
-                title: "Bureaucrat",
-                monthlyINR: 1499,
-                yearlySaveINR: 989,
-                highlights: [
-                    "Everything in Portfolio",
-                    "Bureaucrat badge",
-                    "Up to 6M impressions/mo before higher revenue tier",
-                    "Dedicated success contact",
-                    "Beta feature access",
-                ],
-                color: .purple
-            ),
-        ]
+    private static let portfolioPricing: [String: Pricing] = [
+        "individual": Pricing(monthly: 499, yearly: 5499, savings: 489),
+        "group": Pricing(monthly: 7000, yearly: 84000, savings: 0),
+    ]
+    private static let bureaucratPricing: [String: Pricing] = [
+        "individual": Pricing(monthly: 999, yearly: 10999, savings: 989),
+        "group": Pricing(monthly: 12000, yearly: 144000, savings: 0),
+    ]
+
+    private static func pricingFor(_ tier: SubscriptionTier, _ type: String) -> Pricing {
+        let table = tier == .portfolio ? portfolioPricing : bureaucratPricing
+        return table[type] ?? table["individual"]!
     }
 
-    @ViewBuilder
-    private func tierCard(_ card: TierCard) -> some View {
-        let isCurrent = status?.tier == card.tier
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(card.title)
-                    .font(LokipsFont.sans(18, .bold))
-                Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(card.priceLabel(yearly: yearly))
-                        .font(LokipsFont.sans(16, .semibold))
-                        .foregroundStyle(card.color)
-                    if yearly, let saving = card.savingLabel() {
-                        Text(saving).font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsSuccess)
-                    }
-                }
-            }
-            ForEach(card.highlights, id: \.self) { highlight in
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "checkmark")
-                        .font(LokipsFont.sans(11, .bold))
-                        .foregroundStyle(card.color)
-                        .frame(width: 14, height: 14)
-                    Text(highlight).font(LokipsFont.sans(14))
-                }
-            }
-            if isCurrent {
-                Button {
-                    if card.tier == .free {
-                        // Already on free.
-                    } else {
-                        Task { await cancel() }
-                    }
-                } label: {
-                    Text(card.tier == .free ? "Current plan" : "Cancel subscription")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                .disabled(card.tier == .free || processingTier != nil)
-                .tint(card.tier == .free ? .secondary : .red)
-            } else if card.tier != .free {
-                if BuildConfig.purchasesEnabled {
-                    Button {
-                        Task { await subscribe(to: card.tier) }
-                    } label: {
-                        HStack {
-                            if processingTier == card.tier { ProgressView().tint(.white) }
-                            Text("Upgrade").frame(maxWidth: .infinity)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .tint(card.color)
-                    .disabled(processingTier != nil)
-                } else {
-                    // Activation popup (mock — mirrors the web's "plan activated").
-                    Button {
-                        activatedTier = card.tier
-                    } label: {
-                        Text("Upgrade").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .tint(card.color)
-                }
-            }
-        }
-        .padding(16)
-        .background(isCurrent ? card.color.opacity(0.08) : Color.lokipsHover)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(isCurrent ? card.color : .clear, lineWidth: 2)
-        )
+    private static func price(_ tier: SubscriptionTier, _ type: String, yearly: Bool) -> Int {
+        let p = pricingFor(tier, type)
+        return yearly ? Int((Double(p.yearly) / 12.0).rounded()) : p.monthly
     }
+
+    private static func yearlyTotal(_ tier: SubscriptionTier, _ type: String) -> Int {
+        pricingFor(tier, type).yearly
+    }
+
+    private static func savings(_ tier: SubscriptionTier, _ type: String) -> Int {
+        type == "individual" ? pricingFor(tier, type).savings : 0
+    }
+
+    // MARK: - Helpers
+
+    /// Days left in the 30-day period (0 if expired / no plan) — web getDaysRemaining.
+    private static func daysRemaining(startedAt: Int64?) -> Int {
+        guard let startedAt else { return 0 }
+        let elapsed = Date().timeIntervalSince1970 * 1000 - Double(startedAt)
+        let remaining = 30.0 * 24 * 60 * 60 * 1000 - elapsed
+        return remaining > 0 ? Int((remaining / (24.0 * 60 * 60 * 1000)).rounded(.up)) : 0
+    }
+
+    private func tierLabel(_ tier: SubscriptionTier) -> String {
+        tier.rawValue.capitalized
+    }
+
+    // MARK: - Feature specs (subscriptionTiers.ts TIER_BENEFITS)
+
+    private static let individualTiers: [TierSpec] = [
+        TierSpec(tier: .free, label: "Basic", features: [
+            "3 Web Network project uploads",
+            "6 Private project uploads",
+            "200 MB per project limit",
+            "Can accept up to 10 collaboration requests",
+        ]),
+        TierSpec(tier: .portfolio, label: "Portfolio", features: [
+            "6 Web Network project uploads",
+            "15 Private project uploads",
+            "4 GB per project limit",
+            "Can accept up to 20 collaboration requests",
+            "1 Free Developer Consultation call",
+            "30% higher RPM (Get paid more per million impressions)",
+            "Increased visibility in search & social feed",
+            "No ads on social page",
+            "Access to Advertisement",
+            "2 Club Ownerships",
+            "Portfolio Crown icon at profile",
+            "Access to dashboard analytics",
+            "Quick support",
+        ]),
+        TierSpec(tier: .bureaucrat, label: "Bureaucrat", features: [
+            "10 Web Network project uploads",
+            "Unlimited Private project uploads",
+            "5 GB per project limit",
+            "Unlimited collaboration requests",
+            "3 Free Developer Consultation calls",
+            "1 Free Hot Application",
+            "1 Free Hot Job Post",
+            "50% higher RPM (Get paid more per million impressions)",
+            "Highest visibility on Lokips",
+            "No ads on social page",
+            "Access to Advertisement",
+            "Unlimited Club Ownership",
+            "₹1,000 Ad Credits",
+            "Bureaucrat Crown icon at profile",
+            "Access to dashboard analytics",
+            "Quick support & Call back requests",
+        ]),
+    ]
+
+    private static let companyTiers: [TierSpec] = [
+        TierSpec(tier: .free, label: "Basic", features: [
+            "Standard visibility",
+            "10 Free Job Postings",
+            "Standard RPM",
+            "2 Club Ownerships",
+            "Standard Support",
+            "Basic Analytics",
+        ]),
+        TierSpec(tier: .portfolio, label: "Portfolio", features: [
+            "Increased visibility",
+            "Unlimited Job Postings",
+            "15% higher RPM (Earn more per million impressions)",
+            "Up to ₹10,000 Ad Credits",
+            "20 Club Ownerships",
+            "No ads on social feed and videos",
+            "Access to Ask AI",
+            "5 Hot Job Postings",
+            "Quick Support & Call back requests",
+            "Advanced Dashboard Analytics",
+            "Portfolio Crown icon at profile",
+        ]),
+        TierSpec(tier: .bureaucrat, label: "Bureaucrat", features: [
+            "Highest visibility",
+            "Unlimited Job Postings",
+            "30% higher RPM (Earn more per million impressions)",
+            "Up to ₹25,000 Ad Credits",
+            "Unlimited Club Ownerships",
+            "Ad-free experience",
+            "Access to Ask AI",
+            "10 Hot Job Postings",
+            "Quick Support & Call back requests",
+            "Free Startup Consultation",
+            "Advanced Dashboard Analytics",
+            "Bureaucrat Crown icon at profile",
+            "Recruitment support",
+        ]),
+    ]
 
     // MARK: - Actions
+
+    private func triggerSubscribe(_ tier: SubscriptionTier) {
+        if BuildConfig.purchasesEnabled {
+            Task { await subscribe(to: tier) }
+        } else {
+            // Simulated activation (digital-goods gating).
+            successTier = tier
+        }
+    }
 
     private func load() async {
         isLoading = true
@@ -294,39 +704,32 @@ struct PremiumView: View {
         status = try? await service.status()
     }
 
+    /// Create the (server-priced) subscription order, then run it through
+    /// checkout (dev auto-settles). Only invoked when `purchasesEnabled` is
+    /// true. On success the screen shows the tier-activated dialog.
     private func subscribe(to tier: SubscriptionTier) async {
         processingTier = tier
         defer { processingTier = nil }
         do {
-            // Create the order, then run it through checkout (dev auto-settles).
-            let order = try await service.subscribe(to: tier)
+            let order = try await service.subscribe(to: tier,
+                                                    plan: subscriptionType,
+                                                    period: yearly ? "yearly" : "monthly")
             let outcome = await PaymentsService().settle(order)
             guard outcome == .paid else {
                 ToastCenter.shared.show("Payment not completed",
-                                      systemImage: "exclamationmark.triangle.fill", tint: .red)
+                                        systemImage: "exclamationmark.triangle.fill", tint: .red)
                 return
             }
             await load()
-            Haptics.success()
-            ToastCenter.shared.show("Upgraded to \(tier.rawValue.capitalized)",
-                                   systemImage: "checkmark.circle.fill", tint: .green)
+            // Refresh the signed-in user so the new tier lands in the session
+            // immediately — this is what makes the crown appear next to the
+            // username on the profile and in feed author rows after upgrade.
+            await authStore.refreshMe(silently: true)
+            Haptics.lightTap()
+            successTier = tier
         } catch let err as APIError {
-            ToastCenter.shared.show(err.errorDescription ?? "Couldn't upgrade",
-                                  systemImage: "exclamationmark.triangle.fill", tint: .red)
-        } catch {}
-    }
-
-    private func cancel() async {
-        processingTier = .free  // any non-nil value to disable buttons
-        defer { processingTier = nil }
-        do {
-            try await service.cancel()
-            await load()
-            ToastCenter.shared.show("Subscription cancelled",
-                                  systemImage: "checkmark.circle.fill", tint: .green)
-        } catch let err as APIError {
-            ToastCenter.shared.show(err.errorDescription ?? "Couldn't cancel",
-                                  systemImage: "exclamationmark.triangle.fill", tint: .red)
+            ToastCenter.shared.show(err.errorDescription ?? "Payment not completed",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {}
     }
 }

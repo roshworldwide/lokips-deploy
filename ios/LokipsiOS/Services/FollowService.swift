@@ -28,6 +28,14 @@ struct FollowService {
         return result.isFollowing
     }
 
+    /// DELETE /follows/followers/:userId — remove a FOLLOWER (drops their
+    /// follow of the signed-in account).
+    func removeFollower(_ userId: String) async throws {
+        try await client.request(
+            Endpoint(path: "/follows/followers/\(userId)", method: .DELETE)
+        )
+    }
+
     func followers(of userId: String) async throws -> [User] {
         struct R: Decodable { let users: [User] }
         let result = try await client.request(

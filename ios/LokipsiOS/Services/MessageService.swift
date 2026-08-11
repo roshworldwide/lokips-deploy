@@ -63,6 +63,39 @@ struct MessageService {
         return env.message
     }
 
+    /// GET /conversations/:id/messages with the full envelope — one page of
+    /// the thread PLUS that conversation's participants (their stubs carry
+    /// `lastDeliveredAt`, the delivered watermark). Lets a brand-new chat
+    /// title its header before the conversation is in the inbox cache.
+    func thread(in conversationId: String, cursor: String? = nil, limit: Int = 50)
+        async throws -> (messages: [Message], nextCursor: String?, participants: [UserStub])
+    {
+        var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if let cursor { query.append(.init(name: "cursor", value: cursor)) }
+        let env = try await client.request(
+            Endpoint(
+                path: "/conversations/\(conversationId)/messages",
+                method: .GET,
+                query: query
+            ),
+            as: MessageListEnvelope.self
+        )
+        return (env.messages, env.nextCursor, env.participants)
+    }
+
+    /// POST /conversations/:id/messages/:messageId/delete — delete a message
+    /// for me only (`scope: "me"`) or tombstone it for everyone
+    /// (`scope: "everyone"`, sender-only).
+    func deleteMessage(conversationId: String, messageId: String, scope: String) async throws {
+        try await client.request(
+            Endpoint(
+                path: "/conversations/\(conversationId)/messages/\(messageId)/delete",
+                method: .POST,
+                body: DeleteMessageBody(scope: scope)
+            )
+        )
+    }
+
     /// POST /conversations/:id/read. Zeros the viewer's `unread_count` and
     /// stamps `read_at` on every message in the thread from other senders.
     func markRead(_ conversationId: String) async throws {

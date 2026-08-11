@@ -5,6 +5,7 @@ import SwiftUI
 /// QA item we added; ships from day one here.
 struct JobsListView: View {
     @Binding var path: NavigationPath
+    @Environment(\.authStore) private var authStore
 
     @State private var jobs: [Job] = []
     @State private var query: String = ""
@@ -29,16 +30,25 @@ struct JobsListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { path.append(MoreRoute.postJob) } label: {
-                        Label("Post a job", systemImage: "plus.app")
+                    // Individuals cannot post jobs, so the entry is company-only.
+                    if authStore.user?.type == .company {
+                        Button { path.append(MoreRoute.postJob) } label: {
+                            Label("Post a job", systemImage: "plus.app")
+                        }
+                    }
+                    Button { path.append(ManageWorkRoute()) } label: {
+                        Label("Manage work", systemImage: "gearshape")
                     }
                     Button { path.append(MoreRoute.jobCredits) } label: {
-                        Label("Buy credits", systemImage: "flame.fill")
+                        Label("✦ Luxury", systemImage: "flame.fill")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
             }
+        }
+        .navigationDestination(for: ManageWorkRoute.self) { _ in
+            ManageWorkView(path: $path)
         }
         .task { await load() }
         .refreshable { await load() }

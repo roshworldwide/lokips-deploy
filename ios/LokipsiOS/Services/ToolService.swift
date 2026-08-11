@@ -14,15 +14,29 @@ struct ToolService {
         ownerId: String? = nil,
         limit: Int = 50
     ) async throws -> [Tool] {
+        try await listPage(query: query, category: category, ownerId: ownerId, limit: limit).tools
+    }
+
+    /// GET /tools with the full envelope: the browse path returns a keyset
+    /// `nextCursor`; the search path (`q` set) returns `nextCursor: null` plus
+    /// `searchMeta` (spell correction + LLM answer / AI insight).
+    func listPage(
+        query: String? = nil,
+        category: String? = nil,
+        ownerId: String? = nil,
+        cursor: String? = nil,
+        limit: Int = 50
+    ) async throws -> (tools: [Tool], nextCursor: String?, searchMeta: ToolSearchMeta?) {
         var items: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let query, !query.isEmpty { items.append(.init(name: "q", value: query)) }
         if let category, !category.isEmpty { items.append(.init(name: "category", value: category)) }
         if let ownerId, !ownerId.isEmpty { items.append(.init(name: "ownerId", value: ownerId)) }
+        if let cursor, !cursor.isEmpty { items.append(.init(name: "cursor", value: cursor)) }
         let env = try await client.request(
             Endpoint(path: "/tools", method: .GET, query: items, requiresAuth: false),
             as: ToolListEnvelope.self
         )
-        return env.tools
+        return (env.tools, env.nextCursor, env.searchMeta)
     }
 
     /// GET /tools/saved — viewer's saved tools, ordered by saved_at DESC.
@@ -79,6 +93,26 @@ struct ToolService {
 
     func unsave(_ id: String) async throws {
         try await client.request(Endpoint(path: "/tools/\(id)/save", method: .DELETE))
+    }
+
+    /// POST /tools/:id/view — record a tool view (deduped server-side to one
+    /// per viewer per hour). Returns the fresh view count.
+    @discardableResult
+    func recordView(_ id: String) async throws -> ToolViewResponse {
+        try await client.request(
+            Endpoint(path: "/tools/\(id)/view", method: .POST, requiresAuth: false),
+            as: ToolViewResponse.self
+        )
+    }
+
+    /// GET /tools/:id/collaborators — accepted collaborators; public, powers
+    /// the tool page's Collaborators tab.
+    func collaborators(toolId: String) async throws -> [ToolCollaboratorPublic] {
+        let env = try await client.request(
+            Endpoint(path: "/tools/\(toolId)/collaborators", method: .GET, requiresAuth: false),
+            as: ToolCollaboratorsEnvelope.self
+        )
+        return env.collaborators
     }
 
     func report(_ id: String, reason: String) async throws {
@@ -149,7 +183,18 @@ struct ToolService {
 
     /// GET /tools/:id/versions — owner sees all; a collaborator sees only theirs.
     func versions(toolId: String) async throws -> [ToolVersion] {
-        try await client.request(Endpoint(path: "/tools/\(toolId)/versions", method: .GET), as: ToolVersionsEnvelope.self).versions
+        try await versionsPage(toolId: toolId).versions
+    }
+
+    /// Same call with the full envelope: a viewer with no version access gets
+    /// `{ versions: [], locked: true }` — surface `locked` so the UI can show
+    /// the lock state instead of an empty list.
+    func versionsPage(toolId: String) async throws -> (versions: [ToolVersion], locked: Bool) {
+        let env = try await client.request(
+            Endpoint(path: "/tools/\(toolId)/versions", method: .GET),
+            as: ToolVersionsEnvelope.self
+        )
+        return (env.versions, env.locked)
     }
 
     /// POST /tools/:id/versions — a collaborator submits a new version.

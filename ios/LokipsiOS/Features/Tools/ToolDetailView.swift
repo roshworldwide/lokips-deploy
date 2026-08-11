@@ -16,22 +16,33 @@ struct ToolDetailView: View {
     @State private var error: APIError?
 
     // Publisher detail (web's Publisher sidebar card).
-    @State private var publisher: User?
     @State private var publisherToolCount = 0
     @State private var isOpeningConversation = false
 
     // Web ToolDetail tabs.
     @State private var selectedTab: ToolTab = .overview
     @State private var versions: [ToolVersion] = []
+    /// `GET /tools/:id/versions` returned `locked: true` — the viewer has no
+    /// version access (request collaboration to unlock).
+    @State private var librariesLocked = false
+    /// Accepted collaborators from GET /tools/:id/collaborators (public).
+    @State private var publicCollaborators: [ToolCollaboratorPublic] = []
+    /// Viewer's own request state: "none" | "pending" | "accepted" | "rejected".
+    @State private var collaborationStatus = "none"
+    /// 'Related Tools & Models' — tools sharing this tool's category.
+    @State private var relatedTools: [Tool] = []
 
     enum ToolTab: String, CaseIterable {
-        case overview = "Overview", comments = "Comments"
-        case libraries = "Libraries", collaborators = "Collaborators"
+        case overview = "Overview", libraries = "Libraries"
+        case comments = "Comments", collaborators = "Collaborators"
     }
 
     private let service = ToolService()
-    private let userService = UserService()
     private let messageService = MessageService()
+
+    private var isOwner: Bool { tool?.ownerId == authStore.user?.id }
+    /// A request that's pending or already accepted can't be sent again.
+    private var requestSent: Bool { collaborationStatus == "pending" || collaborationStatus == "accepted" }
 
     var body: some View {
         Group {
@@ -56,6 +67,9 @@ struct ToolDetailView: View {
                 NavigationStack {
                     CollaborationRequestView(tool: tool) { _ in
                         showCollabSheet = false
+                        // Flip to "pending" the moment the request sheet reports
+                        // success, so the button locks without waiting for a refetch.
+                        collaborationStatus = "pending"
                         ToastCenter.shared.show("Collaboration request sent",
                                               systemImage: "checkmark.circle.fill", tint: .green)
                     }
@@ -86,14 +100,18 @@ struct ToolDetailView: View {
             publisherCard(tool)
             statisticsCard(tool)
 
-            Divider()
+            Divider().overlay(Color.lokipsBorder)
             toolTabBar
             tabContent(tool)
+
+            if !relatedTools.isEmpty {
+                relatedToolsSection
+            }
         }
         .padding(.bottom, 24)
     }
 
-    /// Overview · Comments · Libraries · Collaborators — the web's tab strip.
+    /// Overview · Libraries · Comments · Collaborators — the web's tab strip.
     private var toolTabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -121,7 +139,7 @@ struct ToolDetailView: View {
         switch selectedTab {
         case .overview:      overviewTab(tool)
         case .comments:      commentsSection(toolId: tool.id)
-        case .libraries:     librariesTab
+        case .libraries:     librariesTab(tool)
         case .collaborators: collaboratorsTab(tool)
         }
     }
@@ -137,51 +155,107 @@ struct ToolDetailView: View {
         .padding(.horizontal, 16).padding(.top, 12)
     }
 
-    /// Backend tools don't carry code-library metadata (web-only field), so this
-    /// mirrors the web's empty state rather than inventing libraries.
-    private var librariesTab: some View {
-        tabEmptyState(icon: "chevron.left.forwardslash.chevron.right",
-                      title: "No code libraries",
-                      message: "This tool hasn’t listed any code libraries or resources yet.")
+    /// Libraries tab. When the versions endpoint answers `locked: true` the
+    /// viewer has no access — prompt them to request collaboration.
+    /// Collaborators/owner (accepted) see the version uploads list.
+    @ViewBuilder
+    private func librariesTab(_ tool: Tool) -> some View {
+        if librariesLocked {
+            VStack(spacing: 12) {
+                tabEmptyState(icon: "lock",
+                              title: "Request collaboration to access",
+                              message: "This tool's code libraries are only available to approved collaborators.")
+                if !isOwner {
+                    collabButton
+                }
+            }
+        } else if versions.isEmpty {
+            tabEmptyState(icon: "chevron.left.forwardslash.chevron.right",
+                          title: "No code libraries",
+                          message: "This tool hasn’t listed any code libraries or resources yet.")
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(versions) { v in versionRow(v) }
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    /// "Request to Collaborate" — persists as a disabled "Collaboration Request
+    /// Sent" once the viewer's request is pending/accepted.
+    private var collabButton: some View {
+        Button { if !requestSent { showCollabSheet = true } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "person.2.fill").font(.system(size: 15, weight: .semibold))
+                Text(requestSent ? "Collaboration Request Sent" : "Request to Collaborate")
+                    .font(LokipsFont.sans(15, .semibold))
+            }
+            .foregroundStyle(requestSent ? Color.lokipsMuted : Color.white)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(requestSent ? Color.lokipsHover : Color.lokipsBlue)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(requestSent)
+        .padding(.horizontal, 16)
     }
 
     @ViewBuilder
     private func collaboratorsTab(_ tool: Tool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            if versions.isEmpty {
-                tabEmptyState(icon: "person.2",
-                              title: "No collaborators yet",
-                              message: tool.ownerId == authStore.user?.id
-                                ? "Approved contributors and their version uploads will appear here."
-                                : "Be the first to contribute — request to collaborate on this tool.")
-                if tool.ownerId != authStore.user?.id {
-                    Button { showCollabSheet = true } label: {
-                        actionButtonLabel("Request to Collaborate", icon: "person.2.fill", filled: true)
-                    }
-                    .buttonStyle(.plain)
+            if !publicCollaborators.isEmpty {
+                Text("Collaborators (\(publicCollaborators.count))")
+                    .font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
                     .padding(.horizontal, 16)
-                }
-            } else {
-                ForEach(versions) { v in
-                    HStack(alignment: .top, spacing: 10) {
-                        UserAvatar(name: v.uploaderName ?? "?", imageURL: v.uploaderAvatar, size: 36)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(v.uploaderName ?? "Contributor").font(LokipsFont.sans(14, .semibold))
-                                Text("v\(v.version)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                                versionStatusBadge(v.status)
-                            }
-                            if let notes = v.notes, !notes.isEmpty {
-                                Text(notes).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                            }
+                ForEach(publicCollaborators) { c in
+                    HStack(spacing: 10) {
+                        UserAvatar(name: c.name, imageURL: c.avatar, size: 36)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(c.name).font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                            Text("@\(c.username)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
                         }
                         Spacer()
+                        Text("Collaborator")
+                            .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsMuted)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Color.lokipsHover).clipShape(Capsule())
                     }
                     .padding(.horizontal, 16).padding(.vertical, 6)
                 }
             }
+
+            if publicCollaborators.isEmpty && versions.isEmpty {
+                tabEmptyState(icon: "person.2",
+                              title: "No collaborators yet",
+                              message: isOwner
+                                ? "Approved contributors and their version uploads will appear here."
+                                : "Be the first to contribute — request to collaborate on this tool.")
+                if !isOwner {
+                    collabButton
+                }
+            } else {
+                ForEach(versions) { v in versionRow(v) }
+            }
         }
         .padding(.top, 12)
+    }
+
+    private func versionRow(_ v: ToolVersion) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            UserAvatar(name: v.uploaderName ?? "?", imageURL: v.uploaderAvatar, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(v.uploaderName ?? "Contributor").font(LokipsFont.sans(14, .semibold))
+                    Text("v\(v.version)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    versionStatusBadge(v.status)
+                }
+                if let notes = v.notes, !notes.isEmpty {
+                    Text(notes).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 6)
     }
 
     private func versionStatusBadge(_ status: String) -> some View {
@@ -201,6 +275,34 @@ struct ToolDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 32).padding(.vertical, 32)
+    }
+
+    /// 'Related Tools & Models' — tools sharing this tool's category (web section).
+    private var relatedToolsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Divider().overlay(Color.lokipsBorder).padding(.horizontal, -16)
+            HStack(spacing: 8) {
+                Image(systemName: "chart.line.uptrend.xyaxis")
+                    .font(.system(size: 20)).foregroundStyle(.lokipsBlue)
+                Text("Related Tools & Models").font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
+                Text("\(relatedTools.count)")
+                    .font(LokipsFont.sans(11, .bold)).foregroundStyle(.lokipsMuted)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Color.lokipsHover).clipShape(Capsule())
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                      alignment: .leading, spacing: 10) {
+                ForEach(relatedTools) { rt in
+                    AIToolCard(tool: rt, onOpen: { path.append(MoreRoute.tool(rt.id)) })
+                }
+            }
+            Button { path.append(MoreRoute.tools) } label: {
+                actionButtonLabel("Explore More Tools", icon: "square.3.layers.3d", filled: false, tint: .lokipsInk)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+        }
+        .padding(.horizontal, 16)
     }
 
     /// Banner on the left, title + tagline on the right (web header layout).
@@ -250,16 +352,17 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Engagement counts — comments · likes · saves · share (web stats row).
+    /// Read-only engagement counts — comments · views · likes · share. The
+    /// like/save ACTIONS live once in `actionSection`; this row is display-only
+    /// and carries no save count.
     @ViewBuilder
     private func statsRow(_ tool: Tool) -> some View {
         HStack(spacing: 18) {
             stat("bubble.left", tool.comments)
-            Button { Task { await toggleLike(tool) } } label: {
-                stat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
-                     tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
-            }.buttonStyle(.plain)
-            stat("bookmark", tool.saves)
+            // Real, server-counted views (migration 024).
+            stat("eye", tool.views)
+            stat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
+                 tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
             ShareLink(item: "Check out \(tool.name) on Lokips") {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 15)).foregroundStyle(.lokipsMuted)
             }.buttonStyle(.plain)
@@ -281,7 +384,7 @@ struct ToolDetailView: View {
         if (tool.category?.isEmpty == false) || !tags.isEmpty {
             FlowLayout(spacing: 8) {
                 if let category = tool.category, !category.isEmpty {
-                    pill(category.capitalized, color: .blue)
+                    pill(category.capitalized, color: .lokipsBlue)
                 }
                 ForEach(tags, id: \.self) { tag in
                     Text("#\(tag)").font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsBlue)
@@ -293,16 +396,28 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Pricing card — price only (in-app digital purchase is gated; "Try Now"
-    /// is the action). Mirrors the web's Pricing card.
+    /// Pricing card — price + a full-width Download/Purchase button (web pricing card).
     private func pricingCard(_ tool: Tool) -> some View {
         card(title: "Pricing") {
-            Text(tool.priceInr > 0 ? "₹\(tool.priceInr)" : "Free")
-                .font(LokipsFont.sans(26, .bold)).foregroundStyle(.lokipsBlue)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(tool.priceInr > 0 ? "₹\(tool.priceInr)" : "Free")
+                    .font(LokipsFont.sans(26, .bold)).foregroundStyle(.lokipsBlue)
+                if let url = websiteURL(tool) {
+                    Link(destination: url) {
+                        actionButtonLabel(tool.priceInr <= 0 ? "Download Now" : "Purchase",
+                                          icon: tool.priceInr <= 0 ? "arrow.down.circle" : "arrow.up.right",
+                                          filled: true)
+                    }
+                }
+            }
         }
     }
 
-    /// Publisher card — avatar, name, @handle, follower + tool counts, message.
+    /// Publisher card — avatar, name, @handle, Tools-Published count, message.
+    ///
+    /// The Tools-Published count comes from the publisher's public tool list.
+    /// BACKEND-GAP (mirrors Android): the follower count needs the follows/users
+    /// service, so that column is omitted.
     private func publisherCard(_ tool: Tool) -> some View {
         card(title: "Publisher") {
             VStack(alignment: .leading, spacing: 12) {
@@ -321,13 +436,16 @@ struct ToolDetailView: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
 
-                HStack(spacing: 0) {
-                    statColumn("\(publisher?.followers ?? 0)", "Followers")
-                    statColumn("\(publisherToolCount)", publisherToolCount == 1 ? "Tool Published" : "Tools Published")
-                    Spacer()
-                }
+                Divider().overlay(Color.lokipsBorder)
 
-                if tool.ownerId != authStore.user?.id {
+                VStack(spacing: 1) {
+                    Text("\(publisherToolCount)").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk)
+                    Text("Tools Published").font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+
+                if !isOwner {
                     Button { Task { await sendMessage(to: tool.ownerId, name: tool.publisherName) } } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "bubble.left.fill").font(.system(size: 14, weight: .semibold))
@@ -340,14 +458,6 @@ struct ToolDetailView: View {
                 }
             }
         }
-    }
-
-    private func statColumn(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
-            Text(label).font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted)
-        }
-        .frame(maxWidth: 130, alignment: .leading)
     }
 
     /// Statistics card — published date, version, category (web's card).
@@ -385,8 +495,9 @@ struct ToolDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    /// Try Now (website) + Like/Save + Collaborate — uniform 46pt capsule
-    /// buttons, grouped tightly. Web ToolDetail's primary actions.
+    /// Try Now (website) + Like/Save — uniform 46pt capsule buttons. The
+    /// Collaborate entry point lives in the Collaborators/Libraries tabs
+    /// (Android/web parity — no duplicated actions here).
     @ViewBuilder
     private func actionSection(_ tool: Tool) -> some View {
         VStack(spacing: 8) {
@@ -401,11 +512,6 @@ struct ToolDetailView: View {
                 Button { Task { await toggleSave(tool) } } label: {
                     actionButtonLabel(tool.isSaved ? "Saved" : "Save", icon: tool.isSaved ? "bookmark.fill" : "bookmark",
                                       filled: false, tint: tool.isSaved ? .lokipsBlue : .lokipsInk)
-                }.buttonStyle(.plain)
-            }
-            if tool.ownerId != authStore.user?.id {
-                Button { showCollabSheet = true } label: {
-                    actionButtonLabel("Collaborate", icon: "person.2.fill", filled: true)
                 }.buttonStyle(.plain)
             }
         }
@@ -528,21 +634,30 @@ struct ToolDetailView: View {
         defer { isLoading = false }
         async let toolTask = try? service.fetch(toolId)
         async let commentsTask = (try? service.comments(for: toolId)) ?? []
-        async let versionsTask = (try? service.versions(toolId: toolId)) ?? []
-        let (t, c, v) = await (toolTask, commentsTask, versionsTask)
+        async let versionsTask = try? service.versionsPage(toolId: toolId)
+        async let collaboratorsTask = (try? service.collaborators(toolId: toolId)) ?? []
+        let (t, c, v, pc) = await (toolTask, commentsTask, versionsTask, collaboratorsTask)
         if let t { tool = t }
         comments = c
-        versions = v
-        if let t { await loadPublisher(t) }
-    }
+        versions = v?.versions ?? []
+        librariesLocked = v?.locked ?? false
+        publicCollaborators = pc
+        collaborationStatus = t?.myCollaborationStatus ?? "none"
 
-    /// Followers + "Tools Published" count for the Publisher card.
-    private func loadPublisher(_ tool: Tool) async {
-        async let toolsTask = (try? service.list(ownerId: tool.ownerId, limit: 100)) ?? []
-        if let handle = tool.publisherHandle {
-            publisher = try? await userService.byUsername(handle)
+        guard let t else { return }
+        // Count this visit (server dedups per viewer per hour, and skips the
+        // owner). Views used to be zero everywhere because nothing recorded them.
+        Task {
+            if let fresh = try? await service.recordView(t.id) {
+                tool?.views = fresh.viewsCount
+            }
         }
-        publisherToolCount = (await toolsTask).count
+        // Related tools (same category) + publisher's published-tool count.
+        async let relatedTask = (try? service.list(category: t.category, limit: 10)) ?? []
+        async let publisherToolsTask = (try? service.list(ownerId: t.ownerId, limit: 100)) ?? []
+        let (related, publisherTools) = await (relatedTask, publisherToolsTask)
+        relatedTools = Array(related.filter { $0.id != t.id }.prefix(6))
+        publisherToolCount = publisherTools.filter(\.isPublished).count
     }
 
     private func sendMessage(to userId: String, name: String?) async {
@@ -593,8 +708,10 @@ struct ToolDetailView: View {
         do {
             _ = try await service.postComment(toolId: toolId, content: text)
             newComment = ""
-            // Refresh comments locally.
+            // Refresh comments locally + keep the header counter honest
+            // immediately — it used to sit at 0 until a full reload.
             comments = (try? await service.comments(for: toolId)) ?? comments
+            tool?.comments = comments.count
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't comment",
                                   systemImage: "exclamationmark.triangle.fill", tint: .red)

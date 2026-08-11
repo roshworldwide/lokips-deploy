@@ -18,6 +18,12 @@ struct RootView: View {
                 AuthLandingView()
                     .transition(.opacity)
 
+            // Signup accepted, awaiting the emailed code — the account doesn't
+            // exist yet, so this renders OUTSIDE the signed-in gates.
+            case .pendingEmailVerification:
+                EmailVerificationView()
+                    .transition(.opacity)
+
             case .signedIn(let user):
                 signedInRoot(user: user)
                     .transition(.opacity)

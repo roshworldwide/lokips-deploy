@@ -13,12 +13,22 @@ struct FileTicketView: View {
 
     private let service = SupportService()
 
+    /// The five selectable request types, matching web `ticketOptions`
+    /// (ContactSupport.tsx:27-33). SUPPORT is intentionally excluded.
+    private let ticketOptions: [(SupportTicketType, String)] = [
+        (.general, "General Support"),
+        (.bug, "Report a Bug"),
+        (.account, "Account Issue"),
+        (.billing, "Billing / Subscription"),
+        (.business, "Business Enquiry"),
+    ]
+
     var body: some View {
         Form {
             Section("Category") {
                 Picker("Type", selection: $type) {
-                    ForEach(SupportTicketType.allCases, id: \.self) { t in
-                        Text(t.rawValue.capitalized).tag(t)
+                    ForEach(ticketOptions, id: \.0) { option in
+                        Text(option.1).tag(option.0)
                     }
                 }
                 .pickerStyle(.menu)

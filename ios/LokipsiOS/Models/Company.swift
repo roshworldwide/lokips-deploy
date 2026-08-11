@@ -29,6 +29,7 @@ struct CreateCompanyPayload: Encodable {
     var country: String?
     var city: String?
     var address: String?
+    var contactEmail: String?
     var tagline: String?
     var description: String = ""
     var website: String?

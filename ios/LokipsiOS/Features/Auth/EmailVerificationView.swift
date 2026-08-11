@@ -13,7 +13,8 @@ struct EmailVerificationView: View {
     @State private var didRequest = false
     @State private var resendCooldown = 30
 
-    private var email: String { authStore.user?.email ?? "" }
+    /// Pending signup first (no account yet), else the signed-in re-verify path.
+    private var email: String { authStore.pendingEmail ?? authStore.user?.email ?? "" }
 
     /// Web: `email.replace(/(.{2})(.*)(@.*)/, (a,b,c) => a + '*'×min(b,5) + c)`.
     private var maskedEmail: String {
@@ -66,7 +67,15 @@ struct EmailVerificationView: View {
             }
             .padding(.bottom, 24)
 
-            Button { Task { await authStore.signOut() } } label: {
+            Button {
+                Task {
+                    // A pending signup has nothing to revoke — restore whoever
+                    // was signed in before. A legacy signed-in-but-unverified
+                    // account is dropped from the switcher WITHOUT revoking its
+                    // session server-side; cancelPendingSignup handles both.
+                    await authStore.cancelPendingSignup()
+                }
+            } label: {
                 Text("← Go back").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
             }
 
@@ -78,6 +87,13 @@ struct EmailVerificationView: View {
         .task {
             guard !didRequest else { return }
             didRequest = true
+            // Pending signup: the signup call itself already emailed THE code —
+            // re-requesting here would send a second code that invalidates the
+            // first. Just start the resend timer.
+            if authStore.pendingEmail != nil {
+                startCooldown()
+                return
+            }
             do { try await authStore.requestEmailOTP(); startCooldown() }
             catch { self.error = "Could not send a code. Tap “Resend code” to try again." }
         }

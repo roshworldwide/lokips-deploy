@@ -22,11 +22,16 @@ struct AdsOfficeView: View {
                     title: "No campaigns yet",
                     message: BuildConfig.purchasesEnabled
                         ? "Launch your first ad campaign in a few taps."
-                        : "Campaigns are created on the web. Active campaigns appear here.",
+                        : "Campaigns are created on desktop. Active campaigns appear here.",
                     action: BuildConfig.purchasesEnabled ? ("Create campaign", { showWizard = true }) : nil
                 )
             } else {
                 List {
+                    Section {
+                        summaryRow
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .listRowBackground(Color.clear)
+                    }
                     Section("\(campaigns.count) campaign\(campaigns.count == 1 ? "" : "s")") {
                         ForEach(campaigns) { campaign in
                             Button {
@@ -40,7 +45,7 @@ struct AdsOfficeView: View {
                 .listStyle(.insetGrouped)
             }
         }
-        .navigationTitle("Ads")
+        .navigationTitle("Ads Office")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if BuildConfig.purchasesEnabled {
@@ -69,6 +74,35 @@ struct AdsOfficeView: View {
     }
 
     @State private var analyticsCampaign: AdCampaign?
+
+    // Roll-up header — mirrors Android AdsOfficeScreen's Active / Total / Spent row.
+    private var summaryRow: some View {
+        let active = campaigns.filter { $0.status == .active }.count
+        let total = campaigns.count
+        let spent = campaigns.reduce(0) { $0 + $1.amount }
+        return HStack(spacing: 10) {
+            summaryStat("Active", "\(active)", accent: true)
+            summaryStat("Total", "\(total)")
+            summaryStat("Spent", "₹\(spent.formatted())")
+        }
+    }
+
+    private func summaryStat(_ label: String, _ value: String, accent: Bool = false) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(LokipsFont.sans(20, .bold))
+                .foregroundStyle(accent ? .lokipsBlue : .lokipsInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label.uppercased())
+                .font(LokipsFont.sans(11))
+                .foregroundStyle(.lokipsMuted)
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(accent ? Color.lokipsBlue.opacity(0.08) : Color.lokipsHover)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
 
     private func row(for campaign: AdCampaign) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -121,18 +155,19 @@ struct AdsOfficeView: View {
         switch type {
         case .socialFeed:    return "Social Feed"
         case .webNetwork:    return "Web Network"
-        case .videos:        return "Videos"
+        case .videos:        return "Video Ads"
         case .clubs:         return "Clubs"
         case .financeOffice: return "Finance Office"
-        case .profile:       return "Profile"
+        case .profile:       return "Profile Enrichment"
         }
     }
 
+    /// Goal label — mirrors web GOAL_NAMES (src/pages/AdsOffice.tsx:43-47).
     private func prettyGoal(_ goal: AdGoal) -> String {
         switch goal {
-        case .profileVisit: return "Profile visit"
-        case .websiteVisit: return "Website"
-        case .message:      return "Message"
+        case .profileVisit: return "Profile Visits"
+        case .websiteVisit: return "Website Visits"
+        case .message:      return "Messages"
         }
     }
 

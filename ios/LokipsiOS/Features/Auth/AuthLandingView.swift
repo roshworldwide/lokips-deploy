@@ -98,13 +98,15 @@ struct AuthLandingView: View {
 
                 Spacer(minLength: 40)
 
-                // Footer
+                // Footer — each label opens ITS document (LegalLinks SSOT),
+                // not the marketing-site root (client 2026-08-10).
                 VStack(spacing: 8) {
                     HStack(spacing: 16) {
-                        footerLink("About")
-                        footerLink("Terms of Service")
-                        footerLink("Privacy Policy")
+                        footerLink("About", url: LegalLinks.about)
+                        footerLink("Terms of Service", url: LegalLinks.terms)
+                        footerLink("Privacy Policy", url: LegalLinks.privacy)
                     }
+                    footerLink("Community Guidelines", url: LegalLinks.guidelines)
                     Text("© 2026 Lokips")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)
@@ -120,6 +122,11 @@ struct AuthLandingView: View {
         .sheet(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
+        // Driven by local state; survives the mid-wizard auth-phase flips
+        // (signedOut → pendingEmailVerification → signedIn) because the wizard
+        // asks AuthStore to HOLD phase publication while it's on screen — so
+        // RootView keeps this landing (the cover's host) mounted until the
+        // wizard dismisses and releases the held phase.
         .fullScreenCover(isPresented: $showCreateCompany) {
             NavigationStack { CreateCompanyView() }
         }
@@ -146,8 +153,8 @@ struct AuthLandingView: View {
         }
     }
 
-    private func footerLink(_ text: String) -> some View {
-        Link(text, destination: URL(string: "https://about.lokips.com")!)
+    private func footerLink(_ text: String, url: String) -> some View {
+        Link(text, destination: URL(string: url)!)
             .font(LokipsFont.sans(13))
             .foregroundStyle(.lokipsMuted)
     }

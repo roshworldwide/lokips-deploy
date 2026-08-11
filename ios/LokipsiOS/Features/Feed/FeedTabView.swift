@@ -7,6 +7,7 @@ import SwiftUI
 struct FeedTabView: View {
     @Environment(\.feedStore) private var store
     @Environment(\.authStore) private var authStore
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Web mobile header callbacks (provided by the shell).
     var openDrawer: () -> Void = {}
@@ -24,6 +25,15 @@ struct FeedTabView: View {
     /// "Social | Web Network" toggles content INLINE (web SPA behavior — same
     /// shell, no push/new page).
     @State private var homeTab: HomeTab = .social
+
+    /// Posts found by the background poll but not yet shown — newest first
+    /// (server order), rendered as the floating "N new posts" pill.
+    @State private var pendingNew: [Post] = []
+
+    /// Feed video autoplay: ONE shared player for the whole feed (never one per
+    /// card); the active video is the first >=60%-visible video post.
+    @State private var videoController = FeedVideoPlayerController()
+    @State private var activeVideoPostId: String?
 
     enum HomeTab { case social, webNetwork }
 
@@ -87,7 +97,9 @@ struct FeedTabView: View {
                 case .profile(let username):
                     ProfileView(username: username, path: $path)
                 case .hashtag(let tag):
-                    HashtagFeedView(tag: tag, path: $path)
+                    // A hashtag opens the SAME results a typed search does
+                    // (client 2026-08-10).
+                    SearchResultsScreen(query: "#\(tag)", path: $path)
                 }
             }
             .navigationDestination(for: MoreRoute.self) { route in
@@ -166,57 +178,229 @@ struct FeedTabView: View {
 
     // MARK: - Feed list
 
+    /// Ordered, filtered (muted/blocked) posts for the tab.
+    private var visiblePosts: [Post] {
+        store.posts(feedKind).filter {
+            !MutedWords.isMuted($0.content) && !AccountBlockStore.isHidden(userId: $0.userId)
+        }
+    }
+
     private var feedList: some View {
         let state = currentState
-        let posts = store.posts(feedKind)
+        let posts = visiblePosts
 
-        return ScrollView {
-            LazyVStack(spacing: 0) {
-                if !(state.isRefreshing && posts.isEmpty) {
-                    SocialDiscoverSection(posts: posts, path: $path)
-                }
-                if state.isRefreshing && posts.isEmpty {
-                    ForEach(0..<5, id: \.self) { _ in
-                        PostCardSkeleton()
-                        Divider()
-                    }
-                } else if posts.isEmpty {
-                    EmptyStateView(
-                        systemImage: "sparkles",
-                        title: "No posts yet",
-                        message: "Be the first to share something.",
-                        action: ("Compose a post", { showCompose = true })
-                    )
-                    .padding(.top, 40)
-                } else {
-                    ForEach(posts.filter { !MutedWords.isMuted($0.content) && !AccountBlockStore.isHidden(userId: $0.userId) }) { post in
-                        PostCardView(
-                            postId: post.id,
-                            onOpenDetail: { p in path.append(Route.post(p.id)) },
-                            onOpenProfile: { handle in path.append(Route.profile(handle)) },
-                            onOpenHashtag: { tag in path.append(Route.hashtag(tag)) }
-                        )
-                        .onAppear {
-                            // Infinite scroll trigger.
-                            if post.id == posts.last?.id {
-                                Task { await store.loadMore(feedKind) }
+        return GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id("feed-top")
+                        if state.isRefreshing && posts.isEmpty {
+                            ForEach(0..<5, id: \.self) { _ in
+                                PostCardSkeleton()
+                                Divider()
+                            }
+                        } else if state.error != nil && posts.isEmpty {
+                            // Error state — feed call failed and nothing is cached.
+                            FeedErrorView(
+                                message: state.error?.errorDescription ?? "Failed to load feed.",
+                                isRetrying: state.isRefreshing,
+                                onRetry: { Task { await refreshFeed() } }
+                            )
+                            .padding(16)
+                        } else if posts.isEmpty {
+                            EmptyStateView(
+                                systemImage: "sparkles",
+                                title: "No posts yet",
+                                message: "Be the first to share something.",
+                                action: ("Compose a post", { showCompose = true })
+                            )
+                            .padding(.top, 40)
+                        } else {
+                            ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
+                                feedRow(post, index: index, lastId: posts.last?.id)
+                            }
+                            if state.isLoading {
+                                HStack(spacing: 8) {
+                                    ProgressView().tint(.lokipsBlue)
+                                    Text("Loading more posts…")
+                                        .font(LokipsFont.sans(13))
+                                        .foregroundStyle(.lokipsMuted)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 20)
+                            } else if state.error != nil {
+                                // Load-more failure row.
+                                FeedErrorView(
+                                    message: "Could not load more: \(state.error?.errorDescription ?? "Failed to load feed.")",
+                                    isRetrying: state.isLoading,
+                                    onRetry: { Task { await store.loadMore(feedKind) } }
+                                )
+                                .padding(16)
+                            } else if !state.hasMore {
+                                // End of feed — "You're all caught up".
+                                CaughtUpSection(
+                                    isRefreshing: state.isRefreshing,
+                                    onRefresh: { Task { await refreshFeed() } }
+                                )
                             }
                         }
                     }
-                    if state.isLoading {
-                        ProgressView().padding(20)
+                }
+                .coordinateSpace(name: "feed")
+                .onPreferenceChange(FeedVideoFramesPreferenceKey.self) { frames in
+                    updateActiveVideo(frames: frames, viewportHeight: geo.size.height)
+                }
+                // Floating "N new posts" pill — tapping prepends the buffered
+                // posts and returns to the top of the feed.
+                .overlay(alignment: .top) {
+                    if !pendingNew.isEmpty {
+                        newPostsPill(proxy: proxy)
                     }
                 }
+                .refreshable { await refreshFeed() }
             }
-        }
-        .refreshable {
-            await store.refresh(feedKind)
         }
         .task {
             if store.posts(feedKind).isEmpty {
                 await store.refresh(feedKind)
             }
         }
+        // Poll page 1 every ~45s, but ONLY while the app is foregrounded.
+        // Re-entering .active restarts the task, which polls immediately —
+        // doubling as the on-resume refresh check (Android parity).
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await pollForNewPosts()
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+            }
+        }
+        // Pause inline video on app background, resume on return.
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background, .inactive: videoController.pause()
+            case .active: videoController.resume()
+            @unknown default: break
+            }
+        }
+        // Release the shared player when the feed leaves the screen.
+        .onDisappear {
+            activeVideoPostId = nil
+            videoController.release()
+        }
+    }
+
+    @ViewBuilder
+    private func feedRow(_ post: Post, index: Int, lastId: String?) -> some View {
+        let isVideoPost = post.mediaType == .video && !post.media.isEmpty
+        PostCardView(
+            postId: post.id,
+            onOpenDetail: { p in path.append(Route.post(p.id)) },
+            onOpenProfile: { handle in path.append(Route.profile(handle)) },
+            onOpenHashtag: { tag in path.append(Route.hashtag(tag)) },
+            onOpenVideo: { p in
+                // Opens the Videos reel positioned at this post.
+                // PARITY-TODO(2H): VideosView consumes .lokipsOpenVideos startPostId
+                NotificationCenter.default.post(
+                    name: .lokipsOpenVideos, object: nil, userInfo: ["postId": p.id]
+                )
+                path.append(MoreRoute.videos)
+            },
+            inlinePlayer: post.id == activeVideoPostId ? videoController : nil
+        )
+        .background {
+            // Report this video card's frame (viewport space) for autoplay.
+            if isVideoPost {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: FeedVideoFramesPreferenceKey.self,
+                        value: [post.id: proxy.frame(in: .named("feed"))]
+                    )
+                }
+            }
+        }
+        .onAppear {
+            // Infinite scroll trigger.
+            if post.id == lastId {
+                Task { await store.loadMore(feedKind) }
+            }
+        }
+        // "Who to follow" is interleaved after every 10th post (10, 20, 30, …),
+        // rather than shown once at the top of the feed.
+        if (index + 1) % 10 == 0 {
+            WhoToFollowCard(path: $path)
+        }
+    }
+
+    // MARK: - Feed freshness (poll + pill)
+
+    private func refreshFeed() async {
+        await store.refresh(feedKind)
+        // A full refresh already surfaced everything new — the pill would be stale.
+        pendingNew = []
+    }
+
+    /// One background poll of page 1. Buffers posts that are (a) not already in
+    /// the tab, (b) not the viewer's own, (c) not muted/blocked, (d) not already
+    /// buffered. No-op while the initial load/refresh is still settling.
+    private func pollForNewPosts() async {
+        let state = currentState
+        guard !state.isRefreshing, !state.postIds.isEmpty else { return }
+        guard let fresh = try? await store.peekNewPosts(feedKind), !fresh.isEmpty else { return }
+        let myId = authStore.user?.id
+        let buffered = Set(pendingNew.map(\.id))
+        let newOnes = fresh.filter {
+            $0.userId != myId &&
+            !buffered.contains($0.id) &&
+            !MutedWords.isMuted($0.content) &&
+            !AccountBlockStore.isHidden(userId: $0.userId)
+        }
+        guard !newOnes.isEmpty else { return }
+        // Newer polls return newer posts — keep them ahead of the older buffer.
+        pendingNew = newOnes + pendingNew
+    }
+
+    private func newPostsPill(proxy: ScrollViewProxy) -> some View {
+        Button {
+            store.prependAll(pendingNew, into: feedKind)
+            pendingNew = []
+            withAnimation { proxy.scrollTo("feed-top", anchor: .top) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 12, weight: .bold))
+                Text(pendingNew.count == 1 ? "1 new post" : "\(pendingNew.count) new posts")
+                    .font(LokipsFont.sans(13, .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.lokipsBlue)
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 10)
+    }
+
+    // MARK: - Video autoplay
+
+    private func updateActiveVideo(frames: [String: CGRect], viewportHeight: CGFloat) {
+        let posts = visiblePosts
+        let orderedVideoIds = posts
+            .filter { $0.mediaType == .video && !$0.media.isEmpty }
+            .map(\.id)
+        let active = activeFeedVideoPostId(
+            frames: frames,
+            viewportHeight: viewportHeight,
+            orderedVideoIds: orderedVideoIds
+        )
+        guard active != activeVideoPostId else { return }
+        activeVideoPostId = active
+        let url = active
+            .flatMap { id in posts.first(where: { $0.id == id })?.media.first }
+            .flatMap(URL.init(string:))
+        videoController.setActive(url: url)
     }
 
     private var currentState: FeedStore.TabState {
@@ -225,6 +409,97 @@ struct FeedTabView: View {
         case .following: return store.following
         case .trending:  return store.trending
         }
+    }
+}
+
+// MARK: - Error / caught-up sections
+
+/// Retry card shown when a feed call failed — port of web's FeedErrorState.
+struct FeedErrorView: View {
+    let message: String
+    var isRetrying: Bool = false
+    var onRetry: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 26))
+                .foregroundStyle(.lokipsError)
+            Text(message)
+                .font(LokipsFont.sans(14))
+                .foregroundStyle(.lokipsError)
+                .multilineTextAlignment(.center)
+            Button {
+                onRetry()
+            } label: {
+                HStack(spacing: 8) {
+                    if isRetrying {
+                        ProgressView().tint(.white).scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 14))
+                    }
+                    Text("Tap to retry").font(LokipsFont.sans(14, .medium))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .background(Color.lokipsError)
+                .clipShape(Capsule())
+            }
+            .disabled(isRetrying)
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(24)
+        .background(Color.lokipsError.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsError.opacity(0.4), lineWidth: 1))
+    }
+}
+
+/// Persistent end-of-feed banner — port of web's "You're all caught up" section.
+private struct CaughtUpSection: View {
+    let isRefreshing: Bool
+    var onRefresh: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 22))
+                .foregroundStyle(.lokipsMuted)
+                .frame(width: 48, height: 48)
+                .background(Color.lokipsHover)
+                .clipShape(Circle())
+            Text("You're all caught up")
+                .font(LokipsFont.sans(18, .bold))
+                .foregroundStyle(.lokipsInk)
+            Text("You have seen all new posts. Refresh for more content.")
+                .font(LokipsFont.sans(14))
+                .foregroundStyle(.lokipsMuted)
+                .multilineTextAlignment(.center)
+            Button {
+                onRefresh()
+            } label: {
+                HStack(spacing: 8) {
+                    if isRefreshing {
+                        ProgressView().tint(.white).scaleEffect(0.8)
+                    }
+                    Text(isRefreshing ? "Refreshing…" : "Refresh Feed")
+                        .font(LokipsFont.sans(14, .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 10)
+                .background(isRefreshing ? Color.lokipsBlueDisabled : Color.lokipsBlue)
+                .clipShape(Capsule())
+            }
+            .disabled(isRefreshing)
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+        .padding(.horizontal, 20)
     }
 }
 
