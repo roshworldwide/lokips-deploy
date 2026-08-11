@@ -1,10 +1,11 @@
 package com.lokips.android.data.repository
 
-import com.lokips.android.core.network.Page
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.Conversation
+import com.lokips.android.data.model.DeleteMessageBody
 import com.lokips.android.data.model.FindOrCreateConversationBody
 import com.lokips.android.data.model.Message
+import com.lokips.android.data.model.MessageThreadPage
 import com.lokips.android.data.model.SendMessagePayload
 import com.lokips.android.data.remote.LokipsApi
 import kotlinx.serialization.json.Json
@@ -27,17 +28,26 @@ class MessageRepository @Inject constructor(
             api.findOrCreateConversation(FindOrCreateConversationBody(targetUserId)).conversationId
         }
 
-    /** Paginated thread; the backend returns each page oldest-first. */
-    suspend fun messages(conversationId: String, cursor: String?, limit: Int = 50): Page<Message> =
+    /**
+     * Paginated thread; the backend returns each page oldest-first. The
+     * response also carries the conversation's participants, which is the only
+     * way a brand-new chat (not yet in the inbox cache) can title its header.
+     */
+    suspend fun messages(conversationId: String, cursor: String?, limit: Int = 50): MessageThreadPage =
         apiCall(json) {
             val env = api.messages(conversationId, limit, cursor)
-            Page(env.messages, env.nextCursor)
+            MessageThreadPage(env.messages, env.nextCursor, env.participants)
         }
 
     suspend fun send(conversationId: String, payload: SendMessagePayload): Message =
         apiCall(json) { api.sendMessage(conversationId, payload).message }
 
     /** Zeros the viewer's unread count + stamps read_at on the thread. */
+    /** WhatsApp-style deletion: "me" hides it locally, "everyone" tombstones it. */
+    suspend fun deleteMessage(conversationId: String, messageId: String, scope: String) {
+        apiCall(json) { api.deleteMessage(conversationId, messageId, DeleteMessageBody(scope)) }
+    }
+
     suspend fun markRead(conversationId: String) {
         apiCall(json) { api.markConversationRead(conversationId) }
     }

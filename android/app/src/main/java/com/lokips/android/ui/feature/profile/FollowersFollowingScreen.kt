@@ -1,6 +1,8 @@
 package com.lokips.android.ui.feature.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -145,6 +148,33 @@ class FollowersFollowingViewModel @Inject constructor(
         }
     }
 
+    /** Drop a follower from MY followers list (owner-only affordance). */
+    fun removeFollower(target: User) {
+        if (_ui.value.busy.contains(target.id)) return
+        _ui.update { it.copy(busy = it.busy + target.id, followers = it.followers.filter { u -> u.id != target.id }) }
+        viewModelScope.launch {
+            runCatching { followRepository.removeFollower(target.id) }
+                .onFailure {
+                    // Roll the row back if the server refused.
+                    _ui.update { st -> st.copy(followers = (st.followers + target).sortedBy { u -> u.name }) }
+                }
+            _ui.update { it.copy(busy = it.busy - target.id) }
+        }
+    }
+
+    /** Stop following someone from MY following list. */
+    fun unfollow(target: User) {
+        if (_ui.value.busy.contains(target.id)) return
+        _ui.update { it.copy(busy = it.busy + target.id, following = it.following.filter { u -> u.id != target.id }) }
+        viewModelScope.launch {
+            runCatching { followRepository.unfollow(target.id) }
+                .onFailure {
+                    _ui.update { st -> st.copy(following = (st.following + target).sortedBy { u -> u.name }) }
+                }
+            _ui.update { it.copy(busy = it.busy - target.id) }
+        }
+    }
+
     fun decline(requester: User) {
         if (_ui.value.busy.contains(requester.id)) return
         _ui.update { it.copy(busy = it.busy + requester.id) }
@@ -179,6 +209,9 @@ fun FollowersFollowingScreen(
         onOpenProfile = onOpenProfile,
         onAccept = viewModel::accept,
         onDecline = viewModel::decline,
+        isSelf = viewModel.isOwnProfile(ui.profileUser),
+        onRemoveFollower = viewModel::removeFollower,
+        onUnfollow = viewModel::unfollow,
     )
 }
 
@@ -194,6 +227,10 @@ internal fun FollowersFollowingContent(
     onOpenProfile: (String) -> Unit = {},
     onAccept: (User) -> Unit = {},
     onDecline: (User) -> Unit = {},
+    /** True when these are the viewer's OWN lists (enables Remove/Unfollow). */
+    isSelf: Boolean = false,
+    onRemoveFollower: (User) -> Unit = {},
+    onUnfollow: (User) -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val owner = ui.profileUser
@@ -250,7 +287,13 @@ internal fun FollowersFollowingContent(
                             message = "When someone follows this account, they'll show up here.",
                             modifier = Modifier.padding(top = 40.dp),
                         )
-                        else -> UserList(ui.followers, onOpenProfile)
+                        else -> UserList(
+                            ui.followers, onOpenProfile,
+                            // On your OWN list you can drop a follower.
+                            actionLabel = if (isSelf) "Remove" else null,
+                            busy = ui.busy,
+                            onAction = onRemoveFollower,
+                        )
                     }
                     FollowTab.FOLLOWING -> when {
                         !canSee -> PrivateGate(owner.username)
@@ -261,7 +304,12 @@ internal fun FollowersFollowingContent(
                             message = "When this account follows someone, they'll show up here.",
                             modifier = Modifier.padding(top = 40.dp),
                         )
-                        else -> UserList(ui.following, onOpenProfile)
+                        else -> UserList(
+                            ui.following, onOpenProfile,
+                            actionLabel = if (isSelf) "Unfollow" else null,
+                            busy = ui.busy,
+                            onAction = onUnfollow,
+                        )
                     }
                     FollowTab.REQUESTS -> {
                         if (ui.pendingRequests.isEmpty()) {
@@ -297,13 +345,36 @@ internal fun FollowersFollowingContent(
 }
 
 @Composable
-private fun UserList(users: List<User>, onOpenProfile: (String) -> Unit) {
+private fun UserList(
+    users: List<User>,
+    onOpenProfile: (String) -> Unit,
+    /** Label for the inline action ("Remove" / "Unfollow"); null = no action. */
+    actionLabel: String? = null,
+    busy: Set<String> = emptySet(),
+    onAction: (User) -> Unit = {},
+) {
+    val colors = LokipsTheme.colors
     LazyColumn(Modifier.fillMaxSize()) {
         items(users, key = { it.id }) { user ->
             UserRow(
                 name = user.name, username = user.username, avatar = user.avatar,
                 isVerified = user.isVerified, bio = user.bio,
                 onClick = { onOpenProfile(user.username) },
+                trailing = actionLabel?.let {
+                    {
+                        val isBusy = user.id in busy
+                        Text(
+                            it,
+                            style = LokipsType.sans(13, FontWeight.SemiBold),
+                            color = if (isBusy) colors.muted else colors.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .border(1.dp, colors.border, RoundedCornerShape(50))
+                                .clickable(enabled = !isBusy) { onAction(user) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
+                    }
+                },
             )
         }
     }

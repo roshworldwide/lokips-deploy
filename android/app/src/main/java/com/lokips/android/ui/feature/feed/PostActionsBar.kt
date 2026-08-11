@@ -54,13 +54,16 @@ fun PostActionsBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Action(Icons.AutoMirrored.Outlined.Comment, post.comments, colors.muted, iconSize, countSize, onReplyTap)
+        // Label is "Reply" (a response to a post is a reply here); the underlying
+        // `post.comments` wire field keeps its API name.
+        Action(Icons.AutoMirrored.Outlined.Comment, post.comments, colors.muted, iconSize, countSize, "Reply", onReplyTap)
 
         Action(
             icon = Icons.Filled.Repeat,
             count = post.reposts,
             tint = if (post.isReposted) colors.success else colors.muted,
             iconSize = iconSize, countSize = countSize,
+            contentDescription = "Repost",
         ) { store.toggleRepost(post.id) }
 
         Action(
@@ -68,9 +71,10 @@ fun PostActionsBar(
             count = post.likes,
             tint = if (post.isLiked) colors.like else colors.muted,
             iconSize = iconSize, countSize = countSize,
+            contentDescription = "Like",
         ) { store.toggleLike(post.id) }
 
-        Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize) {
+        Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize, "Share") {
             val text = post.content.ifEmpty { "Check out this post on Lokips" }
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -80,7 +84,7 @@ fun PostActionsBar(
         }
 
         if (showImpressions) {
-            Action(Icons.Outlined.BarChart, post.impressions, colors.muted, iconSize, countSize) {}
+            Action(Icons.Outlined.BarChart, post.impressions, colors.muted, iconSize, countSize, "Views") {}
         }
 
         Action(
@@ -88,17 +92,23 @@ fun PostActionsBar(
             count = null,
             tint = if (post.isSaved) colors.blue else colors.muted,
             iconSize = iconSize, countSize = countSize,
+            contentDescription = "Save",
         ) { store.toggleSave(post.id) }
     }
 }
 
+/**
+ * One action atom. Shared with the REPLY action bar so a reply's row is
+ * visually identical to a post's — a reply IS a post (client 2026-08-05).
+ */
 @Composable
-private fun Action(
+internal fun Action(
     icon: ImageVector,
     count: Int?,
     tint: Color,
     iconSize: androidx.compose.ui.unit.Dp,
     countSize: Int,
+    contentDescription: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -108,7 +118,7 @@ private fun Action(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        androidx.compose.material3.Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+        androidx.compose.material3.Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(iconSize))
         if (count != null) {
             androidx.compose.material3.Text(CompactNumber.format(count), style = LokipsType.sans(countSize), color = tint)
         }

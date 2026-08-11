@@ -115,7 +115,9 @@ enum class NotificationFilter {
         get() = when (this) {
             ALL -> "All"
             INTERACTIONS -> "Likes & Reposts"
-            COMMENTS -> "Comments"
+            // Enum name + wire value stay `comments` (backend filter param);
+            // only the chip LABEL changes — these are post replies.
+            COMMENTS -> "Replies"
             FOLLOWS -> "Followers"
             MESSAGES -> "Messages"
         }

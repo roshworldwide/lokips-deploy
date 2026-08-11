@@ -135,6 +135,28 @@ class FeedStore @Inject constructor(
         }
     }
 
+    /**
+     * Poll page 1 WITHOUT touching tab order/scroll: fetches the newest page,
+     * merges it into the SSOT cache, and returns the posts not already in the
+     * tab. Used by the feed's background "new posts" poll — the caller buffers
+     * them behind a pill instead of yanking the list.
+     */
+    suspend fun peekNewPosts(kind: FeedKind): List<Post> {
+        val page = postRepository.feed(kind, cursor = null, limit = 20)
+        mergePosts(page.items)
+        val known = tabs.getValue(kind).value.postIds.toSet()
+        return page.items.filter { it.id !in known }
+    }
+
+    /** Prepend a batch of posts (buffered "new posts"), preserving their order. */
+    fun prependAll(posts: List<Post>, kind: FeedKind = FeedKind.FOR_YOU) {
+        if (posts.isEmpty()) return
+        mergePosts(posts)
+        val ids = posts.map(Post::id)
+        val idSet = ids.toSet()
+        updateTab(kind) { it.copy(postIds = ids + it.postIds.filter { id -> id !in idSet }) }
+    }
+
     /** Insert a freshly created post at the top of a tab (after ComposePost). */
     fun prepend(post: Post, kind: FeedKind = FeedKind.FOR_YOU) {
         putPost(post)
@@ -164,6 +186,17 @@ class FeedStore @Inject constructor(
      * a tab. Used by PostDetail / HashtagFeed / Profile so their cards read the
      * same authoritative [postsById] (keeping engagement in sync everywhere).
      */
+    /**
+     * Move a post's reply counter. A post counts EVERY reply in its
+     * conversation, so this fires for nested replies too — otherwise the number
+     * only caught up on a refetch ("count not real time", client 2026-08-05).
+     */
+    fun bumpComments(postId: String, delta: Int) {
+        if (delta == 0) return
+        val current = _postsById.value[postId] ?: return
+        putPost(current.copy(comments = maxOf(0, current.comments + delta)))
+    }
+
     fun cache(posts: List<Post>) = mergePosts(posts)
 
     /** Idempotent per session — logs one impression as a post scrolls into view. */

@@ -10,6 +10,9 @@
     <!-- Android 12 SplashScreen API (+ compat back to 24 via core-splashscreen). -->
     <style name="Theme.Lokips.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/lokips_background</item>
+        <!-- API < 31: no circular mask, the full-bleed logo renders whole. On
+             Android 12+ the icon IS circle-masked, so values-v31 overrides this
+             style with the inset drawable/lokips_logo_splash.xml. -->
         <item name="windowSplashScreenAnimatedIcon">@drawable/lokips_logo</item>
         <item name="postSplashScreenTheme">@style/Theme.Lokips</item>
     </style>

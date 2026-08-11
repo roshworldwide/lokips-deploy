@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsShapes
+import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -205,10 +206,11 @@ internal fun AuthLandingContent(
                 modifier = Modifier.padding(bottom = 24.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    FooterLink("About")
-                    FooterLink("Terms of Service")
-                    FooterLink("Privacy Policy")
+                    FooterLink("About", LegalLinks.ABOUT)
+                    FooterLink("Terms of Service", LegalLinks.TERMS)
+                    FooterLink("Privacy Policy", LegalLinks.PRIVACY)
                 }
+                FooterLink("Community Guidelines", LegalLinks.GUIDELINES)
                 Text("© 2026 Lokips", style = LokipsType.sans(13), color = colors.muted)
             }
         }
@@ -216,13 +218,13 @@ internal fun AuthLandingContent(
 }
 
 @Composable
-private fun FooterLink(text: String) {
+private fun FooterLink(text: String, url: String) {
     val colors = LokipsTheme.colors
     val uriHandler = LocalUriHandler.current
     Text(
         text = text,
         style = LokipsType.sans(13),
         color = colors.muted,
-        modifier = Modifier.clickable { uriHandler.openUri("https://about.lokips.com") },
+        modifier = Modifier.clickable { uriHandler.openUri(url) },
     )
 }

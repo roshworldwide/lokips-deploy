@@ -34,6 +34,12 @@ class AccountBlockStore @Inject constructor(
     val muted: List<BlockedAccount> get() = read(KEY_MUTED)
 
     fun block(account: BlockedAccount) = upsert(account, KEY_BLOCKED)
+
+    /** Replace the local cache with the server's truth (GET /blocks). */
+    fun replaceBlocked(accounts: List<BlockedAccount>) = write(accounts, KEY_BLOCKED)
+
+    /** Replace the local cache with the server's truth (GET /mutes). */
+    fun replaceMuted(accounts: List<BlockedAccount>) = write(accounts, KEY_MUTED)
     fun unblock(id: String) = remove(id, KEY_BLOCKED)
     fun mute(account: BlockedAccount) = upsert(account, KEY_MUTED)
     fun unmute(id: String) = remove(id, KEY_MUTED)

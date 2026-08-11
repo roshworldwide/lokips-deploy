@@ -49,8 +49,10 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.Haptics
 import com.lokips.android.data.model.JobCreditKind
 import com.lokips.android.data.model.JobCredits
+import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.data.repository.PaymentsRepository
+import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.theme.InterFamily
@@ -96,6 +98,7 @@ fun JobCreditsScreen(
         when {
             credits != null -> JobCreditsContent(
                 credits = credits,
+                isCompany = vm.isCompany,
                 quantity = quantity,
                 purchasingKind = ui.purchasingKind,
                 onQuantityChange = { quantity = it.coerceIn(1, 10) },
@@ -131,6 +134,7 @@ internal fun JobCreditsContent(
     purchasingKind: JobCreditKind?,
     onQuantityChange: (Int) -> Unit,
     onBuy: (JobCreditKind) -> Unit,
+    isCompany: Boolean = false,
 ) {
     val colors = LokipsTheme.colors
     Column(
@@ -142,30 +146,36 @@ internal fun JobCreditsContent(
             fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted,
         )
 
-        // Balances
+        // Balances — companies see Hot Job, individuals see Hot Application.
         Section {
-            BalanceRow("🔥 Hot Job Credits", "${credits.hotJobs}")
-            HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 10.dp))
-            BalanceRow("⚡ Hot Application Credits", "${credits.hotApps}")
-        }
-
-        // Hot Job — benefits (web LuxuryPage).
-        Section(header = "🔥 Hot Job · ₹${credits.prices.hotJob} / credit") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                BenefitBullet("Pinned at the top of the Work feed")
-                BenefitBullet("Appears first in all search results")
-                BenefitBullet("Distinctive 🔥 HOT badge on your listing")
-                BenefitBullet("Increased visibility across the platform")
+            if (isCompany) {
+                BalanceRow("🔥 Hot Job Credits", "${credits.hotJobs}")
+            } else {
+                BalanceRow("⚡ Hot Application Credits", "${credits.hotApps}")
             }
         }
 
-        // Hot Application — benefits (web LuxuryPage).
-        Section(header = "⚡ Hot Application · ₹${credits.prices.hotApp} / credit") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                BenefitBullet("Appears at the top of the applicant list")
-                BenefitBullet("Guaranteed 48-hour response from employer")
-                BenefitBullet("Distinctive ⚡ HOT badge on your application")
-                BenefitBullet("Priority review by hiring team")
+        // Hot Job — benefits (web LuxuryPage). Companies only (they post jobs).
+        if (isCompany) {
+            Section(header = "🔥 Hot Job · ₹${credits.prices.hotJob} / credit") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BenefitBullet("Pinned at the top of the Work feed")
+                    BenefitBullet("Appears first in all search results")
+                    BenefitBullet("Distinctive 🔥 HOT badge on your listing")
+                    BenefitBullet("Increased visibility across the platform")
+                }
+            }
+        }
+
+        // Hot Application — benefits (web LuxuryPage). Individuals only (they apply).
+        if (!isCompany) {
+            Section(header = "⚡ Hot Application · ₹${credits.prices.hotApp} / credit") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BenefitBullet("Appears at the top of the applicant list")
+                    BenefitBullet("Guaranteed 48-hour response from employer")
+                    BenefitBullet("Distinctive ⚡ HOT badge on your application")
+                    BenefitBullet("Priority review by hiring team")
+                }
             }
         }
 
@@ -182,21 +192,24 @@ internal fun JobCreditsContent(
                     StepperButton(Icons.Filled.Add, "Increase", enabled = quantity < 10) { onQuantityChange(quantity + 1) }
                 }
                 HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 12.dp))
-                PurchaseRow(
-                    title = "Hot job × $quantity",
-                    price = credits.prices.hotJob * quantity,
-                    isPurchasing = purchasingKind == JobCreditKind.HOT_JOB,
-                    disabled = purchasingKind != null,
-                    onBuy = { onBuy(JobCreditKind.HOT_JOB) },
-                )
-                HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 12.dp))
-                PurchaseRow(
-                    title = "Hot apply × $quantity",
-                    price = credits.prices.hotApp * quantity,
-                    isPurchasing = purchasingKind == JobCreditKind.HOT_APP,
-                    disabled = purchasingKind != null,
-                    onBuy = { onBuy(JobCreditKind.HOT_APP) },
-                )
+                // Companies buy Hot Job; individuals buy Hot Application.
+                if (isCompany) {
+                    PurchaseRow(
+                        title = "Hot job × $quantity",
+                        price = credits.prices.hotJob * quantity,
+                        isPurchasing = purchasingKind == JobCreditKind.HOT_JOB,
+                        disabled = purchasingKind != null,
+                        onBuy = { onBuy(JobCreditKind.HOT_JOB) },
+                    )
+                } else {
+                    PurchaseRow(
+                        title = "Hot apply × $quantity",
+                        price = credits.prices.hotApp * quantity,
+                        isPurchasing = purchasingKind == JobCreditKind.HOT_APP,
+                        disabled = purchasingKind != null,
+                        onBuy = { onBuy(JobCreditKind.HOT_APP) },
+                    )
+                }
             } else {
                 Text(
                     "Credits are purchased on lokips.com — your balance here stays in sync.",
@@ -324,7 +337,12 @@ class JobCreditsViewModel @Inject constructor(
     private val jobRepository: JobRepository,
     private val paymentsRepository: PaymentsRepository,
     private val haptics: Haptics,
+    private val sessionManager: SessionManager,
 ) : ViewModel() {
+
+    /** Companies post jobs (Hot Job credits); individuals apply (Hot Application
+     *  credits). Each only sees the credit type relevant to them. */
+    val isCompany: Boolean get() = sessionManager.user?.type == UserType.COMPANY
 
     data class UiState(
         val credits: JobCredits? = null,

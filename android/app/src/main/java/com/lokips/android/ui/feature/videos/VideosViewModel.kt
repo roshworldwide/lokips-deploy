@@ -1,7 +1,10 @@
 package com.lokips.android.ui.feature.videos
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
+import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.repository.FollowRepository
@@ -17,7 +20,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * A runtime reel — backed by a real [Post] ([postId] set) or a demo clip.
+ * A runtime reel — backed by a real [Post] ([postId] set).
  * [video] is the playback URL; [thumbnail] is an optional poster.
  */
 data class VideoReel(
@@ -38,8 +41,9 @@ data class VideoReel(
 )
 
 /**
- * Videos VM — port of iOS `VideosView`. Loads real video posts (FOR_YOU, ≤50),
- * seeds them into the shared [FeedStore], then appends the public demo reels.
+ * Videos VM — port of iOS `VideosView`. Loads real video posts (FOR_YOU, ≤50)
+ * and seeds them into the shared [FeedStore]. No demo/mock reels: an empty
+ * result renders the (truthful) empty state once loading settles.
  */
 @HiltViewModel
 class VideosViewModel @Inject constructor(
@@ -47,12 +51,26 @@ class VideosViewModel @Inject constructor(
     private val followRepository: FollowRepository,
     private val feedStore: FeedStore,
     private val sessionManager: SessionManager,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+
+    /** Post id the pager should open on (feed video tap), or null from the drawer. */
+    private val startPostId: String? =
+        runCatching { savedStateHandle.toRoute<VideosRoute>().startPostId }.getOrNull()
 
     data class UiState(
         val reels: List<VideoReel> = emptyList(),
-        val muted: Boolean = true,
+        // Reels autoplay WITH sound; the rail's mute toggle is the opt-out.
+        val muted: Boolean = false,
         val followed: Set<String> = emptySet(),
+        /** Page the pager should start on — index of the tapped feed video. */
+        val startIndex: Int = 0,
+        /**
+         * True until the first load settles. The screen must not render the
+         * "No Videos Yet" empty state while this is set, otherwise it flashes
+         * for the duration of the feed request on every entry.
+         */
+        val isLoading: Boolean = true,
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -64,20 +82,41 @@ class VideosViewModel @Inject constructor(
 
     private fun load() {
         viewModelScope.launch {
+            _ui.update { it.copy(isLoading = true) }
             val loaded = mutableListOf<VideoReel>()
-            val page = runCatching { postRepository.feed(PostRepository.FeedKind.FOR_YOU, cursor = null, limit = 50) }.getOrNull()
+            // Personalized VIDEO feed: the backend returns only video posts,
+            // ranked followed → interest-matched → recent (same priority
+            // algorithm as the social feed). Previously this fetched the mixed
+            // feed and filtered client-side, which both starved the reels list
+            // (few videos on page 1) and lost the personalized ordering.
+            val page = runCatching {
+                postRepository.feed(PostRepository.FeedKind.FOR_YOU, cursor = null, limit = 20, contentType = "video") // 20-post interleaved page
+            }.getOrNull()
             page?.items.orEmpty()
-                .filter { it.mediaType == PostMediaType.VIDEO }
                 .forEach { p ->
                     val url = p.heroMediaUrl ?: return@forEach
-                    if (feedStore.post(p.id) == null) feedStore.prepend(p)
+                    // cache() (not prepend) — seeds the SSOT for engagement sync
+                    // WITHOUT reordering the feed tab, so the feed's scroll
+                    // position survives a round trip through the reels player.
+                    feedStore.cache(listOf(p))
                     loaded.add(p.toReel(url))
                 }
-            loaded.addAll(DemoReels.all)
+
+            // Deep-linked start video not in the page? Fetch it and put it first.
+            if (startPostId != null && loaded.none { it.postId == startPostId }) {
+                val p = runCatching { postRepository.fetch(startPostId) }.getOrNull()
+                val url = p?.heroMediaUrl
+                if (p != null && url != null && p.mediaType == PostMediaType.VIDEO) {
+                    feedStore.cache(listOf(p))
+                    loaded.add(0, p.toReel(url))
+                }
+            }
+            val startIndex = startPostId?.let { id -> loaded.indexOfFirst { it.postId == id } }
+                ?.takeIf { it >= 0 } ?: 0
 
             // Pre-seed follow state for real authors the viewer already follows.
             val following = sessionManager.user?.followingList?.toSet().orEmpty()
-            _ui.update { it.copy(reels = loaded, followed = following) }
+            _ui.update { it.copy(reels = loaded, followed = following, startIndex = startIndex, isLoading = false) }
         }
     }
 
@@ -94,7 +133,7 @@ class VideosViewModel @Inject constructor(
         reel.postId?.let(onPostRepost)
     }
 
-    /** Follow toggle — real (non-demo) authors hit the backend; demo authors stay local. */
+    /** Follow toggle — optimistic local flip, reconciled against the backend. */
     fun toggleFollow(reel: VideoReel) {
         val wasFollowing = reel.authorId in _ui.value.followed
         _ui.update {
@@ -102,7 +141,7 @@ class VideosViewModel @Inject constructor(
             if (wasFollowing) next.remove(reel.authorId) else next.add(reel.authorId)
             it.copy(followed = next)
         }
-        if (reel.postId != null && !reel.authorId.startsWith("demo-")) {
+        if (reel.postId != null) {
             viewModelScope.launch {
                 runCatching {
                     if (wasFollowing) followRepository.unfollow(reel.authorId)
@@ -140,18 +179,3 @@ private fun Post.toReel(url: String) = VideoReel(
     postId = id,
 )
 
-/**
- * Demo clips — mirror of iOS `DemoReels` (public Big Buck Bunny samples). Shown
- * after real posts so the reel feed is never empty.
- */
-object DemoReels {
-    val all: List<VideoReel> = listOf(
-        VideoReel("reel-1", "demo-sarahchen", "Sarah Chen", "sarahchen", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", caption = "Check out our new AI model in action! Real-time object detection running at 60fps. 🚀", likes = 456, reposts = 89, comments = 34, liked = false, reposted = false, postId = null),
-        VideoReel("reel-2", "demo-marcuslee", "Marcus Lee", "marcuslee", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_2MB.mp4", caption = "Built this dashboard in 2 hours using our new component library. What do you think?", likes = 1203, reposts = 210, comments = 88, liked = false, reposted = false, postId = null),
-        VideoReel("reel-3", "demo-priyanair", "Priya Nair", "priyanair", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_5MB.mp4", caption = "Voice cloning demo — input any text and hear it in any voice. The future of TTS is here! 🎙️", likes = 902, reposts = 142, comments = 61, liked = false, reposted = false, postId = null),
-        VideoReel("reel-4", "demo-diegot", "Diego Torres", "diegot", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4", caption = "Startup pitch day! Here is our 60-second elevator pitch for the AI marketplace.", likes = 318, reposts = 44, comments = 19, liked = false, reposted = false, postId = null),
-        VideoReel("reel-5", "demo-aishak", "Aisha Khan", "aishak", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_2MB.mp4", caption = "Fine-tuning a model live — watch the loss curve drop in real time. 📉", likes = 2104, reposts = 388, comments = 175, liked = false, reposted = false, postId = null),
-        VideoReel("reel-6", "demo-tombecker", "Tom Becker", "tombecker", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4", caption = "Shipping a feature end-to-end before lunch. Let's go. 🛠️", likes = 76, reposts = 9, comments = 4, liked = false, reposted = false, postId = null),
-        VideoReel("reel-7", "demo-linapark", "Lina Park", "linapark", null, "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", caption = "Designing the new onboarding flow in Figma → production in a day. ✨", likes = 540, reposts = 70, comments = 28, liked = false, reposted = false, postId = null),
-    )
-}

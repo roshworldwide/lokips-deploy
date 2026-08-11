@@ -380,7 +380,7 @@ private fun OverviewTab(
         ActivityRow(Icons.Filled.Group, "156", "new members joined")
         ActivityRow(Icons.AutoMirrored.Filled.Message, "89", "new posts created")
         ActivityRow(Icons.Filled.Favorite, "1.2K", "likes across all posts")
-        ActivityRow(Icons.AutoMirrored.Filled.Message, "234", "comments made")
+        ActivityRow(Icons.AutoMirrored.Filled.Message, "234", "replies made")
     }
 
     // Quick Actions
@@ -1239,6 +1239,12 @@ class ClubAdminViewModel @Inject constructor(
     data class UiState(
         val club: Club? = null,
         val members: List<ClubMember> = emptyList(),
+        /**
+         * Join requests from the response's dedicated `pending` array — the
+         * server now returns `{ members: [active only], pending?: [...] }` with
+         * `pending` present only for an owner/admin viewer.
+         */
+        val pendingRequests: List<ClubMember> = emptyList(),
         val postsCount: Int = 0,
         val rules: String = "",
         val announcements: List<AnnouncementItem> = emptyList(),
@@ -1246,7 +1252,10 @@ class ClubAdminViewModel @Inject constructor(
         val pendingActionFor: String? = null,
         val currentUserId: String? = null,
     ) {
-        val pending: List<ClubMember> get() = members.filter { it.status == ClubMemberStatus.PENDING }
+        /** Requests to act on: the server `pending` array (+ any legacy pending rows). */
+        val pending: List<ClubMember> get() =
+            (pendingRequests + members.filter { it.status == ClubMemberStatus.PENDING })
+                .distinctBy { it.id }
         val activeMembers: List<ClubMember> get() =
             members.filter { it.status == ClubMemberStatus.ACTIVE }
                 .sortedBy {
@@ -1267,12 +1276,13 @@ class ClubAdminViewModel @Inject constructor(
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = true) }
             val club = runCatching { clubRepository.fetch(clubId) }.getOrNull()
-            val members = runCatching { clubRepository.members(clubId) }.getOrDefault(emptyList())
+            val membersEnv = runCatching { clubRepository.membersWithPending(clubId) }.getOrNull()
             val posts = runCatching { clubRepository.posts(clubId) }.getOrDefault(emptyList())
             _ui.update {
                 it.copy(
                     club = club ?: it.club,
-                    members = members,
+                    members = membersEnv?.members.orEmpty(),
+                    pendingRequests = membersEnv?.pending.orEmpty(),
                     postsCount = posts.size,
                     isLoading = false,
                 )
@@ -1287,10 +1297,16 @@ class ClubAdminViewModel @Inject constructor(
             val ok = runCatching { clubRepository.approveMember(clubId, member.user.id) }.isSuccess
             if (ok) {
                 _ui.update { state ->
-                    val updated = state.members.map {
-                        if (it.id == member.id) it.copy(status = ClubMemberStatus.ACTIVE) else it
-                    }
-                    state.copy(members = updated, pendingActionFor = null)
+                    // Move the request into the active-members list.
+                    val approved = member.copy(status = ClubMemberStatus.ACTIVE)
+                    val updatedMembers = state.members
+                        .filterNot { it.id == member.id }
+                        .plus(approved)
+                    state.copy(
+                        members = updatedMembers,
+                        pendingRequests = state.pendingRequests.filterNot { it.id == member.id },
+                        pendingActionFor = null,
+                    )
                 }
                 onToast("Approved @${member.user.username}")
             } else {
@@ -1300,12 +1316,26 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
-    /** No reject endpoint — remove locally. See backendGaps. */
+    /** Deny a join request — server marks it 'declined'; the user may re-request. */
     fun deny(member: ClubMember, onToast: (String) -> Unit) {
-        _ui.update { state ->
-            state.copy(members = state.members.filterNot { it.id == member.id })
+        if (_ui.value.pendingActionFor != null) return
+        _ui.update { it.copy(pendingActionFor = member.user.id) }
+        viewModelScope.launch {
+            val ok = runCatching { clubRepository.denyMember(clubId, member.user.id) }.isSuccess
+            if (ok) {
+                _ui.update { state ->
+                    state.copy(
+                        members = state.members.filterNot { it.id == member.id },
+                        pendingRequests = state.pendingRequests.filterNot { it.id == member.id },
+                        pendingActionFor = null,
+                    )
+                }
+                onToast("Denied @${member.user.username}'s request")
+            } else {
+                _ui.update { it.copy(pendingActionFor = null) }
+                onToast("Couldn't deny the request. Try again.")
+            }
         }
-        onToast("Denied @${member.user.username}'s request")
     }
 
     fun promote(member: ClubMember, onToast: (String) -> Unit) {

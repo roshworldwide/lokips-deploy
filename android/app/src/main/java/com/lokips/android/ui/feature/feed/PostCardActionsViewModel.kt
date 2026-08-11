@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.CreateReplyPayload
 import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.data.model.UpdatePostPayload
+import com.lokips.android.data.repository.BlockRepository
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ReplyRepository
@@ -26,7 +27,35 @@ class PostCardActionsViewModel @Inject constructor(
     private val replyRepository: ReplyRepository,
     private val followRepository: FollowRepository,
     private val postRepository: PostRepository,
+    private val blockRepository: BlockRepository,
 ) : ViewModel() {
+
+    /** Pin/unpin [postId] on my profile; [onResult] reports the resulting pinned state. */
+    fun togglePin(postId: String, currentlyPinned: Boolean, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                if (currentlyPinned) postRepository.unpin(postId) else postRepository.pin(postId)
+            }.onSuccess { onResult(!currentlyPinned) }.onFailure { onResult(currentlyPinned) }
+        }
+    }
+
+    /** Report [postId] to the Lokips moderation team; [onResult] reports success. */
+    fun reportPost(postId: String, reason: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = runCatching { postRepository.report(postId, reason) }.isSuccess
+            onResult(ok)
+        }
+    }
+
+    /** Server-side mute of [userId] — the feed excludes muted authors on every device. */
+    fun muteUser(userId: String) {
+        viewModelScope.launch { runCatching { blockRepository.mute(userId) } }
+    }
+
+    /** Server-side block of [userId]. */
+    fun blockUser(userId: String) {
+        viewModelScope.launch { runCatching { blockRepository.block(userId) } }
+    }
 
     /** Post a top-level reply to [postId]; [onResult] reports success for a toast. */
     fun submitReply(postId: String, content: String, onResult: (Boolean) -> Unit) {

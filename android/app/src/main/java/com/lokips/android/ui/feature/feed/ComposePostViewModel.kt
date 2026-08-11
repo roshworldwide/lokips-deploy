@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.CreatePostPayload
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.model.ReplyPermission
@@ -37,6 +39,9 @@ class ComposePostViewModel @Inject constructor(
     val charLimit = 5000
     val maxThreadPosts = 9 // up to 10 total posts per thread (head + 9)
 
+    // Keep in sync with the backend multipart fileSize cap (server.ts / uploads.routes.ts).
+    private val maxVideoBytes = 50L * 1024 * 1024
+
     /** An additional post chained onto the head — mirrors web `threadPosts`. */
     data class ThreadPost(val id: String, val content: String = "")
 
@@ -44,6 +49,9 @@ class ComposePostViewModel @Inject constructor(
         val text: String = "",
         val replyPermission: ReplyPermission = ReplyPermission.EVERYONE,
         val attachedImageUri: Uri? = null,
+        // Local preview of the picked video while it uploads, so the composer can
+        // show a preview + spinner instead of the selection appearing to vanish.
+        val attachedVideoUri: Uri? = null,
         val uploadedImageUrl: String? = null,
         val uploadedVideoUrl: String? = null,
         val uploading: Boolean = false,
@@ -67,6 +75,7 @@ class ComposePostViewModel @Inject constructor(
     fun appendText(value: String) = _ui.update { it.copy(text = it.text + value) }
     fun setReplyPermission(permission: ReplyPermission) = _ui.update { it.copy(replyPermission = permission) }
     fun removeImage() = _ui.update { it.copy(attachedImageUri = null, uploadedImageUrl = null) }
+    fun removeVideo() = _ui.update { it.copy(attachedVideoUri = null, uploadedVideoUrl = null) }
 
     // ── Thread posts (mirror InlinePostCreator add/remove/edit logic) ──
     fun addThreadPost() = _ui.update { s ->
@@ -84,7 +93,7 @@ class ComposePostViewModel @Inject constructor(
         s.copy(threadPosts = s.threadPosts.mapIndexed { i, p -> if (i == index) p.copy(content = value) else p })
     }
 
-    // ── Schedule / location (client-only; backend has no schedule/location field) ──
+    // ── Schedule (sent as `scheduledAt` epoch-millis UTC) / location (client-only) ──
     fun setScheduledAt(millis: Long?) = _ui.update { it.copy(scheduledAt = millis) }
     fun clearSchedule() = _ui.update { it.copy(scheduledAt = null) }
     fun setLocation(value: String?) = _ui.update { it.copy(location = value?.trim()?.takeIf { s -> s.isNotEmpty() }) }
@@ -107,22 +116,47 @@ class ComposePostViewModel @Inject constructor(
     }
 
     fun pickVideo(uri: Uri) {
-        _ui.update { it.copy(uploading = true, error = null) }
+        // Show the picked video immediately (preview + spinner) and clear any image.
+        _ui.update {
+            it.copy(
+                attachedVideoUri = uri,
+                attachedImageUri = null,
+                uploadedImageUrl = null,
+                uploadedVideoUrl = null,
+                uploading = true,
+                error = null,
+            )
+        }
         viewModelScope.launch {
-            val bytes = withContext(Dispatchers.IO) { readBytes(uri) }
-            if (bytes == null) {
-                _ui.update { it.copy(uploading = false, error = "Couldn't read video") }
+            // Reject oversize videos up front instead of uploading for minutes only
+            // to have the server truncate + reject them.
+            val size = withContext(Dispatchers.IO) { fileSize(uri) }
+            if (size != null && size > maxVideoBytes) {
+                _ui.update { it.copy(uploading = false, attachedVideoUri = null, error = "Video is too large (max ${maxVideoBytes / (1024 * 1024)} MB).") }
                 return@launch
             }
-            val url = runCatching { uploadRepository.upload(bytes, "clip.mp4", "video/mp4").url }.getOrNull()
-            _ui.update {
-                if (url != null) it.copy(uploading = false, uploadedVideoUrl = url, attachedImageUri = null, uploadedImageUrl = null)
-                else it.copy(uploading = false, error = "Upload failed")
+            val bytes = withContext(Dispatchers.IO) { readBytes(uri) }
+            if (bytes == null) {
+                _ui.update { it.copy(uploading = false, attachedVideoUri = null, error = "Couldn't read video") }
+                return@launch
             }
+            runCatching { uploadRepository.upload(bytes, "clip.mp4", "video/mp4").url }.fold(
+                onSuccess = { url -> _ui.update { it.copy(uploading = false, uploadedVideoUrl = url) } },
+                onFailure = { e ->
+                    _ui.update {
+                        it.copy(uploading = false, attachedVideoUri = null, error = (e as? ApiError)?.message ?: "Video upload failed.")
+                    }
+                },
+            )
         }
     }
 
-    fun submit(clubId: String? = null, onDone: () -> Unit) {
+    /**
+     * Create the post (and any thread continuation). [onDone] receives the
+     * post's `scheduledAt` (null for an immediate publish) so the screen can
+     * confirm a scheduled post instead of expecting it in the feed.
+     */
+    fun submit(clubId: String? = null, onDone: (scheduledAt: Long?) -> Unit) {
         if (!canSubmit()) return
         val s = _ui.value
         viewModelScope.launch {
@@ -143,6 +177,7 @@ class ComposePostViewModel @Inject constructor(
                         clubId = clubId,
                         replyPermission = s.replyPermission,
                         isThreadHead = if (threadContents.isNotEmpty()) true else null,
+                        scheduledAt = s.scheduledAt,
                     ),
                 )
             }.getOrNull()
@@ -150,7 +185,9 @@ class ComposePostViewModel @Inject constructor(
                 _ui.update { it.copy(isSubmitting = false, error = "Couldn't post") }
                 return@launch
             }
-            // Chain the remaining thread posts onto the head.
+            // Chain the remaining thread posts onto the head. A scheduled head
+            // schedules its continuation for the same instant, so no part of the
+            // thread leaks into feeds before the head is live.
             val threadId = head.threadId ?: head.id
             var parentId = head.id
             for (content in threadContents) {
@@ -163,14 +200,16 @@ class ComposePostViewModel @Inject constructor(
                             threadId = threadId,
                             parentId = parentId,
                             isThreadHead = false,
+                            scheduledAt = s.scheduledAt,
                         ),
                     )
                 }.getOrNull()
                 if (next != null) parentId = next.id
             }
-            // Club posts are filtered out of the main feeds (web/iOS parity) — don't prepend.
-            if (clubId == null) feedStore.prepend(head)
-            onDone()
+            // Don't prepend club posts (filtered out of main feeds) or scheduled
+            // posts (not live yet — they'd render as a phantom feed row).
+            if (clubId == null && s.scheduledAt == null) feedStore.prepend(head)
+            onDone(s.scheduledAt)
         }
     }
 
@@ -192,4 +231,15 @@ class ComposePostViewModel @Inject constructor(
 
     private fun readBytes(uri: Uri): ByteArray? =
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+
+    /** Best-effort content length via the OpenableColumns.SIZE column; null if unknown. */
+    private fun fileSize(uri: Uri): Long? =
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else null
+                } else null
+            }
+        }.getOrNull()
 }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Code
@@ -34,8 +35,6 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +75,12 @@ import com.lokips.android.ui.theme.LokipsType
 import java.text.DateFormat
 import java.util.Date
 
-private val COMMON_EMOJIS = listOf("😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍")
+// Shared with the reply composers in PostDetailScreen (same package).
+internal val COMMON_EMOJIS = listOf("😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍")
+
+/** "MMM d, yyyy, h:mm a" in the device locale/zone — used by chip + toast. */
+internal fun formatScheduledAt(millis: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
 
 /** Compose a post — port of iOS `ComposePostView`. Presented full-screen. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,6 +91,7 @@ fun ComposePostScreen(
     viewModel: ComposePostViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val toast = LocalToastController.current
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { viewModel.pickImage(it) }
@@ -100,11 +104,19 @@ fun ComposePostScreen(
         ui = ui,
         charLimit = viewModel.charLimit,
         onClose = onClose,
-        onSubmit = { viewModel.submit(clubId = clubId, onDone = onClose) },
+        onSubmit = {
+            viewModel.submit(clubId = clubId) { scheduledAt ->
+                if (scheduledAt != null) {
+                    toast.show("Scheduled for ${formatScheduledAt(scheduledAt)}")
+                }
+                onClose()
+            }
+        },
         onSetText = viewModel::setText,
         onAppendText = viewModel::appendText,
         onSetReplyPermission = viewModel::setReplyPermission,
         onRemoveImage = viewModel::removeImage,
+        onRemoveVideo = viewModel::removeVideo,
         onAddThreadPost = viewModel::addThreadPost,
         onRemoveThreadPost = viewModel::removeThreadPost,
         onUpdateThreadPost = viewModel::updateThreadPost,
@@ -133,6 +145,7 @@ internal fun ComposePostContent(
     onAppendText: (String) -> Unit,
     onSetReplyPermission: (ReplyPermission) -> Unit,
     onRemoveImage: () -> Unit,
+    onRemoveVideo: () -> Unit,
     onAddThreadPost: () -> Unit,
     onRemoveThreadPost: (Int) -> Unit,
     onUpdateThreadPost: (Int, String) -> Unit,
@@ -267,6 +280,38 @@ internal fun ComposePostContent(
                 }
             }
 
+            if (ui.attachedVideoUri != null) {
+                Box {
+                    AsyncImage(
+                        model = ui.attachedVideoUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(12.dp)),
+                    )
+                    // Play glyph marks it as a video (the frame above is a still preview).
+                    Box(Modifier.fillMaxWidth().heightIn(max = 240.dp), Alignment.Center) {
+                        if (ui.uploading) {
+                            Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).background(Color.Black.copy(alpha = 0.4f)), Alignment.Center) {
+                                CircularProgressIndicator(color = Color.White)
+                            }
+                        } else {
+                            Icon(Icons.Filled.PlayCircle, "Video", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(48.dp))
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .clickable { onRemoveVideo() }
+                            .padding(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+
             ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
 
             HorizontalDivider(color = colors.border)
@@ -305,7 +350,7 @@ internal fun ComposePostContent(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.CalendarMonth, null, tint = colors.blue, modifier = Modifier.size(14.dp))
                     Text(
-                        "Scheduled for ${DateFormat.getDateInstance().format(Date(ui.scheduledAt!!))}",
+                        "Scheduled for ${formatScheduledAt(ui.scheduledAt!!)}",
                         style = LokipsType.sans(14),
                         color = colors.blue,
                     )
@@ -371,20 +416,11 @@ internal fun ComposePostContent(
     }
 
     if (showSchedule) {
-        val dateState = rememberDatePickerState(initialSelectedDateMillis = ui.scheduledAt)
-        DatePickerDialog(
-            onDismissRequest = { showSchedule = false },
-            confirmButton = {
-                TextButton(onClick = { onSetScheduledAt(dateState.selectedDateMillis); showSchedule = false }) {
-                    Text("Schedule", color = colors.blue)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSchedule = false }) { Text("Cancel", color = colors.muted) }
-            },
-        ) {
-            DatePicker(state = dateState)
-        }
+        SchedulePostDialog(
+            initialMillis = ui.scheduledAt,
+            onDismiss = { showSchedule = false },
+            onConfirm = { millis -> onSetScheduledAt(millis); showSchedule = false },
+        )
     }
 
     if (showLocation) {

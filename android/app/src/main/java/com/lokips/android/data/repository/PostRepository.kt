@@ -23,13 +23,26 @@ class PostRepository @Inject constructor(
     /** Which feed to load. Mirrors iOS `PostService.FeedKind` + its path mapping. */
     enum class FeedKind { FOR_YOU, FOLLOWING, TRENDING }
 
-    suspend fun feed(kind: FeedKind, cursor: String?, limit: Int = 20): Page<Post> =
+    /**
+     * The personalized feed (followed → interest-matched → recent, ranked
+     * server-side). [contentType] = "video" restricts it to video posts in the
+     * same priority order (the Videos screen); null = the mixed social feed.
+     * TRENDING has no contentType filter server-side.
+     */
+    suspend fun feed(kind: FeedKind, cursor: String?, limit: Int = 20, contentType: String? = null): Page<Post> =
         apiCall(json) {
             val env = when (kind) {
-                FeedKind.FOR_YOU -> api.feedForYou(limit, cursor)
-                FeedKind.FOLLOWING -> api.feedFollowing(limit, cursor)
+                FeedKind.FOR_YOU -> api.feedForYou(limit, cursor, contentType)
+                FeedKind.FOLLOWING -> api.feedFollowing(limit, cursor, contentType)
                 FeedKind.TRENDING -> api.feedTrending(limit, cursor)
             }
+            Page(env.posts, env.nextCursor)
+        }
+
+    /** Editorial/news posts (`GET posts/news`) — same [Post] shape + cursor as the feed. */
+    suspend fun newsPosts(cursor: String?, limit: Int = 20): Page<Post> =
+        apiCall(json) {
+            val env = api.newsPosts(limit, cursor)
             Page(env.posts, env.nextCursor)
         }
 
@@ -63,6 +76,18 @@ class PostRepository @Inject constructor(
 
     suspend fun delete(id: String) {
         apiCall(json) { api.deletePost(id) }
+    }
+
+    /** Pin [id] to my profile (one at a time; replaces any previous pin). */
+    suspend fun pin(id: String): String? =
+        apiCall(json) { api.pinPost(id).pinnedPostId }
+
+    suspend fun unpin(id: String): String? =
+        apiCall(json) { api.unpinPost(id).pinnedPostId }
+
+    /** Report a post to the Lokips moderation team. */
+    suspend fun report(id: String, reason: String) {
+        apiCall(json) { api.reportPost(id, com.lokips.android.data.model.ReportBody(reason)) }
     }
 
     suspend fun like(id: String) {

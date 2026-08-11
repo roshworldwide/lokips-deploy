@@ -70,13 +70,24 @@ class OnboardingViewModel @Inject constructor(
 
     private var loadedSuggestions = false
 
-    /** Mirrors iOS `userService.search("a", limit: 10)`, filtering out self. */
+    /**
+     * Accounts to follow at signup: Lokips' own accounts first, for everyone,
+     * then accounts matched to the interests chosen on the previous step
+     * (client 2026-08-10). This used to call `search("a")`, which just returned
+     * whoever happened to have an "a" in their name.
+     */
     fun loadSuggestions() {
         if (loadedSuggestions) return
         loadedSuggestions = true
         viewModelScope.launch {
             val selfId = sessionManager.user?.id
-            val users = runCatching { userRepository.search("a", limit = 10) }.getOrNull().orEmpty()
+            val users = runCatching {
+                userRepository.suggested(
+                    limit = 12,
+                    interests = _state.value.selectedInterests.toList(),
+                    context = "signup",
+                )
+            }.getOrNull().orEmpty()
             _state.value = _state.value.copy(suggestedUsers = users.filter { it.id != selfId })
         }
     }
@@ -235,8 +246,23 @@ private fun FollowBody(state: OnboardingUiState, onToggle: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 )
             }
-            state.suggestedUsers.forEach { user ->
+            // Lokips' own accounts sit at the top for every new user; anything
+            // matched to their chosen interests follows under its own heading.
+            val internal = state.suggestedUsers.filter { it.suggestionReason == "internal" }
+            val recommended = state.suggestedUsers.filter { it.suggestionReason != "internal" }
+            internal.forEach { user ->
                 SuggestionRow(user, user.id in state.followedUserIds) { onToggle(user.id) }
+            }
+            if (recommended.isNotEmpty()) {
+                Text(
+                    "Recommended accounts",
+                    style = LokipsType.sans(15, FontWeight.Bold),
+                    color = colors.ink,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                recommended.forEach { user ->
+                    SuggestionRow(user, user.id in state.followedUserIds) { onToggle(user.id) }
+                }
             }
         }
     }

@@ -51,6 +51,10 @@ data class LokipsService(
          */
         const val EDUCATION_URL = "https://education.lokips.com"
 
+        /** "Developer Help" (srv-1) is a redirect like srv-4: every entry point
+         *  opens this external site in the browser. */
+        const val DEVELOPER_HELP_URL = "https://developerhelp.lokips.com"
+
         /** Plain thousands grouping (e.g. 4999 → "4,999"), locale-independent. */
         private fun groupThousands(value: Int): String {
             val digits = value.toString()
@@ -73,7 +77,7 @@ data class LokipsService(
         val all: List<LokipsService> = listOf(
             LokipsService(
                 id = "srv-1",
-                name = "Developer Consultation",
+                name = "Developer Help",
                 icon = "💻",
                 category = "Consultation",
                 price = 199,
@@ -164,7 +168,7 @@ data class LokipsService(
                 name = "Startup Consultation",
                 icon = "🚀",
                 category = "Consultation",
-                price = 1999,
+                price = 3999,
                 priceNote = "per session",
                 responseTime = "First session in 48 hrs",
                 tagline = "Honest guidance. No scams. No fake promises.",
@@ -172,7 +176,7 @@ data class LokipsService(
                 problemText = """Indian auditing companies sell overpriced compliance packages to non-finance founders at 2-3x the actual cost. They promise government-backed seed funding, charge heavy fees, and deliver nothing. Founders feel helpless because they don't know what GST, compliance, and audits should actually cost.""",
                 solutionText = """Lokips Startup Consultation gives founders honest, practical guidance. We help you choose the right compliance partner without getting scammed, understand GST and filings in simple language, apply for government grants yourself for free, and navigate fundraising without paying someone lakhs for an introduction.""",
                 stats = listOf(
-                    ServiceStat("₹1,999", "Per session"),
+                    ServiceStat("₹3,999", "Per session"),
                     ServiceStat("10x", "Cheaper than consultants"),
                     ServiceStat("0", "Fake promises"),
                 ),
@@ -192,7 +196,7 @@ data class LokipsService(
                         "Non-transparent pricing",
                     ),
                     lokips = listOf(
-                        "Just ₹1,999 per session",
+                        "Just ₹3,999 per session",
                         "Zero fake promises — honest advice only",
                         "Guide you to do it yourself when possible",
                         "Follow-up support included",
@@ -257,51 +261,6 @@ data class LokipsService(
                     ServiceStep("Book and share your deck", "Upload your pitch deck and tell us about your startup."),
                     ServiceStep("Mock pitch session", "30-minute realistic simulation with tough questions."),
                     ServiceStep("Get detailed feedback", "Written report on what worked, what didn't, and how to improve."),
-                ),
-            ),
-            LokipsService(
-                id = "srv-6",
-                name = "A Day Before Interview",
-                icon = "📝",
-                category = "Interview",
-                price = 999,
-                priceNote = "per session",
-                responseTime = "Same day if booked by 2 PM",
-                tagline = "Interview tomorrow? We've got you.",
-                shortDesc = "Personalised interview prep the day before your interview. Mock interview + resume review + strategy.",
-                problemText = """You have an interview tomorrow. You're nervous. You've been grinding LeetCode but you don't know if it's enough. You don't know what format they use. Interview coaching costs ₹5,000-15,000 and requires weeks of booking.""",
-                solutionText = """Book a session and get paired with a senior developer who knows your target company's interview format. Mock interview, resume review, system design walkthrough, DSA session, and tactical advice — all in one session, the day before your interview. Book before 2 PM, get the session same day.""",
-                stats = listOf(
-                    ServiceStat("₹999", "Per session"),
-                    ServiceStat("Same day", "If booked by 2 PM"),
-                    ServiceStat("1:1", "Personalised prep"),
-                ),
-                includes = listOf(
-                    "Mock interview matching target company format",
-                    "Resume review and quick improvements",
-                    "System design walkthrough (if applicable)",
-                    "DSA problem-solving session",
-                    "Tactical advice for your specific company and role",
-                    "Interview day checklist and confidence tips",
-                ),
-                comparison = ServiceComparison(
-                    others = listOf(
-                        "Interview coaching: ₹5,000-15,000",
-                        "Requires weeks of advance booking",
-                        "Generic preparation",
-                        "No last-minute availability",
-                    ),
-                    lokips = listOf(
-                        "Just ₹999",
-                        "Same-day sessions available",
-                        "Personalised to your target company",
-                        "Mock interview + resume + strategy",
-                    ),
-                ),
-                steps = listOf(
-                    ServiceStep("Book your session", "Tell us the company, role, and interview date."),
-                    ServiceStep("Get matched with an expert", "A senior developer who knows your target company preps with you."),
-                    ServiceStep("Walk in confident", "Mock interview done, resume polished, strategy clear. You're ready."),
                 ),
             ),
         )

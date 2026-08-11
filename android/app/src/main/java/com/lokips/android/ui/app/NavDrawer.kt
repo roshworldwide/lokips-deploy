@@ -120,7 +120,7 @@ fun NavDrawer(
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 DrawerRow(Icons.Outlined.People, "Social") { onNavigate(SocialRoute) }
-                DrawerRow(Icons.Outlined.SmartDisplay, "Videos") { onNavigate(VideosRoute) }
+                DrawerRow(Icons.Outlined.SmartDisplay, "Videos") { onNavigate(VideosRoute()) }
                 DrawerRow(Icons.Outlined.Public, "Web Network") { onNavigate(ToolsRoute) }
                 DrawerRow(Icons.Outlined.ChatBubbleOutline, "Messages") { onNavigate(MessagesRoute) }
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
@@ -133,7 +133,7 @@ fun NavDrawer(
             }
 
             HorizontalDivider(color = colors.border)
-            DrawerRow(Icons.Outlined.Settings, "Settings & Privacy", labelSize = 16) { onNavigate(SettingsRoute) }
+            DrawerRow(Icons.Outlined.Settings, "Settings & Privacy", labelSize = 16) { onNavigate(SettingsRoute()) }
             HorizontalDivider(color = colors.border)
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { onSignOut() }.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -265,7 +265,7 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MoreItem(Icons.Outlined.Groups, "Clubs") { open = false; onNavigate(ClubsRoute) }
             MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
-            MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) }
+            // MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) } // temporarily hidden
             MoreItem(Icons.Outlined.WorkOutline, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }
             MoreItem(Icons.Outlined.BarChart, "Revenue") { open = false; onNavigate(RevenueAnalyticsRoute) }
             MoreItem(Icons.AutoMirrored.Outlined.HelpOutline, "Help Centre") { open = false; onNavigate(HelpCentreRoute) }

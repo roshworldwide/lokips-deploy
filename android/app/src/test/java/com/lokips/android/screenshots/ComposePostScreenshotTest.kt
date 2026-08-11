@@ -71,6 +71,7 @@ class ComposePostScreenshotTest {
                         onAppendText = {},
                         onSetReplyPermission = {},
                         onRemoveImage = {},
+                        onRemoveVideo = {},
                         onAddThreadPost = {},
                         onRemoveThreadPost = {},
                         onUpdateThreadPost = { _, _ -> },

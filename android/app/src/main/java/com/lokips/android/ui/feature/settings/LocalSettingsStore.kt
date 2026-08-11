@@ -8,11 +8,10 @@ import javax.inject.Singleton
 /**
  * SharedPreferences-backed store for the purely-LOCAL settings toggles — the
  * Android parallel of iOS `SettingsView`'s `@AppStorage` values. These aren't
- * secrets (notification prefs / content prefs / who-can-message), so this is a
- * plain `SharedPreferences`, not EncryptedSharedPreferences.
+ * secrets (notification prefs / content prefs), so this is a plain
+ * `SharedPreferences`, not EncryptedSharedPreferences.
  *
  * Keys + defaults mirror iOS exactly so the two clients read the same intent:
- *   set_whoCanMessage   = "everyone"
  *   set_discoverability = true
  *   set_showLocation    = false
  *   set_pushNotifications  = true
@@ -37,11 +36,8 @@ class LocalSettingsStore @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences("lokips_settings", Context.MODE_PRIVATE)
 
-    // MARK: - Privacy (the non-backend rows; `isPrivate` is backend-backed elsewhere)
-
-    var whoCanMessage: String
-        get() = prefs.getString(KEY_WHO_CAN_MESSAGE, "everyone") ?: "everyone"
-        set(value) = prefs.edit().putString(KEY_WHO_CAN_MESSAGE, value).apply()
+    // MARK: - Privacy (the non-backend rows; `isPrivate` and `whoCanMessage`
+    // are backend-backed elsewhere — PATCH /users/me)
 
     var discoverability: Boolean
         get() = prefs.getBoolean(KEY_DISCOVERABILITY, true)
@@ -92,7 +88,6 @@ class LocalSettingsStore @Inject constructor(
         set(value) = prefs.edit().putString(KEY_THEME, value).apply()
 
     private companion object {
-        const val KEY_WHO_CAN_MESSAGE = "set_whoCanMessage"
         const val KEY_DISCOVERABILITY = "set_discoverability"
         const val KEY_SHOW_LOCATION = "set_showLocation"
         const val KEY_PUSH = "set_pushNotifications"

@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Notifications
@@ -36,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,11 +50,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.lokips.android.R
 import com.lokips.android.data.model.Post
 import com.lokips.android.store.FeedStore
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.PostCardSkeleton
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -75,10 +83,25 @@ fun FeedScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    onOpenVideo: (String) -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
 ) {
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
+    val newPostsCount by viewModel.newPostsCount.collectAsStateWithLifecycle()
+
+    // Poll page 1 every ~45s, but ONLY while this screen is RESUMED (no
+    // background polling). Re-entering RESUMED (incl. app resume) polls
+    // immediately, which doubles as the on-resume refresh check.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.pollForNewPosts()
+                delay(45_000)
+            }
+        }
+    }
 
     FeedContent(
         posts = posts,
@@ -92,8 +115,11 @@ fun FeedScreen(
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
+        onOpenVideo = onOpenVideo,
         onRefresh = { viewModel.refresh() },
         onLoadMore = { viewModel.loadMore() },
+        newPostsCount = newPostsCount,
+        onShowNewPosts = { viewModel.showNewPosts() },
     )
 }
 
@@ -114,8 +140,29 @@ internal fun FeedContent(
     onOpenHashtag: (String) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onOpenVideo: (String) -> Unit = {},
+    // Buffered posts found by the background poll — rendered as a floating pill.
+    newPostsCount: Int = 0,
+    onShowNewPosts: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
+    // Hoisted so the "new posts" pill can scroll to top; rememberLazyListState is
+    // saveable, so the feed's scroll position also survives navigation + back.
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    // Feed video autoplay: the predominant (>=60%) visible video post plays
+    // inline — muted, looping — through ONE shared ExoPlayer; every other video
+    // card shows its poster frame. The player only exists while the feed holds
+    // at least one video post and is released with the feed screen.
+    val videoUrlsById = remember(posts) {
+        posts.filter { it.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO && it.media.isNotEmpty() }
+            .associate { it.id to it.media[0] }
+    }
+    val activeVideoPostId by rememberActiveVideoPostId(listState, videoUrlsById.keys)
+    val feedVideoPlayer =
+        if (videoUrlsById.isEmpty()) null
+        else rememberFeedVideoPlayer(activeVideoPostId?.let { videoUrlsById[it] })
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
@@ -128,7 +175,7 @@ internal fun FeedContent(
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     when {
                         tab.isRefreshing && posts.isEmpty() -> items(5) {
                             PostCardSkeleton()
@@ -161,6 +208,8 @@ internal fun FeedContent(
                                         onOpenDetail = { onOpenPost(it.id) },
                                         onOpenProfile = onOpenProfile,
                                         onOpenHashtag = onOpenHashtag,
+                                        onOpenVideo = { onOpenVideo(it.id) },
+                                        inlineVideoPlayer = if (post.id == activeVideoPostId) feedVideoPlayer else null,
                                     )
                                     if (post.id == posts.lastOrNull()?.id) {
                                         LaunchedEffect(post.id) { onLoadMore() }
@@ -203,6 +252,32 @@ internal fun FeedContent(
                                 !tab.hasMore -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = onRefresh) }
                             }
                         }
+                    }
+                }
+
+                // Floating "N new posts" pill — tapping prepends the buffered
+                // posts and returns to the top of the feed.
+                if (newPostsCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.blue)
+                            .clickable {
+                                onShowNewPosts()
+                                scope.launch { listState.animateScrollToItem(0) }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text(
+                            if (newPostsCount == 1) "1 new post" else "$newPostsCount new posts",
+                            style = LokipsType.sans(13, FontWeight.SemiBold),
+                            color = Color.White,
+                        )
                     }
                 }
             }
@@ -310,9 +385,9 @@ private fun CaughtUpSection(isRefreshing: Boolean, onRefresh: () -> Unit) {
 private fun FeedTopBar(onOpenDrawer: () -> Unit, unread: Int, onOpenNotifications: () -> Unit) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp)) {
-        Icon(
-            Icons.Filled.Menu, "Open navigation", tint = colors.ink,
-            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onOpenDrawer() },
+        DrawerAvatar(
+            size = 30.dp,
+            modifier = Modifier.align(Alignment.CenterStart).clickable { onOpenDrawer() },
         )
         Image(
             painter = painterResource(R.drawable.lokips_logo),

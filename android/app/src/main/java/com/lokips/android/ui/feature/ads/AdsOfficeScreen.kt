@@ -133,7 +133,7 @@ internal fun AdsOfficeContent(
                 icon = Icons.Filled.Campaign,
                 title = "No campaigns yet",
                 message = if (purchasesEnabled) "Launch your first ad campaign in a few taps."
-                else "Campaigns are created on the web. Active campaigns appear here.",
+                else "Campaigns are created on desktop. Active campaigns appear here.",
                 actionLabel = if (purchasesEnabled) "Create campaign" else null,
                 onAction = if (purchasesEnabled) onCreateCampaign else null,
             )

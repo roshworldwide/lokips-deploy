@@ -374,39 +374,67 @@ private fun ActionRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (isMember) {
-            // Leave / cancel request — disabled for the owner (can't leave own club).
-            OutlinedActionButton(
-                text = if (club.memberStatus == ClubMemberStatus.PENDING) "Cancel request" else "Leave",
-                enabled = !isMutating && !isOwnerSelf,
-                onClick = onLeave,
-                modifier = Modifier.weight(1f),
-            )
-            // BACKEND-GAP: iOS shows a filled "Post" CTA here for active members
-            // (ComposePostView(clubId:)). Android's ComposePost flow does not accept
-            // a clubId yet, so the in-club "Post" button is intentionally omitted.
-        } else {
-            FilledActionButton(
-                text = if (club.requiresApproval) "Request to join" else "Join",
-                enabled = !isMutating,
-                onClick = onJoin,
-                modifier = Modifier.weight(1f),
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The join affordance renders from the SERVER-fetched memberStatus (the
+        // detail refetches on entry), so a pending/declined request persists
+        // across navigation instead of resetting to "Request to join".
+        if (club.memberStatus == ClubMemberStatus.DECLINED) {
+            Text(
+                "Request declined",
+                style = LokipsType.sans(13, FontWeight.SemiBold),
+                color = colors.error,
             )
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                // Waiting on an admin — tap cancels the request.
+                club.memberStatus == ClubMemberStatus.PENDING -> OutlinedActionButton(
+                    text = "Requested / Pending",
+                    enabled = !isMutating && !isOwnerSelf,
+                    onClick = onLeave,
+                    modifier = Modifier.weight(1f),
+                )
 
-        // Owner / admin shortcut into the admin panel.
-        if (memberRole == ClubRole.OWNER || memberRole == ClubRole.ADMIN) {
-            Box(
-                Modifier
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .border(1.dp, colors.border, RoundedCornerShape(50))
-                    .clickable { onOpenAdmin() }
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Settings, "Manage club", tint = colors.ink, modifier = Modifier.size(18.dp))
+                // Declined — re-requesting moves the status back to 'pending'.
+                club.memberStatus == ClubMemberStatus.DECLINED -> FilledActionButton(
+                    text = "Request to join",
+                    enabled = !isMutating,
+                    onClick = onJoin,
+                    modifier = Modifier.weight(1f),
+                )
+
+                isMember -> // Leave — disabled for the owner (can't leave own club).
+                    OutlinedActionButton(
+                        text = "Leave",
+                        enabled = !isMutating && !isOwnerSelf,
+                        onClick = onLeave,
+                        modifier = Modifier.weight(1f),
+                    )
+                // BACKEND-GAP: iOS shows a filled "Post" CTA here for active members
+                // (ComposePostView(clubId:)). Android's ComposePost flow does not accept
+                // a clubId yet, so the in-club "Post" button is intentionally omitted.
+
+                else -> FilledActionButton(
+                    text = if (club.requiresApproval) "Request to join" else "Join",
+                    enabled = !isMutating,
+                    onClick = onJoin,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Owner / admin shortcut into the admin panel.
+            if (memberRole == ClubRole.OWNER || memberRole == ClubRole.ADMIN) {
+                Box(
+                    Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .border(1.dp, colors.border, RoundedCornerShape(50))
+                        .clickable { onOpenAdmin() }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Settings, "Manage club", tint = colors.ink, modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
@@ -754,12 +782,14 @@ class ClubDetailViewModel @Inject constructor(
             if (status != null) {
                 _ui.update { state ->
                     val c = state.club ?: return@update state.copy(isMutating = false)
+                    // 'active' on open clubs; 'pending' when approval is needed
+                    // (including a re-request after a declined one).
                     state.copy(
                         isMutating = false,
                         club = c.copy(
-                            isMember = true,
+                            isMember = status == ClubMemberStatus.ACTIVE,
                             memberStatus = status,
-                            memberRole = ClubRole.MEMBER,
+                            memberRole = if (status == ClubMemberStatus.ACTIVE) ClubRole.MEMBER else null,
                             memberCount = if (status == ClubMemberStatus.ACTIVE) c.memberCount + 1 else c.memberCount,
                         ),
                     )

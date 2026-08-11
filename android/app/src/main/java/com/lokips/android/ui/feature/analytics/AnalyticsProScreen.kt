@@ -660,7 +660,7 @@ private fun EngagementBreakdown(likes: Int, comments: Int, reposts: Int, saves: 
     }
     val rows = listOf(
         Triple("Likes", likes, DashPink),
-        Triple("Comments", comments, DashBlue),
+        Triple("Replies", comments, DashBlue),
         Triple("Reposts", reposts, DashGreen),
         Triple("Saves", saves, DashPurple),
     ).filter { it.second > 0 }

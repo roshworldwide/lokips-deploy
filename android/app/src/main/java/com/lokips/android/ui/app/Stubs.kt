@@ -1,12 +1,15 @@
 package com.lokips.android.ui.app
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Menu
@@ -28,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lokips.android.R
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -53,7 +57,7 @@ fun StubScreen(title: String, phase: String, modifier: Modifier = Modifier) {
 @Composable
 fun SectionStub(title: String, phase: String, onOpenDrawer: () -> Unit) {
     StubScaffold(title, phase) {
-        IconButton(onClick = onOpenDrawer) { Icon(Icons.Filled.Menu, "Open navigation", tint = LokipsTheme.colors.ink) }
+        IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) }
     }
 }
 
@@ -90,12 +94,25 @@ fun SplashScreen(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(
-            painter = painterResource(R.drawable.lokips_logo),
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)),
-        )
+        // Client (2026-07-27): the full logo must sit INSIDE a circle, 40%
+        // smaller than before. Same treatment as the web SplashScreen: a 90.dp
+        // white circle with a hairline border, the mark Fit at 60% of it
+        // (54.dp = old 90.dp − 40%) so nothing is cropped by the circle.
+        Box(
+            modifier = Modifier
+                .size(90.dp)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .border(1.dp, colors.border, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.lokips_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(54.dp),
+            )
+        }
         Text("Lokips", style = LokipsType.sans(28, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(top = 20.dp))
         CircularProgressIndicator(color = colors.blue, modifier = Modifier.padding(top = 16.dp).size(28.dp))
     }

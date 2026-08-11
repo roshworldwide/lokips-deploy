@@ -44,6 +44,7 @@ import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.LokipsTextField
 import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.components.lokipsCard
+import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -114,13 +115,13 @@ private val ALL_FAQS = listOf(
 
 private data class QuickLink(val icon: String, val label: String, val desc: String, val href: String)
 
-private const val INFO_URL = "https://info.lokips.com"
+
 
 private val QUICK_LINKS = listOf(
-    QuickLink("📝", "Community Guidelines", "Rules for posting and interacting", INFO_URL),
-    QuickLink("🔒", "Privacy Policy", "How we handle your data", INFO_URL),
-    QuickLink("📋", "Terms of Service", "Platform usage terms", INFO_URL),
-    QuickLink("🛡️", "Safety Centre", "Reporting and blocking users", INFO_URL),
+    QuickLink("📝", "Community Guidelines", "Rules for posting and interacting", LegalLinks.GUIDELINES),
+    QuickLink("🔒", "Privacy Policy", "How we handle your data", LegalLinks.PRIVACY),
+    QuickLink("📋", "Terms of Service", "Platform usage terms", LegalLinks.TERMS),
+    QuickLink("🛡️", "Safety Centre", "Reporting and blocking users", LegalLinks.ABOUT),
 )
 
 /**

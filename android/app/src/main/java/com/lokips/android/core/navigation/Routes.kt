@@ -11,7 +11,13 @@ import kotlinx.serialization.Serializable
 
 // Primary sections
 @Serializable data object SocialRoute
-@Serializable data object SearchRoute
+/**
+ * [initialQuery] set = open straight into submitted RESULTS for that query.
+ * Hashtag taps use this so they land on the SAME Posts/Web Network/People/Work
+ * results as a typed search, instead of a separate 3-tab screen
+ * (client 2026-08-10).
+ */
+@Serializable data class SearchRoute(val initialQuery: String? = null)
 @Serializable data object MessagesRoute
 @Serializable data object ActivityRoute
 @Serializable data object ProfileSelfRoute
@@ -19,7 +25,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class ComposeRoute(val clubId: String? = null)
 
 // Parameterized
-@Serializable data class PostDetailRoute(val postId: String)
+/** [focusReplyId] set = X-style "reply as its own thread": same post header,
+ *  but only that reply + its nested replies are shown. */
+@Serializable data class PostDetailRoute(val postId: String, val focusReplyId: String? = null)
 @Serializable data class ProfileRoute(val username: String)
 @Serializable data class HashtagRoute(val tag: String)
 
@@ -40,7 +48,8 @@ import kotlinx.serialization.Serializable
 @Serializable data object BankingDetailsRoute
 @Serializable data object ServicesListRoute
 @Serializable data class ServiceDetailRoute(val serviceId: String)
-@Serializable data object VideosRoute
+/** Reels player. [startPostId] positions the pager on that post's video (feed video tap). */
+@Serializable data class VideosRoute(val startPostId: String? = null)
 @Serializable data object FileTicketRoute
 @Serializable data object RequestCallbackRoute
 @Serializable data object HelpCentreRoute
@@ -69,5 +78,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object PayoutsRoute
 @Serializable data object PremiumRoute
 @Serializable data object SavedRoute
-@Serializable data object SettingsRoute
+@Serializable data class SettingsRoute(val section: String? = null)
 @Serializable data object SupportRoute

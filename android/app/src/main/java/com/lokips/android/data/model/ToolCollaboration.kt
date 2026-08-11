@@ -76,3 +76,25 @@ data class ToolVersionsEnvelope(
 data class ToolVersionEnvelope(
     val version: ToolVersion,
 )
+
+/**
+ * A publicly-listed accepted collaborator (`GET /tools/:id/collaborators`).
+ * Distinct from [ToolCollaborator], which is the owner's request-centric view.
+ */
+@Serializable
+data class ToolCollaboratorPublic(
+    val id: String,
+    val name: String,
+    val username: String,
+    val avatar: String? = null,
+    val acceptedAt: Long = 0L,
+)
+
+@Serializable
+data class ToolCollaboratorsEnvelope(
+    val collaborators: List<ToolCollaboratorPublic> = emptyList(),
+)
+
+/** `POST /tools/:id/view` → the tool's fresh view count. */
+@Serializable
+data class ToolViewResponse(val ok: Boolean = true, val viewsCount: Int = 0)

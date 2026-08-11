@@ -34,6 +34,7 @@ data class CreateCompanyPayload(
     val country: String? = null,
     val city: String? = null,
     val address: String? = null,
+    val contactEmail: String? = null,
     val tagline: String? = null,
     val description: String = "",
     val website: String? = null,

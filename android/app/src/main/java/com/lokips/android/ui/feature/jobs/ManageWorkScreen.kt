@@ -121,11 +121,15 @@ internal fun ManageWorkContent(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TabChip(
-                label = "My Job Posts (${myJobs.size})",
-                isOn = tab == ManageWorkViewModel.Tab.POSTS,
-                onClick = { onSelectTab(ManageWorkViewModel.Tab.POSTS) },
-            )
+            // Individuals can't post jobs; companies can't apply. Each account
+            // type therefore only sees the half that applies to it.
+            if (isCompany) {
+                TabChip(
+                    label = "My Job Posts (${myJobs.size})",
+                    isOn = tab == ManageWorkViewModel.Tab.POSTS,
+                    onClick = { onSelectTab(ManageWorkViewModel.Tab.POSTS) },
+                )
+            }
             if (!isCompany) {
                 TabChip(
                     label = "Applied Jobs (${appliedJobs.size})",
@@ -298,7 +302,9 @@ class ManageWorkViewModel @Inject constructor(
         if (loaded) return
         loaded = true
         val userId = sessionManager.user?.id
-        _ui.update { it.copy(isLoading = true, isCompany = sessionManager.user?.type == UserType.COMPANY) }
+        val company = sessionManager.user?.type == UserType.COMPANY
+        // Individuals have no "My Job Posts" tab, so land them on Applied Jobs.
+        _ui.update { it.copy(isLoading = true, isCompany = company, tab = if (company) Tab.POSTS else Tab.APPLIED) }
         viewModelScope.launch {
             val myJobs = if (userId == null) emptyList() else runCatching {
                 jobRepository.list(publisherId = userId)

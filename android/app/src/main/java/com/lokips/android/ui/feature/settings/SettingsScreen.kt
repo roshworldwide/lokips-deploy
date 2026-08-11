@@ -58,6 +58,7 @@ import com.lokips.android.ui.feature.auth.BrandLogo
 import com.lokips.android.ui.feature.auth.ForgotPasswordScreen
 import com.lokips.android.ui.feature.auth.PhoneVerifyScreen
 import com.lokips.android.ui.theme.LokipsShapes
+import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -71,7 +72,7 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     ABOUT("About", Icons.Outlined.Public),
 }
 
-private const val INFO_URL = "https://info.lokips.com"
+private const val ABOUT_URL = LegalLinks.ABOUT
 
 /**
  * Settings & Privacy — a native rendering of iOS `SettingsView`: a horizontal
@@ -87,6 +88,8 @@ fun SettingsScreen(
     onChangePassword: () -> Unit = {},
     onOpenHelpCentre: () -> Unit = {},
     onOpenContactSupport: () -> Unit = {},
+    /** Deep link: "blocked" opens straight on the Blocked accounts section. */
+    initialSection: String? = null,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
@@ -95,7 +98,12 @@ fun SettingsScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
     val user = ui.user
 
-    var category by remember { mutableStateOf(SettingsCategory.ACCOUNT) }
+    var category by remember {
+        mutableStateOf(
+            SettingsCategory.entries.firstOrNull { it.name.equals(initialSection, ignoreCase = true) }
+                ?: SettingsCategory.ACCOUNT,
+        )
+    }
 
     // Account-tab inline state.
     var editingName by remember { mutableStateOf(false) }
@@ -152,7 +160,9 @@ fun SettingsScreen(
 
                 SettingsCategory.PRIVACY -> PrivacyTab(
                     isPrivate = user?.isPrivate == true,
+                    whoCanMessage = user?.whoCanMessage ?: "everyone",
                     onSetPrivate = vm::setPrivate,
+                    onSetWhoCanMessage = vm::setWhoCanMessage,
                     store = vm.localSettings,
                 )
 
@@ -189,7 +199,7 @@ fun SettingsScreen(
 
                 SettingsCategory.ABOUT -> AboutTab(
                     username = user?.username ?: "",
-                    onOpenLink = { uriHandler.openUri(INFO_URL) },
+                    onOpenLink = { url -> uriHandler.openUri(url) },
                     onOpenHelpCentre = onOpenHelpCentre,
                     onOpenContactSupport = onOpenContactSupport,
                     onSignOut = onSignOut,
@@ -372,10 +382,11 @@ internal fun SettingsAccountContent(
 @Composable
 private fun PrivacyTab(
     isPrivate: Boolean,
+    whoCanMessage: String,
     onSetPrivate: (Boolean) -> Unit,
+    onSetWhoCanMessage: (String) -> Unit,
     store: LocalSettingsStore,
 ) {
-    var whoCanMessage by remember { mutableStateOf(store.whoCanMessage) }
     var discoverability by remember { mutableStateOf(store.discoverability) }
     var showLocation by remember { mutableStateOf(store.showLocation) }
 
@@ -387,12 +398,20 @@ private fun PrivacyTab(
             checked = isPrivate,
             onCheckedChange = onSetPrivate,
         )
-        SelectRow(
-            "Who can message you",
-            selection = whoCanMessage,
-            options = listOf("everyone" to "Everyone", "following" to "People you follow", "none" to "No one"),
-            onSelect = { whoCanMessage = it; store.whoCanMessage = it },
-        )
+        // A private account already restricts DMs to approved followers, so the
+        // choice would be meaningless — hide it rather than show a dead control.
+        if (!isPrivate) {
+            SelectRow(
+                "Who can message you",
+                selection = whoCanMessage,
+                options = listOf(
+                    "everyone" to "Everyone",
+                    "following" to "People you follow",
+                    "followers" to "Followers",
+                ),
+                onSelect = onSetWhoCanMessage,
+            )
+        }
         ToggleRow(
             "Discoverability",
             "Let others find you by email or phone",
@@ -425,7 +444,7 @@ private fun NotificationsTab(store: LocalSettingsStore) {
         ToggleRow("Push notifications", "Receive push notifications on this device", checked = push) { push = it; store.pushNotifications = it }
         ToggleRow("Email notifications", "Receive email updates about your activity", checked = email) { email = it; store.emailNotifications = it }
         ToggleRow("Likes", "Notify when someone likes your post", checked = likes) { likes = it; store.notifyLikes = it }
-        ToggleRow("Comments", "Notify when someone comments on your post", checked = comments) { comments = it; store.notifyComments = it }
+        ToggleRow("Replies", "Notify when someone replies to your post", checked = comments) { comments = it; store.notifyComments = it }
         ToggleRow("New followers", "Notify when someone follows you", checked = followers) { followers = it; store.notifyFollowers = it }
         ToggleRow("Mentions", "Notify when someone mentions you", checked = mentions) { mentions = it; store.notifyMentions = it }
         ToggleRow("Direct messages", "Notify when you receive a message", checked = messages) { messages = it; store.notifyMessages = it }
@@ -496,7 +515,8 @@ private fun BlockedTab(
 @Composable
 private fun AboutTab(
     username: String,
-    onOpenLink: () -> Unit,
+    /** Opens the given URL — each legal document has its own page. */
+    onOpenLink: (String) -> Unit,
     onOpenHelpCentre: () -> Unit,
     onOpenContactSupport: () -> Unit,
     onSignOut: () -> Unit,
@@ -516,9 +536,9 @@ private fun AboutTab(
         }
         SettingsDivider()
 
-        AboutLink("Terms of Service", onOpenLink)
-        AboutLink("Privacy Policy", onOpenLink)
-        AboutLink("Community Guidelines", onOpenLink)
+        AboutLink("Terms of Service") { onOpenLink(LegalLinks.TERMS) }
+        AboutLink("Privacy Policy") { onOpenLink(LegalLinks.PRIVACY) }
+        AboutLink("Community Guidelines") { onOpenLink(LegalLinks.GUIDELINES) }
         AboutLink("Help Centre", onOpenHelpCentre)
         AboutLink("Contact Support", onOpenContactSupport)
 

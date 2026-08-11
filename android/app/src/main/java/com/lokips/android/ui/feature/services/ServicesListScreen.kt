@@ -88,13 +88,30 @@ fun ServicesListScreen(
         }
         Unit
     }
+    // srv-1 "Developer Help" redirects to its external site, same as srv-4.
+    val openDeveloperHelp: () -> Unit = {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LokipsService.DEVELOPER_HELP_URL)))
+        }
+        Unit
+    }
 
     ServicesListContent(
         services = visibleServices,
         onBack = onBack,
-        onOpenService = { id -> if (id == "srv-4") openEducation() else onOpenService(id) },
+        onOpenService = { id ->
+            when (id) {
+                "srv-4" -> openEducation()
+                "srv-1" -> openDeveloperHelp()
+                else -> onOpenService(id)
+            }
+        },
         onPrimary = { service ->
-            if (service.id == "srv-4") openEducation() else bookingService = service
+            when (service.id) {
+                "srv-4" -> openEducation()
+                "srv-1" -> openDeveloperHelp()
+                else -> bookingService = service
+            }
         },
     )
 
@@ -152,8 +169,10 @@ private fun ServiceCard(service: LokipsService, onViewDetails: () -> Unit, onPri
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            // srv-4 redirects: a tap anywhere on the card opens the external site.
-            .then(if (service.id == "srv-4") Modifier.clickable { onPrimary() } else Modifier)
+            // A tap anywhere on the card opens its detail page. onViewDetails
+            // routes external-redirect services (srv-4, srv-1) to the browser
+            // and everything else to the in-app ServiceDetailScreen (issue #15).
+            .clickable { onViewDetails() }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

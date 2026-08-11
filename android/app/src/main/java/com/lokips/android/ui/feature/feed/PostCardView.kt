@@ -3,6 +3,7 @@ package com.lokips.android.ui.feature.feed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,14 @@ fun PostCardView(
     onOpenDetail: (Post) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
+    // Tapping a video's media area opens the reels player on that video.
+    onOpenVideo: (Post) -> Unit = {},
+    // Feed autoplay: the feed's shared inline player, non-null only while this
+    // post is the active (predominantly visible) video. Default keeps previews,
+    // screenshot tests and non-feed hosts on the static poster.
+    inlineVideoPlayer: androidx.media3.common.Player? = null,
+    // Profile-only: draws the "📌 Pinned" marker above the post header.
+    showPinBadge: Boolean = false,
     // Actions needing a repo (follow / reply-permission / reply-submit). Null under
     // inspection/screenshot rendering so the card renders without a Hilt host.
     actionsVm: PostCardActionsViewModel? =
@@ -77,6 +86,15 @@ fun PostCardView(
                 onOpenDetail(post)
             },
     ) {
+        if (showPinBadge) {
+            Text(
+                "📌 Pinned",
+                style = LokipsType.sans(12, FontWeight.SemiBold),
+                color = colors.muted,
+                modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+            )
+        }
+
         // Web CardHeader mobile override: padding 10px 12px 0 12px.
         Header(post, onOpenProfile, actionsVm, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
 
@@ -92,10 +110,13 @@ fun PostCardView(
         )
 
         if (post.media.isNotEmpty()) {
+            val isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO
             PostMediaGallery(
                 media = post.media,
-                isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO,
+                isVideo = isVideo,
                 modifier = Modifier.padding(top = 12.dp),
+                onVideoClick = if (isVideo) ({ onOpenVideo(post) }) else null,
+                inlinePlayer = if (isVideo) inlineVideoPlayer else null,
             )
         }
 
@@ -161,7 +182,8 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
     val currentUser = LocalCurrentUser.current
     val isOwn = currentUser?.id == post.userId
     var open by remember { mutableStateOf(false) }
-    var pinned by remember { mutableStateOf(false) }
+    var pinned by remember(currentUser?.pinnedPostId) { mutableStateOf(currentUser?.pinnedPostId == post.id) }
+    var showReportDialog by remember { mutableStateOf(false) }
     var following by remember { mutableStateOf(currentUser?.followingList?.contains(post.userId) == true) }
     var showImpressions by remember { mutableStateOf(false) }
     var showReplySettings by remember { mutableStateOf(false) }
@@ -195,8 +217,11 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     text = { Text(if (pinned) "Unpin from profile" else "Pin to profile", color = colors.ink) },
                     onClick = {
                         open = false
-                        pinned = !pinned
-                        toast.show(if (pinned) "Pinned to your profile" else "Unpinned from profile")
+                        // Server-side pin (users.pinned_post_id) — the profile lifts it to the top.
+                        actionsVm?.togglePin(post.id, pinned) { nowPinned ->
+                            pinned = nowPinned
+                            toast.show(if (nowPinned) "Pinned to your profile" else "Unpinned from profile")
+                        } ?: toast.show("Couldn't update pin")
                     },
                 )
                 DropdownMenuItem(
@@ -210,7 +235,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                 )
                 DropdownMenuItem(
                     text = { Text("Report post", color = colors.error) },
-                    onClick = { open = false; store.remove(post.id); toast.show("Reported — thanks, we'll review this.") },
+                    onClick = { open = false; showReportDialog = true },
                 )
                 DropdownMenuItem(
                     text = { Text("Request fact check", color = colors.ink) },
@@ -235,6 +260,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     text = { Text("Mute @${post.authorHandle}", color = colors.ink) },
                     onClick = {
                         open = false
+                        actionsVm?.muteUser(post.userId)
                         blockStore.mute(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar))
                         store.remove(post.id)
                         toast.show("You won't see posts from @${post.authorHandle}")
@@ -244,6 +270,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     text = { Text("Block @${post.authorHandle}", color = colors.error) },
                     onClick = {
                         open = false
+                        actionsVm?.blockUser(post.userId)
                         blockStore.block(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar))
                         store.remove(post.id)
                         toast.show("Blocked @${post.authorHandle}")
@@ -255,6 +282,18 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
 
     if (showImpressions) {
         ImpressionsDialog(post = post, onDismiss = { showImpressions = false })
+    }
+    if (showReportDialog) {
+        ReportPostDialog(
+            onSelect = { reason, label ->
+                showReportDialog = false
+                actionsVm?.reportPost(post.id, reason) { ok ->
+                    toast.show(if (ok) "Report submitted. We'll review it." else "Couldn't submit report. Try again.")
+                } ?: toast.show("Couldn't submit report. Try again.")
+                store.remove(post.id)
+            },
+            onDismiss = { showReportDialog = false },
+        )
     }
     if (showReplySettings) {
         ReplySettingsDialog(
@@ -270,6 +309,61 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
 }
 
 /** "Post Impressions" dialog — port of MeatballMenu's impressions modal. */
+/** Web-parity report modal: same reason list, sent to `POST /posts/:id/report`. */
+@Composable
+private fun ReportPostDialog(onSelect: (reason: String, label: String) -> Unit, onDismiss: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val reasons = listOf(
+        "spam" to "Spam",
+        "abuse" to "Abuse & Harassment",
+        "harmful" to "Harmful or dangerous",
+        "misleading" to "Misleading information",
+        "privacy" to "Privacy violation",
+        "ip" to "Intellectual property",
+        "adult" to "Adult content",
+        "hate" to "Hate speech",
+        "impersonation" to "Impersonation",
+        "other" to "Something else",
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Text(
+                "Cancel",
+                style = LokipsType.sans(15, FontWeight.Bold),
+                color = colors.blue,
+                modifier = Modifier
+                    .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
+                    .padding(8.dp),
+            )
+        },
+        title = { Text("Report post", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    "Help us understand the problem. What's going on with this post?",
+                    style = LokipsType.sans(14),
+                    color = colors.muted,
+                )
+                reasons.forEach { (id, label) ->
+                    Text(
+                        label,
+                        style = LokipsType.sans(15, FontWeight.SemiBold),
+                        color = colors.ink,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(remember { MutableInteractionSource() }, null) { onSelect(id, label) }
+                            .padding(vertical = 10.dp),
+                    )
+                }
+            }
+        },
+    )
+}
+
 @Composable
 private fun ImpressionsDialog(post: Post, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -367,11 +461,11 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
             com.lokips.android.ui.components.LokipsTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = "Write a comment...",
+                placeholder = "Write a reply...",
                 singleLine = false,
             )
             Text(
-                "Comment",
+                "Reply",
                 style = LokipsType.sans(15, FontWeight.Bold),
                 color = if (text.isBlank() || submitting) colors.muted else colors.onBrand,
                 modifier = Modifier

@@ -180,18 +180,22 @@ internal fun EditProfileContent(
                     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(colors.blue.copy(alpha = 0.25f), colors.blue.copy(alpha = 0.08f)))))
                 }
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)), Alignment.Center) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) {
-                            Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
-                        // Banner remove (X) — clears the current banner. Mirrors web.
-                        if (!ui.bannerUrl.isNullOrBlank()) {
-                            Box(
-                                Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                                    .clickable { onRemoveBanner() },
-                                Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.Close, "Remove banner", tint = Color.White, modifier = Modifier.size(20.dp))
+                    if (ui.uploadingBanner) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) {
+                                Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                            }
+                            // Banner remove (X) — clears the current banner. Mirrors web.
+                            if (!ui.bannerUrl.isNullOrBlank()) {
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
+                                        .clickable { onRemoveBanner() },
+                                    Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Close, "Remove banner", tint = Color.White, modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
@@ -201,7 +205,11 @@ internal fun EditProfileContent(
                         UserAvatar(ui.name, ui.avatarUrl, size = 96.dp)
                     }
                     Box(Modifier.size(96.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)), Alignment.Center) {
-                        Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        if (ui.uploadingAvatar) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                        } else {
+                            Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }

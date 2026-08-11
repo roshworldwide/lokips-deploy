@@ -52,6 +52,13 @@ class MultiAccountStore @Inject constructor(
 
     fun remove(id: String) = write(accounts.filter { it.id != id })
 
+    /**
+     * Drop every row holding [token]. Used when a session is known to be dead
+     * (server 401 / revoked): keeping the row would replay the dead JWT on every
+     * later switch, yielding "session expired" forever until a fresh login.
+     */
+    fun removeByToken(token: String) = write(accounts.filter { it.token != token })
+
     fun token(id: String): String? = accounts.firstOrNull { it.id == id }?.token
 
     private companion object {

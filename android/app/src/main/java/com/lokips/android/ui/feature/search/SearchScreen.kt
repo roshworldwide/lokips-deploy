@@ -7,8 +7,11 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,23 +22,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Newspaper
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,10 +54,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,16 +68,14 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.Post
-import com.lokips.android.data.model.SearchClub
-import com.lokips.android.data.model.SearchJob
 import com.lokips.android.data.model.SearchResults
 import com.lokips.android.data.model.SearchScope
-import com.lokips.android.data.model.SearchTool
+import com.lokips.android.data.model.TrendingTopic
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
-import com.lokips.android.data.repository.JobRepository
+import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.SearchRepository
-import com.lokips.android.data.repository.ToolRepository
+import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
@@ -90,22 +94,48 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** The Search page's tab set — mirrors web `SearchPage` (`SearchTab`). */
+enum class SearchTab(val label: String) {
+    TRENDING("Trending"),
+    NEWS("News"),
+    PEOPLE("People"),
+}
+
 /**
- * The Search section — port of iOS `SearchView`. Debounced query + underline
- * scope tabs; the backend returns every category on `type=all`, so we render
- * whichever scope is selected from one response. Section → hamburger top bar.
+ * The Search section — rebuilt to match the desktop `src/pages/SearchPage.tsx`:
+ * a rounded pill search bar, then exactly three tabs (Trending | News | People,
+ * default Trending). Trending is the ranked list from `GET trending/topics`
+ * (tap → hashtag feed); News pages `GET posts/news` as standard post cards;
+ * People is the live user search (typing also filters News client-side).
+ * Section → hamburger top bar; the voice-search mic affordance is kept.
  */
 @Composable
 fun SearchScreen(
+    /**
+     * Set = open straight into submitted RESULTS for this query. Hashtag taps
+     * pass `#tag` so they land on the same Posts / Web Network / People / Work
+     * results a typed search gives (client 2026-08-10).
+     */
+    initialQuery: String? = null,
     onOpenDrawer: () -> Unit,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenJob: (String) -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val feedStore = LocalFeedStore.current
+
+    // Seed + submit once per incoming query, so re-tapping the same hashtag from
+    // within results still re-runs it (a new nav entry = a new composition).
+    LaunchedEffect(initialQuery) {
+        if (!initialQuery.isNullOrBlank()) {
+            viewModel.onQueryChange(initialQuery)
+            viewModel.submitSearch()
+        }
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -121,18 +151,23 @@ fun SearchScreen(
         ui = ui,
         onOpenDrawer = onOpenDrawer,
         onQueryChange = { viewModel.onQueryChange(it) },
-        onSubmit = { viewModel.commitRecent() },
+        onSubmit = { viewModel.submitSearch() },
+        onExitResults = { viewModel.exitResults() },
+        onSelectResultTab = { viewModel.selectResultTab(it) },
+        onSelectPostSort = { viewModel.selectPostSort(it) },
+        onToggleToolLike = { viewModel.toggleToolLike(it) },
         onClear = { viewModel.clearQuery() },
         onVoice = { voiceLauncher.launch(voiceIntent()) },
-        onSelectScope = { viewModel.selectScope(it) },
+        onSelectTab = { viewModel.selectTab(it) },
         onTapRecent = { viewModel.onQueryChange(it) },
         onRemoveRecent = { viewModel.removeRecent(it) },
         onClearRecents = { viewModel.clearRecents() },
-        onSelectFilter = { viewModel.selectFilter(it) },
+        onLoadMoreNews = { viewModel.loadMoreNews() },
         onToggleFollow = { viewModel.toggleFollow(it) },
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
+        onOpenTool = onOpenTool,
         onOpenJob = onOpenJob,
         cachePosts = { feedStore.cache(it) },
     )
@@ -145,24 +180,36 @@ fun SearchScreen(
 @Composable
 internal fun SearchContent(
     ui: SearchViewModel.UiState,
-    onOpenDrawer: () -> Unit,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onClear: () -> Unit,
-    onVoice: () -> Unit,
-    onSelectScope: (SearchScope) -> Unit,
-    onTapRecent: (String) -> Unit,
-    onRemoveRecent: (String) -> Unit,
-    onClearRecents: () -> Unit,
-    onSelectFilter: (SearchFilter) -> Unit,
-    onToggleFollow: (String) -> Unit,
-    onOpenPost: (String) -> Unit,
-    onOpenProfile: (String) -> Unit,
-    onOpenHashtag: (String) -> Unit,
+    onOpenDrawer: () -> Unit = {},
+    onQueryChange: (String) -> Unit = {},
+    onSubmit: () -> Unit = {},
+    onExitResults: () -> Unit = {},
+    onSelectResultTab: (ResultTab) -> Unit = {},
+    onSelectPostSort: (PostSort) -> Unit = {},
+    onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit = {},
+    onOpenTool: (String) -> Unit = {},
     onOpenJob: (String) -> Unit = {},
-    cachePosts: (List<Post>) -> Unit,
+    onClear: () -> Unit = {},
+    onVoice: () -> Unit = {},
+    onSelectTab: (SearchTab) -> Unit = {},
+    onTapRecent: (String) -> Unit = {},
+    onRemoveRecent: (String) -> Unit = {},
+    onClearRecents: () -> Unit = {},
+    onLoadMoreNews: () -> Unit = {},
+    onToggleFollow: (String) -> Unit = {},
+    onOpenPost: (String) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
+    onOpenHashtag: (String) -> Unit = {},
+    cachePosts: (List<Post>) -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
+
+    // System back must step OUT of the search (results → browse → previous
+    // screen), never quit the app — the reported bug was back/X closing Lokips.
+    androidx.activity.compose.BackHandler(enabled = ui.searchSubmitted || ui.query.isNotEmpty()) {
+        if (ui.searchSubmitted) onExitResults() else onClear()
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -171,27 +218,382 @@ internal fun SearchContent(
         SearchTopBar(onOpenDrawer)
         SearchField(
             query = ui.query,
+            isSearching = ui.isSearching,
             onQueryChange = onQueryChange,
             onSubmit = onSubmit,
             onClear = onClear,
             onVoice = onVoice,
         )
-        ScopeBar(selected = ui.scope, onSelect = onSelectScope)
+
+        // ── RESULTS mode: Posts / Web Network / People / Work ───────────────
+        // The browse tabs (Trending / News / People) stay browse-only; a
+        // submitted search shows its own sectioned results (desktop/iOS parity).
+        if (ui.searchSubmitted) {
+            SearchResultsSection(
+                ui = ui,
+                onSelectResultTab = onSelectResultTab,
+                onSelectPostSort = onSelectPostSort,
+                onOpenPost = onOpenPost,
+                onOpenProfile = onOpenProfile,
+                onOpenHashtag = onOpenHashtag,
+                onOpenTool = onOpenTool,
+                onOpenJob = onOpenJob,
+                onToggleToolLike = onToggleToolLike,
+                onToggleFollow = onToggleFollow,
+                cachePosts = cachePosts,
+            )
+            return
+        }
+
+        // ── Live autocomplete (desktop parity) ──────────────────────────────
+        // While typing (before submitting), show matching hashtags and people
+        // straight under the field instead of the browse tabs. Android had no
+        // autocomplete at all (client 2026-07-29, issue 6).
+        if (ui.query.isNotBlank()) {
+            SearchSuggestions(
+                query = ui.query,
+                suggestions = ui.suggestions,
+                loading = ui.suggestLoading,
+                onOpenProfile = onOpenProfile,
+                onOpenHashtag = onOpenHashtag,
+                onSubmit = onSubmit,
+            )
+            return
+        }
+
+        TabBar(selected = ui.tab, onSelect = onSelectTab)
         HorizontalDivider(color = colors.border)
 
-        ResultsList(
-            ui = ui,
-            onTapRecent = onTapRecent,
-            onRemoveRecent = onRemoveRecent,
-            onClearRecents = onClearRecents,
-            onSelectFilter = onSelectFilter,
-            onToggleFollow = onToggleFollow,
-            onOpenPost = onOpenPost,
-            onOpenProfile = onOpenProfile,
-            onOpenHashtag = onOpenHashtag,
-            onOpenJob = onOpenJob,
-            cachePosts = cachePosts,
-        )
+        when (ui.tab) {
+            SearchTab.TRENDING -> TrendingTab(
+                topics = ui.topics,
+                isLoading = ui.topicsLoading,
+                onOpenHashtag = onOpenHashtag,
+            )
+
+            SearchTab.NEWS -> NewsTab(
+                posts = ui.filteredNews,
+                isLoading = ui.newsLoading,
+                isLoadingMore = ui.newsLoadingMore,
+                hasMore = ui.newsCursor != null,
+                onLoadMore = onLoadMoreNews,
+                onOpenPost = onOpenPost,
+                onOpenProfile = onOpenProfile,
+                onOpenHashtag = onOpenHashtag,
+                cachePosts = cachePosts,
+            )
+
+            SearchTab.PEOPLE -> PeopleTab(
+                query = ui.query,
+                users = ui.people,
+                isSearching = ui.isSearching,
+                recents = ui.recents,
+                followState = ui.followState,
+                onTapRecent = onTapRecent,
+                onRemoveRecent = onRemoveRecent,
+                onClearRecents = onClearRecents,
+                onToggleFollow = onToggleFollow,
+                onOpenProfile = onOpenProfile,
+            )
+        }
+    }
+}
+
+/**
+ * Live autocomplete dropdown — the mobile twin of the desktop search page's
+ * "Search results for …" panel. Hashtags first, then people, then a row that
+ * runs the full search. Debounced 300 ms in the ViewModel.
+ */
+@Composable
+private fun SearchSuggestions(
+    query: String,
+    suggestions: SearchResults?,
+    loading: Boolean,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val hashtags = buildList {
+        suggestions?.hashtag?.let { add(it.removePrefix("#")) }
+        // Hashtags embedded in matching posts make useful secondary suggestions.
+        suggestions?.posts.orEmpty()
+            .flatMap { it.hashtags }
+            .filter { it.contains(query.removePrefix("#"), ignoreCase = true) }
+            .forEach { add(it.removePrefix("#")) }
+    }.distinct().take(4)
+    val people = suggestions?.users.orEmpty().take(6)
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(
+                "Search results for \"${query.trim()}\"",
+                style = LokipsType.sans(13, FontWeight.SemiBold),
+                color = colors.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+            HorizontalDivider(color = colors.border)
+        }
+
+        if (hashtags.isNotEmpty()) {
+            item {
+                Text(
+                    "Hashtags",
+                    style = LokipsType.sans(12, FontWeight.SemiBold),
+                    color = colors.muted,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            items(hashtags, key = { "tag-$it" }) { tag ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenHashtag(tag) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.TrendingUp, null, tint = colors.muted, modifier = Modifier.size(18.dp))
+                    Text("#$tag", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                }
+            }
+        }
+
+        if (people.isNotEmpty()) {
+            item {
+                Text(
+                    "People",
+                    style = LokipsType.sans(12, FontWeight.SemiBold),
+                    color = colors.muted,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            items(people, key = { "user-${it.id}" }) { u ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenProfile(u.username) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    UserAvatar(name = u.name, imageUrl = u.avatar, size = 38.dp)
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(u.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                            if (u.isVerified) VerifiedBadge(size = 13.dp)
+                        }
+                        Text("@${u.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                        if (u.bio.isNotBlank()) {
+                            Text(u.bio, style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (loading && hashtags.isEmpty() && people.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+
+        // Always offer the full search, exactly like pressing enter.
+        item {
+            HorizontalDivider(color = colors.border)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onSubmit() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Filled.Search, null, tint = colors.blue, modifier = Modifier.size(18.dp))
+                Text(
+                    "Search for \"${query.trim()}\"",
+                    style = LokipsType.sans(14, FontWeight.SemiBold),
+                    color = colors.blue,
+                )
+            }
+        }
+    }
+}
+
+/** Sectioned results of a submitted search — Posts / Web Network / People / Work. */
+@Composable
+private fun SearchResultsSection(
+    ui: SearchViewModel.UiState,
+    onSelectResultTab: (ResultTab) -> Unit,
+    onSelectPostSort: (PostSort) -> Unit,
+    onOpenPost: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onOpenTool: (String) -> Unit,
+    onOpenJob: (String) -> Unit,
+    onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit,
+    onToggleFollow: (String) -> Unit,
+    cachePosts: (List<Post>) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+
+    // Result tab pills.
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ResultTab.entries.forEach { tab ->
+            val selected = tab == ui.resultTab
+            Text(
+                tab.label,
+                style = LokipsType.sans(13, FontWeight.SemiBold),
+                color = if (selected) Color.White else colors.ink,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (selected) colors.blue else colors.hover)
+                    .clickable { onSelectResultTab(tab) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+            )
+        }
+    }
+    HorizontalDivider(color = colors.border)
+
+    if (ui.resultsLoading) {
+        Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+            CircularProgressIndicator(color = colors.blue)
+        }
+        return
+    }
+    val results = ui.results
+    if (results == null) {
+        Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+            Text("Search failed. Check your connection and try again.", style = LokipsType.sans(14), color = colors.muted)
+        }
+        return
+    }
+
+    when (ui.resultTab) {
+        ResultTab.POSTS -> {
+            // Hashtag queries return hashtagPosts; plain queries return posts.
+            val basePosts = (results.posts ?: emptyList()) + (results.hashtagPosts ?: emptyList())
+            val posts = basePosts.distinctBy { it.id }.let { list ->
+                when (ui.postSort) {
+                    PostSort.TOP -> list.sortedByDescending { it.likes + it.comments }
+                    PostSort.LATEST -> list.sortedByDescending { it.createdAt }
+                }
+            }
+            LaunchedEffect(posts) { if (posts.isNotEmpty()) cachePosts(posts) }
+            Column(Modifier.fillMaxSize()) {
+                // Top / Latest toggle (desktop parity).
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PostSort.entries.forEach { sort ->
+                        val selected = sort == ui.postSort
+                        Text(
+                            sort.label,
+                            style = LokipsType.sans(13, FontWeight.SemiBold),
+                            color = if (selected) colors.blue else colors.muted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .border(1.dp, if (selected) colors.blue else colors.border, RoundedCornerShape(50))
+                                .clickable { onSelectPostSort(sort) }
+                                .padding(horizontal = 14.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+                if (posts.isEmpty()) {
+                    ResultsEmpty("No posts found for \"${ui.query.trim()}\"")
+                } else {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(posts, key = { it.id }) { post ->
+                            PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
+                            HorizontalDivider(color = colors.border)
+                        }
+                    }
+                }
+            }
+        }
+
+        ResultTab.WEB_NETWORK -> {
+            // FULL tool cards, exactly like the Web Network grid — not names.
+            val tools = results.tools ?: emptyList()
+            if (tools.isEmpty()) {
+                ResultsEmpty("No tools or projects found for \"${ui.query.trim()}\"")
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(12.dp),
+                ) {
+                    gridItems(tools, key = { it.id }) { tool ->
+                        com.lokips.android.ui.feature.tools.AIToolCard(
+                            tool = tool,
+                            onOpen = { onOpenTool(tool.id) },
+                            onToggleLike = { onToggleToolLike(tool) },
+                            onShare = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        ResultTab.PEOPLE -> {
+            val users = results.users ?: emptyList()
+            if (users.isEmpty()) {
+                ResultsEmpty("No people found for \"${ui.query.trim()}\"")
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(users, key = { it.id }) { user ->
+                        UserRow(
+                            user = user,
+                            isFollowing = ui.followState[user.id] ?: false,
+                            onToggleFollow = onToggleFollow,
+                            onOpenProfile = onOpenProfile,
+                        )
+                    }
+                }
+            }
+        }
+
+        ResultTab.WORK -> {
+            val jobs = results.jobs ?: emptyList()
+            if (jobs.isEmpty()) {
+                ResultsEmpty("No jobs found for \"${ui.query.trim()}\"")
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(jobs, key = { it.id }) { job ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenJob(job.id) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(job.title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                            Text(
+                                listOfNotNull(job.company, job.location, job.mode).joinToString(" · "),
+                                style = LokipsType.sans(13),
+                                color = colors.muted,
+                            )
+                        }
+                        HorizontalDivider(color = colors.border)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultsEmpty(message: String) {
+    Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+        Text(message, style = LokipsType.sans(14), color = LokipsTheme.colors.muted)
     }
 }
 
@@ -217,9 +619,14 @@ private fun SearchTopBar(onOpenDrawer: () -> Unit) {
     }
 }
 
+/**
+ * Rounded pill search field with a leading search icon (spinner while a search
+ * is in flight) and a trailing mic/clear — visual mirror of the web page's bar.
+ */
 @Composable
 private fun SearchField(
     query: String,
+    isSearching: Boolean,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onClear: () -> Unit,
@@ -236,7 +643,11 @@ private fun SearchField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Filled.Search, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+        if (isSearching) {
+            CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+        } else {
+            Icon(Icons.Filled.Search, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+        }
         Box(Modifier.weight(1f)) {
             if (query.isEmpty()) {
                 Text("Search for people, topics, or AI tools...", style = LokipsType.sans(16), color = colors.muted)
@@ -266,32 +677,43 @@ private fun SearchField(
     }
 }
 
+/** Trending | News | People — icon + label with an underline, like web's X-style tabs. */
 @Composable
-private fun ScopeBar(selected: SearchScope, onSelect: (SearchScope) -> Unit) {
+private fun TabBar(selected: SearchTab, onSelect: (SearchTab) -> Unit) {
     val colors = LokipsTheme.colors
-    Row(
-        modifier = Modifier
-            .height(44.dp)
-            .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-        verticalAlignment = Alignment.Top,
-    ) {
-        SearchScope.entries.forEach { s ->
-            val isSelected = selected == s
+    Row(Modifier.fillMaxWidth().height(44.dp)) {
+        SearchTab.entries.forEach { tab ->
+            val isSelected = selected == tab
             Column(
-                modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onSelect(s) },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clickable(remember { MutableInteractionSource() }, null) { onSelect(tab) },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    s.label,
-                    style = LokipsType.sans(15, if (isSelected) FontWeight.Bold else FontWeight.Normal),
-                    color = if (isSelected) colors.ink else colors.muted,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        tab.icon,
+                        null,
+                        tint = if (isSelected) colors.blue else colors.muted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        tab.label,
+                        style = LokipsType.sans(14, if (isSelected) FontWeight.Bold else FontWeight.Medium),
+                        color = if (isSelected) colors.blue else colors.muted,
+                    )
+                }
                 Box(
                     Modifier
-                        .height(3.dp)
                         .fillMaxWidth()
+                        .height(3.dp)
+                        .padding(horizontal = 24.dp)
                         .background(if (isSelected) colors.blue else Color.Transparent, LokipsShapes.pill),
                 )
             }
@@ -299,125 +721,118 @@ private fun ScopeBar(selected: SearchScope, onSelect: (SearchScope) -> Unit) {
     }
 }
 
+private val SearchTab.icon: ImageVector
+    get() = when (this) {
+        SearchTab.TRENDING -> Icons.AutoMirrored.Filled.TrendingUp
+        SearchTab.NEWS -> Icons.Filled.Newspaper
+        SearchTab.PEOPLE -> Icons.Filled.People
+    }
+
+// ─────────────────────────────── TRENDING ───────────────────────────────
+
 @Composable
-private fun ResultsList(
-    ui: SearchViewModel.UiState,
-    onTapRecent: (String) -> Unit,
-    onRemoveRecent: (String) -> Unit,
-    onClearRecents: () -> Unit,
-    onSelectFilter: (SearchFilter) -> Unit,
-    onToggleFollow: (String) -> Unit,
+private fun TrendingTab(
+    topics: List<TrendingTopic>,
+    isLoading: Boolean,
+    onOpenHashtag: (String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    when {
+        isLoading && topics.isEmpty() ->
+            Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                CircularProgressIndicator(color = colors.blue)
+            }
+
+        topics.isEmpty() ->
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("No trending topics currently", style = LokipsType.sans(15), color = colors.muted)
+                Text("Trending topics appear as people post", style = LokipsType.sans(12), color = colors.muted)
+            }
+
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(topics.size, key = { topics[it].tag }) { index ->
+                TrendingRow(rank = index + 1, topic = topics[index], onOpenHashtag = onOpenHashtag)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendingRow(rank: Int, topic: TrendingTopic, onOpenHashtag: (String) -> Unit) {
+    val colors = LokipsTheme.colors
+    Column {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onOpenHashtag(topic.tag.removePrefix("#")) }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("$rank · Trending", style = LokipsType.sans(12), color = colors.muted)
+            Text("#${topic.tag.removePrefix("#")}", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
+            Text(
+                "${CompactNumber.format(topic.count)} ${if (topic.count == 1) "post" else "posts"}",
+                style = LokipsType.sans(13),
+                color = colors.muted,
+            )
+        }
+        HorizontalDivider(color = colors.border)
+    }
+}
+
+// ─────────────────────────────── NEWS ───────────────────────────────
+
+@Composable
+private fun NewsTab(
+    posts: List<Post>,
+    isLoading: Boolean,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    onLoadMore: () -> Unit,
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
-    onOpenJob: (String) -> Unit,
     cachePosts: (List<Post>) -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    val trimmed = ui.query.trim()
+    LaunchedEffect(posts) { if (posts.isNotEmpty()) cachePosts(posts) }
 
     when {
-        // ── Landing (no query): Recent · Jobs · News ──────────────────────────
-        trimmed.isEmpty() -> LandingContent(
-            recents = ui.recents,
-            jobs = ui.landingJobs,
-            onTapRecent = onTapRecent,
-            onRemoveRecent = onRemoveRecent,
-            onClearRecents = onClearRecents,
-            onOpenProfile = onOpenProfile,
-            onOpenJob = onOpenJob,
-        )
+        isLoading && posts.isEmpty() ->
+            Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                CircularProgressIndicator(color = colors.blue)
+            }
 
-        // ── Active query: scoped results ──────────────────────────────────────
-        else -> {
-            val combinedPosts = remember(ui.results) { ui.results.combinedPosts() }
-            LaunchedEffect(combinedPosts) { if (combinedPosts.isNotEmpty()) cachePosts(combinedPosts) }
-            val scopeHasContent = ui.results.hasContent(ui.scope, combinedPosts)
+        posts.isEmpty() ->
+            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
+                Text(
+                    "No news right now",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                    textAlign = TextAlign.Center,
+                )
+            }
 
-            LazyColumn(Modifier.fillMaxSize()) {
-                // Query heading + active-scope subtext (web SearchResultsPage:582-590)
-                item {
-                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)) {
-                        Text(
-                            "Search results for \"$trimmed\"",
-                            style = LokipsType.sans(17, FontWeight.SemiBold),
-                            color = colors.ink,
-                        )
-                        Text(
-                            "Showing results in ${ui.scope.label}",
-                            style = LokipsType.sans(13),
-                            color = colors.muted,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
-
-                // Top / Latest filter pills — Posts & Web Network only (web:552-577)
-                if (ui.scope == SearchScope.POSTS || ui.scope == SearchScope.TOOLS) {
-                    item { FilterPills(selected = ui.filter, onSelect = onSelectFilter) }
-                }
-
-                when {
-                    ui.isSearching && !scopeHasContent ->
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
-                                CircularProgressIndicator(color = colors.blue)
-                            }
-                        }
-
-                    !scopeHasContent ->
-                        item { ScopeEmptyState(ui.scope, trimmed) }
-
-                    else -> {
-                        if (ui.scope == SearchScope.WHO_TO_FOLLOW) {
-                            ui.results.users?.takeIf { it.isNotEmpty() }?.let { users ->
-                                items(users, key = { "w-${it.id}" }) { user ->
-                                    UserRow(user, ui.followState[user.id] == true, onToggleFollow, onOpenProfile)
-                                }
-                            }
-                        }
-                        if (ui.shouldShow(SearchScope.PEOPLE)) {
-                            ui.results.users?.takeIf { it.isNotEmpty() }?.let { users ->
-                                item { SectionHeader("People") }
-                                items(users, key = { "u-${it.id}" }) { user ->
-                                    UserRow(user, ui.followState[user.id] == true, onToggleFollow, onOpenProfile)
-                                }
-                            }
-                        }
-                        if (ui.shouldShow(SearchScope.POSTS) && combinedPosts.isNotEmpty()) {
-                            item { SectionHeader("Posts") }
-                            items(combinedPosts, key = { "p-${it.id}" }) { post ->
-                                PostCardView(
-                                    post = post,
-                                    onOpenDetail = { onOpenPost(it.id) },
-                                    onOpenProfile = onOpenProfile,
-                                    onOpenHashtag = onOpenHashtag,
-                                )
-                            }
-                        }
-                        if (ui.shouldShow(SearchScope.HASHTAGS)) {
-                            ui.results.hashtag?.let { tag ->
-                                item { SectionHeader("Hashtag") }
-                                item { HashtagRow(tag, onOpenHashtag) }
-                            }
-                        }
-                        if (ui.shouldShow(SearchScope.TOOLS)) {
-                            ui.results.tools?.takeIf { it.isNotEmpty() }?.let { tools ->
-                                item { SectionHeader("Web Network") }
-                                items(tools, key = { "t-${it.id}" }) { ToolRow(it) }
-                            }
-                        }
-                        if (ui.shouldShow(SearchScope.CLUBS)) {
-                            ui.results.clubs?.takeIf { it.isNotEmpty() }?.let { clubs ->
-                                item { SectionHeader("Clubs") }
-                                items(clubs, key = { "c-${it.id}" }) { ClubRow(it) }
-                            }
-                        }
-                        if (ui.shouldShow(SearchScope.JOBS)) {
-                            ui.results.jobs?.takeIf { it.isNotEmpty() }?.let { jobs ->
-                                item { SectionHeader("Work") }
-                                items(jobs, key = { "j-${it.id}" }) { JobRow(it, onOpenJob) }
-                            }
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(posts, key = { it.id }) { post ->
+                PostCardView(
+                    post = post,
+                    onOpenDetail = { onOpenPost(it.id) },
+                    onOpenProfile = onOpenProfile,
+                    onOpenHashtag = onOpenHashtag,
+                )
+            }
+            if (hasMore) {
+                item(key = "news-load-more") {
+                    // Cursor paging: reaching the sentinel loads the next page.
+                    LaunchedEffect(Unit) { onLoadMore() }
+                    Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
+                        if (isLoadingMore) {
+                            CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -426,128 +841,85 @@ private fun ResultsList(
     }
 }
 
+// ─────────────────────────────── PEOPLE ───────────────────────────────
+
 @Composable
-private fun LandingContent(
+private fun PeopleTab(
+    query: String,
+    users: List<User>,
+    isSearching: Boolean,
     recents: List<String>,
-    jobs: List<SearchJob>,
+    followState: Map<String, Boolean>,
     onTapRecent: (String) -> Unit,
     onRemoveRecent: (String) -> Unit,
     onClearRecents: () -> Unit,
+    onToggleFollow: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
-    onOpenJob: (String) -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (recents.isNotEmpty()) {
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Recent", style = LokipsType.sans(15, FontWeight.Bold), color = colors.ink)
-                    Box(Modifier.weight(1f))
-                    Text(
-                        "Clear",
-                        style = LokipsType.sans(14, FontWeight.SemiBold),
-                        color = colors.blue,
-                        modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onClearRecents() },
-                    )
+    val trimmed = query.trim()
+
+    when {
+        // No query yet: recent searches (existing pattern), else a hint.
+        trimmed.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+            if (recents.isEmpty()) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
+                        Text("Search for people to connect with", style = LokipsType.sans(15), color = colors.muted)
+                    }
+                }
+            } else {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Recent", style = LokipsType.sans(15, FontWeight.Bold), color = colors.ink)
+                        Box(Modifier.weight(1f))
+                        Text(
+                            "Clear",
+                            style = LokipsType.sans(14, FontWeight.SemiBold),
+                            color = colors.blue,
+                            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onClearRecents() },
+                        )
+                    }
+                }
+                items(recents, key = { "r-$it" }) { term ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onTapRecent(term) }
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Filled.History, null, tint = colors.muted, modifier = Modifier.size(20.dp))
+                        Text(term, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.weight(1f))
+                        Icon(
+                            Icons.Filled.Close, "Remove", tint = colors.muted,
+                            modifier = Modifier.size(16.dp).clickable(remember { MutableInteractionSource() }, null) { onRemoveRecent(term) },
+                        )
+                    }
                 }
             }
-            items(recents, key = { "r-$it" }) { term ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onTapRecent(term) }
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Filled.History, null, tint = colors.muted, modifier = Modifier.size(20.dp))
-                    Text(term, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.weight(1f))
-                    Icon(
-                        Icons.Filled.Close, "Remove", tint = colors.muted,
-                        modifier = Modifier.size(16.dp).clickable(remember { MutableInteractionSource() }, null) { onRemoveRecent(term) },
-                    )
-                }
+        }
+
+        isSearching && users.isEmpty() ->
+            Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                CircularProgressIndicator(color = colors.blue)
             }
-        }
 
-        // ── Jobs (product: the idle landing surfaces recent Work in place of the
-        //    trending/hashtag list). Sourced from JobRepository via the ViewModel. ─
-        if (jobs.isNotEmpty()) {
-            item { SectionHeader("Jobs") }
-            items(jobs, key = { "lj-${it.id}" }) { job -> JobRow(job, onOpenJob) }
-        }
+        users.isEmpty() ->
+            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
+                Text("No people found for '$trimmed'", style = LokipsType.sans(15), color = colors.muted)
+            }
 
-        // ── News (web SearchPage:312-350) — static editorial feed, same as web ──
-        item { SectionHeader("News") }
-        items(NEWS_POSTS, key = { "n-${it.id}" }) { post -> NewsRow(post, onOpenProfile) }
-    }
-}
-
-/** Top / Latest segmented pills — port of web SearchResultsPage:552-577. */
-@Composable
-private fun FilterPills(selected: SearchFilter, onSelect: (SearchFilter) -> Unit) {
-    val colors = LokipsTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SearchFilter.entries.forEach { f ->
-            val active = selected == f
-            Box(
-                Modifier
-                    .clip(LokipsShapes.pill)
-                    .background(if (active) colors.ink else Color.Transparent)
-                    .let { if (active) it else it.border(1.dp, colors.border, LokipsShapes.pill) }
-                    .clickable(remember { MutableInteractionSource() }, null) { onSelect(f) }
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    f.label,
-                    style = LokipsType.sans(14, FontWeight.SemiBold),
-                    color = if (active) colors.background else colors.muted,
-                )
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(users, key = { it.id }) { user ->
+                UserRow(user, followState[user.id] == true, onToggleFollow, onOpenProfile)
             }
         }
     }
-}
-
-/** Scope-specific empty copy — mirrors web's per-tab strings. */
-@Composable
-private fun ScopeEmptyState(scope: SearchScope, query: String) {
-    val message = when (scope) {
-        SearchScope.PEOPLE -> "No people found for '$query'"
-        SearchScope.POSTS -> "No posts found for '$query'"
-        SearchScope.TOOLS -> "No Web Network tools found for '$query'"
-        SearchScope.JOBS -> "No jobs found matching your search"
-        SearchScope.WHO_TO_FOLLOW -> "No recommendations found for '$query'. Try a different search."
-        SearchScope.CLUBS -> "No clubs found for '$query'"
-        SearchScope.HASHTAGS -> "No hashtags found for '$query'"
-        SearchScope.ALL -> "No results for '$query'"
-    }
-    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
-        Text(
-            message,
-            style = LokipsType.sans(15),
-            color = LokipsTheme.colors.muted,
-            modifier = Modifier.padding(horizontal = 32.dp),
-        )
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        title,
-        style = LokipsType.sans(14, FontWeight.Bold),
-        color = LokipsTheme.colors.ink,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-    )
 }
 
 @Composable
@@ -606,104 +978,11 @@ private fun FollowButton(isFollowing: Boolean, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun HashtagRow(tag: String, onOpenHashtag: (String) -> Unit) {
-    val colors = LokipsTheme.colors
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { onOpenHashtag(tag.removePrefix("#")) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                Modifier.size(42.dp).background(colors.blue.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Tag, null, tint = colors.blue, modifier = Modifier.size(20.dp))
-            }
-            Text(tag, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.muted)
-        }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
-    }
-}
-
-@Composable
-private fun ToolRow(tool: SearchTool) {
-    val colors = LokipsTheme.colors
-    Column {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            UserAvatar(tool.name, tool.imageUrl, size = 42.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(tool.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                tool.tagline?.let { Text(it, style = LokipsType.sans(13), color = colors.muted, maxLines = 2) }
-            }
-        }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
-    }
-}
-
-@Composable
-private fun ClubRow(club: SearchClub) {
-    val colors = LokipsTheme.colors
-    Column {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            UserAvatar(club.name, club.avatarUrl, size = 42.dp)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(club.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                club.description?.let { Text(it, style = LokipsType.sans(13), color = colors.muted, maxLines = 2) }
-            }
-        }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
-    }
-}
-
-@Composable
-private fun JobRow(job: SearchJob, onOpenJob: (String) -> Unit) {
-    val colors = LokipsTheme.colors
-    val subtitle = listOfNotNull(job.company, job.location).joinToString(" · ")
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { onOpenJob(job.id) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                Modifier.size(42.dp).background(colors.hover, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.Work, null, tint = colors.ink, modifier = Modifier.size(20.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(job.title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                if (subtitle.isNotEmpty()) {
-                    Text(subtitle, style = LokipsType.sans(13), color = colors.muted)
-                }
-            }
-        }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
-    }
-}
-
 /** Recent search terms, most-recent first, capped at 10 — port of iOS `RecentSearches`. */
 private object RecentSearches {
     private const val PREFS = "lokips_search"
     private const val KEY = "recent_searches"
-    private const val SEP = " "
+    private const val SEP = " "
 
     fun all(context: Context): List<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -733,128 +1012,64 @@ private fun voiceIntent(): Intent =
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Lokips")
     }
 
-private fun SearchResults.combinedPosts(): List<Post> {
-    val seen = HashSet<String>()
-    val out = ArrayList<Post>()
-    for (source in listOf(posts.orEmpty(), hashtagPosts.orEmpty())) {
-        for (p in source) if (seen.add(p.id)) out.add(p)
-    }
-    return out
-}
+/** Tabs of the submitted-search results view (desktop/iOS parity). */
+enum class ResultTab(val label: String) { POSTS("Posts"), WEB_NETWORK("Web Network"), PEOPLE("People"), WORK("Work") }
 
-private val SearchResults.isAllEmpty: Boolean
-    get() = users.isNullOrEmpty() &&
-        posts.isNullOrEmpty() &&
-        hashtagPosts.isNullOrEmpty() &&
-        hashtag == null &&
-        tools.isNullOrEmpty() &&
-        clubs.isNullOrEmpty() &&
-        jobs.isNullOrEmpty()
-
-/** Whether the currently selected scope has anything to render. */
-private fun SearchResults.hasContent(scope: SearchScope, combinedPosts: List<Post>): Boolean =
-    when (scope) {
-        SearchScope.ALL -> !isAllEmpty
-        SearchScope.PEOPLE, SearchScope.WHO_TO_FOLLOW -> !users.isNullOrEmpty()
-        SearchScope.POSTS -> combinedPosts.isNotEmpty()
-        SearchScope.HASHTAGS -> hashtag != null
-        SearchScope.TOOLS -> !tools.isNullOrEmpty()
-        SearchScope.CLUBS -> !clubs.isNullOrEmpty()
-        SearchScope.JOBS -> !jobs.isNullOrEmpty()
-    }
-
-/** Posts / Web Network result ordering. UI-only, mirroring web (never sent to the API). */
-enum class SearchFilter(val label: String) { TOP("Top"), LATEST("Latest") }
-
-/** Static news item — mirrors the editorial feed hard-coded in web SearchPage. */
-private data class NewsPost(
-    val id: String,
-    val authorName: String,
-    val authorHandle: String,
-    val isVerified: Boolean,
-    val content: String,
-    val timestamp: String,
-    val replies: Int,
-    val reposts: Int,
-    val likes: Int,
-)
-
-private val NEWS_POSTS = listOf(
-    NewsPost("1", "TechNews Daily", "technews", true,
-        "BREAKING: New AI breakthrough in medical diagnosis shows 95% accuracy in early cancer detection. This could revolutionize healthcare worldwide. #AIRevolution #Healthcare #MedicalBreakthrough",
-        "2h", 156, 890, 2340),
-    NewsPost("2", "Climate Report", "climatereport", true,
-        "UPDATE: Global climate summit reaches historic agreement on carbon reduction targets. 195 countries commit to net-zero emissions by 2050. #ClimateChange #Environment #NetZero",
-        "4h", 234, 1230, 4560),
-    NewsPost("3", "Space Daily", "spacedaily", true,
-        "LIVE: SpaceX successfully launches new satellite constellation for global internet coverage. 60 satellites deployed in perfect formation. #SpaceX #Satellites #Internet",
-        "6h", 89, 567, 3210),
-    NewsPost("4", "Business Wire", "businesswire", true,
-        "ANNOUNCEMENT: Major tech companies announce permanent remote work policies affecting 2M+ employees globally. The future of work is here. #RemoteWork #FutureOfWork #Technology",
-        "8h", 123, 445, 1890),
-    NewsPost("5", "AI Weekly", "aiweekly", true,
-        "EXCLUSIVE: OpenAI releases new language model with 10x better reasoning capabilities. Early tests show remarkable improvements in complex problem solving. #MachineLearning #OpenAI #AI",
-        "1h", 345, 1890, 5670),
-)
-
-@Composable
-private fun NewsRow(post: NewsPost, onOpenProfile: (String) -> Unit) {
-    val colors = LokipsTheme.colors
-    Column {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            UserAvatar(
-                post.authorName, null, size = 42.dp,
-                modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onOpenProfile(post.authorHandle) },
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(post.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
-                    if (post.isVerified) VerifiedBadge(size = 14.dp)
-                    Text("@${post.authorHandle}", style = LokipsType.sans(13), color = colors.muted)
-                    Text("·", style = LokipsType.sans(13), color = colors.muted)
-                    Text(post.timestamp, style = LokipsType.sans(13), color = colors.muted)
-                }
-                Text(post.content, style = LokipsType.sans(14), color = colors.ink)
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    Text("${post.replies} replies", style = LokipsType.sans(13), color = colors.muted)
-                    Text("${post.reposts} reposts", style = LokipsType.sans(13), color = colors.muted)
-                    Text("${post.likes} likes", style = LokipsType.sans(13), color = colors.muted)
-                }
-            }
-        }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
-    }
-}
+/** Sort for the Posts results: Top = most engaged, Latest = newest. */
+enum class PostSort(val label: String) { TOP("Top"), LATEST("Latest") }
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
-    private val toolRepository: ToolRepository,
-    private val jobRepository: JobRepository,
+    private val postRepository: PostRepository,
+    private val userRepository: UserRepository,
     private val followRepository: FollowRepository,
+    private val toolRepository: com.lokips.android.data.repository.ToolRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     data class UiState(
         val query: String = "",
-        val scope: SearchScope = SearchScope.ALL,
-        val filter: SearchFilter = SearchFilter.TOP,
-        val results: SearchResults = SearchResults(),
+        val tab: SearchTab = SearchTab.TRENDING,
+        // Trending
+        val topics: List<TrendingTopic> = emptyList(),
+        val topicsLoading: Boolean = false,
+        // News (cursor-paged)
+        val news: List<Post> = emptyList(),
+        val newsCursor: String? = null,
+        val newsLoading: Boolean = false,
+        val newsLoadingMore: Boolean = false,
+        // People
+        val people: List<User> = emptyList(),
         val isSearching: Boolean = false,
-        val recents: List<String> = emptyList(),
-        /** Recent Work rows shown on the idle landing (replaces the trending list). */
-        val landingJobs: List<SearchJob> = emptyList(),
         /** Per-user follow state, keyed by user id (default = not following). */
         val followState: Map<String, Boolean> = emptyMap(),
+        val recents: List<String> = emptyList(),
         val error: ApiError? = null,
+        // ── Submitted-search RESULTS mode (desktop/iOS parity) ──────────────
+        // Searching shows Posts / Web Network / People / Work sections; the
+        // browse tabs (Trending / News / People) never absorb search results.
+        // ── Live autocomplete (desktop parity): suggestions appear AS YOU TYPE,
+        // before submitting. Hashtags + people, debounced 300 ms.
+        val suggestions: SearchResults? = null,
+        val suggestLoading: Boolean = false,
+        val searchSubmitted: Boolean = false,
+        val results: SearchResults? = null,
+        val resultsLoading: Boolean = false,
+        val resultTab: ResultTab = ResultTab.POSTS,
+        val postSort: PostSort = PostSort.TOP,
     ) {
-        // "Who to Follow" reuses the People result set but is its own dedicated tab,
-        // so it must not double-render under the People/All sections.
-        fun shouldShow(s: SearchScope): Boolean =
-            (scope == SearchScope.ALL && s != SearchScope.WHO_TO_FOLLOW) || scope == s
+        /** News, filtered client-side by the live query (web parity). */
+        val filteredNews: List<Post>
+            get() {
+                val q = query.trim()
+                if (q.isEmpty()) return news
+                return news.filter {
+                    it.content.contains(q, ignoreCase = true) ||
+                        it.authorName.contains(q, ignoreCase = true) ||
+                        it.authorHandle.contains(q, ignoreCase = true)
+                }
+            }
     }
 
     private val _ui = MutableStateFlow(UiState(recents = RecentSearches.all(context)))
@@ -863,41 +1078,62 @@ class SearchViewModel @Inject constructor(
     private var searchJob: Job? = null
 
     init {
-        loadLandingJobs()
+        loadTrending()
+        loadNews()
+        // Seed the People tab so it shows who-to-follow before anything is typed.
+        schedulePeopleSearch()
     }
 
-    /** A few recent jobs for the idle landing (web replaces trending with Work). */
-    private fun loadLandingJobs() {
+    private fun loadTrending() {
+        _ui.update { it.copy(topicsLoading = true) }
         viewModelScope.launch {
-            val jobs = runCatching { jobRepository.list(limit = 8) }
-                .getOrDefault(emptyList())
-                .map {
-                    SearchJob(
-                        id = it.id, title = it.title, company = it.company, location = it.location,
-                        mode = it.mode?.name?.lowercase(), type = it.type?.name?.lowercase(),
-                    )
-                }
-            _ui.update { it.copy(landingJobs = jobs) }
+            val topics = runCatching { searchRepository.trendingTopics() }.getOrDefault(emptyList())
+            _ui.update { it.copy(topics = topics, topicsLoading = false) }
+        }
+    }
+
+    private fun loadNews() {
+        _ui.update { it.copy(newsLoading = true) }
+        viewModelScope.launch {
+            val page = runCatching { postRepository.newsPosts(cursor = null, limit = 20) }.getOrNull()
+            _ui.update {
+                it.copy(
+                    news = page?.items.orEmpty(),
+                    newsCursor = page?.nextCursor,
+                    newsLoading = false,
+                )
+            }
+        }
+    }
+
+    fun loadMoreNews() {
+        val cursor = _ui.value.newsCursor ?: return
+        if (_ui.value.newsLoadingMore) return
+        _ui.update { it.copy(newsLoadingMore = true) }
+        viewModelScope.launch {
+            val page = runCatching { postRepository.newsPosts(cursor = cursor, limit = 20) }.getOrNull()
+            _ui.update { state ->
+                val existing = state.news.map { it.id }.toSet()
+                state.copy(
+                    news = state.news + page?.items.orEmpty().filter { it.id !in existing },
+                    newsCursor = page?.nextCursor,
+                    newsLoadingMore = false,
+                )
+            }
         }
     }
 
     fun onQueryChange(query: String) {
         _ui.update { it.copy(query = query) }
-        scheduleSearch()
+        schedulePeopleSearch()
     }
 
-    fun selectScope(scope: SearchScope) {
-        if (_ui.value.scope == scope) return
-        _ui.update { it.copy(scope = scope) }
-        if (_ui.value.query.isNotEmpty()) scheduleSearch()
+    fun selectTab(tab: SearchTab) {
+        if (_ui.value.tab == tab) return
+        _ui.update { it.copy(tab = tab) }
     }
 
-    /** Top / Latest ordering — UI-only, matching web (not sent to the backend). */
-    fun selectFilter(filter: SearchFilter) {
-        _ui.update { it.copy(filter = filter) }
-    }
-
-    /** Follow / unfollow a recommended or matched account. */
+    /** Follow / unfollow a matched account. */
     fun toggleFollow(userId: String) {
         val currentlyFollowing = _ui.value.followState[userId] == true
         viewModelScope.launch {
@@ -912,9 +1148,10 @@ class SearchViewModel @Inject constructor(
     }
 
     fun clearQuery() {
+        exitResults()
         searchJob?.cancel()
         searchJob = null
-        _ui.update { it.copy(query = "", results = SearchResults(), isSearching = false) }
+        _ui.update { it.copy(query = "", people = emptyList(), isSearching = false, suggestions = null, suggestLoading = false) }
     }
 
     /** On submit: persist the term as a recent (matches iOS `.onSubmit`). */
@@ -923,6 +1160,49 @@ class SearchViewModel @Inject constructor(
         if (q.length >= 2) {
             RecentSearches.add(context, q)
             _ui.update { it.copy(recents = RecentSearches.all(context)) }
+        }
+    }
+
+    /**
+     * Run the submitted search → RESULTS mode (Posts / Web Network / People /
+     * Work), leaving the browse tabs untouched. Desktop/iOS parity.
+     */
+    fun submitSearch() {
+        val q = _ui.value.query.trim()
+        if (q.isEmpty()) return
+        commitRecent()
+        _ui.update { it.copy(searchSubmitted = true, resultsLoading = true, results = null) }
+        viewModelScope.launch {
+            val res = runCatching { searchRepository.search(q, SearchScope.ALL, limit = 25) }.getOrNull()
+            _ui.update { it.copy(resultsLoading = false, results = res) }
+        }
+    }
+
+    /** Leave results mode (system back / X) — back to Trending/News/People. */
+    fun exitResults() {
+        _ui.update { it.copy(searchSubmitted = false, results = null, resultsLoading = false) }
+    }
+
+    fun selectResultTab(tab: ResultTab) {
+        _ui.update { it.copy(resultTab = tab) }
+    }
+
+    fun selectPostSort(sort: PostSort) {
+        _ui.update { it.copy(postSort = sort) }
+    }
+
+    /** Like/unlike a tool card shown in the Web Network results. */
+    fun toggleToolLike(tool: com.lokips.android.data.model.Tool) {
+        viewModelScope.launch {
+            val liked = tool.isLiked
+            runCatching { if (liked) toolRepository.unlike(tool.id) else toolRepository.like(tool.id) }
+                .onSuccess {
+                    _ui.update { st ->
+                        st.copy(results = st.results?.copy(tools = st.results.tools?.map { t ->
+                            if (t.id == tool.id) t.copy(isLiked = !liked, likes = t.likes + if (liked) -1 else 1) else t
+                        }))
+                    }
+                }
         }
     }
 
@@ -936,73 +1216,36 @@ class SearchViewModel @Inject constructor(
         _ui.update { it.copy(recents = emptyList()) }
     }
 
-    private fun scheduleSearch() {
+    /** Debounced (300ms) user search backing the People tab. */
+    private fun schedulePeopleSearch() {
         searchJob?.cancel()
         val q = _ui.value.query.trim()
         if (q.isEmpty()) {
-            _ui.update { it.copy(isSearching = false, results = SearchResults()) }
+            // Empty query = BROWSE, not "no results": fill the People tab with
+            // who-to-follow suggestions so it isn't blank until you type
+            // (client 2026-08-10). Search RESULTS stay query-driven.
+            _ui.update { it.copy(isSearching = false, suggestions = null, suggestLoading = false) }
+            viewModelScope.launch {
+                val fallback = runCatching { userRepository.suggested(limit = 10) }.getOrDefault(emptyList())
+                if (_ui.value.query.trim().isEmpty()) _ui.update { it.copy(people = fallback) }
+            }
             return
         }
         searchJob = viewModelScope.launch {
             delay(300)
-            performSearch(q, _ui.value.scope)
-        }
-    }
-
-    private suspend fun performSearch(query: String, scope: SearchScope) {
-        _ui.update { it.copy(isSearching = true) }
-        // Keyword shared by the tool/job filters (web strips '#': query.replace('#','')).
-        val keyword = query.removePrefix("#")
-        try {
-            // People / Posts / Hashtags / Clubs come from the unified /search endpoint.
-            // Web Network + Work are sourced from their own repositories so they match
-            // the web filters exactly (/search omits tool category and job description).
-            val needsBase = scope != SearchScope.TOOLS && scope != SearchScope.JOBS
-            val base = if (needsBase) searchRepository.search(query, scope = scope) else SearchResults()
-
-            val tools: List<SearchTool>? =
-                if (scope == SearchScope.ALL || scope == SearchScope.TOOLS) {
-                    runCatching { toolRepository.list(query = keyword, limit = 20) }
-                        .getOrDefault(emptyList())
-                        .filter {
-                            it.name.contains(keyword, ignoreCase = true) ||
-                                it.description.contains(keyword, ignoreCase = true) ||
-                                it.tagline.contains(keyword, ignoreCase = true) ||
-                                it.category?.contains(keyword, ignoreCase = true) == true
-                        }
-                        .map {
-                            SearchTool(
-                                id = it.id, name = it.name, slug = it.slug, tagline = it.tagline,
-                                category = it.category, imageUrl = it.image, priceInr = it.priceInr,
-                            )
-                        }
-                } else {
-                    null
-                }
-
-            val jobs: List<SearchJob>? =
-                if (scope == SearchScope.ALL || scope == SearchScope.JOBS) {
-                    runCatching { jobRepository.list(query = keyword, limit = 20) }
-                        .getOrDefault(emptyList())
-                        .filter {
-                            it.title.contains(keyword, ignoreCase = true) ||
-                                it.description.contains(keyword, ignoreCase = true)
-                        }
-                        .map {
-                            SearchJob(
-                                id = it.id, title = it.title, company = it.company, location = it.location,
-                                mode = it.mode?.name?.lowercase(), type = it.type?.name?.lowercase(),
-                            )
-                        }
-                } else {
-                    null
-                }
-
-            _ui.update { it.copy(results = base.copy(tools = tools, jobs = jobs), error = null) }
-        } catch (e: ApiError) {
-            _ui.update { it.copy(error = e) }
-        } finally {
-            _ui.update { it.copy(isSearching = false) }
+            _ui.update { it.copy(isSearching = true, suggestLoading = true) }
+            try {
+                val users = userRepository.search(q, limit = 20)
+                _ui.update { it.copy(people = users, error = null) }
+            } catch (e: ApiError) {
+                _ui.update { it.copy(error = e) }
+            } finally {
+                _ui.update { it.copy(isSearching = false) }
+            }
+            // Autocomplete payload (hashtags + accounts), same endpoint the
+            // desktop dropdown uses.
+            val sugg = runCatching { searchRepository.search(q, SearchScope.ALL, limit = 8) }.getOrNull()
+            _ui.update { it.copy(suggestions = sugg, suggestLoading = false) }
         }
     }
 }

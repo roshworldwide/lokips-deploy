@@ -38,7 +38,10 @@ class DiscoverViewModel @Inject constructor(
             val selfId = sessionManager.user?.id ?: ""
             val followingList = sessionManager.user?.followingList?.toSet() ?: emptySet()
             _followed.value = followingList
-            val results = runCatching { userRepository.search("a", 10) }.getOrDefault(emptyList())
+            // Real recommendations with a popular/random fallback, so the card
+            // is never empty. This used to be `search("a")` — whoever happened
+            // to have an "a" in their name (client 2026-08-10).
+            val results = runCatching { userRepository.suggested(limit = 10) }.getOrDefault(emptyList())
             _suggested.value = results.filter { it.id != selfId && it.id !in followingList }.take(3)
         }
     }

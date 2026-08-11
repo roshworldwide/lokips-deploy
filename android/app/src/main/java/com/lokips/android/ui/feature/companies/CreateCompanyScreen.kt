@@ -74,6 +74,7 @@ import com.lokips.android.core.common.ImageUpload
 import com.lokips.android.core.common.PhoneCountry
 import com.lokips.android.data.model.Company
 import com.lokips.android.data.model.CreateCompanyPayload
+import com.lokips.android.data.model.UpdateProfilePayload
 import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.AuthRepository
 import com.lokips.android.data.repository.CompanyRepository
@@ -85,6 +86,7 @@ import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.LokipsTextField
 import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -335,13 +337,17 @@ internal fun CreateCompanyContent(
 
         ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
 
-        val buttonText = when (ui.step) {
-            4 -> "Continue to Verification"
-            5 -> if (ui.isVerifying) "Creating Account..." else "Verify & Create Account"
+        val buttonText = when {
+            // OTP already succeeded — the button now retries ONLY the company
+            // create (+ profile mirror); the code is never re-submitted.
+            ui.step == 5 && ui.sessionReady ->
+                if (ui.isVerifying) "Creating Company..." else "Retry"
+            ui.step == 4 -> "Continue to Verification"
+            ui.step == 5 -> if (ui.isVerifying) "Creating Account..." else "Verify & Create Account"
             else -> "Next"
         }
         val buttonEnabled = when (ui.step) {
-            5 -> !ui.isVerifying && ui.verificationCode.length == 6
+            5 -> !ui.isVerifying && (ui.sessionReady || ui.verificationCode.length == 6)
             else -> !ui.isSubmitting && !ui.uploading
         }
         LokipsPillButton(
@@ -574,6 +580,7 @@ private fun Step4(
             Icon(Icons.Filled.CheckCircle, null, tint = colors.blue, modifier = Modifier.size(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Review your information", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
+                val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 val agreement = buildAnnotatedString {
                     withStyle(SpanStyle(color = colors.muted)) { append("By creating a company account, you agree to our ") }
                     pushStringAnnotation("terms", "terms")
@@ -589,8 +596,16 @@ private fun Step4(
                     text = agreement,
                     style = LokipsType.sans(13),
                 ) { offset ->
-                    agreement.getStringAnnotations("terms", offset, offset).firstOrNull()?.let { onOpenTerms() }
-                    agreement.getStringAnnotations("privacy", offset, offset).firstOrNull()?.let { onOpenPrivacy() }
+                    // Open the document directly. The onOpenTerms/onOpenPrivacy
+                    // callbacks default to no-ops and no caller ever supplied
+                    // them, so both links silently did nothing
+                    // (client 2026-08-10).
+                    agreement.getStringAnnotations("terms", offset, offset).firstOrNull()?.let {
+                        onOpenTerms(); legalUriHandler.openUri(LegalLinks.TERMS)
+                    }
+                    agreement.getStringAnnotations("privacy", offset, offset).firstOrNull()?.let {
+                        onOpenPrivacy(); legalUriHandler.openUri(LegalLinks.PRIVACY)
+                    }
                 }
             }
         }
@@ -625,21 +640,37 @@ private fun Step5(
             )
         }
 
-        LabeledField("Verification Code *") {
-            LokipsTextField(
-                ui.verificationCode, onVerificationCode,
-                placeholder = "Enter 6-digit code",
-                keyboardType = KeyboardType.Number,
-            )
-            ui.verificationError?.let { Text(it, style = LokipsType.sans(12), color = colors.error) }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Didn't receive the code?", style = LokipsType.sans(12), color = colors.muted)
+        if (ui.sessionReady) {
+            // Code already confirmed (account + session exist) — no re-entry, no
+            // resend. Any error below is about the company create, not the OTP.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Filled.CheckCircle, null, tint = colors.success, modifier = Modifier.size(16.dp))
                 Text(
-                    "Resend",
-                    style = LokipsType.sans(12, FontWeight.Medium),
-                    color = colors.blue,
-                    modifier = Modifier.clickable { onResend() },
+                    "Email verified — your account is ready.",
+                    style = LokipsType.sans(13, FontWeight.Medium),
+                    color = colors.success,
                 )
+            }
+        } else {
+            LabeledField("Verification Code *") {
+                LokipsTextField(
+                    ui.verificationCode, onVerificationCode,
+                    placeholder = "Enter 6-digit code",
+                    keyboardType = KeyboardType.Number,
+                )
+                ui.verificationError?.let { Text(it, style = LokipsType.sans(12), color = colors.error) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Didn't receive the code?", style = LokipsType.sans(12), color = colors.muted)
+                    Text(
+                        "Resend",
+                        style = LokipsType.sans(12, FontWeight.Medium),
+                        color = colors.blue,
+                        modifier = Modifier.clickable { onResend() },
+                    )
+                }
             }
         }
     }
@@ -783,6 +814,15 @@ class CreateCompanyViewModel @Inject constructor(
         val verificationCode: String = "",
         val verificationError: String? = null,
         val isVerifying: Boolean = false,
+        /**
+         * True once the OTP confirm has SUCCEEDED (account + session exist).
+         * From then on the code is never re-run: a company-create failure is its
+         * own error state and the button retries ONLY the create + profile
+         * mirror (port of the web `sessionReady` flag). Without this, a 400 from
+         * `POST /companies` surfaced at the OTP step and looked like a wrong
+         * code even though verification had succeeded.
+         */
+        val sessionReady: Boolean = false,
         // Media
         val avatarUrl: String? = null,
         val bannerUrl: String? = null,
@@ -879,7 +919,17 @@ class CreateCompanyViewModel @Inject constructor(
         }
     }
 
-    /** Step 4 → 5: validate credentials, request an email code, advance. */
+    /**
+     * Step 4 → 5: validate credentials, start the signup, advance.
+     *
+     * Mirrors the web `CreateCompany.handleContinueToVerification`: for a signed-
+     * OUT visitor, `POST /auth/signup` itself reserves the company account AND
+     * emails THE one verification code — requesting a second code here (the old
+     * behaviour) generated a second email that invalidated the first, so the code
+     * the user typed at step 5 never matched. Only an already-signed-in user
+     * (creating a company from inside the app) goes through the plain
+     * `email-verify/request` re-verification instead.
+     */
     private fun sendVerification() {
         val s = _ui.value
         if (s.adminEmail.isBlank() || s.password.isBlank() || s.confirmPassword.isBlank()) {
@@ -899,12 +949,39 @@ class CreateCompanyViewModel @Inject constructor(
         if (s.password.length < 8) {
             err("Password must be at least 8 characters long"); return
         }
-        _ui.update { it.copy(step = 5, verificationError = null, verificationCode = "", error = null) }
+        if (s.isSubmitting) return
         val target = s.adminEmail.ifBlank { s.email }
+        _ui.update { it.copy(isSubmitting = true, error = null) }
         viewModelScope.launch {
-            runCatching { authRepository.requestEmailVerification(target) }
-                .onSuccess { _ui.update { it.copy(infoMessage = "Verification code sent to ${s.adminEmail}") } }
-                .onFailure { e -> _ui.update { it.copy(error = e.message ?: "Could not send verification code") } }
+            val failure: String? = if (sessionManager.isSignedIn) {
+                // Signed-in owner adding a company: just (re)verify the address.
+                runCatching { authRepository.requestEmailVerification(target) }
+                    .exceptionOrNull()?.let { it.message ?: "Could not send verification code" }
+            } else {
+                // Signed-out signup: this reserves the account and sends THE code.
+                // Nothing exists server-side until the confirm at step 5.
+                sessionManager.signUp(
+                    name = s.name,
+                    username = s.username.lowercase(),
+                    email = target,
+                    password = s.password,
+                    type = UserType.COMPANY,
+                )
+                sessionManager.lastError.value?.let { it.message ?: "Couldn't start signup" }
+            }
+            _ui.update {
+                if (failure != null) {
+                    it.copy(isSubmitting = false, error = failure)
+                } else {
+                    it.copy(
+                        isSubmitting = false,
+                        step = 5,
+                        verificationCode = "",
+                        verificationError = null,
+                        infoMessage = "Verification code sent to $target",
+                    )
+                }
+            }
         }
     }
 
@@ -917,10 +994,23 @@ class CreateCompanyViewModel @Inject constructor(
         }
     }
 
-    /** Step 5: sign up the company account, verify the code, then create the profile. */
+    /**
+     * Step 5: confirm the emailed code (this is what CREATES the reserved account
+     * and returns its first session), then create the company profile. The signup
+     * itself already happened at step 4 → 5 ([sendVerification]) — running it
+     * again here (the old behaviour) triggered a SECOND verification email that
+     * invalidated the code the user had just typed.
+     *
+     * Error attribution is strict: once the OTP confirm succeeds
+     * ([UiState.sessionReady]) it is NEVER re-run — a failing company create is
+     * shown as its own error with the button turning into "Retry", which retries
+     * only the create + profile mirror. Previously the create's 400 (e.g. a
+     * scheme-less website URL) surfaced as if the code were wrong, and backing
+     * out left an account with no company profile.
+     */
     private fun submit() {
         val s = _ui.value
-        if (s.verificationCode.isBlank()) {
+        if (!s.sessionReady && s.verificationCode.isBlank()) {
             _ui.update { it.copy(verificationError = "Please enter the verification code.") }
             return
         }
@@ -929,39 +1019,36 @@ class CreateCompanyViewModel @Inject constructor(
             _ui.update { it.copy(isVerifying = true, error = null, verificationError = null) }
             val adminEmail = s.adminEmail.ifBlank { s.email }
 
-            // Create the company account (unverified). Reuse a prior attempt that
-            // already registered + authed this email instead of failing.
-            sessionManager.signUp(
-                name = s.name,
-                username = s.username.lowercase(),
-                email = adminEmail,
-                password = s.password,
-                type = UserType.COMPANY,
-            )
-            val signUpErr = sessionManager.lastError.value
-            if (signUpErr != null) {
-                val msg = signUpErr.message ?: ""
-                val alreadyRegistered = Regex("already (registered|taken|in use)", RegexOption.IGNORE_CASE).containsMatchIn(msg)
-                if (!(alreadyRegistered && sessionManager.isSignedIn)) {
-                    _ui.update { it.copy(isVerifying = false, error = msg.ifBlank { "Couldn't create account" }) }
+            if (!_ui.value.sessionReady) {
+                val wasSignedIn = sessionManager.isSignedIn
+
+                // Verify the emailed code. For a pending signup this CREATES the
+                // account and hands back the token, so it must go through
+                // SessionManager — the company-profile call below is authenticated
+                // with the session it persists.
+                val confirmed = runCatching {
+                    sessionManager.confirmEmailOtp(s.verificationCode.trim(), adminEmail)
+                }
+                if (confirmed.isFailure) {
+                    _ui.update {
+                        it.copy(
+                            isVerifying = false,
+                            verificationError = confirmed.exceptionOrNull()?.message
+                                ?: "Incorrect verification code. Please try again.",
+                        )
+                    }
                     return@launch
                 }
+                // Session established. Remember whether the wizard created it
+                // (fresh signup → mirror onto the user profile below).
+                mirrorProfileOnCreate = !wasSignedIn
+                _ui.update { it.copy(sessionReady = true) }
             }
 
-            // Verify the emailed code — gates creation; fails on a wrong/expired code.
-            val confirmed = runCatching { authRepository.confirmEmailVerification(adminEmail, s.verificationCode.trim()) }
-            if (confirmed.isFailure) {
-                _ui.update {
-                    it.copy(
-                        isVerifying = false,
-                        verificationError = confirmed.exceptionOrNull()?.message
-                            ?: "Incorrect verification code. Please try again.",
-                    )
-                }
-                return@launch
-            }
-
-            // Create the company profile.
+            // Create the company profile. The website is normalized (trimmed +
+            // https:// prepended when scheme-less) because the backend validates
+            // `z.string().url()` — raw "mycompany.com" input 400'd here.
+            val website = normalizeWebsite(s.website)
             val payload = CreateCompanyPayload(
                 name = s.name,
                 industry = s.industry.ifEmpty { null },
@@ -969,17 +1056,75 @@ class CreateCompanyViewModel @Inject constructor(
                 country = s.country.ifEmpty { null },
                 city = s.city.ifEmpty { null },
                 address = s.address.ifEmpty { null },
+                contactEmail = s.email.ifEmpty { null },
                 tagline = s.tagline.ifEmpty { null },
                 description = s.description,
-                website = s.website.ifEmpty { null },
+                website = website,
                 avatar = s.avatarUrl,
                 banner = s.bannerUrl,
             )
-            runCatching { companyRepository.create(payload) }
-                .onSuccess { company -> _ui.update { it.copy(isVerifying = false, created = company) } }
-                .onFailure { e -> _ui.update { it.copy(isVerifying = false, error = e.message ?: "Couldn't create company") } }
+            val company = runCatching { companyRepository.create(payload) }
+            if (company.isFailure) {
+                val reason = company.exceptionOrNull()?.message ?: "Something went wrong"
+                _ui.update {
+                    it.copy(
+                        isVerifying = false,
+                        error = "Your account was created and the email verified, but the " +
+                            "company profile couldn't be saved: $reason. Tap Retry to try again.",
+                    )
+                }
+                return@launch
+            }
+
+            // Mirror the company details onto the brand-new account's USER
+            // profile too: Edit Profile reads description/industry/companySize/
+            // phone/country/city/website/tagline from `me` (PATCH /users/me),
+            // not from the companies entity — without this the profile shows up
+            // empty even though the company row was created. Only for a fresh
+            // company signup; an existing signed-in user's own profile must not
+            // be overwritten. Best-effort with one retry; the company entity
+            // above already holds the data either way.
+            if (mirrorProfileOnCreate) {
+                val profile = UpdateProfilePayload(
+                    description = s.description.ifEmpty { null },
+                    industry = s.industry.ifEmpty { null },
+                    companySize = s.size.ifEmpty { null },
+                    tagline = s.tagline.ifEmpty { null },
+                    country = s.country.ifEmpty { null },
+                    city = s.city.ifEmpty { null },
+                    address = s.address.ifEmpty { null },
+                    website = website,
+                    phone = s.phone.ifEmpty { null }?.let { "${s.phoneCode.dialCode}$it" },
+                    avatar = s.avatarUrl,
+                    banner = s.bannerUrl,
+                )
+                if (!sessionManager.updateProfile(profile)) sessionManager.updateProfile(profile)
+            }
+
+            _ui.update { it.copy(isVerifying = false, created = company.getOrNull()) }
         }
     }
 
+    /**
+     * Whether the successful OTP confirm created the session (fresh signup) —
+     * gates the user-profile mirror on create/retry. Held outside UiState so a
+     * Retry after process-alive recomposition keeps the original answer.
+     */
+    private var mirrorProfileOnCreate = false
+
     private fun err(m: String) = _ui.update { it.copy(error = m) }
+
+    private companion object {
+        /**
+         * Trim, and prepend `https://` when the user typed a scheme-less address
+         * ("mycompany.com") — the backend rejects non-URLs with a 400 that used
+         * to masquerade as an OTP failure. Empty input → null (field omitted).
+         */
+        fun normalizeWebsite(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val hasScheme = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(trimmed)
+            return if (hasScheme) trimmed else "https://$trimmed"
+        }
+    }
 }

@@ -61,6 +61,7 @@ import com.lokips.android.data.model.ClubMemberStatus
 import com.lokips.android.data.repository.ClubRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -226,9 +227,9 @@ private fun ClubsTopBar(
     val colors = LokipsTheme.colors
     var showManage by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
-        Icon(
-            Icons.Filled.Menu, "Open navigation", tint = colors.ink,
-            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onOpenDrawer() },
+        DrawerAvatar(
+            size = 30.dp,
+            modifier = Modifier.align(Alignment.CenterStart).clickable { onOpenDrawer() },
         )
         Text(
             "Clubs",
@@ -468,11 +469,15 @@ private fun ClubRow(club: Club, onClick: () -> Unit, onToggleJoin: () -> Unit) {
 @Composable
 private fun JoinButton(club: Club, onToggleJoin: () -> Unit) {
     val colors = LokipsTheme.colors
-    val isJoined = club.isMember == true
     val isPending = club.memberStatus == ClubMemberStatus.PENDING
+    val isJoined = club.isMember == true && !isPending
+    // memberStatus is checked FIRST: a pending request must read "Requested /
+    // Pending" (never "Joined"/"Request to Join") and persists across navigation
+    // because it comes from the fetched club data. A DECLINED status renders the
+    // plain "Request to Join" here — the decline note is detail-page only.
     val label = when {
+        isPending -> "Requested"
         isJoined -> "Joined"
-        isPending -> "Pending"
         club.requiresApproval -> "Request to Join"
         else -> "Join"
     }

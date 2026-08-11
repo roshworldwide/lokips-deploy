@@ -17,24 +17,11 @@ data class SearchResults(
      */
     val hashtag: String? = null,
     val hashtagPosts: List<Post>? = null,
-    val tools: List<SearchTool>? = null,
+    /** FULL decorated tool cards (backend upgraded 2026-07-27) — the results
+     *  page renders the card itself, not just a name. */
+    val tools: List<Tool>? = null,
     val clubs: List<SearchClub>? = null,
     val jobs: List<SearchJob>? = null,
-)
-
-/**
- * Tool result shape returned by /search — slimmer than the full [Tool] model.
- * /search returns raw tool rows (snake_case), not decorateTool output.
- */
-@Serializable
-data class SearchTool(
-    val id: String,
-    val name: String,
-    val slug: String? = null,
-    val tagline: String? = null,
-    val category: String? = null,
-    @SerialName("image_url") val imageUrl: String? = null,
-    @SerialName("price_inr") val priceInr: Int? = null,
 )
 
 /** /search returns raw club rows (snake_case). */
@@ -56,6 +43,20 @@ data class SearchJob(
     val location: String? = null,
     val mode: String? = null,
     val type: String? = null,
+)
+
+/** One trending hashtag row — `GET /trending/topics` → `{ topics: [{ tag, count }] }`. */
+@Serializable
+data class TrendingTopic(
+    /** The hashtag WITHOUT the leading `#` (e.g. "ai"). */
+    val tag: String,
+    /** Number of posts carrying the tag. */
+    val count: Int,
+)
+
+@Serializable
+data class TrendingTopicsResponse(
+    val topics: List<TrendingTopic> = emptyList(),
 )
 
 /** What kind of search the user is performing. Mirrors backend `type` enum. */

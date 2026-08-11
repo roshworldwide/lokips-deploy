@@ -68,6 +68,9 @@ class EditProfileViewModel @Inject constructor(
         val bannerUrl: String? = null,
 
         val uploading: Boolean = false,
+        // Which tile is currently uploading, so only that one shows a spinner.
+        val uploadingAvatar: Boolean = false,
+        val uploadingBanner: Boolean = false,
         val isSubmitting: Boolean = false,
         val error: String? = null,
     )
@@ -93,6 +96,8 @@ class EditProfileViewModel @Inject constructor(
                 industry = u.industry.orEmpty(),
                 openToWork = u.openToWork,
                 isHiring = u.isHiring,
+                birthday = u.birthday.orEmpty(),
+                skills = u.skills.joinToString(", "),
                 // Company prefill
                 companyName = if (company) u.name else "",
                 description = u.description.orEmpty(),
@@ -101,6 +106,7 @@ class EditProfileViewModel @Inject constructor(
                 phone = u.phone.orEmpty(),
                 country = u.country.orEmpty(),
                 city = u.city.orEmpty(),
+                address = u.address.orEmpty(),
                 avatarUrl = u.avatar,
                 bannerUrl = u.banner,
             )
@@ -148,16 +154,26 @@ class EditProfileViewModel @Inject constructor(
     fun setCity(v: String) = _ui.update { it.copy(city = v.take(50)) }
     fun setAddress(v: String) = _ui.update { it.copy(address = v.take(200)) }
 
-    fun pickAvatar(uri: Uri) = upload(uri) { url -> _ui.update { it.copy(avatarUrl = url) } }
-    fun pickBanner(uri: Uri) = upload(uri) { url -> _ui.update { it.copy(bannerUrl = url) } }
+    fun pickAvatar(uri: Uri) = upload(uri, avatar = true) { url -> _ui.update { it.copy(avatarUrl = url) } }
+    fun pickBanner(uri: Uri) = upload(uri, avatar = false) { url -> _ui.update { it.copy(bannerUrl = url) } }
     fun removeBanner() = _ui.update { it.copy(bannerUrl = null) }
 
-    private fun upload(uri: Uri, onUrl: (String) -> Unit) {
-        _ui.update { it.copy(uploading = true, error = null) }
+    private fun upload(uri: Uri, avatar: Boolean, onUrl: (String) -> Unit) {
+        _ui.update {
+            it.copy(
+                uploading = true,
+                uploadingAvatar = if (avatar) true else it.uploadingAvatar,
+                uploadingBanner = if (!avatar) true else it.uploadingBanner,
+                error = null,
+            )
+        }
         viewModelScope.launch {
             val bytes = withContext(Dispatchers.IO) { ImageUpload.resizeToJpegBytes(context, uri) }
             val url = bytes?.let { runCatching { uploadRepository.upload(it, "image.jpg", "image/jpeg").url }.getOrNull() }
-            _ui.update { if (url != null) { onUrl(url); it.copy(uploading = false) } else it.copy(uploading = false, error = "Image upload failed.") }
+            _ui.update {
+                val cleared = it.copy(uploading = false, uploadingAvatar = false, uploadingBanner = false)
+                if (url != null) { onUrl(url); cleared } else cleared.copy(error = "Image upload failed.")
+            }
         }
     }
 
@@ -178,9 +194,10 @@ class EditProfileViewModel @Inject constructor(
                     phone = s.phone.ifEmpty { null },
                     country = s.country.ifEmpty { null },
                     city = s.city.ifEmpty { null },
+                    address = s.address.ifEmpty { null },
                     isHiring = s.isHiring,
-                    // NOTE: company email/address are not accepted by the backend
-                    // update schema, so they aren't sent (see backendGaps).
+                    // NOTE: company email is the account email (identity field) —
+                    // not editable here. address round-trips as of backend v18.
                 )
             } else {
                 UpdateProfilePayload(
@@ -196,9 +213,10 @@ class EditProfileViewModel @Inject constructor(
                     location = s.location.ifEmpty { null },
                     openToWork = s.openToWork,
                     isHiring = s.isHiring,
-                    // NOTE: birthday/skills/experience/education/portfolio/
-                    // achievements/certifications aren't in the backend update
-                    // schema (matches web, which also drops them) — see backendGaps.
+                    birthday = s.birthday.ifEmpty { null },
+                    skills = s.skills.split(',').map { it.trim() }.filter { it.isNotEmpty() },
+                    // NOTE: experience/education/portfolio/achievements/
+                    // certifications still aren't in the backend update schema.
                 )
             }
             val ok = sessionManager.updateProfile(payload)

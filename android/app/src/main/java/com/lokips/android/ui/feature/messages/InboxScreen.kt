@@ -53,6 +53,7 @@ import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsShapes
@@ -75,6 +76,7 @@ fun InboxScreen(
     onOpenConversation: (String) -> Unit,
     onNewMessage: () -> Unit,
     onOpenDrawer: () -> Unit,
+    onOpenProfile: (String) -> Unit = {},
     viewModel: InboxViewModel = hiltViewModel(),
 ) {
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -93,6 +95,7 @@ fun InboxScreen(
         onOpenConversation = onOpenConversation,
         onNewMessage = onNewMessage,
         onOpenDrawer = onOpenDrawer,
+        onOpenProfile = onOpenProfile,
         onRefresh = { viewModel.refresh() },
     )
 }
@@ -112,6 +115,7 @@ internal fun InboxContent(
     onNewMessage: () -> Unit,
     onOpenDrawer: () -> Unit,
     onRefresh: suspend () -> Unit,
+    onOpenProfile: (String) -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val scope = rememberCoroutineScope()
@@ -182,9 +186,9 @@ private fun InboxTopBar(onOpenDrawer: () -> Unit, onNewMessage: () -> Unit) {
             .height(48.dp)
             .padding(horizontal = 12.dp),
     ) {
-        Icon(
-            Icons.Filled.Menu, "Open navigation", tint = colors.ink,
-            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onOpenDrawer() },
+        DrawerAvatar(
+            size = 30.dp,
+            modifier = Modifier.align(Alignment.CenterStart).clickable { onOpenDrawer() },
         )
         Text("Messages", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.align(Alignment.Center))
         Icon(
@@ -231,11 +235,18 @@ private fun SearchBar(value: String, onValueChange: (String) -> Unit, onClear: (
 }
 
 @Composable
-private fun ConversationRow(conv: Conversation, viewerId: String, onClick: () -> Unit) {
+private fun ConversationRow(
+    conv: Conversation,
+    viewerId: String,
+    onClick: () -> Unit,
+) {
     val colors = LokipsTheme.colors
     val other = conv.other(viewerId)
     val hasUnread = conv.unreadCount > 0
 
+    // The ENTIRE row (avatar included) opens the conversation — nothing in an
+    // inbox row navigates to the profile (client report issue 4). The profile is
+    // reachable from the conversation's top bar instead.
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -248,6 +259,7 @@ private fun ConversationRow(conv: Conversation, viewerId: String, onClick: () ->
 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Display name only — no @username in inbox rows (issue 5).
                 Text(
                     other?.name ?: "Unknown",
                     style = LokipsType.sans(15, if (hasUnread) FontWeight.Bold else FontWeight.SemiBold),
@@ -256,9 +268,6 @@ private fun ConversationRow(conv: Conversation, viewerId: String, onClick: () ->
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                other?.username?.let {
-                    Text("@$it", style = LokipsType.sans(13), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
                 Box(Modifier.weight(1f))
                 (conv.lastMessage?.createdAt ?: conv.lastMessageAt)?.let { ts ->
                     Text(RelativeTime.short(ts), style = LokipsType.sans(12), color = colors.muted)

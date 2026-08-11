@@ -59,3 +59,7 @@ data class ServiceBookingBody(
     val serviceId: String,
     val form: Map<String, String>,
 )
+
+/** `POST /notifications/read` — bulk mark-seen as items scroll into view. */
+@Serializable
+data class NotificationSeenBody(val ids: List<String>)

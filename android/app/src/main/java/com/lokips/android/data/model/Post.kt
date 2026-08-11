@@ -43,7 +43,8 @@ data class Post(
 
     val likes: Int,
     val reposts: Int,
-    /** Reply count from backend's COUNT(*) on replies. Maps to "Comments". */
+    /** Reply count from backend's COUNT(*) on replies. Wire name stays `comments`;
+     *  the UI label is "Replies". */
     val comments: Int,
     val shares: Int,
     val impressions: Int,
@@ -51,6 +52,11 @@ data class Post(
     val isLiked: Boolean = false,
     val isReposted: Boolean = false,
     val isSaved: Boolean = false,
+
+    /** Epoch-millis UTC publish time for a queued post; null once live. */
+    val scheduledAt: Long? = null,
+    /** True while the post is queued (hidden from feeds until due). */
+    val isScheduled: Boolean = false,
 ) {
     /** Best display URL for the post's hero media (first item), or null. */
     val heroMediaUrl: String?
@@ -102,6 +108,8 @@ data class CreatePostPayload(
     val parentId: String? = null,
     val isThreadHead: Boolean? = null,
     val replyPermission: ReplyPermission? = null,
+    /** Epoch-millis UTC — queue the post instead of publishing immediately. */
+    val scheduledAt: Long? = null,
 )
 
 @Serializable

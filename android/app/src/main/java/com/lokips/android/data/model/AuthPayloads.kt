@@ -27,12 +27,45 @@ data class SignInPayload(
     val password: String,
 )
 
-/** `{ token, user }` — returned by signup + login. */
+/** `{ token, user }` — returned by login (and by a confirmed pending signup). */
 @Serializable
 data class AuthResponse(
     val token: String,
     val user: User,
 )
+
+/**
+ * `201` from `POST /auth/signup`. The account is NOT created yet — the backend
+ * only reserves the name/email for 24h and emails a 6-digit code. There is no
+ * token and no user until `email-verify/confirm` succeeds, which is what stops an
+ * abandoned signup from permanently burning a username.
+ *
+ * `devCode` is echoed by non-production backends only.
+ */
+@Serializable
+data class SignUpPendingResponse(
+    val pending: Boolean = true,
+    val email: String = "",
+    val expiresAt: Long? = null,
+    val devCode: String? = null,
+)
+
+/**
+ * `POST /auth/email-verify/confirm`. Two shapes on the wire:
+ *  - a pending signup was confirmed → `{ ok, token, user }`; the account is
+ *    created right here and this is where the client gets its session;
+ *  - an existing user re-verifying their email → `{ ok }` only.
+ * `token`/`user` are therefore OPTIONAL.
+ */
+@Serializable
+data class EmailVerifyConfirmResponse(
+    val ok: Boolean = true,
+    val token: String? = null,
+    val user: User? = null,
+) {
+    /** The `{ ok, token, user }` branch — a brand-new account was just created. */
+    val session: AuthResponse? get() = token?.let { t -> user?.let { AuthResponse(t, it) } }
+}
 
 /**
  * Body for `PATCH /users/me`. All fields optional — only set what's changing.
@@ -50,6 +83,7 @@ data class UpdateProfilePayload(
     val companySize: String? = null,
     val country: String? = null,
     val city: String? = null,
+    val address: String? = null,
     val description: String? = null,
     val currentRole: String? = null,
     val professionalCompany: String? = null,
@@ -60,8 +94,12 @@ data class UpdateProfilePayload(
     val phoneVerified: Boolean? = null,
     val openToWork: Boolean? = null,
     val isHiring: Boolean? = null,
+    val birthday: String? = null,
+    val skills: List<String>? = null,
     val isPrivate: Boolean? = null,
     val allowMessages: Boolean? = null,
+    /** "everyone" | "following" | "followers". */
+    val whoCanMessage: String? = null,
     val interests: List<String>? = null,
 )
 

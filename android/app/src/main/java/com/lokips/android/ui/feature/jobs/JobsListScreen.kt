@@ -60,6 +60,7 @@ import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -144,6 +145,7 @@ internal fun JobsListContent(
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         JobsTopBar(
+            isCompany = ui.isCompany,
             onOpenDrawer = onOpenDrawer,
             onPostJob = onPostJob,
             onOpenCredits = onOpenCredits,
@@ -192,6 +194,7 @@ internal fun JobsListContent(
 
 @Composable
 private fun JobsTopBar(
+    isCompany: Boolean,
     onOpenDrawer: () -> Unit,
     onPostJob: () -> Unit,
     onOpenCredits: () -> Unit,
@@ -200,9 +203,9 @@ private fun JobsTopBar(
     val colors = LokipsTheme.colors
     var showMenu by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
-        Icon(
-            Icons.Filled.Menu, "Open navigation", tint = colors.ink,
-            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onOpenDrawer() },
+        DrawerAvatar(
+            size = 30.dp,
+            modifier = Modifier.align(Alignment.CenterStart).clickable { onOpenDrawer() },
         )
         Text(
             "Work",
@@ -233,11 +236,14 @@ private fun JobsTopBar(
                     modifier = Modifier.size(24.dp).clickable { showMenu = true },
                 )
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Outlined.Add, null, tint = colors.ink) },
-                        text = { Text("Post a job", color = colors.ink) },
-                        onClick = { showMenu = false; onPostJob() },
-                    )
+                    // Individuals cannot post jobs, so the entry is company-only.
+                    if (isCompany) {
+                        DropdownMenuItem(
+                            leadingIcon = { Icon(Icons.Outlined.Add, null, tint = colors.ink) },
+                            text = { Text("Post a job", color = colors.ink) },
+                            onClick = { showMenu = false; onPostJob() },
+                        )
+                    }
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Outlined.Settings, null, tint = colors.ink) },
                         text = { Text("Manage work", color = colors.ink) },

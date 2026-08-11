@@ -38,13 +38,69 @@ data class Tool(
     @SerialName("likesCount") val likes: Int,
     @SerialName("savesCount") val saves: Int,
     @SerialName("commentsCount") val comments: Int = 0,
+    /** Real, server-counted views (migration 024) — was always 0 before. */
+    @SerialName("viewsCount") val views: Int = 0,
+    @SerialName("collaboratorsCount") val collaborators: Int = 0,
     val isLiked: Boolean = false,
     val isSaved: Boolean = false,
+
+    // The viewer's own collaboration-request state on this tool:
+    // "none" | "pending" | "accepted" | "rejected".
+    val myCollaborationStatus: String = "none",
+)
+
+/** LLM-written search answer from the backend; null when the LLM layer is off. */
+@Serializable
+data class SearchAnswer(
+    val title: String? = null,
+    val content: String,
+)
+
+/** One step of the AI Guidance block. */
+@Serializable
+data class GuidanceStep(
+    val title: String = "",
+    val body: String = "",
+)
+
+/** A category group inside AI-planned search results. */
+@Serializable
+data class InsightSection(
+    val category: String,
+    val toolIds: List<String> = emptyList(),
+)
+
+/**
+ * Category-aware structured insight: the query was classified (single tool
+ * category vs a multi-category workflow), real tools were fetched per
+ * category, and the model wrote an AI Insight + step-by-step Guidance.
+ * Rendered iOS-style: Insight card → Guidance card → Recommended tools →
+ * grouped tool cards.
+ */
+@Serializable
+data class AiInsightMeta(
+    val insight: String,
+    val guidance: List<GuidanceStep> = emptyList(),
+    val recommendedTools: List<String> = emptyList(),
+    val sections: List<InsightSection> = emptyList(),
+)
+
+@Serializable
+data class ToolSearchMeta(
+    /** Set when the backend spell-corrected the query ("showing results for…"). */
+    val correctedQuery: String? = null,
+    /** LLM-generated answer for the query (supersedes the local template). */
+    val answer: SearchAnswer? = null,
+    /** Structured category-aware insight (supersedes `answer` when present). */
+    val aiInsight: AiInsightMeta? = null,
 )
 
 @Serializable
 data class ToolListEnvelope(
     val tools: List<Tool>,
+    /** Opaque keyset cursor for the next page; null when there are no more. */
+    val nextCursor: String? = null,
+    val searchMeta: ToolSearchMeta? = null,
 )
 
 @Serializable

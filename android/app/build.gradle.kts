@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,16 +11,36 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+// Release signing is driven by a local, gitignored keystore.properties so the
+// keystore path + passwords never touch version control. Without that file
+// (e.g. a fresh checkout or CI without secrets) the release build stays
+// unsigned rather than failing.
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.lokips.android"
     compileSdk = 35
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.lokips.android"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 24
+        versionName = "2.0.23"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -41,6 +62,9 @@ android {
             )
             buildConfigField("String", "API_BASE_URL", "\"https://api.lokips.com/api/v1\"")
             buildConfigField("boolean", "PURCHASES_ENABLED", "false")
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -115,6 +139,8 @@ dependencies {
     // Images
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // Video first-frame posters (feed video cards)
+    implementation(libs.coil.video)
 
     // Video playback (Videos screen)
     implementation(libs.media3.exoplayer)

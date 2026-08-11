@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- System-splash icon (Theme.Lokips.Starting). Android 12+ masks
+     windowSplashScreenAnimatedIcon to a circle, so the full-bleed lokips_logo
+     artwork (its lobes touch the bitmap edges) had its edges cut off on the
+     launch splash. 27% then 36% still clipped on device, so per the 2026-07-27
+     request the mark is a further 40% smaller: 36% inset left 28% of the width
+     for the logo; 28% × 0.6 ≈ 17%, i.e. 41.5% inset — comfortably inside the
+     circular mask on every OEM's mask shape. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/lokips_logo"
+    android:inset="42%" />

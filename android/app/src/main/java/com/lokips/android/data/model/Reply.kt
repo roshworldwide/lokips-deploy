@@ -27,48 +27,13 @@ data class Reply(
 
     val likes: Int,
     val reposts: Int,
+    /** DIRECT children only — X.com model: a reply is a full post of its own. */
+    val repliesCount: Int = 0,
     val saves: Int = 0,
     val isLiked: Boolean = false,
     val isReposted: Boolean = false,
     val isSaved: Boolean = false,
-) {
-    /**
-     * A node in the visual reply tree built by [tree]. Top-level replies are
-     * roots; nested replies live under [children]. Used by the post detail view.
-     */
-    data class Node(
-        val reply: Reply,
-        val children: List<Node>,
-    ) {
-        val id: String get() = reply.id
-    }
-
-    companion object {
-        /**
-         * Build a visual tree from a flat reply list using parentReplyId.
-         * Returns top-level replies; nested replies live under [Node.children].
-         */
-        fun tree(replies: List<Reply>): List<Node> {
-            val byParent = HashMap<String, MutableList<Reply>>()
-            val roots = ArrayList<Reply>()
-            for (r in replies) {
-                val parent = r.parentReplyId
-                if (parent != null) {
-                    byParent.getOrPut(parent) { ArrayList() }.add(r)
-                } else {
-                    roots.add(r)
-                }
-            }
-            fun build(r: Reply): Node {
-                val kids = (byParent[r.id] ?: emptyList())
-                    .sortedBy { it.createdAt }
-                    .map(::build)
-                return Node(reply = r, children = kids)
-            }
-            return roots.sortedBy { it.createdAt }.map(::build)
-        }
-    }
-}
+)
 
 @Serializable
 data class ReplyListEnvelope(

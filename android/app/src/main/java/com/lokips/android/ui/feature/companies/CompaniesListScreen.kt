@@ -36,6 +36,7 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.Company
 import com.lokips.android.data.repository.CompanyRepository
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -126,9 +127,9 @@ internal fun CompaniesListContent(
 private fun CompaniesTopBar(onOpenDrawer: () -> Unit, onCreateCompany: () -> Unit) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp)) {
-        Icon(
-            Icons.Filled.Menu, "Open navigation", tint = colors.ink,
-            modifier = Modifier.align(Alignment.CenterStart).size(26.dp).clickable { onOpenDrawer() },
+        DrawerAvatar(
+            size = 30.dp,
+            modifier = Modifier.align(Alignment.CenterStart).clickable { onOpenDrawer() },
         )
         Text(
             "Companies",

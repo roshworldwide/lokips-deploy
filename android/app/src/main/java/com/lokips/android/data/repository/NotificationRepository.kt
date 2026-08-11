@@ -41,6 +41,12 @@ class NotificationRepository @Inject constructor(
     suspend fun unreadCount(): Int =
         apiCall(json) { api.unreadNotificationCount().count }
 
+    /** Bulk mark-seen — fired as notifications become visible on screen. */
+    suspend fun markSeen(ids: List<String>) {
+        if (ids.isEmpty()) return
+        apiCall(json) { api.markNotificationsSeen(com.lokips.android.data.model.NotificationSeenBody(ids)) }
+    }
+
     suspend fun markRead(id: String) {
         apiCall(json) { api.markNotificationRead(id) }
     }

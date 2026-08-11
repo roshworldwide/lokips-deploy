@@ -53,6 +53,11 @@ class NotificationStore @Inject constructor(
         runCatching { _unreadCount.value = notificationRepository.unreadCount() }
     }
 
+    /** Local bulk-seen decrement (server call handled by the caller). */
+    fun decrementUnread() {
+        if (_unreadCount.value > 0) _unreadCount.value -= 1
+    }
+
     suspend fun markRead(id: String) {
         if (_unreadCount.value > 0) _unreadCount.value -= 1
         runCatching { notificationRepository.markRead(id) }

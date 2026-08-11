@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -22,9 +25,10 @@ import com.lokips.android.ui.theme.LokipsTheme
 
 /**
  * Root composable + auth gate — the Android parallel of iOS `RootView`.
- *   Bootstrapping → SplashScreen
- *   SignedOut     → AuthFlow (landing → login/signup/forgot)
- *   SignedIn      → emailVerified? → onboarded? → mustVerifyPhone? → MainScaffold
+ *   Bootstrapping            → SplashScreen
+ *   SignedOut                → AuthFlow (landing → login/signup/forgot)
+ *   PendingEmailVerification → EmailVerificationScreen (no account exists yet)
+ *   SignedIn                 → emailVerified? → onboarded? → mustVerifyPhone? → MainScaffold
  *
  * When signed in, the feed's SSOT store + current user + block store are provided
  * as CompositionLocals (the Android parallel of iOS `@Environment`).
@@ -34,12 +38,31 @@ fun LokipsApp() {
     val rootViewModel: RootViewModel = hiltViewModel()
     val phase by rootViewModel.phase.collectAsStateWithLifecycle()
 
+    // True while AuthFlow's create-company wizard is on screen. The wizard owns
+    // its own signup → OTP → company-create sequence, and the phase flips to
+    // PendingEmailVerification and then SignedIn MID-wizard — without this hold
+    // the gate below swapped AuthFlow out at each flip, tearing the wizard down:
+    // the user got a second, standalone OTP screen and the company-profile
+    // creation coroutine was cancelled (details lost). The wizard clears the
+    // hold when it leaves AuthFlow's back stack (success or back).
+    var companyWizardActive by remember { mutableStateOf(false) }
+
     CompositionLocalProvider(LocalToastController provides rootViewModel.toastController) {
         Box(Modifier.fillMaxSize().background(LokipsTheme.colors.background)) {
-            when (val current = phase) {
-                AuthPhase.Bootstrapping -> SplashScreen()
-                AuthPhase.SignedOut -> AuthFlow()
-                is AuthPhase.SignedIn -> CompositionLocalProvider(
+            val current = phase
+            val holdAuthFlow = current is AuthPhase.SignedOut ||
+                (companyWizardActive && current !is AuthPhase.Bootstrapping)
+            when {
+                current is AuthPhase.Bootstrapping -> SplashScreen()
+                holdAuthFlow -> AuthFlow(onCompanyWizardActive = { companyWizardActive = it })
+                // Signed up but not verified yet: the account doesn't exist server-
+                // side, so there is no user to gate on — route on the pending email.
+                // Keyed by that email so a second pending signup gets fresh VM state.
+                current is AuthPhase.PendingEmailVerification -> EmailVerificationScreen(
+                    pendingEmail = current.email,
+                    viewModel = hiltViewModel(key = "email-verify-pending-${current.email}"),
+                )
+                current is AuthPhase.SignedIn -> CompositionLocalProvider(
                     LocalFeedStore provides rootViewModel.feedStore,
                     LocalCurrentUser provides current.user,
                     LocalAccountBlockStore provides rootViewModel.accountBlockStore,
@@ -55,9 +78,16 @@ fun LokipsApp() {
 @Composable
 private fun SignedInRoot(user: User, rootViewModel: RootViewModel, onSignOut: () -> Unit) {
     when {
-        !user.emailVerified -> EmailVerificationScreen()
-        !user.isOnboarded -> OnboardingScreen()
-        user.mustVerifyPhone -> PhoneVerifyScreen()
+        // Key the post-signup VMs by account id so a second account (added while the
+        // first is signed in) gets FRESH state. Without the key these resolve to the
+        // Activity ViewModelStore and the same instance is reused across accounts —
+        // leaking A's OTP into B's verify field (B5) and A's follow picks into B's
+        // onboarding (B6).
+        !user.emailVerified -> EmailVerificationScreen(viewModel = hiltViewModel(key = "email-verify-${user.id}"))
+        !user.isOnboarded -> OnboardingScreen(viewModel = hiltViewModel(key = "onboarding-${user.id}"))
+        // Phone verification temporarily disabled — users go straight to the app.
+        // (Still available voluntarily from Settings.) Re-enable by restoring:
+        // user.mustVerifyPhone -> PhoneVerifyScreen()
         else -> {
             val unread by rootViewModel.unreadNotifications.collectAsStateWithLifecycle()
             MainScaffold(user = user, unreadNotifications = unread, onSignOut = onSignOut)

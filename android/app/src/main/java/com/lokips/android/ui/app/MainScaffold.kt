@@ -1,11 +1,25 @@
 package com.lokips.android.ui.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -15,6 +29,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.core.push.NotificationPermissionEffect
@@ -71,10 +88,14 @@ import com.lokips.android.core.navigation.SocialRoute
 import com.lokips.android.core.navigation.SupportRoute
 import com.lokips.android.core.navigation.ToolsRoute
 import com.lokips.android.data.model.User
+import com.lokips.android.ui.components.DrawerUser
+import com.lokips.android.ui.components.LocalDrawerUser
 import com.lokips.android.ui.feature.feed.ComposePostScreen
 import com.lokips.android.ui.feature.feed.FeedScreen
 import com.lokips.android.ui.feature.feed.HashtagFeedScreen
 import com.lokips.android.ui.feature.feed.PostDetailScreen
+import com.lokips.android.ui.feature.auth.LoginScreen
+import com.lokips.android.ui.feature.auth.SignupScreen
 import com.lokips.android.ui.feature.messages.ConversationScreen
 import com.lokips.android.ui.feature.messages.InboxScreen
 import com.lokips.android.ui.feature.messages.NewMessageScreen
@@ -147,6 +168,10 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
     NotificationPermissionEffect()
 
     val drawerAccounts: DrawerAccountsViewModel = hiltViewModel()
+    // "login" | "signup" while the add-account sheet is open, else null.
+    var addAccountMode by remember { mutableStateOf<String?>(null) }
+    // A successful sign-in swaps the active user — close the sheet.
+    LaunchedEffect(user.id) { addAccountMode = null }
 
     // Route a notification tap (carried via DeepLinkBus) — mirrors iOS routeFromPush:
     // a DM opens Messages + the conversation; everything else opens Activity.
@@ -174,13 +199,25 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 onClose = { scope.launch { drawer.close() } },
                 otherAccounts = drawerAccounts.otherAccounts(user.id),
                 onSwitchAccount = drawerAccounts::switchAccount,
+                // Previously unwired, so both rows just toasted "Log out to …".
+                // Signing in/up while already signed in adds the account to
+                // MultiAccountStore and makes it active — no sign-out needed.
+                onAddAccount = { addAccountMode = "login" },
+                onCreateAccount = { addAccountMode = "signup" },
             )
         },
     ) {
+        Box(Modifier.fillMaxSize()) {
+        // Expose the signed-in user so every screen's top bar can render their
+        // avatar as the drawer button (replaces the hamburger). Updates live when
+        // the user changes their photo/name.
+        CompositionLocalProvider(LocalDrawerUser provides DrawerUser(user.name, user.avatar)) {
         NavHost(
             navController = nav,
             startDestination = SocialRoute,
-            modifier = Modifier.fillMaxSize().background(LokipsTheme.colors.background),
+            // statusBarsPadding keeps every screen's top bar (avatar, logo, bell)
+            // below the system status bar now that MainActivity draws edge-to-edge.
+            modifier = Modifier.fillMaxSize().background(LokipsTheme.colors.background).statusBarsPadding(),
         ) {
             // ── Feed (Phase 1) ──
             composable<SocialRoute> {
@@ -188,20 +225,29 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenDrawer = { openDrawer() },
                     unreadNotifications = unreadNotifications,
                     onOpenNotifications = { nav.navigate(ActivityRoute) { launchSingleTop = true } },
-                    onOpenSearch = { nav.navigate(SearchRoute) { launchSingleTop = true } },
+                    onOpenSearch = { nav.navigate(SearchRoute()) { launchSingleTop = true } },
                     onOpenCompose = { nav.navigate(ComposeRoute()) },
                     onOpenWebNetwork = { nav.navigate(ToolsRoute) },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
-                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
+                    // Tapping a feed video opens the reels player positioned on it.
+                    onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
                 )
             }
             composable<PostDetailRoute> { e ->
+                val route = e.toRoute<PostDetailRoute>()
                 PostDetailScreen(
-                    postId = e.toRoute<PostDetailRoute>().postId,
+                    postId = route.postId,
+                    focusReplyId = route.focusReplyId,
+                    // Tap a reply → its own thread; empty id = back to all replies.
+                    onOpenReplyThread = { replyId ->
+                        nav.navigate(PostDetailRoute(route.postId, replyId.ifEmpty { null }))
+                    },
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
-                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
+                    onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
                 )
             }
             composable<HashtagRoute> { e ->
@@ -209,8 +255,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     tag = e.toRoute<HashtagRoute>().tag,
                     onBack = { nav.popBackStack() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
-                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                 )
             }
@@ -219,7 +265,9 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             }
 
             // ── Profile (Phase 2) ──
-            composable<ProfileSelfRoute> { profileDestination(user.username, nav, onBack = null, onOpenDrawer = { openDrawer() }) }
+            // Own profile is always pushed (from the drawer), so it has a real
+            // back-stack entry — give it a back arrow as well as the drawer avatar.
+            composable<ProfileSelfRoute> { profileDestination(user.username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = { openDrawer() }) }
             composable<ProfileRoute> { e -> profileDestination(e.toRoute<ProfileRoute>().username, nav, onBack = { nav.popBackStack() }, onOpenDrawer = null) }
             composable<EditProfileRoute> { EditProfileScreen(onClose = { nav.popBackStack() }) }
             composable<FollowersRoute> { e ->
@@ -228,14 +276,14 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     username = r.username,
                     initialTab = if (r.followers) FollowTab.FOLLOWERS else FollowTab.FOLLOWING,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
             composable<ProfileViewsRoute> { e ->
                 ProfileViewsScreen(
                     userId = e.toRoute<ProfileViewsRoute>().userId,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
 
@@ -245,13 +293,14 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenConversation = { nav.navigate(ConversationRoute(it)) },
                     onNewMessage = { nav.navigate(NewMessageRoute) },
                     onOpenDrawer = { openDrawer() },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
             composable<ConversationRoute> { e ->
                 ConversationScreen(
                     conversationId = e.toRoute<ConversationRoute>().conversationId,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
             composable<NewMessageRoute> {
@@ -267,17 +316,20 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 NotificationsScreen(
                     onOpenDrawer = { openDrawer() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
                 )
             }
-            composable<SearchRoute> {
+            composable<SearchRoute> { e ->
                 SearchScreen(
+                    initialQuery = e.toRoute<SearchRoute>().initialQuery,
                     onOpenDrawer = { openDrawer() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
-                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    // A hashtag opens the SAME results a typed search does.
+                    onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
                     onOpenJob = { nav.navigate(JobDetailRoute(it)) },
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                 )
             }
 
@@ -294,7 +346,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 ToolDetailScreen(
                     idOrSlug = e.toRoute<ToolDetailRoute>().idOrSlug,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
             composable<PublishToolRoute> { PublishToolScreen(onBack = { nav.popBackStack() }) }
@@ -348,7 +400,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 JobApplicationsScreen(
                     jobId = e.toRoute<JobApplicationsRoute>().jobId,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
             composable<JobCreditsRoute> { JobCreditsScreen(onBack = { nav.popBackStack() }) }
@@ -366,7 +418,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 ClubDetailScreen(
                     idOrSlug = e.toRoute<ClubDetailRoute>().idOrSlug,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenAdmin = { nav.navigate(ClubAdminRoute(it)) },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onComposeInClub = { clubId -> nav.navigate(ComposeRoute(clubId)) },
@@ -385,18 +437,18 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 ClubAdminScreen(
                     clubId = e.toRoute<ClubAdminRoute>().clubId,
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                 )
             }
 
             // ── Misc (Phase 4) ──
             composable<InnovationRoute> {
-                InnovationScreen(onBack = { nav.popBackStack() }, onOpenProfile = { nav.navigate(ProfileRoute(it)) }, onOpenConversation = { nav.navigate(ConversationRoute(it)) })
+                InnovationScreen(onBack = { nav.popBackStack() }, onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } }, onOpenConversation = { nav.navigate(ConversationRoute(it)) })
             }
             composable<VideosRoute> {
                 VideosScreen(
                     onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenPostComments = { nav.navigate(PostDetailRoute(it)) },
                 )
@@ -448,6 +500,10 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             composable<CampaignAnalyticsRoute> { e ->
                 CampaignAnalyticsScreen(campaignId = e.toRoute<CampaignAnalyticsRoute>().campaignId, onBack = { nav.popBackStack() })
             }
+            // Revenue Analytics is open to EVERY signed-in user. Only the
+            // Dashboard (AnalyticsPro) is a subscriber feature — gating both
+            // made this screen answer "Dashboard is a subscriber feature"
+            // (client 2026-08-10).
             composable<RevenueAnalyticsRoute> {
                 RevenueAnalyticsScreen(
                     onBack = { nav.popBackStack() },
@@ -456,6 +512,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 )
             }
             composable<AnalyticsProRoute> {
+                SubscriberGate(nav = nav) {
                 AnalyticsProScreen(
                     onBack = { nav.popBackStack() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
@@ -468,6 +525,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onPostJob = { nav.navigate(PostJobRoute) },
                     onCreateAd = { nav.navigate(CampaignWizardRoute) },
                 )
+                }
             }
             composable<PayoutsRoute> {
                 PayoutsScreen(onBack = { nav.popBackStack() }, onOpenBanking = { nav.navigate(BankingDetailsRoute) })
@@ -478,16 +536,17 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onBack = { nav.popBackStack() },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) },
-                    onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+                    onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
                 )
             }
-            composable<SettingsRoute> {
+            composable<SettingsRoute> { e ->
                 SettingsScreen(
                     onBack = { nav.popBackStack() },
                     onSignOut = onSignOut,
                     onOpenHelpCentre = { nav.navigate(HelpCentreRoute) },
                     onOpenContactSupport = { nav.navigate(SupportRoute) },
+                    initialSection = e.toRoute<SettingsRoute>().section,
                 )
             }
             composable<SupportRoute> {
@@ -507,6 +566,27 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 )
             }
         }
+        }
+
+        // Add / create another account without signing out. Rendered above the
+        // NavHost so it covers the app; SessionManager saves the new account to
+        // MultiAccountStore on success, which is what feeds the switcher above.
+        if (addAccountMode != null) {
+            // statusBarsPadding: this overlay sits OUTSIDE the NavHost, so it needs
+            // the same status-bar inset the NavHost applies to every other screen.
+            Box(Modifier.fillMaxSize().background(LokipsTheme.colors.background).statusBarsPadding()) {
+                if (addAccountMode == "signup") {
+                    SignupScreen(onClose = { addAccountMode = null })
+                } else {
+                    LoginScreen(
+                        onClose = { addAccountMode = null },
+                        onForgotPassword = { addAccountMode = null },
+                        onSignUp = { addAccountMode = "signup" },
+                    )
+                }
+            }
+        }
+        }
     }
 }
 
@@ -520,14 +600,73 @@ private fun profileDestination(
     ProfileScreen(
         username = username,
         onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-        onOpenProfile = { nav.navigate(ProfileRoute(it)) },
-        onOpenHashtag = { nav.navigate(HashtagRoute(it)) },
+        onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
+        onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
         onOpenFollowers = { nav.navigate(FollowersRoute(it, followers = true)) },
         onOpenFollowing = { nav.navigate(FollowersRoute(it, followers = false)) },
         onOpenProfileViews = { nav.navigate(ProfileViewsRoute(it)) },
         onOpenEdit = { nav.navigate(EditProfileRoute) },
         onOpenConversation = { nav.navigate(ConversationRoute(it)) },
+        // These were previously omitted, so they silently fell back to the
+        // no-op defaults — which is why the profile empty-state buttons
+        // ("Create your first post", "Post a job opportunity", "Publish your
+        // first tool") rendered but did nothing when tapped.
+        onCreatePost = { nav.navigate(ComposeRoute()) },
+        onPostJob = { nav.navigate(PostJobRoute) },
+        onOpenManageProjects = { nav.navigate(ManageProjectsRoute) },
+        onOpenPublishTool = { nav.navigate(PublishToolRoute) },
+        onOpenBlockedSettings = { nav.navigate(SettingsRoute(section = "blocked")) },
+        onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
     )
+}
+
+/**
+ * Subscription gate for dashboard/analytics destinations — free-tier users see
+ * an upgrade prompt (with a path to Premium) instead of the screen. Mirrors the
+ * web's SubscriberRoute.
+ */
+@Composable
+private fun SubscriberGate(
+    nav: androidx.navigation.NavHostController,
+    content: @Composable () -> Unit,
+) {
+    val tier = LocalCurrentUser.current?.subscriptionTier ?: com.lokips.android.data.model.SubscriptionTier.FREE
+    if (tier != com.lokips.android.data.model.SubscriptionTier.FREE) {
+        content()
+        return
+    }
+    val colors = com.lokips.android.ui.theme.LokipsTheme.colors
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            "Dashboard is a subscriber feature",
+            style = com.lokips.android.ui.theme.LokipsType.sans(20, FontWeight.Bold),
+            color = colors.ink,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+        Text(
+            "Analytics and revenue dashboards are available on the Portfolio and Bureaucrat plans. " +
+                "Upgrade to see how your posts, tools, and audience are performing.",
+            style = com.lokips.android.ui.theme.LokipsType.sans(14),
+            color = colors.muted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
+        androidx.compose.material3.Button(onClick = { nav.navigate(PremiumRoute) }) {
+            Text("View subscription plans")
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.TextButton(onClick = { nav.popBackStack() }) {
+            Text("Go back", color = colors.muted)
+        }
+    }
 }

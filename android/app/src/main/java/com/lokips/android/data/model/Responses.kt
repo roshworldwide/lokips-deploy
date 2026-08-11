@@ -13,6 +13,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class OkResponse(val ok: Boolean = true)
 
+/** `POST/DELETE /posts/:id/pin` — the profile's (single) pinned post after the call. */
+@Serializable
+data class PinResponse(val ok: Boolean = true, val isPinned: Boolean = false, val pinnedPostId: String? = null)
+
+/** `GET /auth/exists` — is this email/username registered? */
+@Serializable
+data class ExistsResponse(val exists: Boolean = false, val userId: String? = null)
+
 /** `{ id }` — new-row id (tool comment, collaboration is separate, support ticket). */
 @Serializable
 data class IdResponse(val id: String)
@@ -44,6 +52,22 @@ data class ToggleSavedResponse(val isSaved: Boolean)
 /** `{ users }` — search / followers / following list shapes. */
 @Serializable
 data class UserListResponse(val users: List<User>)
+
+/** `{ ok, isBlocked }` — POST/DELETE `/blocks/:userId`. */
+@Serializable
+data class IsBlockedResponse(val ok: Boolean = true, val isBlocked: Boolean)
+
+/** `{ ok, isMuted }` — POST/DELETE `/mutes/:userId`. */
+@Serializable
+data class IsMutedResponse(val ok: Boolean = true, val isMuted: Boolean)
+
+/** `{ blocked }` — `GET /blocks`. Rows also carry `createdAt`, which we drop. */
+@Serializable
+data class BlockedListResponse(val blocked: List<UserStub> = emptyList())
+
+/** `{ muted }` — `GET /mutes`. */
+@Serializable
+data class MutedListResponse(val muted: List<UserStub> = emptyList())
 
 /** `{ requests }` — `GET /follows/requests` (pending follow requests). */
 @Serializable

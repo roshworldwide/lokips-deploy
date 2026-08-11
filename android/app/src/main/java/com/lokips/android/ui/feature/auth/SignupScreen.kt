@@ -68,6 +68,7 @@ data class SignupUiState(
     val usernameStatus: UsernameStatus = UsernameStatus.IDLE,
     val isLoading: Boolean = false,
     val serverError: String? = null,
+    /** Signup accepted — we're now awaiting the emailed code (no account yet). */
     val signedIn: Boolean = false,
 )
 
@@ -113,19 +114,29 @@ class SignupViewModel @Inject constructor(
 
     fun createAccount(name: String, username: String, email: String, password: String) {
         _state.value = _state.value.copy(isLoading = true, serverError = null)
+        val submitted = email.lowercase()
         viewModelScope.launch {
             sessionManager.signUp(
                 name = name,
                 username = username.lowercase(),
-                email = email.lowercase(),
+                email = submitted,
                 password = password,
                 type = UserType.INDIVIDUAL,
             )
-            val signedIn = sessionManager.phase.value is AuthPhase.SignedIn
+            // Signup no longer returns a user, so success can't be judged by the
+            // active account changing any more — nor by "is anyone signed in",
+            // which is always true when adding a second account while signed in as
+            // A (the old bug: a *failed* signup left phase SignedIn(A) and reported
+            // false success). Success is now exactly: the call went through and we
+            // are parked on THIS email awaiting its code.
+            val pending = sessionManager.phase.value as? AuthPhase.PendingEmailVerification
+            val success = sessionManager.lastError.value == null &&
+                pending != null &&
+                pending.email.equals(submitted, ignoreCase = true)
             _state.value = _state.value.copy(
                 isLoading = false,
-                signedIn = signedIn,
-                serverError = if (signedIn) null else sessionManager.lastError.value?.message,
+                signedIn = success,
+                serverError = if (success) null else (sessionManager.lastError.value?.message ?: "Couldn't create account. Please try again."),
             )
         }
     }
@@ -133,8 +144,10 @@ class SignupViewModel @Inject constructor(
 
 /**
  * Create-account wizard — port of iOS `SignupView`. Three steps: name + email +
- * date of birth → username (live availability) → password. On submit the account
- * is created; the post-signup EmailVerification gate handles verification.
+ * date of birth → username (live availability) → password. On submit the signup
+ * is only RESERVED (the backend emails a code and creates nothing yet); the
+ * post-signup EmailVerification gate confirms the code, which is what actually
+ * creates the account — so abandoning here no longer burns the username.
  */
 @Composable
 fun SignupScreen(

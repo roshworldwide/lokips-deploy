@@ -82,9 +82,15 @@ data class ClubMember(
     val id: String get() = user.id
 }
 
+/**
+ * `GET /clubs/:id/members` → `{ members, pending? }`. `members` now contains
+ * ONLY active members (server-filtered); `pending` is present only when the
+ * viewer is the club owner/admin and holds the outstanding join requests.
+ */
 @Serializable
 data class ClubMemberListEnvelope(
     val members: List<ClubMember>,
+    val pending: List<ClubMember>? = null,
 )
 
 // Response from POST /clubs/:id/join (`{ status }`) lives in the centralized

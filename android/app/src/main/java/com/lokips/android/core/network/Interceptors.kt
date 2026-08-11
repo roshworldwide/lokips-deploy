@@ -29,10 +29,20 @@ class UnauthorizedInterceptor @Inject constructor(
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
-        if (response.code == 401) {
+        // A 401 from a credential endpoint means "wrong password / bad code",
+        // NOT "your session expired" — it must never clear the token of the
+        // account that's already signed in (wrong password while adding a
+        // second account was signing the first account out).
+        if (response.code == 401 && !isCredentialPath(chain.request().url.encodedPath)) {
             tokenStore.clear()
             authEventBus.signalUnauthorized()
         }
         return response
     }
 }
+
+/** Endpoints where a 401 speaks about the SUBMITTED credentials, not the session. */
+internal fun isCredentialPath(path: String): Boolean =
+    CREDENTIAL_PATH.containsMatchIn(path)
+
+private val CREDENTIAL_PATH = Regex("/auth/(login|signup|email-verify|forgot|reset)")

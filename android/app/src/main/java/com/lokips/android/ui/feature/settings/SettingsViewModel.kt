@@ -36,10 +36,26 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val userRepository: UserRepository,
+    private val blockRepository: com.lokips.android.data.repository.BlockRepository,
     val localSettings: LocalSettingsStore,
     val mutedWords: MutedWords,
     val accountBlockStore: AccountBlockStore,
 ) : ViewModel() {
+
+    init {
+        // The blocked/muted lists are SERVER truth — a block made from any
+        // profile or post menu (or another device) must appear here instantly
+        // on open, not only blocks made through this screen's local store.
+        viewModelScope.launch {
+            runCatching {
+                val blocked = blockRepository.blocked().map { com.lokips.android.store.BlockedAccount(it.id, it.name, it.username, it.avatar) }
+                val muted = blockRepository.muted().map { com.lokips.android.store.BlockedAccount(it.id, it.name, it.username, it.avatar) }
+                accountBlockStore.replaceBlocked(blocked)
+                accountBlockStore.replaceMuted(muted)
+            }
+            bump()
+        }
+    }
 
     data class UiState(
         val user: User? = null,
@@ -78,6 +94,17 @@ class SettingsViewModel @Inject constructor(
     fun setPrivate(isPrivate: Boolean) {
         viewModelScope.launch {
             sessionManager.updateProfile(UpdateProfilePayload(isPrivate = isPrivate))
+            _ui.update { it.copy(user = sessionManager.user) }
+        }
+    }
+
+    /**
+     * Who may open a DM with you — PATCH /users/me { whoCanMessage }.
+     * "everyone" | "following" (people you follow) | "followers".
+     */
+    fun setWhoCanMessage(value: String) {
+        viewModelScope.launch {
+            sessionManager.updateProfile(UpdateProfilePayload(whoCanMessage = value))
             _ui.update { it.copy(user = sessionManager.user) }
         }
     }
@@ -123,11 +150,13 @@ class SettingsViewModel @Inject constructor(
     fun unblock(account: BlockedAccount) {
         accountBlockStore.unblock(account.id)
         bump()
+        viewModelScope.launch { runCatching { blockRepository.unblock(account.id) } }
     }
 
     fun unmute(account: BlockedAccount) {
         accountBlockStore.unmute(account.id)
         bump()
+        viewModelScope.launch { runCatching { blockRepository.unmute(account.id) } }
     }
 
     /** Force the screen to re-read the synchronous local stores. */

@@ -3,6 +3,7 @@ package com.lokips.android.data.repository
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.SearchResults
 import com.lokips.android.data.model.SearchScope
+import com.lokips.android.data.model.TrendingTopic
 import com.lokips.android.data.remote.LokipsApi
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -30,6 +31,10 @@ class SearchRepository @Inject constructor(
             val effectiveScope = if (isHashtag) SearchScope.HASHTAGS else scope
             api.search(q = effectiveQuery, type = effectiveScope.wire, limit = limit)
         }
+
+    /** Ranked trending hashtags for the Search screen's Trending tab. */
+    suspend fun trendingTopics(): List<TrendingTopic> =
+        apiCall(json) { api.trendingTopics().topics }
 }
 
 /**

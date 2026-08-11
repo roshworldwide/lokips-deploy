@@ -646,6 +646,11 @@ private fun RequestRow(req: IncomingCollabRequest, onOpenProject: () -> Unit, on
     }
 }
 
+/** Last path segment of an upload URL, percent-decoded — mirrors the web. */
+private fun fileNameFromUrl(url: String): String = runCatching {
+    java.net.URLDecoder.decode(url.substringAfterLast('/'), "UTF-8").ifBlank { "attachment" }
+}.getOrDefault("attachment")
+
 @Composable
 private fun VersionRow(v: ToolVersion, showActions: Boolean, onApprove: () -> Unit, onReject: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -663,6 +668,41 @@ private fun VersionRow(v: ToolVersion, showActions: Boolean, onApprove: () -> Un
         }
         if (!v.notes.isNullOrEmpty()) {
             Text(v.notes!!, style = LokipsType.sans(13), color = colors.muted)
+        }
+        // You cannot judge an update you cannot open. The submitted file was
+        // shown as a bare name with nothing behind it, so the owner had to
+        // approve blind (client 2026-08-10). Tapping opens it in the browser,
+        // which previews images/PDFs/text and downloads anything else.
+        val fileUrl = v.fileUrl
+        if (!fileUrl.isNullOrBlank()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.surface)
+                    .clickable {
+                        runCatching {
+                            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(fileUrl)))
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Filled.Description, contentDescription = null, tint = colors.blue, modifier = Modifier.size(18.dp))
+                Text(
+                    fileNameFromUrl(fileUrl),
+                    style = LokipsType.sans(13, FontWeight.Medium),
+                    color = colors.blue,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("View", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.blue)
+            }
+        } else {
+            Text("No file was attached to this submission.", style = LokipsType.sans(12), color = colors.muted)
         }
         if (showActions) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

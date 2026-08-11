@@ -20,6 +20,10 @@ class FollowRepository @Inject constructor(
     suspend fun unfollow(userId: String): Boolean =
         apiCall(json) { api.unfollow(userId).isFollowing }
 
+    /** Remove [userId] from MY followers (the mirror of unfollow). */
+    suspend fun removeFollower(userId: String): Boolean =
+        apiCall(json) { api.removeFollower(userId).ok }
+
     suspend fun followers(userId: String): List<User> =
         apiCall(json) { api.followers(userId).users }
 

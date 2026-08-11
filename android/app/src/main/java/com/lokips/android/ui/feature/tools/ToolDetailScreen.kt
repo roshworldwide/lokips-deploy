@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -179,9 +180,11 @@ fun ToolDetailScreen(
                 tool = tool,
                 comments = ui.comments,
                 collaborators = ui.collaborators,
+                publicCollaborators = ui.publicCollaborators,
                 versions = ui.versions,
                 relatedTools = ui.relatedTools,
                 publisherToolCount = ui.publisherToolCount,
+                collaborationStatus = ui.collaborationStatus,
                 selectedTab = selectedTab,
                 isOwner = ui.isOwner,
                 newComment = newComment,
@@ -233,6 +236,7 @@ fun ToolDetailScreen(
             onDismiss = { showCollab = false },
             onSent = {
                 showCollab = false
+                vm.markRequestSent()
                 toast.show("Collaboration request sent")
             },
         )
@@ -255,6 +259,8 @@ internal fun ToolDetailContent(
     tool: Tool,
     comments: List<ToolComment>,
     collaborators: List<ToolCollaborator>,
+    /** Accepted collaborators (public endpoint) shown in the Collaborators tab. */
+    publicCollaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic> = emptyList(),
     versions: List<ToolVersion>,
     selectedTab: ToolDetailTab,
     isOwner: Boolean,
@@ -272,6 +278,7 @@ internal fun ToolDetailContent(
     onPostComment: () -> Unit,
     relatedTools: List<Tool> = emptyList(),
     publisherToolCount: Int = 0,
+    collaborationStatus: String = "none",
     onOpenRelated: (String) -> Unit = {},
     onExploreMore: () -> Unit = {},
 ) {
@@ -294,7 +301,7 @@ internal fun ToolDetailContent(
             ToolDetailTab.OVERVIEW -> OverviewTab(tool)
             ToolDetailTab.COMMENTS -> CommentsSection(comments, newComment, isPostingComment, onCommentChange, onPostComment)
             ToolDetailTab.LIBRARIES -> LibrariesTab()
-            ToolDetailTab.COLLABORATORS -> CollaboratorsTab(tool, isOwner, versions, onCollaborate)
+            ToolDetailTab.COLLABORATORS -> CollaboratorsTab(tool, isOwner, versions, publicCollaborators, collaborationStatus, onCollaborate)
         }
 
         if (relatedTools.isNotEmpty()) {
@@ -303,7 +310,13 @@ internal fun ToolDetailContent(
     }
 }
 
-/** 'Related Tools & Models' — tools sharing this tool's category (web section). */
+/**
+ * 'Related Tools & Models' — tools sharing this tool's category (web section).
+ *
+ * Laid out with FlowRow, NOT LazyVerticalGrid: the parent Column already has a
+ * verticalScroll, and nesting a lazy grid inside it crashes on infinite height.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RelatedToolsSection(
     tools: List<Tool>,
@@ -325,33 +338,18 @@ private fun RelatedToolsSection(
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
-        tools.forEach { rt ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                    .clickable { onOpenRelated(rt.id) }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(colors.hover),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!rt.image.isNullOrEmpty()) {
-                        AsyncImage(model = rt.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Text(rt.name.take(1).uppercase(), style = LokipsType.sans(18, FontWeight.Bold), color = colors.blue)
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(rt.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(rt.tagline.ifEmpty { rt.description }, style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FlowRow(
+            maxItemsInEachRow = 2,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            tools.forEach { rt ->
+                Box(Modifier.weight(1f)) {
+                    AIToolCard(tool = rt, onOpen = { onOpenRelated(rt.id) })
                 }
             }
+            // Keep a lone trailing card at half width instead of stretching it.
+            if (tools.size % 2 == 1) Spacer(Modifier.weight(1f))
         }
         Box(Modifier.padding(top = 4.dp)) {
             ActionButton("Explore More Tools", Icons.Filled.Layers, filled = false, onClick = onExploreMore)
@@ -419,13 +417,56 @@ private fun LibrariesTab() {
 }
 
 @Composable
-private fun CollaboratorsTab(tool: Tool, isOwner: Boolean, versions: List<ToolVersion>, onCollaborate: () -> Unit) {
+private fun CollaboratorsTab(
+    tool: Tool,
+    isOwner: Boolean,
+    versions: List<ToolVersion>,
+    /** Accepted collaborators — the same source Manage Projects reads. */
+    collaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic>,
+    collaborationStatus: String,
+    onCollaborate: () -> Unit,
+) {
     val colors = LokipsTheme.colors
+    // A request that's pending or already accepted can't be sent again.
+    val requestSent = collaborationStatus == "pending" || collaborationStatus == "accepted"
     Column(
         modifier = Modifier.padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (versions.isEmpty()) {
+        if (collaborators.isNotEmpty()) {
+            Text(
+                "Collaborators (${collaborators.size})",
+                style = LokipsType.sans(15, FontWeight.Bold),
+                color = colors.ink,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            collaborators.forEach { c ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UserAvatar(name = c.name, imageUrl = c.avatar, size = 36.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                        Text("@${c.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                    }
+                    Text(
+                        "Collaborator",
+                        style = LokipsType.sans(11, FontWeight.SemiBold),
+                        color = colors.muted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.hover)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        if (collaborators.isEmpty() && versions.isEmpty()) {
             TabEmptyState(
                 icon = Icons.Filled.Group,
                 title = "No collaborators yet",
@@ -437,7 +478,13 @@ private fun CollaboratorsTab(tool: Tool, isOwner: Boolean, versions: List<ToolVe
             )
             if (!isOwner) {
                 Box(Modifier.padding(horizontal = 16.dp)) {
-                    ActionButton("Request to Collaborate", Icons.Filled.Group, filled = true, onClick = onCollaborate)
+                    ActionButton(
+                        if (requestSent) "Collaboration Request Sent" else "Request to Collaborate",
+                        Icons.Filled.Group,
+                        filled = true,
+                        enabled = !requestSent,
+                        onClick = onCollaborate,
+                    )
                 }
             }
         } else {
@@ -546,6 +593,8 @@ private fun StatsRow(tool: Tool, onShare: () -> Unit, modifier: Modifier = Modif
     val colors = LokipsTheme.colors
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Stat(Icons.AutoMirrored.Outlined.Chat, tool.comments, colors.muted)
+        // Real, server-counted views (migration 024).
+        Stat(Icons.Outlined.Visibility, tool.views, colors.muted)
         Stat(
             if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             tool.likes, if (tool.isLiked) colors.like else colors.muted,
@@ -751,9 +800,6 @@ private fun ActionSection(
                 onClick = onToggleSave,
             )
         }
-        if (!isOwner) {
-            ActionButton("Collaborate", Icons.Filled.Group, filled = true, onClick = onCollaborate)
-        }
     }
 }
 
@@ -764,17 +810,28 @@ private fun ActionButton(
     filled: Boolean,
     modifier: Modifier = Modifier,
     tint: Color = Color.White,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    val fg = if (filled) Color.White else tint
+    // Disabled: mute both the fill and the label so it reads as "already done".
+    val fg = when {
+        !enabled -> colors.muted
+        filled -> Color.White
+        else -> tint
+    }
+    val bg = when {
+        !enabled -> colors.hover
+        filled -> colors.blue
+        else -> colors.hover
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (filled) colors.blue else colors.hover)
-            .clickable { onClick() },
+            .background(bg)
+            .clickable(enabled = enabled) { onClick() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -880,9 +937,13 @@ class ToolDetailViewModel @Inject constructor(
         val tool: Tool? = null,
         val comments: List<ToolComment> = emptyList(),
         val collaborators: List<ToolCollaborator> = emptyList(),
+        /** Accepted collaborators from GET /tools/:id/collaborators (public). */
+        val publicCollaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic> = emptyList(),
         val versions: List<ToolVersion> = emptyList(),
         val relatedTools: List<Tool> = emptyList(),
         val publisherToolCount: Int = 0,
+        /** Viewer's own request state: "none" | "pending" | "accepted" | "rejected". */
+        val collaborationStatus: String = "none",
         val isOwner: Boolean = false,
         val isLoading: Boolean = false,
         val isPostingComment: Boolean = false,
@@ -902,6 +963,7 @@ class ToolDetailViewModel @Inject constructor(
             val toolDeferred = async { runCatching { toolRepository.fetch(idOrSlug) }.getOrNull() }
             val commentsDeferred = async { runCatching { toolRepository.comments(idOrSlug) }.getOrNull() ?: emptyList() }
             val versionsDeferred = async { runCatching { toolRepository.versions(idOrSlug) }.getOrNull() ?: emptyList() }
+            val collaboratorsDeferred = async { runCatching { toolRepository.collaborators(idOrSlug) }.getOrNull() ?: emptyList() }
             val tool = toolDeferred.await()
             val owner = tool != null && tool.ownerId == sessionManager.user?.id
             _ui.update {
@@ -909,10 +971,21 @@ class ToolDetailViewModel @Inject constructor(
                     tool = tool,
                     comments = commentsDeferred.await(),
                     versions = versionsDeferred.await(),
+                    publicCollaborators = collaboratorsDeferred.await(),
+                    collaborationStatus = tool?.myCollaborationStatus ?: "none",
                     isOwner = owner,
                     isLoading = false,
                     error = if (tool == null) "Couldn't load tool" else null,
                 )
+            }
+            // Count this visit (server dedups per viewer per hour, and skips
+            // the owner). Views used to be zero everywhere because nothing
+            // ever recorded them.
+            if (tool != null) {
+                launch {
+                    runCatching { toolRepository.recordView(tool.id) }
+                        .onSuccess { fresh -> _ui.update { st -> st.copy(tool = st.tool?.copy(views = fresh)) } }
+                }
             }
             // Related tools (same category) + publisher's published-tool count.
             if (tool != null) {
@@ -926,6 +999,10 @@ class ToolDetailViewModel @Inject constructor(
             }
         }
     }
+
+    /** Flip to "pending" the moment the request sheet reports success, so the
+     *  button locks without waiting for a refetch. */
+    fun markRequestSent() = _ui.update { it.copy(collaborationStatus = "pending") }
 
     fun toggleLike() {
         val tool = _ui.value.tool ?: return
@@ -957,7 +1034,15 @@ class ToolDetailViewModel @Inject constructor(
             if (ok) {
                 onPosted()
                 val refreshed = runCatching { toolRepository.comments(toolId) }.getOrNull()
-                _ui.update { it.copy(isPostingComment = false, comments = refreshed ?: it.comments) }
+                _ui.update {
+                    it.copy(
+                        isPostingComment = false,
+                        comments = refreshed ?: it.comments,
+                        // Keep the header/footer counter honest immediately —
+                        // it used to sit at 0 until a full reload.
+                        tool = it.tool?.copy(comments = refreshed?.size ?: (it.tool.comments + 1)),
+                    )
+                }
             } else {
                 _ui.update { it.copy(isPostingComment = false) }
             }

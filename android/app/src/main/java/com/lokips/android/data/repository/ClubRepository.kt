@@ -50,12 +50,25 @@ class ClubRepository @Inject constructor(
         apiCall(json) { api.leaveClub(id) }
     }
 
+    /** ACTIVE members only (the server filters `members`). */
     suspend fun members(id: String): List<ClubMember> =
         apiCall(json) { api.clubMembers(id).members }
+
+    /**
+     * Full `{ members, pending? }` envelope — `pending` carries the join
+     * requests and is only present for an owner/admin viewer (admin panel).
+     */
+    suspend fun membersWithPending(id: String): com.lokips.android.data.model.ClubMemberListEnvelope =
+        apiCall(json) { api.clubMembers(id) }
 
     /** Admin-only. */
     suspend fun approveMember(clubId: String, userId: String) {
         apiCall(json) { api.approveClubMember(clubId, userId) }
+    }
+
+    /** Admin-only: decline a pending join request (server marks it 'declined'). */
+    suspend fun denyMember(clubId: String, userId: String) {
+        apiCall(json) { api.denyClubMember(clubId, userId) }
     }
 
     /** Owner-only. */

@@ -15,12 +15,19 @@ class ReplyRepository @Inject constructor(
     private val api: LokipsApi,
     private val json: Json,
 ) {
-    /** Paginated reply thread for a post. */
-    suspend fun replies(postId: String, cursor: String?, limit: Int = 50): Page<Reply> =
+    /**
+     * One level of the conversation (X.com model). Without [parent]: the post's
+     * direct replies. With [parent]: that reply's direct children.
+     */
+    suspend fun replies(postId: String, cursor: String?, limit: Int = 50, parent: String? = null): Page<Reply> =
         apiCall(json) {
-            val env = api.replies(postId, limit, cursor)
+            val env = api.replies(postId, limit, cursor, parent)
             Page(env.replies, env.nextCursor)
         }
+
+    /** A single reply, decorated — used to open a reply as its own post. */
+    suspend fun fetch(replyId: String): Reply =
+        apiCall(json) { api.fetchReply(replyId).reply }
 
     suspend fun create(postId: String, payload: CreateReplyPayload): Reply =
         apiCall(json) { api.createReply(postId, payload).reply }

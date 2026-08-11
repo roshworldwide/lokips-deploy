@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,21 +61,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.compose.foundation.layout.height
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
+import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
- * Videos / Reels — vertical TikTok-style player, port of iOS `VideosView`. Real
- * video posts (full like/repost/comment/follow) appear first; demo clips fill in.
- *
- * DEP-GAP: media3 (`androidx.media3:media3-exoplayer` + `media3-ui`) is NOT in
- * the version catalog (android/gradle/libs.versions.toml), so there is no
- * ExoPlayer to drive playback. We render a tap-to-play placeholder over the
- * reel's thumbnail (poster) instead. Add the media3 deps to wire up real playback.
+ * Videos / Reels — vertical TikTok-style player, port of iOS `VideosView`. Only
+ * real video posts (full like/repost/comment/follow); no demo/mock clips.
  */
 @Composable
 fun VideosScreen(
@@ -89,7 +89,9 @@ fun VideosScreen(
 
     VideosContent(
         reels = ui.reels,
+        isLoading = ui.isLoading,
         muted = ui.muted,
+        startIndex = ui.startIndex,
         followed = ui.followed,
         currentUserId = vm.currentUserId,
         onBack = onBack,
@@ -124,6 +126,11 @@ internal fun VideosContent(
     muted: Boolean,
     followed: Set<String>,
     currentUserId: String?,
+    // Defaults to false so already-populated callers (screenshot tests, previews)
+    // keep rendering the pager without having to pass a load flag.
+    isLoading: Boolean = false,
+    // Page the pager opens on — the tapped feed video's index (0 from the drawer).
+    startIndex: Int = 0,
     onBack: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleLike: (VideoReel) -> Unit,
@@ -134,6 +141,15 @@ internal fun VideosContent(
     onOpenProfile: (VideoReel) -> Unit,
     onShare: (VideoReel) -> Unit,
 ) {
+    // Still fetching: a black screen with a spinner, NOT "No Videos Yet". The empty
+    // state is only truthful once the load has actually completed.
+    if (isLoading && reels.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+        }
+        return
+    }
+
     if (reels.isEmpty()) {
         Column(
             modifier = Modifier.fillMaxSize().background(Color.Black).padding(20.dp),
@@ -159,14 +175,17 @@ internal fun VideosContent(
         return
     }
 
-    val pagerState = rememberPagerState(pageCount = { reels.size })
+    // The pager is only composed once reels are non-empty, and startIndex lands
+    // in the SAME UiState update as the reels — so initialPage is correct here.
+    val pagerState = rememberPagerState(
+        initialPage = startIndex.coerceIn(0, reels.size - 1),
+        pageCount = { reels.size },
+    )
 
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize().background(Color.Black)) { page ->
         val reel = reels[page]
         ReelPage(
             reel = reel,
-            index = page,
-            total = reels.size,
             isActive = page == pagerState.currentPage,
             muted = muted,
             isFollowing = reel.authorId in followed,
@@ -187,8 +206,6 @@ internal fun VideosContent(
 @Composable
 private fun ReelPage(
     reel: VideoReel,
-    index: Int,
-    total: Int,
     isActive: Boolean,
     muted: Boolean,
     isFollowing: Boolean,
@@ -204,11 +221,20 @@ private fun ReelPage(
     onShare: () -> Unit,
 ) {
     var paused by remember { mutableStateOf(false) }
+    // 0..1 playback fraction of the active player, polled ~4x/sec (issue 10).
+    var progress by remember { mutableStateOf(0f) }
     val noRipple = remember { MutableInteractionSource() }
 
     Box(Modifier.fillMaxSize()) {
         // Real ExoPlayer surface — plays only while this page is active + not paused.
-        VideoSurface(url = reel.video, isActive = isActive, muted = muted, paused = paused, poster = reel.thumbnail)
+        VideoSurface(
+            url = reel.video,
+            isActive = isActive,
+            muted = muted,
+            paused = paused,
+            poster = reel.thumbnail,
+            onProgress = { progress = it },
+        )
 
         // Tap layer → toggle play/pause (no real player yet, but the gesture parity stays).
         Box(
@@ -232,13 +258,15 @@ private fun ReelPage(
             )
         }
 
-        // Top bar — back + position pill.
+        // Top bar — back arrow, kept clear of the status bar (edge-to-edge safe)
+        // and raised so it never underlaps the video's own overlays.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(top = 56.dp),
+                .padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -251,23 +279,14 @@ private fun ReelPage(
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(18.dp))
             }
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${index + 1} / $total",
-                style = LokipsType.sans(13, FontWeight.SemiBold),
-                color = Color.White,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            )
         }
 
         // Right rail — like · repost · comment · share · mute.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = 120.dp),
+                .navigationBarsPadding()
+                .padding(end = 12.dp, bottom = 104.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -288,13 +307,15 @@ private fun ReelPage(
             RailButton(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, null, Color.White, onToggleMute)
         }
 
-        // Bottom-left — author, follow, caption, View Post.
+        // Bottom-left — author, follow, caption, View Post. navigationBarsPadding
+        // keeps the View Post button above the gesture/navigation bar.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 40.dp),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -320,14 +341,42 @@ private fun ReelPage(
                     Text("View Post →", style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.Black)
                 }
             }
+
+            // Instagram-style playback progress — translucent-white track with a
+            // solid-white fill, sitting BELOW the View Post button (issue 10).
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.3f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(Color.White),
+                )
+            }
         }
     }
 }
 
-/** Real Media3 ExoPlayer surface; shows the poster until the first frame is ready. */
+/**
+ * Real Media3 ExoPlayer surface; shows the poster until the first frame is ready.
+ * [onProgress] receives the 0..1 playback fraction, polled ~4x/sec while the
+ * page is active (guarded when the duration is unknown/<=0).
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoSurface(url: String, isActive: Boolean, muted: Boolean, paused: Boolean, poster: String?) {
+private fun VideoSurface(
+    url: String,
+    isActive: Boolean,
+    muted: Boolean,
+    paused: Boolean,
+    poster: String?,
+    onProgress: (Float) -> Unit = {},
+) {
     // Preview / headless render (Roborazzi): no real ExoPlayer — show the poster
     // over a black surface, exactly like the pre-first-frame state at runtime.
     if (LocalInspectionMode.current) {
@@ -368,6 +417,21 @@ private fun VideoSurface(url: String, isActive: Boolean, muted: Boolean, paused:
     DisposableEffect(Unit) { onDispose { exo.release() } }
     LaunchedEffect(isActive, paused) { exo.playWhenReady = isActive && !paused }
     LaunchedEffect(muted) { exo.volume = if (muted) 0f else 1f }
+    // Poll the position ~4x/sec while this page is the active one; fraction =
+    // currentPosition/duration, skipped while duration is still unknown (<= 0).
+    LaunchedEffect(isActive, url) {
+        if (!isActive) {
+            onProgress(0f)
+            return@LaunchedEffect
+        }
+        while (true) {
+            val duration = exo.duration
+            if (duration > 0) {
+                onProgress((exo.currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f))
+            }
+            delay(250)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(

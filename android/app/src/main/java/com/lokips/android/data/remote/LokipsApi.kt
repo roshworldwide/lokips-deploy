@@ -1,11 +1,13 @@
 package com.lokips.android.data.remote
 
+import com.lokips.android.data.model.OkResponse
 import com.lokips.android.data.model.AdCampaignEnvelope
 import com.lokips.android.data.model.AdCampaignListEnvelope
 import com.lokips.android.data.model.AdCampaignSummary
 import com.lokips.android.data.model.AnalyticsDashboard
 import com.lokips.android.data.model.AuthResponse
 import com.lokips.android.data.model.BankingEnvelope
+import com.lokips.android.data.model.BlockedListResponse
 import com.lokips.android.data.model.ClubEnvelope
 import com.lokips.android.data.model.ClubListEnvelope
 import com.lokips.android.data.model.ClubMemberListEnvelope
@@ -28,8 +30,10 @@ import com.lokips.android.data.model.FollowRequestsResponse
 import com.lokips.android.data.model.IdResponse
 import com.lokips.android.data.model.InnovationIdeaEnvelope
 import com.lokips.android.data.model.InnovationIdeaListEnvelope
+import com.lokips.android.data.model.IsBlockedResponse
 import com.lokips.android.data.model.IsFollowingResponse
 import com.lokips.android.data.model.IsLikedResponse
+import com.lokips.android.data.model.IsMutedResponse
 import com.lokips.android.data.model.IsRepostedResponse
 import com.lokips.android.data.model.IsSavedResponse
 import com.lokips.android.data.model.JobApplicationListEnvelope
@@ -40,6 +44,7 @@ import com.lokips.android.data.model.JobListEnvelope
 import com.lokips.android.data.model.JoinClubResponse
 import com.lokips.android.data.model.MessageEnvelope
 import com.lokips.android.data.model.MessageListEnvelope
+import com.lokips.android.data.model.MutedListResponse
 import com.lokips.android.data.model.NotificationListEnvelope
 import com.lokips.android.data.model.OrderEnvelope
 import com.lokips.android.data.model.OrderResponse
@@ -70,6 +75,7 @@ import com.lokips.android.data.model.UpdateToolPayload
 import com.lokips.android.data.model.UploadResponse
 import com.lokips.android.data.model.UserEnvelope
 import com.lokips.android.data.model.UserListResponse
+import com.lokips.android.data.model.UserProfileEnvelope
 import okhttp3.MultipartBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -107,8 +113,17 @@ interface LokipsApi {
     // Auth (AuthService.swift) — /auth/* + /users/me participants
     // ----------------------------------------------------------------------
 
+    // Signup no longer creates the account (or returns a token): it reserves the
+    // username/email and emails a code. The account is created by
+    // `email-verify/confirm`, which is where the session now comes from.
     @POST("auth/signup")
-    suspend fun signUp(@Body body: com.lokips.android.data.model.SignUpPayload): AuthResponse
+    suspend fun signUp(
+        @Body body: com.lokips.android.data.model.SignUpPayload,
+    ): com.lokips.android.data.model.SignUpPendingResponse
+
+    /** Does this email/username exist? Pre-password check in the add-account flow. */
+    @GET("auth/exists")
+    suspend fun authExists(@Query("identifier") identifier: String): com.lokips.android.data.model.ExistsResponse
 
     @POST("auth/login")
     suspend fun signIn(@Body body: com.lokips.android.data.model.SignInPayload): AuthResponse
@@ -137,7 +152,7 @@ interface LokipsApi {
     @POST("auth/email-verify/confirm")
     suspend fun confirmEmailVerification(
         @Body body: com.lokips.android.data.model.EmailVerifyConfirmPayload,
-    ): Response<Unit>
+    ): com.lokips.android.data.model.EmailVerifyConfirmResponse
 
     @POST("auth/phone-verify/request")
     suspend fun requestPhoneVerification(
@@ -162,12 +177,24 @@ interface LokipsApi {
     // ----------------------------------------------------------------------
 
     @GET("users/{username}")
-    suspend fun userByUsername(@Path("username") username: String): UserEnvelope
+    suspend fun userByUsername(@Path("username") username: String): UserProfileEnvelope
 
     @GET("users/search")
     suspend fun searchUsers(
         @Query("q") q: String,
         @Query("limit") limit: Int,
+    ): UserListResponse
+
+    /**
+     * Who to follow. Falls back to popular/random accounts when there is no
+     * personalised signal yet, so the list is never empty. [interests] is
+     * comma-separated and only needed at signup, before they are saved.
+     */
+    @GET("users/suggested")
+    suspend fun suggestedUsers(
+        @Query("limit") limit: Int,
+        @Query("interests") interests: String? = null,
+        @Query("context") context: String? = null,
     ): UserListResponse
 
     @POST("users/me/verify")
@@ -189,6 +216,10 @@ interface LokipsApi {
     @DELETE("follows/{userId}")
     suspend fun unfollow(@Path("userId") userId: String): IsFollowingResponse
 
+    /** Remove a FOLLOWER — drops their follow of the signed-in account. */
+    @DELETE("follows/followers/{userId}")
+    suspend fun removeFollower(@Path("userId") userId: String): OkResponse
+
     @GET("users/{userId}/followers")
     suspend fun followers(@Path("userId") userId: String): UserListResponse
 
@@ -205,19 +236,46 @@ interface LokipsApi {
     suspend fun declineFollowRequest(@Path("userId") userId: String): Response<Unit>
 
     // ----------------------------------------------------------------------
+    // Blocks + mutes — server-side, so a block applies across devices
+    // ----------------------------------------------------------------------
+
+    @POST("blocks/{userId}")
+    suspend fun block(@Path("userId") userId: String): IsBlockedResponse
+
+    @DELETE("blocks/{userId}")
+    suspend fun unblock(@Path("userId") userId: String): IsBlockedResponse
+
+    @GET("blocks")
+    suspend fun blockedUsers(): BlockedListResponse
+
+    @POST("mutes/{userId}")
+    suspend fun mute(@Path("userId") userId: String): IsMutedResponse
+
+    @DELETE("mutes/{userId}")
+    suspend fun unmute(@Path("userId") userId: String): IsMutedResponse
+
+    @GET("mutes")
+    suspend fun mutedUsers(): MutedListResponse
+
+    // ----------------------------------------------------------------------
     // Posts + Feeds (PostService.swift)
     // ----------------------------------------------------------------------
 
+    // `contentType` ("social" | "video" | null = everything) filters the
+    // personalized feed server-side while keeping its priority ranking
+    // (followed → interest-matched → recent). The Videos screen passes "video".
     @GET("feed")
     suspend fun feedForYou(
         @Query("limit") limit: Int,
         @Query("cursor") cursor: String?,
+        @Query("contentType") contentType: String? = null,
     ): PostListEnvelope
 
     @GET("feed/following")
     suspend fun feedFollowing(
         @Query("limit") limit: Int,
         @Query("cursor") cursor: String?,
+        @Query("contentType") contentType: String? = null,
     ): PostListEnvelope
 
     @GET("feed/trending")
@@ -266,6 +324,17 @@ interface LokipsApi {
     @DELETE("posts/{id}")
     suspend fun deletePost(@Path("id") id: String): Response<Unit>
 
+    // One pinned post per profile; only the author may pin (users.pinned_post_id).
+    @POST("posts/{id}/pin")
+    suspend fun pinPost(@Path("id") id: String): com.lokips.android.data.model.PinResponse
+
+    @DELETE("posts/{id}/pin")
+    suspend fun unpinPost(@Path("id") id: String): com.lokips.android.data.model.PinResponse
+
+    // Recorded in post_reports for the Lokips moderation team.
+    @POST("posts/{id}/report")
+    suspend fun reportPost(@Path("id") id: String, @Body body: com.lokips.android.data.model.ReportBody): OkResponse
+
     @POST("posts/{id}/like")
     suspend fun likePost(@Path("id") id: String): Response<Unit>
 
@@ -297,12 +366,19 @@ interface LokipsApi {
     // Replies (ReplyService.swift)
     // ----------------------------------------------------------------------
 
+    // ONE level per call (X.com model): no parent → the post's direct replies;
+    // parent=<replyId> → that reply's direct children.
     @GET("posts/{postId}/replies")
     suspend fun replies(
         @Path("postId") postId: String,
         @Query("limit") limit: Int,
         @Query("cursor") cursor: String?,
+        @Query("parent") parent: String? = null,
     ): ReplyListEnvelope
+
+    /** A single reply — lets the client open any reply as a full post. */
+    @GET("replies/{replyId}")
+    suspend fun fetchReply(@Path("replyId") replyId: String): ReplyEnvelope
 
     @POST("posts/{postId}/replies")
     suspend fun createReply(
@@ -335,6 +411,7 @@ interface LokipsApi {
         @Query("category") category: String?,
         @Query("ownerId") ownerId: String?,
         @Query("limit") limit: Int,
+        @Query("cursor") cursor: String? = null,
     ): ToolListEnvelope
 
     @GET("tools/saved")
@@ -366,6 +443,14 @@ interface LokipsApi {
 
     @DELETE("tools/{id}/save")
     suspend fun unsaveTool(@Path("id") id: String): Response<Unit>
+
+    /** Record a tool view (deduped server-side to one per viewer per hour). */
+    @POST("tools/{id}/view")
+    suspend fun recordToolView(@Path("id") id: String): com.lokips.android.data.model.ToolViewResponse
+
+    /** Accepted collaborators — public, powers the tool page's Collaborators tab. */
+    @GET("tools/{id}/collaborators")
+    suspend fun toolCollaborators(@Path("id") id: String): com.lokips.android.data.model.ToolCollaboratorsEnvelope
 
     @POST("tools/{id}/report")
     suspend fun reportTool(
@@ -526,6 +611,13 @@ interface LokipsApi {
         @Path("userId") userId: String,
     ): Response<Unit>
 
+    // Marks a pending join request 'declined' (the user may re-request later).
+    @POST("clubs/{clubId}/members/{userId}/deny")
+    suspend fun denyClubMember(
+        @Path("clubId") clubId: String,
+        @Path("userId") userId: String,
+    ): Response<Unit>
+
     @POST("clubs/{clubId}/members/{userId}/admin")
     suspend fun promoteClubMemberToAdmin(
         @Path("clubId") clubId: String,
@@ -586,6 +678,14 @@ interface LokipsApi {
         @Body body: com.lokips.android.data.model.SendMessagePayload,
     ): MessageEnvelope
 
+    /** Delete a message for me only, or tombstone it for everyone. */
+    @POST("conversations/{conversationId}/messages/{messageId}/delete")
+    suspend fun deleteMessage(
+        @Path("conversationId") conversationId: String,
+        @Path("messageId") messageId: String,
+        @Body body: com.lokips.android.data.model.DeleteMessageBody,
+    ): Response<Unit>
+
     @POST("conversations/{conversationId}/read")
     suspend fun markConversationRead(
         @Path("conversationId") conversationId: String,
@@ -607,6 +707,10 @@ interface LokipsApi {
 
     @POST("notifications/{id}/read")
     suspend fun markNotificationRead(@Path("id") id: String): Response<Unit>
+
+    /** Bulk mark-seen — ids the user has actually scrolled into view. */
+    @POST("notifications/read")
+    suspend fun markNotificationsSeen(@Body body: com.lokips.android.data.model.NotificationSeenBody): OkResponse
 
     @POST("notifications/read-all")
     suspend fun markAllNotificationsRead(): Response<Unit>
@@ -643,6 +747,17 @@ interface LokipsApi {
         @Query("type") type: String,
         @Query("limit") limit: Int,
     ): SearchResults
+
+    /** Ranked trending hashtags — `{ topics: [{ tag, count }] }`. */
+    @GET("trending/topics")
+    suspend fun trendingTopics(): com.lokips.android.data.model.TrendingTopicsResponse
+
+    /** Editorial/news posts feed — same Post shape + cursor as the social feed. */
+    @GET("posts/news")
+    suspend fun newsPosts(
+        @Query("limit") limit: Int,
+        @Query("cursor") cursor: String?,
+    ): PostListEnvelope
 
     // ----------------------------------------------------------------------
     // Ads (AdService.swift)

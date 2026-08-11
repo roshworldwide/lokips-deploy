@@ -5,13 +5,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,18 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.lokips.android.data.model.InnovationIdea
-import com.lokips.android.data.model.Tool
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.feature.feed.PostCardView
+import com.lokips.android.ui.feature.tools.AIToolCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -122,7 +123,8 @@ internal fun SavedContent(
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             SavedTab("Posts", ui.tab == SavedTab.POSTS, Modifier.weight(1f)) { onSelectTab(SavedTab.POSTS) }
             SavedTab("Tools", ui.tab == SavedTab.TOOLS, Modifier.weight(1f)) { onSelectTab(SavedTab.TOOLS) }
-            SavedTab("Ideas", ui.tab == SavedTab.IDEAS, Modifier.weight(1f)) { onSelectTab(SavedTab.IDEAS) }
+            // Ideas hidden along with the Innovation section.
+            // SavedTab("Ideas", ui.tab == SavedTab.IDEAS, Modifier.weight(1f)) { onSelectTab(SavedTab.IDEAS) }
         }
         HorizontalDivider(color = colors.border)
 
@@ -190,9 +192,10 @@ private fun PostsList(
     }
 }
 
+/** Saved tools render as the same 2-up [AIToolCard] grid as the Tools tab. A
+ *  lazy grid is safe here — unlike the tool-detail page, no scrolling parent. */
 @Composable
 private fun ToolsList(ui: SavedViewModel.UiState, onOpenTool: (String) -> Unit) {
-    val colors = LokipsTheme.colors
     when {
         ui.isLoading && ui.tools.isEmpty() -> Loading()
         ui.error != null && ui.tools.isEmpty() -> ErrorState(ui.error)
@@ -201,43 +204,17 @@ private fun ToolsList(ui: SavedViewModel.UiState, onOpenTool: (String) -> Unit) 
             title = "No saved tools",
             message = "Tap save on any tool to keep it here.",
         )
-        else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(ui.tools, key = { it.id }) { tool ->
-                ToolRow(tool, onClick = { onOpenTool(tool.id) })
-                HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 76.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToolRow(tool: Tool, onClick: () -> Unit) {
-    val colors = LokipsTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(colors.hover),
-            contentAlignment = Alignment.Center,
+        else -> LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            if (!tool.image.isNullOrEmpty()) {
-                AsyncImage(model = tool.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                Icon(Icons.Filled.Build, null, tint = colors.muted, modifier = Modifier.size(22.dp))
+            items(ui.tools, key = { it.id }) { tool ->
+                AIToolCard(tool = tool, onOpen = { onOpenTool(tool.id) })
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(tool.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (tool.tagline.isNotEmpty()) {
-                Text(tool.tagline, style = LokipsType.sans(13), color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Spacer(Modifier.size(0.dp))
     }
 }
 

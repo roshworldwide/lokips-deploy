@@ -22,20 +22,45 @@ class ToolRepository @Inject constructor(
     private val api: LokipsApi,
     private val json: Json,
 ) {
+    /** One page of tools plus the cursor for the next page (null = last page). */
+    data class Page(
+        val tools: List<Tool>,
+        val nextCursor: String?,
+        val correctedQuery: String? = null,
+        /** Server's LLM-written answer for a search; null when disabled. */
+        val answer: com.lokips.android.data.model.SearchAnswer? = null,
+        /** Structured category-aware insight (supersedes `answer`). */
+        val aiInsight: com.lokips.android.data.model.AiInsightMeta? = null,
+    )
+
     /** Public listing; filters out unpublished unless `ownerId` is set. */
     suspend fun list(
         query: String? = null,
         category: String? = null,
         ownerId: String? = null,
         limit: Int = 50,
-    ): List<Tool> =
+    ): List<Tool> = listPage(query, category, ownerId, limit).tools
+
+    /**
+     * Paged variant used by the marketplace so it can load past the first page.
+     * Pass the previous page's [Page.nextCursor] as [cursor] to fetch the next.
+     */
+    suspend fun listPage(
+        query: String? = null,
+        category: String? = null,
+        ownerId: String? = null,
+        limit: Int = 50,
+        cursor: String? = null,
+    ): Page =
         apiCall(json) {
-            api.listTools(
+            val env = api.listTools(
                 query = query?.takeIf { it.isNotEmpty() },
                 category = category?.takeIf { it.isNotEmpty() },
                 ownerId = ownerId?.takeIf { it.isNotEmpty() },
                 limit = limit,
-            ).tools
+                cursor = cursor,
+            )
+            Page(env.tools, env.nextCursor, env.searchMeta?.correctedQuery, env.searchMeta?.answer, env.searchMeta?.aiInsight)
         }
 
     /** Viewer's saved tools (saved_at DESC; up to 200, no cursor in v1). */
@@ -72,6 +97,14 @@ class ToolRepository @Inject constructor(
     suspend fun unsave(id: String) {
         apiCall(json) { api.unsaveTool(id) }
     }
+
+    /** Record a view; returns the fresh count. */
+    suspend fun recordView(id: String): Int =
+        apiCall(json) { api.recordToolView(id).viewsCount }
+
+    /** Accepted collaborators on a tool (public). */
+    suspend fun collaborators(id: String): List<com.lokips.android.data.model.ToolCollaboratorPublic> =
+        apiCall(json) { api.toolCollaborators(id).collaborators }
 
     suspend fun report(id: String, reason: String) {
         apiCall(json) { api.reportTool(id, ReportBody(reason)) }

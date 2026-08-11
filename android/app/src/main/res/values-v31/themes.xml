@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ masks windowSplashScreenAnimatedIcon to a circle, which cut
+         the edges off the full-bleed logo ("underlapping" report). This override
+         swaps in the inset-wrapped mark so the whole logo fits inside the mask.
+         (Fraction insets need API 26+, hence the v31 qualifier rather than the
+         base values/ file — minSdk is 24.) -->
+    <style name="Theme.Lokips.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/lokips_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/lokips_logo_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.Lokips</item>
+    </style>
+</resources>

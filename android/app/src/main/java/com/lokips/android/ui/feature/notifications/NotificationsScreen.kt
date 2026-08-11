@@ -62,10 +62,13 @@ import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.NotificationRepository
 import com.lokips.android.store.NotificationStore
 import com.lokips.android.ui.components.EmptyStateView
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,6 +100,7 @@ fun NotificationsScreen(
         onMarkAllRead = { viewModel.markAllRead() },
         onSelectFilter = { viewModel.selectFilter(it) },
         onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages) },
+        onSeen = { viewModel.markSeen(it) },
         onOpenProfile = onOpenProfile,
         onAccept = { viewModel.respond(it, accept = true) },
         onDecline = { viewModel.respond(it, accept = false) },
@@ -118,6 +122,7 @@ internal fun NotificationsContent(
     onMarkAllRead: () -> Unit,
     onSelectFilter: (NotificationFilter) -> Unit,
     onNotificationClick: (LokipsNotification) -> Unit,
+    onSeen: (List<String>) -> Unit = {},
     onOpenProfile: (String) -> Unit,
     onAccept: (User) -> Unit,
     onDecline: (User) -> Unit,
@@ -153,7 +158,7 @@ internal fun NotificationsContent(
             },
             navigationIcon = {
                 IconButton(onClick = onOpenDrawer) {
-                    Icon(Icons.Filled.Menu, "Open navigation", tint = colors.ink)
+                    DrawerAvatar(size = 26.dp)
                 }
             },
             actions = {
@@ -203,7 +208,19 @@ internal fun NotificationsContent(
                     message = "When someone interacts with your posts or profile, you'll see it here.",
                 )
 
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> {
+                // Seen-on-view: whatever notification rows are actually on
+                // screen get marked read after a short dwell — scrolling
+                // through the page clears the unread highlights, no tap needed.
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(listState) {
+                    snapshotFlow {
+                        listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+                    }
+                        .debounce(700)
+                        .collect { visible -> if (visible.isNotEmpty()) onSeen(visible) }
+                }
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 if (ui.showRequests) {
                     item {
                         Row(
@@ -255,6 +272,7 @@ internal fun NotificationsContent(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -474,6 +492,23 @@ class NotificationsViewModel @Inject constructor(
         viewModelScope.launch {
             notificationStore.markAllRead()
             refresh()
+        }
+    }
+
+    /**
+     * Seen-on-view: ids currently visible on screen. Marks them read locally
+     * (rows stay, styled as read) and tells the server in one bulk call.
+     */
+    fun markSeen(ids: List<String>) {
+        val unseen = ids.filter { id -> _ui.value.items.any { it.id == id && !it.isRead } }
+        if (unseen.isEmpty()) return
+        _ui.update { state ->
+            state.copy(items = state.items.map { if (it.id in unseen) it.copy(isRead = true) else it })
+        }
+        viewModelScope.launch {
+            repeat(unseen.size) { notificationStore.decrementUnread() }
+            runCatching { notificationRepository.markSeen(unseen) }
+                .onFailure { notificationStore.refresh() }
         }
     }
 

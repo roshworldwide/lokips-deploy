@@ -550,7 +550,7 @@ internal fun CreateClubContent(
                         "Member list is only visible to Owner and Admins",
                         "Anyone can join instantly by clicking \"Join\" (no approval)",
                         "Only joined members can create posts in the club",
-                        "Non-members can see posts but CANNOT post, like, comment, or repost",
+                        "Non-members can see posts but CANNOT post, like, reply, or repost",
                     ),
                     onClick = { onSetVisibilityPrivate(false) },
                 )

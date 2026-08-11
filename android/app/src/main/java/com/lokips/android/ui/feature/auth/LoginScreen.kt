@@ -40,7 +40,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.store.AuthPhase
+import com.lokips.android.store.MultiAccountStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.data.repository.AuthRepository
 import com.lokips.android.ui.components.LokipsFloatingField
 import com.lokips.android.ui.components.LokipsPillButton
 import com.lokips.android.ui.components.PillKind
@@ -58,26 +60,82 @@ data class LoginUiState(
     val isLoading: Boolean = false,
     val serverError: String? = null,
     val signedIn: Boolean = false,
+    /** True while the identifier pre-check runs (step 1 → 2). */
+    val isCheckingIdentifier: Boolean = false,
 )
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val sessionManager: SessionManager,
+    private val authRepository: AuthRepository,
+    private val multiAccountStore: MultiAccountStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
+    /** Drop any error from a previous attempt (or a previous account's attempt)
+     *  so stale "password incorrect" / "session expired" text never re-appears
+     *  when the login sheet is reopened or the user edits the password. */
+    fun clearError() {
+        if (_state.value.serverError != null) {
+            _state.value = _state.value.copy(serverError = null)
+        }
+    }
+
+    /**
+     * Validate the identifier BEFORE asking for a password:
+     *   1. is it a registered account at all?
+     *   2. is that exact account already signed in on this device?
+     * [onProceed] runs only when both checks pass. Multiple DIFFERENT accounts
+     * remain supported — only a duplicate of one already present is blocked.
+     */
+    fun checkIdentifier(identifier: String, onProceed: () -> Unit) {
+        val ident = identifier.trim().removePrefix("@")
+        if (ident.isEmpty()) {
+            _state.value = _state.value.copy(serverError = "Enter email or username")
+            return
+        }
+        _state.value = _state.value.copy(isCheckingIdentifier = true, serverError = null)
+        viewModelScope.launch {
+            runCatching { authRepository.exists(ident) }
+                .onSuccess { (exists, userId) ->
+                    val err = when {
+                        !exists ->
+                            "This username/email is not registered. Please check and try again."
+                        userId != null && multiAccountStore.accounts.any { it.id == userId } ->
+                            "This account is already logged in on this device. Please switch to it or log out first."
+                        userId != null && userId == (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id ->
+                            "This account is already logged in on this device. Please switch to it or log out first."
+                        else -> null
+                    }
+                    _state.value = _state.value.copy(isCheckingIdentifier = false, serverError = err)
+                    if (err == null) onProceed()
+                }
+                .onFailure {
+                    // Never strand the user on a network hiccup — let them try
+                    // the password; login itself will report the real problem.
+                    _state.value = _state.value.copy(isCheckingIdentifier = false)
+                    onProceed()
+                }
+        }
+    }
+
     fun login(identifier: String, password: String) {
         _state.value = _state.value.copy(isLoading = true, serverError = null)
+        // Judge success by the active account changing, not "is anyone signed in":
+        // when adding an account while signed in as A, a failed sign-in leaves the
+        // phase at SignedIn(A), which the old check misread as success.
+        val priorId = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id
         viewModelScope.launch {
             sessionManager.signIn(identifier, password)
-            val signedIn = sessionManager.phase.value is AuthPhase.SignedIn
+            val newUser = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user
+            val success = newUser != null && newUser.id != priorId
             val err = sessionManager.lastError.value
             _state.value = LoginUiState(
                 isLoading = false,
-                serverError = if (signedIn) null else (err?.message ?: "Sign-in failed"),
-                signedIn = signedIn,
+                serverError = if (success) null else (err?.message ?: "Sign-in failed"),
+                signedIn = success,
             )
         }
     }
@@ -108,11 +166,20 @@ fun LoginScreen(
     // The gate (RootView parallel) routes away on sign-in; close the sheet too.
     LaunchedEffect(state.signedIn) { if (state.signedIn) onClose() }
 
+    // Fresh sheet, fresh slate — never show a previous attempt's error.
+    LaunchedEffect(Unit) { viewModel.clearError() }
+
     val identifierTrimmed = identifier.trim()
-    val displayError = localError ?: if (step == 2) state.serverError else null
+    // The identifier pre-check reports on step 1, so surface serverError there
+    // as well — previously only step 2 rendered it.
+    val displayError = localError ?: state.serverError
 
     fun back() {
-        if (step == 2) { step = 1; localError = null } else onClose()
+        if (step == 2) {
+            step = 1
+            localError = null
+            viewModel.clearError()
+        } else onClose()
     }
 
     LoginContent(
@@ -124,14 +191,16 @@ fun LoginScreen(
         isLoading = state.isLoading,
         onLeading = { back() },
         onIdentifierChange = { identifier = it },
-        onPasswordChange = { password = it },
+        onPasswordChange = { password = it; localError = null; viewModel.clearError() },
         onTogglePassword = { showPassword = !showPassword },
         onNext = {
             if (identifierTrimmed.isEmpty()) {
                 localError = "Enter email or username"
             } else {
                 localError = null
-                step = 2
+                // Verify the account exists AND isn't already on this device
+                // before asking for a password.
+                viewModel.checkIdentifier(identifierTrimmed) { step = 2 }
             }
         },
         onLogin = {

@@ -46,8 +46,10 @@ private fun HttpException.toApiError(json: Json): ApiError {
         ?.takeIf { it.isNotBlank() }
         ?.let { runCatching { json.decodeFromString<ApiErrorEnvelope>(it) }.getOrNull() }
 
+    val path = response()?.raw()?.request?.url?.encodedPath ?: ""
     return when (val status = code()) {
-        401 -> ApiError.Unauthorized
+        // Wrong password / bad OTP is not an expired session — show the truth.
+        401 -> if (isCredentialPath(path)) ApiError.InvalidCredentials else ApiError.Unauthorized
         403 -> ApiError.Forbidden(envelope?.message ?: "Forbidden")
         404 -> ApiError.NotFound(envelope?.message)
         409 -> ApiError.Conflict(envelope?.message ?: "Conflict")

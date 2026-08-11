@@ -12,10 +12,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +36,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RemoveRedEye
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,6 +81,7 @@ import com.lokips.android.data.model.UserType
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.SubscriptionBadge
+import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.components.workRingColor
@@ -102,6 +110,10 @@ fun ProfileScreen(
     onPostJob: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    /** Opens Settings & Privacy → Blocked accounts (the banner's red button). */
+    onOpenBlockedSettings: () -> Unit = {},
+    /** Opens the reels player on this post's video (feed parity). */
+    onOpenVideo: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
@@ -132,9 +144,23 @@ fun ProfileScreen(
         onBack = onBack,
         onFollow = viewModel::toggleFollow,
         onVerify = { viewModel.verify { msg -> toast.show(msg) } },
-        onMessage = { scope.launch { viewModel.openConversation()?.let(onOpenConversation) } },
+        onMessage = {
+            scope.launch {
+                // 403 carries the exact copy to show ("Follow @bob to send a message").
+                viewModel.openConversation(onError = { toast.show(it) })?.let(onOpenConversation)
+            }
+        },
+        onBlock = {
+            // Stays on the profile: the content sections flip to the
+            // "You have blocked @user" banner instantly.
+            viewModel.blockUser { msg -> toast.show(msg) }
+        },
+        onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
+        onOpenBlockedSettings = onOpenBlockedSettings,
+        onOpenVideo = onOpenVideo,
         onSelectTab = viewModel::selectTab,
         onLoadMorePosts = viewModel::loadMorePosts,
+        onRetry = viewModel::retry,
     )
 }
 
@@ -164,15 +190,24 @@ internal fun ProfileContent(
     onFollow: () -> Unit = {},
     onVerify: () -> Unit = {},
     onMessage: () -> Unit = {},
+    /** Block the profile's owner (menu item; hidden on your own profile). */
+    onBlock: () -> Unit = {},
+    /** Undo the block (menu item shown while blocked). */
+    onUnblock: () -> Unit = {},
+    /** Opens Settings & Privacy → Blocked accounts. */
+    onOpenBlockedSettings: () -> Unit = {},
+    onOpenVideo: (String) -> Unit = {},
     onSelectTab: (ProfileTab) -> Unit = {},
     onLoadMorePosts: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val user = ui.user
     val isSelf = user != null && user.id == currentUserId
     val isCompany = user?.type == UserType.COMPANY
     // Private gate: viewer is neither owner nor a follower of a private account.
-    val locked = user?.isPrivate == true && !isSelf && !ui.isFollowing
+    // `isLocked` is the server's own verdict; isPrivate is the client-side fallback.
+    val locked = (user?.isLocked == true || user?.isPrivate == true) && !isSelf && !ui.isFollowing
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -180,7 +215,7 @@ internal fun ProfileContent(
             navigationIcon = {
                 when {
                     onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-                    onOpenDrawer != null -> IconButton(onClick = onOpenDrawer) { Icon(Icons.Filled.Menu, "Open navigation", tint = colors.ink) }
+                    onOpenDrawer != null -> IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
@@ -194,14 +229,96 @@ internal fun ProfileContent(
                 message = "The account @$username doesn't exist on Lokips.",
                 modifier = Modifier.padding(top = 40.dp),
             )
+            // The fetch FAILED (offline / server). Previously this fell through to
+            // the spinner branch and span forever; now it's an explicit retry.
+            ui.loadError != null && user == null -> EmptyStateView(
+                icon = Icons.Outlined.WarningAmber,
+                title = "Couldn't load this profile",
+                message = ui.loadError,
+                actionLabel = "Try again",
+                onAction = onRetry,
+                modifier = Modifier.padding(top = 40.dp),
+            )
             user == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.blue) }
+            // Blocked BY this account: the backend withholds the profile, so show
+            // the notice alone — no header, tabs, stats or posts.
+            user.hasBlockedYou -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text(
+                    "@${user.username} has blocked you",
+                    style = LokipsType.sans(16, FontWeight.SemiBold),
+                    color = colors.muted,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            }
             else -> {
-                // Tabs visible for this profile: About Us only for companies.
-                val tabs = ProfileTab.entries.filter { it != ProfileTab.ABOUT || isCompany }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onVerify = onVerify, onMessage = onMessage) }
+                // Tabs visible for this profile: About Us and Work only for
+                // companies (individuals can't post jobs, so no Work tab).
+                val tabs = ProfileTab.entries.filter {
+                    (it != ProfileTab.ABOUT || isCompany) && (it != ProfileTab.WORK || isCompany)
+                }
+                // Feed-parity video autoplay: the predominant visible video
+                // post plays inline (muted toggle lower-right), exactly like
+                // the social feed. rememberLazyListState also restores the
+                // scroll position when returning from the reels player.
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                val videoUrlsById = androidx.compose.runtime.remember(posts, reposts) {
+                    (posts + reposts)
+                        .filter { it.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO && it.media.isNotEmpty() }
+                        .associate { it.id to it.media[0] }
+                }
+                val activeVideoPostId by com.lokips.android.ui.feature.feed.rememberActiveVideoPostId(listState, videoUrlsById.keys)
+                val profileVideoPlayer =
+                    if (videoUrlsById.isEmpty()) null
+                    else com.lokips.android.ui.feature.feed.rememberFeedVideoPlayer(activeVideoPostId?.let { videoUrlsById[it] })
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    // MainActivity draws edge-to-edge, so the gesture/navigation bar
+                    // overlaps the list. Reserving it as CONTENT padding (rather than
+                    // padding the list itself) means the last post's like/reply/repost/
+                    // share row can always be scrolled clear of the system bars — even
+                    // when there's a single post and the list barely overflows.
+                    contentPadding = WindowInsets.navigationBars
+                        .only(WindowInsetsSides.Bottom)
+                        .asPaddingValues(),
+                ) {
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onVerify = onVerify, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe) }
                     item { ProfileTabBar(ui.tab, tabs, ui.jobs.size, onSelectTab) }
 
+                    if (!isSelf && user.blockedByMe) {
+                        // Every content section collapses to this banner while
+                        // blocked. Red Unblock → Settings & Privacy → Blocked.
+                        item {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    "You have blocked @${user.username}",
+                                    style = LokipsType.sans(17, FontWeight.Bold),
+                                    color = colors.ink,
+                                )
+                                Text(
+                                    "Their posts, tools, clubs and reposts are hidden while they're blocked.",
+                                    style = LokipsType.sans(13),
+                                    color = colors.muted,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    "Unblock",
+                                    style = LokipsType.sans(14, FontWeight.Bold),
+                                    color = colors.error,
+                                    modifier = Modifier
+                                        .padding(top = 6.dp)
+                                        .border(1.dp, colors.error, RoundedCornerShape(50))
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onOpenBlockedSettings() }
+                                        .padding(horizontal = 22.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
+                    } else
                     when (ui.tab) {
                         ProfileTab.POSTS -> {
                             if (locked) {
@@ -216,8 +333,21 @@ internal fun ProfileContent(
                                     )
                                 }
                             } else {
-                                items(posts, key = { it.id }) { post ->
-                                    PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
+                                // One pinned post per profile (users.pinned_post_id): lift it
+                                // to the top and mark it with the 📌 badge.
+                                val pinnedId = user.pinnedPostId
+                                val ordered = if (pinnedId == null) posts else
+                                    posts.filter { it.id == pinnedId } + posts.filter { it.id != pinnedId }
+                                items(ordered, key = { it.id }) { post ->
+                                    PostCardView(
+                                        post,
+                                        onOpenDetail = { onOpenPost(it.id) },
+                                        onOpenProfile = onOpenProfile,
+                                        onOpenHashtag = onOpenHashtag,
+                                        showPinBadge = post.id == pinnedId,
+                                        onOpenVideo = { onOpenVideo(it.id) },
+                                        inlineVideoPlayer = if (post.id == activeVideoPostId) profileVideoPlayer else null,
+                                    )
                                     if (post.id == posts.lastOrNull()?.id) LaunchedEffect(post.id) { onLoadMorePosts() }
                                 }
                             }
@@ -228,7 +358,14 @@ internal fun ProfileContent(
                                 item { EmptyStateView(Icons.Outlined.MailOutline, "No reposts yet.", message = "Posts they reposted will show up here.", modifier = Modifier.padding(top = 32.dp)) }
                             } else {
                                 items(reposts, key = { it.id }) { post ->
-                                    PostCardView(post, onOpenDetail = { onOpenPost(it.id) }, onOpenProfile = onOpenProfile, onOpenHashtag = onOpenHashtag)
+                                    PostCardView(
+                                        post,
+                                        onOpenDetail = { onOpenPost(it.id) },
+                                        onOpenProfile = onOpenProfile,
+                                        onOpenHashtag = onOpenHashtag,
+                                        onOpenVideo = { onOpenVideo(it.id) },
+                                        inlineVideoPlayer = if (post.id == activeVideoPostId) profileVideoPlayer else null,
+                                    )
                                 }
                             }
                         }
@@ -426,6 +563,11 @@ internal fun ProfileHeader(
     onFollow: () -> Unit,
     onVerify: () -> Unit,
     onMessage: () -> Unit,
+    /** Block this user (not shown on your own profile). */
+    onBlock: () -> Unit = {},
+    onUnblock: () -> Unit = {},
+    /** True when the viewer has blocked this profile → menu shows Unblock. */
+    blockedByMe: Boolean = false,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
@@ -438,13 +580,17 @@ internal fun ProfileHeader(
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.blue.copy(alpha = 0.18f), colors.blue.copy(alpha = 0.05f)))))
             }
             Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
-                Box(Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)) {
-                    UserAvatar(
-                        user.name,
-                        user.avatar,
-                        size = 80.dp,
-                        ringColor = workRingColor(user.openToWork, user.isHiring),
-                    )
+                // The 4dp separator ring doubles as the open-to-work / hiring
+                // ring. Passing ringColor to UserAvatar instead would draw it
+                // UNDER this border and be completely painted over.
+                Box(
+                    Modifier.clip(CircleShape).border(
+                        4.dp,
+                        workRingColor(user.openToWork, user.isHiring) ?: colors.background,
+                        CircleShape,
+                    ),
+                ) {
+                    UserAvatar(user.name, user.avatar, size = 80.dp)
                 }
             }
         }
@@ -476,6 +622,18 @@ internal fun ProfileHeader(
                             context.startActivity(Intent.createChooser(send, "Share Profile"))
                         },
                     )
+                    // Block ↔ Unblock — only on someone else's profile. The
+                    // label follows the LIVE state so a blocked user can always
+                    // be unblocked from the same menu, instantly.
+                    if (!isSelf) {
+                        DropdownMenuItem(
+                            text = { Text(if (blockedByMe) "Unblock @${user.username}" else "Block @${user.username}", color = colors.error) },
+                            onClick = {
+                                showMenu = false
+                                if (blockedByMe) onUnblock() else onBlock()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -524,12 +682,6 @@ internal fun ProfileHeader(
                 CountStat(user.following, "Following") { onOpenFollowing(user.username) }
             }
 
-            if (isSelf) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 10.dp).clickable { onOpenProfileViews(user.id) }) {
-                    Icon(Icons.Outlined.RemoveRedEye, null, tint = colors.blue, modifier = Modifier.size(16.dp))
-                    Text("See who viewed your profile", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.blue)
-                }
-            }
         }
 
         // Professional Details — individual users only.

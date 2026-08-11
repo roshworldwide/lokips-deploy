@@ -913,7 +913,7 @@ private fun BillingStep(
             )
         } else {
             Text(
-                "Fund campaigns on the web — they'll appear in your Ads Office here.",
+                "Fund campaigns on desktop — they'll appear in your Ads Office here.",
                 style = LokipsType.sans(13),
                 color = colors.muted,
                 modifier = Modifier.padding(top = 6.dp),
