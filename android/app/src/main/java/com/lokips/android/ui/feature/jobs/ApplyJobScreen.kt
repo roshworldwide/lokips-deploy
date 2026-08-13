@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -49,6 +50,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.ApplyJobPayload
 import com.lokips.android.data.model.Job
 import com.lokips.android.data.model.JobCredits
@@ -70,12 +72,18 @@ import javax.inject.Inject
  * Apply form — port of iOS `ApplyJobView`. Pre-fills name + email from the
  * session; a "Hot Apply" toggle spends one hot-app credit. iOS presents this as a
  * `.sheet` from [JobDetailScreen]; a full-screen [Dialog] mirrors that.
+ *
+ * [onAlreadyApplied] fires when the server refuses the submit with a 409 because
+ * an application already exists — the host should refresh the job so its Apply
+ * button corrects itself to the "Applied" state (defaults to [onApplied], which
+ * marks it applied locally).
  */
 @Composable
 fun ApplyJobScreen(
     job: Job,
     onDismiss: () -> Unit,
     onApplied: () -> Unit,
+    onAlreadyApplied: () -> Unit = onApplied,
     onOpenCredits: () -> Unit = {},
     vm: ApplyJobViewModel = hiltViewModel(),
 ) {
@@ -93,14 +101,21 @@ fun ApplyJobScreen(
             isSubmitting = ui.isSubmitting,
             error = ui.error,
             onCancel = onDismiss,
-            onSubmit = { coverNote, isHot ->
+            onSubmit = { form ->
                 vm.submit(
                     jobId = job.id,
-                    coverNote = coverNote,
-                    isHot = isHot,
+                    form = form,
                     onSuccess = {
                         toast.show("Application sent", Icons.Filled.LocalFireDepartment, colors.success)
                         onApplied()
+                        onDismiss()
+                    },
+                    // Stale list/detail data (applied on another device, or a
+                    // double tap): tell the truth with the server's own copy and
+                    // let the host re-read the job.
+                    onAlreadyApplied = { message ->
+                        toast.show(message, Icons.Filled.Check, colors.muted)
+                        onAlreadyApplied()
                         onDismiss()
                     },
                 )
@@ -124,14 +139,14 @@ internal fun ApplyJobContent(
     isSubmitting: Boolean,
     error: String?,
     onCancel: () -> Unit,
-    onSubmit: (coverNote: String, isHot: Boolean) -> Unit,
+    onSubmit: (ApplyJobPayload) -> Unit,
     onOpenCredits: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
 
-    // Full apply form — mirrors the web ApplyJobPage fields. The backend `/apply`
-    // endpoint only persists coverNote + isHot, so (like the web) the extra fields
-    // are collected for the candidate to review; `whyInterested` becomes the coverNote.
+    // Full apply form — mirrors the web ApplyJobPage fields. Every one of these is
+    // now PERSISTED by `POST /jobs/:id/apply` and shown to the publisher; they used
+    // to be collected here and dropped on submit (client 2026-08-11).
     var phone by remember { mutableStateOf("") }
     var currentRole by remember { mutableStateOf("") }
     var experience by remember { mutableStateOf("") }
@@ -148,7 +163,20 @@ internal fun ApplyJobContent(
             actionEnabled = whyInterested.isNotBlank() && !isSubmitting,
             isLoading = isSubmitting,
             onCancel = onCancel,
-            onAction = { onSubmit(whyInterested.trim().ifEmpty { coverLetter.trim() }, applyAsHot) },
+            onAction = {
+                onSubmit(
+                    ApplyJobPayload(
+                        coverNote = coverLetter.trim(),
+                        isHot = applyAsHot,
+                        phone = phone.trim().ifEmpty { null },
+                        currentRole = currentRole.trim().ifEmpty { null },
+                        experience = experience.ifEmpty { null },
+                        expectedSalary = expectedSalary.trim().ifEmpty { null },
+                        noticePeriod = noticePeriod.trim().ifEmpty { null },
+                        whyInterested = whyInterested.trim().ifEmpty { null },
+                    ),
+                )
+            },
         )
 
         Column(
@@ -404,18 +432,34 @@ class ApplyJobViewModel @Inject constructor(
         }
     }
 
-    fun submit(jobId: String, coverNote: String, isHot: Boolean, onSuccess: () -> Unit) {
+    /**
+     * Send the application. A 409 means one already exists — the viewer's job data
+     * was stale, so that is not an error to retry but a state to correct:
+     * [onAlreadyApplied] gets the server's own sentence for the toast.
+     */
+    fun submit(
+        jobId: String,
+        form: ApplyJobPayload,
+        onSuccess: () -> Unit,
+        onAlreadyApplied: (String) -> Unit = {},
+    ) {
         viewModelScope.launch {
             _ui.update { it.copy(isSubmitting = true, error = null) }
-            val result = runCatching {
-                jobRepository.apply(jobId, ApplyJobPayload(coverNote = coverNote, isHot = isHot))
-            }
-            if (result.isSuccess) {
-                _ui.update { it.copy(isSubmitting = false) }
-                onSuccess()
-            } else {
-                _ui.update {
-                    it.copy(isSubmitting = false, error = result.exceptionOrNull()?.message ?: "Couldn't send application")
+            val result = runCatching { jobRepository.apply(jobId, form) }
+            val failure = result.exceptionOrNull()
+            when {
+                result.isSuccess -> {
+                    _ui.update { it.copy(isSubmitting = false) }
+                    onSuccess()
+                }
+
+                failure is ApiError.Conflict -> {
+                    _ui.update { it.copy(isSubmitting = false) }
+                    onAlreadyApplied(failure.message ?: "You have already applied to this job.")
+                }
+
+                else -> _ui.update {
+                    it.copy(isSubmitting = false, error = failure?.message ?: "Couldn't send application")
                 }
             }
         }

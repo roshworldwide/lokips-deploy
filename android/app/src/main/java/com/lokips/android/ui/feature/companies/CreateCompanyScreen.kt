@@ -79,7 +79,10 @@ import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.AuthRepository
 import com.lokips.android.data.repository.CompanyRepository
 import com.lokips.android.data.repository.UploadRepository
+import com.lokips.android.store.CompanyWizardDraft
+import com.lokips.android.store.CompanyWizardDraftStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.feature.auth.UsernameStatus
 import com.lokips.android.ui.components.CountryCodePickerButton
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.LokipsPillButton
@@ -92,6 +95,7 @@ import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -155,17 +159,41 @@ private val FREE_EMAIL_PROVIDERS = setOf(
 )
 
 /**
+ * Which half of the company registration this wizard is running.
+ *
+ * The registration has two halves with a hard boundary between them: the emailed
+ * code. Before it is confirmed nothing exists server-side; after it, the ACCOUNT
+ * is registered and only the company profile is missing — and that half has to be
+ * resumable, because the app may be killed in between (client 2026-08-11).
+ */
+enum class CompanyWizardMode {
+    /** The full five steps, ending in signup + OTP + company create. */
+    SIGNUP,
+
+    /**
+     * Only the remaining profile steps (1–3 → create). The account already exists
+     * and its email is verified, so there is no credentials or OTP step and the
+     * fields come back pre-filled from the saved draft.
+     */
+    COMPLETE_REGISTRATION,
+}
+
+/**
  * Create-company wizard — full port of the web `CreateCompany` account signup.
  * Five steps mirror the web: Basic Information → Contact & Location → About Your
  * Company → Account Credentials → Email Verification. The final step signs up a
  * `company`-type account, verifies the emailed code, then creates the company
  * profile. On success [onCreated] fires with the new company.
+ *
+ * With [mode] = [CompanyWizardMode.COMPLETE_REGISTRATION] it instead resumes an
+ * already-verified registration at its remaining step (see [CompanyWizardMode]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateCompanyScreen(
     onBack: () -> Unit,
     onCreated: (Company) -> Unit,
+    mode: CompanyWizardMode = CompanyWizardMode.SIGNUP,
     onOpenTerms: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
     vm: CreateCompanyViewModel = hiltViewModel(),
@@ -173,6 +201,8 @@ fun CreateCompanyScreen(
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val ui by vm.ui.collectAsStateWithLifecycle()
+
+    LaunchedEffect(mode) { vm.begin(mode) }
 
     LaunchedEffect(ui.created) {
         ui.created?.let { toast.show("Company created", Icons.Filled.Check, colors.success); onCreated(it) }
@@ -279,7 +309,14 @@ internal fun CreateCompanyContent(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Header(step = ui.step, totalSteps = TOTAL_STEPS, stepLabel = ui.stepLabel)
+        Header(
+            title = if (ui.isCompletingRegistration) "Complete Company Registration" else "Create Company Account",
+            step = ui.step,
+            totalSteps = ui.totalSteps,
+            stepLabel = ui.stepLabel,
+            subtitle = "Your account is verified — finish your company profile to get started."
+                .takeIf { ui.isCompletingRegistration },
+        )
 
         // Banner + overlapping avatar, both tappable to upload (step 1 branding).
         if (ui.step == 1) {
@@ -338,6 +375,10 @@ internal fun CreateCompanyContent(
         ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
 
         val buttonText = when {
+            // Resumed registration: the last profile step creates the company
+            // outright — the account and its email are already verified.
+            ui.isCompletingRegistration && ui.step == ui.totalSteps ->
+                if (ui.isVerifying) "Creating Company..." else "Create Company"
             // OTP already succeeded — the button now retries ONLY the company
             // create (+ profile mirror); the code is never re-submitted.
             ui.step == 5 && ui.sessionReady ->
@@ -346,9 +387,12 @@ internal fun CreateCompanyContent(
             ui.step == 5 -> if (ui.isVerifying) "Creating Account..." else "Verify & Create Account"
             else -> "Next"
         }
-        val buttonEnabled = when (ui.step) {
-            5 -> !ui.isVerifying && (ui.sessionReady || ui.verificationCode.length == 6)
-            else -> !ui.isSubmitting && !ui.uploading
+        val buttonEnabled = when {
+            ui.isCompletingRegistration && ui.step == ui.totalSteps -> !ui.isVerifying && !ui.uploading
+            ui.step == 5 -> !ui.isVerifying && (ui.sessionReady || ui.verificationCode.length == 6)
+            // A taken / malformed company user ID or a registered company email
+            // can't get past its own step any more (client 2026-08-11).
+            else -> !ui.isSubmitting && !ui.uploading && !ui.stepBlocked
         }
         LokipsPillButton(
             text = buttonText,
@@ -360,10 +404,8 @@ internal fun CreateCompanyContent(
     }
 }
 
-private const val TOTAL_STEPS = 5
-
 @Composable
-private fun Header(step: Int, totalSteps: Int, stepLabel: String) {
+private fun Header(title: String, step: Int, totalSteps: Int, stepLabel: String, subtitle: String?) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -371,8 +413,9 @@ private fun Header(step: Int, totalSteps: Int, stepLabel: String) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(Icons.Filled.Business, null, tint = colors.blue, modifier = Modifier.size(22.dp))
-            Text("Create Company Account", style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
+            Text(title, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
         }
+        subtitle?.let { Text(it, style = LokipsType.sans(14), color = colors.muted) }
         Text(
             "Step $step of $totalSteps - $stepLabel",
             style = LokipsType.sans(14),
@@ -414,6 +457,10 @@ private fun Step1(
         }
         LabeledField("Company User ID *") {
             LokipsTextField(ui.username, onUsername, placeholder = "companyuserid", imeAction = ImeAction.Next)
+            // Live availability, same states + copy as the individual SignupScreen.
+            // Without this a taken ID only surfaced at signup, four steps later
+            // (client 2026-08-11).
+            UsernameStatusView(ui.usernameStatus, ui.username)
             Text(
                 "Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.",
                 style = LokipsType.sans(12),
@@ -450,6 +497,7 @@ private fun Step2(
                 placeholder = "contact@company.com",
                 keyboardType = KeyboardType.Email, imeAction = ImeAction.Next,
             )
+            EmailStatusView(ui.emailStatus, ui.email)
         }
         LabeledField("Phone Number") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -676,6 +724,55 @@ private fun Step5(
     }
 }
 
+// MARK: - Availability status lines
+
+/**
+ * CHECKING / available / taken / bad-format line under the Company User ID —
+ * identical states and wording to [com.lokips.android.ui.feature.auth.SignupScreen]
+ * so the two signups read the same.
+ */
+@Composable
+private fun UsernameStatusView(status: UsernameStatus, username: String) {
+    val colors = LokipsTheme.colors
+    when (status) {
+        UsernameStatus.CHECKING ->
+            Text("Checking availability...", style = LokipsType.sans(12), color = colors.muted)
+        UsernameStatus.AVAILABLE ->
+            Text("✓ @$username is available", style = LokipsType.sans(12), color = colors.success)
+        UsernameStatus.TAKEN ->
+            Text("✗ @$username is already taken. Try another.", style = LokipsType.sans(12), color = colors.error)
+        UsernameStatus.INVALID ->
+            Text(
+                "User ID must be 3-20 characters. Lowercase letters, numbers, underscores only. " +
+                    "Must start with a letter.",
+                style = LokipsType.sans(12),
+                color = colors.error,
+            )
+        UsernameStatus.IDLE -> Unit
+    }
+}
+
+/** The same treatment for the company email — "taken" here means already registered. */
+@Composable
+private fun EmailStatusView(status: UsernameStatus, email: String) {
+    val colors = LokipsTheme.colors
+    when (status) {
+        UsernameStatus.CHECKING ->
+            Text("Checking availability...", style = LokipsType.sans(12), color = colors.muted)
+        UsernameStatus.AVAILABLE ->
+            Text("✓ $email is available", style = LokipsType.sans(12), color = colors.success)
+        UsernameStatus.TAKEN ->
+            Text(
+                "✗ $email already has a Lokips account. Sign in instead, or use another address.",
+                style = LokipsType.sans(12),
+                color = colors.error,
+            )
+        UsernameStatus.INVALID ->
+            Text("Enter a valid email address.", style = LokipsType.sans(12), color = colors.error)
+        UsernameStatus.IDLE -> Unit
+    }
+}
+
 // MARK: - Field helpers
 
 @Composable
@@ -784,18 +881,24 @@ class CreateCompanyViewModel @Inject constructor(
     private val uploadRepository: UploadRepository,
     private val authRepository: AuthRepository,
     private val sessionManager: SessionManager,
+    private val draftStore: CompanyWizardDraftStore,
 ) : ViewModel() {
 
     data class UiState(
         val step: Int = 1,
+        val mode: CompanyWizardMode = CompanyWizardMode.SIGNUP,
         // Step 1
         val name: String = "",
         val username: String = "",
+        /** Live availability of [username] against `GET /auth/exists`. */
+        val usernameStatus: UsernameStatus = UsernameStatus.IDLE,
         val industry: String = "",
         val size: String = "",
         // Step 2
         val website: String = "",
         val email: String = "",
+        /** Same live check for the company email — TAKEN = already has an account. */
+        val emailStatus: UsernameStatus = UsernameStatus.IDLE,
         val phoneCode: PhoneCountry = PhoneCountry.india,
         val phone: String = "",
         val country: String = "India",
@@ -832,6 +935,12 @@ class CreateCompanyViewModel @Inject constructor(
         val infoMessage: String? = null,
         val created: Company? = null,
     ) {
+        /** Resuming the profile half of an already-verified registration. */
+        val isCompletingRegistration: Boolean get() = mode == CompanyWizardMode.COMPLETE_REGISTRATION
+
+        /** 5 for a signup; 3 when only the company profile is left. */
+        val totalSteps: Int get() = if (isCompletingRegistration) PROFILE_STEPS else SIGNUP_STEPS
+
         val stepLabel: String
             get() = when (step) {
                 1 -> "Basic Information"
@@ -840,18 +949,45 @@ class CreateCompanyViewModel @Inject constructor(
                 4 -> "Account Credentials"
                 else -> "Email Verification"
             }
+
+        /**
+         * True when the current step holds an identifier this registration would
+         * fail on. Only meaningful while SIGNING UP: in
+         * [CompanyWizardMode.COMPLETE_REGISTRATION] the account already owns these
+         * values, so `exists` reporting them "taken" is the truth and must not
+         * block anything.
+         */
+        val stepBlocked: Boolean
+            get() = when {
+                isCompletingRegistration -> false
+                step == 1 -> usernameStatus == UsernameStatus.TAKEN || usernameStatus == UsernameStatus.INVALID
+                step == 2 -> emailStatus == UsernameStatus.TAKEN || emailStatus == UsernameStatus.INVALID
+                else -> false
+            }
     }
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     fun setName(v: String) = _ui.update { it.copy(name = v) }
-    fun setUsername(v: String) =
-        _ui.update { it.copy(username = v.lowercase().filter { c -> c.isDigit() || c in 'a'..'z' || c == '_' }.take(30)) }
+
+    fun setUsername(v: String) {
+        // Capped at 20 and checked against the SERVER's username rule — the old
+        // looser client rule ("^[a-z0-9_]+$", 30 chars) let IDs through step 1
+        // that `POST /auth/signup` then rejected at the very end of the wizard.
+        val cleaned = v.lowercase().filter { c -> c.isDigit() || c in 'a'..'z' || c == '_' }.take(20)
+        _ui.update { it.copy(username = cleaned) }
+        checkUsername(cleaned)
+    }
+
     fun setIndustry(v: String) = _ui.update { it.copy(industry = v) }
     fun setSize(v: String) = _ui.update { it.copy(size = v) }
     fun setWebsite(v: String) = _ui.update { it.copy(website = v) }
-    fun setEmail(v: String) = _ui.update { it.copy(email = v) }
+
+    fun setEmail(v: String) {
+        _ui.update { it.copy(email = v) }
+        checkEmail(v.trim())
+    }
     fun setPhoneCode(v: PhoneCountry) = _ui.update { it.copy(phoneCode = v) }
     fun setPhone(v: String) = _ui.update { it.copy(phone = v.filter { c -> c.isDigit() }.take(15)) }
     fun setCountry(v: String) = _ui.update { it.copy(country = v) }
@@ -867,6 +1003,165 @@ class CreateCompanyViewModel @Inject constructor(
     fun setVerificationCode(v: String) =
         _ui.update { it.copy(verificationCode = v.filter { c -> c.isDigit() }.take(6), verificationError = null) }
     fun clearInfo() = _ui.update { it.copy(infoMessage = null) }
+
+    // MARK: - Live availability (step 1 · user ID, step 2 · company email)
+
+    private var usernameCheckSeq = 0
+    private var emailCheckSeq = 0
+
+    /**
+     * Debounced `GET /auth/exists` on the company user ID. Fails OPEN on a
+     * transport error (like the individual signup) — the authoritative uniqueness
+     * check is the signup call itself.
+     */
+    private fun checkUsername(raw: String) {
+        val seq = ++usernameCheckSeq
+        val status = when {
+            raw.length < 3 -> UsernameStatus.IDLE
+            !USERNAME_REGEX.matches(raw) -> UsernameStatus.INVALID
+            else -> null
+        }
+        if (status != null) {
+            _ui.update { it.copy(usernameStatus = status) }
+            return
+        }
+        _ui.update { it.copy(usernameStatus = UsernameStatus.CHECKING) }
+        viewModelScope.launch {
+            delay(AVAILABILITY_DEBOUNCE_MS)
+            if (seq != usernameCheckSeq) return@launch
+            val taken = runCatching { authRepository.exists(raw).first }.getOrDefault(false)
+            if (seq != usernameCheckSeq) return@launch
+            _ui.update {
+                it.copy(usernameStatus = if (taken) UsernameStatus.TAKEN else UsernameStatus.AVAILABLE)
+            }
+        }
+    }
+
+    /**
+     * Same, for the company email address — except the FORMAT verdict also waits
+     * for the debounce: judging it per keystroke would flash "invalid" through
+     * every half-typed address ("contact@comp").
+     */
+    private fun checkEmail(raw: String) {
+        val seq = ++emailCheckSeq
+        if (raw.isEmpty()) {
+            _ui.update { it.copy(emailStatus = UsernameStatus.IDLE) }
+            return
+        }
+        _ui.update { it.copy(emailStatus = UsernameStatus.CHECKING) }
+        viewModelScope.launch {
+            delay(AVAILABILITY_DEBOUNCE_MS)
+            if (seq != emailCheckSeq) return@launch
+            if (!EMAIL_REGEX.matches(raw)) {
+                _ui.update { it.copy(emailStatus = UsernameStatus.INVALID) }
+                return@launch
+            }
+            val taken = runCatching { authRepository.exists(raw).first }.getOrDefault(false)
+            if (seq != emailCheckSeq) return@launch
+            _ui.update { it.copy(emailStatus = if (taken) UsernameStatus.TAKEN else UsernameStatus.AVAILABLE) }
+        }
+    }
+
+    // MARK: - Draft / resume
+
+    private var begun = false
+
+    /**
+     * Entry point, called once by the screen. In
+     * [CompanyWizardMode.COMPLETE_REGISTRATION] the account + verified email
+     * already exist, so the saved draft is restored, [UiState.sessionReady] starts
+     * true and the wizard runs only steps 1–3 before creating the company.
+     *
+     * In [CompanyWizardMode.SIGNUP] any *unverified* leftover draft is thrown away:
+     * before verification nothing is registered, and the client asked for that to
+     * mean "leaving discards everything".
+     */
+    fun begin(mode: CompanyWizardMode) {
+        if (begun) return
+        begun = true
+        val stored = draftStore.read()
+        if (mode == CompanyWizardMode.SIGNUP) {
+            if (stored != null && !stored.verified) draftStore.clear()
+            return
+        }
+        // Resume only from THIS account's verified draft. An unverified one belongs
+        // to a registration that never completed, and another account's would
+        // pre-fill someone else's details on a shared device.
+        val draft = stored?.takeIf { it.verified && it.userId == sessionManager.user?.id }
+        mirrorProfileOnCreate = true
+        _ui.update { state ->
+            val resumed = draft?.let { state.applyDraft(it) } ?: state
+            resumed.copy(
+                mode = mode,
+                sessionReady = true,
+                // Only the profile steps are left; land on the furthest one reached.
+                step = (draft?.step ?: 1).coerceIn(1, PROFILE_STEPS),
+                adminEmail = draft?.adminEmail?.ifBlank { null } ?: sessionManager.user?.email.orEmpty(),
+                usernameStatus = UsernameStatus.IDLE,
+                emailStatus = UsernameStatus.IDLE,
+            )
+        }
+    }
+
+    private fun UiState.applyDraft(d: CompanyWizardDraft) = copy(
+        name = d.name.ifBlank { name },
+        username = d.username.ifBlank { username },
+        industry = d.industry.ifBlank { industry },
+        size = d.size.ifBlank { size },
+        website = d.website.ifBlank { website },
+        email = d.email.ifBlank { email },
+        phoneCode = PhoneCountry.all.firstOrNull { it.dialCode == d.phoneDialCode } ?: phoneCode,
+        phone = d.phone.ifBlank { phone },
+        country = d.country.ifBlank { country },
+        city = d.city.ifBlank { city },
+        address = d.address.ifBlank { address },
+        tagline = d.tagline.ifBlank { tagline },
+        description = d.description.ifBlank { description },
+        avatarUrl = d.avatarUrl ?: avatarUrl,
+        bannerUrl = d.bannerUrl ?: bannerUrl,
+    )
+
+    /**
+     * Snapshot the collected fields (never the password). [verified] flips true the
+     * moment the emailed code is confirmed — from then on the account is
+     * registered and this draft is what a relaunch resumes from.
+     */
+    private fun persistDraft(verified: Boolean) {
+        val s = _ui.value
+        draftStore.write(
+            CompanyWizardDraft(
+                step = s.step,
+                verified = verified,
+                userId = sessionManager.user?.id,
+                name = s.name,
+                username = s.username,
+                industry = s.industry,
+                size = s.size,
+                website = s.website,
+                email = s.email,
+                phoneDialCode = s.phoneCode.dialCode,
+                phone = s.phone,
+                country = s.country,
+                city = s.city,
+                address = s.address,
+                tagline = s.tagline,
+                description = s.description,
+                adminEmail = s.adminEmail,
+                avatarUrl = s.avatarUrl,
+                bannerUrl = s.bannerUrl,
+            ),
+        )
+    }
+
+    /**
+     * Leaving the wizard pre-verification discards the draft — nothing is
+     * registered yet, so nothing is resumed. Post-verification it is deliberately
+     * KEPT: the root gate uses it to re-open the remaining steps.
+     */
+    override fun onCleared() {
+        if (!_ui.value.sessionReady && _ui.value.created == null) draftStore.clear()
+        super.onCleared()
+    }
 
     fun pickAvatar(uri: Uri) = upload(uri) { url -> _ui.update { it.copy(avatarUrl = url) } }
     fun pickBanner(uri: Uri) = upload(uri) { url -> _ui.update { it.copy(bannerUrl = url) } }
@@ -897,26 +1192,44 @@ class CreateCompanyViewModel @Inject constructor(
                 if (s.username.length < 3) {
                     err("Company User ID must be at least 3 characters long"); return
                 }
-                if (!Regex("^[a-z0-9_]+$").matches(s.username)) {
-                    err("Company User ID can only contain lowercase letters, numbers, and underscores"); return
+                if (!s.isCompletingRegistration && !USERNAME_REGEX.matches(s.username)) {
+                    err(
+                        "Company User ID must be 3-20 characters, start with a letter, and use only " +
+                            "lowercase letters, numbers, and underscores",
+                    )
+                    return
                 }
-                _ui.update { it.copy(step = 2) }
+                if (s.stepBlocked) {
+                    err("That Company User ID is already taken. Please choose another."); return
+                }
+                goTo(2)
             }
             2 -> {
                 if (s.email.isBlank() || s.country.isBlank() || s.city.isBlank()) {
                     err("Please fill in all required fields"); return
                 }
-                _ui.update { it.copy(step = 3) }
+                if (s.stepBlocked) {
+                    err("That company email already has a Lokips account. Please use another address."); return
+                }
+                goTo(3)
             }
             3 -> {
                 if (s.description.isBlank()) {
                     err("Please provide a company description"); return
                 }
-                _ui.update { it.copy(step = 4) }
+                // Resumed registration: the account is already verified, so the
+                // profile step is the last one — create the company now.
+                if (s.isCompletingRegistration) submit() else goTo(4)
             }
             4 -> sendVerification()
             else -> submit()
         }
+    }
+
+    /** Move to [step] and checkpoint the draft so a relaunch can resume here. */
+    private fun goTo(step: Int) {
+        _ui.update { it.copy(step = step) }
+        persistDraft(verified = _ui.value.sessionReady)
     }
 
     /**
@@ -982,6 +1295,9 @@ class CreateCompanyViewModel @Inject constructor(
                     )
                 }
             }
+            // Still unverified — nothing is registered, so this draft only survives
+            // as far as the wizard does.
+            if (failure == null) persistDraft(verified = false)
         }
     }
 
@@ -1043,6 +1359,11 @@ class CreateCompanyViewModel @Inject constructor(
                 // (fresh signup → mirror onto the user profile below).
                 mirrorProfileOnCreate = !wasSignedIn
                 _ui.update { it.copy(sessionReady = true) }
+                // The account is REGISTERED from here on. Checkpoint the draft as
+                // verified so that killing the app now resumes the remaining steps
+                // instead of landing in the app with no company
+                // (client 2026-08-11).
+                persistDraft(verified = true)
             }
 
             // Create the company profile. The website is normalized (trimmed +
@@ -1101,6 +1422,8 @@ class CreateCompanyViewModel @Inject constructor(
                 if (!sessionManager.updateProfile(profile)) sessionManager.updateProfile(profile)
             }
 
+            // Registration is complete — nothing left to resume.
+            draftStore.clear()
             _ui.update { it.copy(isVerifying = false, created = company.getOrNull()) }
         }
     }
@@ -1115,6 +1438,17 @@ class CreateCompanyViewModel @Inject constructor(
     private fun err(m: String) = _ui.update { it.copy(error = m) }
 
     private companion object {
+        /** The full signup wizard; [PROFILE_STEPS] is its resumable profile half. */
+        const val SIGNUP_STEPS = 5
+        const val PROFILE_STEPS = 3
+
+        /** ~400ms — long enough to stop typing, short enough to feel live. */
+        const val AVAILABILITY_DEBOUNCE_MS = 400L
+
+        /** The BACKEND's username rule (`auth.routes.ts`), not a looser client copy. */
+        val USERNAME_REGEX = Regex("^[a-z][a-z0-9_]{2,19}$")
+        val EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+
         /**
          * Trim, and prepend `https://` when the user typed a scheme-less address
          * ("mycompany.com") — the backend rejects non-URLs with a 400 that used

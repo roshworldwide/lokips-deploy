@@ -56,6 +56,40 @@ class ModelSerializationTest {
         assertEquals(NotificationType.UNKNOWN, n.type)
     }
 
+    @Test fun job_carries_viewer_application_state() {
+        val raw = """
+          {"hasApplied":true,"applicationStatus":"shortlisted","id":"j1","publisherId":"u1","title":"Android Engineer",
+           "company":"Lokips","location":"Remote","mode":"remote","type":"full_time","salary":"₹40L","experience":"5y",
+           "description":"d","skills":[],"tags":[],"isHot":false,"hotUntil":null,"createdAt":1}
+        """.trimIndent()
+        val job = json.decodeFromString<Job>(raw)
+        assertTrue(job.hasApplied)
+        assertEquals(JobApplicationStatus.SHORTLISTED, job.applicationStatus)
+        assertEquals("Applied · Shortlisted", job.appliedLabel)
+    }
+
+    @Test fun job_without_viewer_state_defaults_to_not_applied() {
+        val raw = """{"id":"j2","publisherId":"u1","title":"T","description":"d","skills":[],"tags":[],"createdAt":1}"""
+        val job = json.decodeFromString<Job>(raw)
+        assertFalse(job.hasApplied)
+        assertEquals(null, job.applicationStatus)
+    }
+
+    @Test fun application_row_decodes_the_whole_submitted_form() {
+        val raw = """
+          {"applicantId":"a1","name":"Priya","username":"priya","avatar":null,"status":"pending","isHot":true,
+           "coverNote":null,"appliedAt":2,"email":"p@x.com","phone":"+91 90000 00000","currentRole":"SDE II",
+           "experience":"4-5 years","expectedSalary":"₹30L/yr","noticePeriod":"30 days",
+           "whyInterested":"I love the product.","applicantTagline":"Android dev","applicantLocation":"Pune"}
+        """.trimIndent()
+        val row = json.decodeFromString<JobApplicationRow>(raw)
+        assertEquals("p@x.com", row.email)
+        assertEquals("30 days", row.noticePeriod)
+        assertEquals("Pune", row.applicantLocation)
+        // No cover letter → the row preview falls back to the "why interested" answer.
+        assertEquals("I love the product.", row.notePreview)
+    }
+
     @Test fun user_decodes_and_phone_gate_within_grace() {
         val raw = """{"id":"u1","name":"A","username":"a","email":"a@b.c","bio":"","type":"individual","joinedDate":"2026-01-01","createdAt":${System.currentTimeMillis()},"subscriptionTier":"free","followers":0,"following":0,"interests":[],"followingList":[]}"""
         val user = json.decodeFromString<User>(raw)

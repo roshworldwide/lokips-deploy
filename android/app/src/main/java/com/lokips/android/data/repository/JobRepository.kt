@@ -74,13 +74,14 @@ class JobRepository @Inject constructor(
 
     // Applications
 
-    /** Apply to a job. `isHot:true` in the payload uses one hot-app credit. */
+    /**
+     * Apply to a job. `isHot:true` in the payload uses one hot-app credit.
+     * A second application throws [com.lokips.android.core.network.ApiError.Conflict]
+     * ("You have already applied to this job.") — one application per job, for
+     * good: there is no withdraw counterpart any more.
+     */
     suspend fun apply(id: String, payload: ApplyJobPayload) {
         apiCall(json) { api.applyToJob(id, payload) }
-    }
-
-    suspend fun withdraw(id: String) {
-        apiCall(json) { api.withdrawJobApplication(id) }
     }
 
     /** Applications received on a job (publisher only). */

@@ -24,6 +24,16 @@ data class Job(
     val isHot: Boolean = false,
     val hotUntil: Long? = null,
     val createdAt: Long,
+    /**
+     * Viewer state baked into every job payload by the backend's `decorateJob`
+     * (`GET /jobs`, `GET /jobs/:id`, `POST /jobs`) for the signed-in reader. The
+     * clients used to guess, so Apply stayed enabled on a job the user had
+     * already applied to and the second submit died server-side
+     * (client 2026-08-11: "it's allowing user to apply multiple times").
+     */
+    val hasApplied: Boolean = false,
+    /** `pending` | `shortlisted` | `accepted` | `rejected`, null when not applied. */
+    val applicationStatus: JobApplicationStatus? = null,
 ) {
     /** Compact "Remote · San Francisco" header line. */
     val locationLine: String
@@ -33,6 +43,15 @@ data class Job(
         )
             .filter { it.isNotEmpty() }
             .joinToString(" · ")
+
+    /** "Applied" / "Applied · Shortlisted" — the non-interactive replacement for Apply. */
+    val appliedLabel: String
+        get() = when (applicationStatus) {
+            null, JobApplicationStatus.PENDING -> "Applied"
+            JobApplicationStatus.SHORTLISTED -> "Applied · Shortlisted"
+            JobApplicationStatus.ACCEPTED -> "Applied · Accepted"
+            JobApplicationStatus.REJECTED -> "Applied · Not selected"
+        }
 }
 
 @Serializable
@@ -89,7 +108,11 @@ data class JobApplication(
     val id: String get() = jobId
 }
 
-/** Row in the publisher's "applications received" inbox. */
+/**
+ * Row in the publisher's "applications received" inbox. Carries the WHOLE
+ * submitted form: the publisher opens a row as the application itself
+ * (client 2026-08-11), so every answer has to travel with it.
+ */
 @Serializable
 data class JobApplicationRow(
     val applicantId: String,
@@ -100,8 +123,22 @@ data class JobApplicationRow(
     val isHot: Boolean = false,
     val coverNote: String? = null,
     val appliedAt: Long,
+    // The submitted answers + applicant contact/profile details.
+    val email: String? = null,
+    val phone: String? = null,
+    val currentRole: String? = null,
+    val experience: String? = null,
+    val expectedSalary: String? = null,
+    val noticePeriod: String? = null,
+    val whyInterested: String? = null,
+    val applicantTagline: String? = null,
+    val applicantLocation: String? = null,
 ) {
     val id: String get() = applicantId
+
+    /** Inbox-row preview: the cover letter, else the (required) "why interested". */
+    val notePreview: String?
+        get() = coverNote?.takeIf { it.isNotBlank() } ?: whyInterested?.takeIf { it.isNotBlank() }
 }
 
 @Serializable
@@ -114,10 +151,24 @@ data class JobApplicationRowListEnvelope(
     val applications: List<JobApplicationRow>,
 )
 
+/**
+ * The whole apply form. Everything past [coverNote]/[isHot] used to be collected
+ * by [com.lokips.android.ui.feature.jobs.ApplyJobContent] and thrown away — the
+ * backend now persists all of it and shows it to the publisher, so it is sent.
+ * Nulls are omitted on the wire (the injected Json sets `explicitNulls = false`),
+ * which is what the endpoint's `.optional()` fields require — an explicit
+ * `"phone": null` would be rejected.
+ */
 @Serializable
 data class ApplyJobPayload(
     val coverNote: String = "",
     val isHot: Boolean = false,
+    val phone: String? = null,
+    val currentRole: String? = null,
+    val experience: String? = null,
+    val expectedSalary: String? = null,
+    val noticePeriod: String? = null,
+    val whyInterested: String? = null,
 )
 
 // MARK: - Job credits

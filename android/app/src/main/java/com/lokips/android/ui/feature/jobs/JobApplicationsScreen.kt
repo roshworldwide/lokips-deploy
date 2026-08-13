@@ -15,20 +15,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +71,14 @@ import javax.inject.Inject
 /**
  * Publisher's inbox of applications for one job — port of iOS `JobApplicationsView`.
  * Hot applicants surface at the top (server orders by is_hot DESC, applied_at ASC).
- * Each row taps through to the applicant's profile; status controls below each row.
+ *
+ * Two client-reported corrections (2026-08-11) shape this screen:
+ *  • a row opens THE APPLICATION (every submitted answer, in a sheet that stays
+ *    inside manage-work) — it used to jump straight out to the applicant's
+ *    profile, so the answers were unreachable. The profile is now a secondary
+ *    action inside that sheet;
+ *  • "All Applications" means *still to be actioned*: shortlisting / accepting /
+ *    rejecting moves the row out of it and into that status's own filter.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,9 +121,16 @@ internal fun JobApplicationsContent(
 ) {
     val colors = LokipsTheme.colors
 
-    // Status filter — null = "All Applications" (web filter buttons row).
+    // Status filter — null = "All Applications", which now means the ones still
+    // AWAITING a decision (pending). An actioned application belongs to its own
+    // chip and nowhere else (client 2026-08-11).
     var filter by remember { mutableStateOf<JobApplicationStatus?>(null) }
-    val filtered = applications.filter { filter == null || it.status == filter }
+    val filtered = applications.filter { it.status == (filter ?: JobApplicationStatus.PENDING) }
+
+    // The tapped application, resolved by id every recomposition so an optimistic
+    // status change is reflected in the open sheet too.
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    val selected = selectedId?.let { id -> applications.firstOrNull { it.applicantId == id } }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -140,7 +158,11 @@ internal fun JobApplicationsContent(
         HorizontalDivider(color = colors.border)
 
         if (applications.isNotEmpty()) {
-            StatusFilterRow(selected = filter, onSelect = { filter = it })
+            StatusFilterRow(
+                selected = filter,
+                counts = applications.groupingBy { it.status }.eachCount(),
+                onSelect = { filter = it },
+            )
             HorizontalDivider(color = colors.border)
         }
 
@@ -153,6 +175,12 @@ internal fun JobApplicationsContent(
                 icon = Icons.Outlined.Inbox,
                 title = "No applications yet",
                 message = "When candidates apply, they'll show up here.",
+            )
+
+            filtered.isEmpty() && filter == null -> EmptyStateView(
+                icon = Icons.Outlined.Inbox,
+                title = "Nothing left to review",
+                message = "Shortlisted, accepted and rejected applications move to their own tabs.",
             )
 
             filtered.isEmpty() -> EmptyStateView(
@@ -175,7 +203,8 @@ internal fun JobApplicationsContent(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        ApplicantRow(app = app, onClick = { onOpenProfile(app.username) })
+                        // Opens the APPLICATION, not the profile.
+                        ApplicantRow(app = app, onClick = { selectedId = app.applicantId })
                         StatusControls(
                             app = app,
                             updating = updating == app.applicantId,
@@ -186,6 +215,22 @@ internal fun JobApplicationsContent(
                     HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
                 }
             }
+        }
+    }
+
+    if (selected != null) {
+        ModalBottomSheet(
+            onDismissRequest = { selectedId = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.background,
+        ) {
+            JobApplicationDetail(
+                app = selected,
+                updating = updating == selected.applicantId,
+                actionsEnabled = updating == null,
+                onOpenProfile = { selectedId = null; onOpenProfile(selected.username) },
+                onSetStatus = { status -> onSetStatus(selected, status) },
+            )
         }
     }
 }
@@ -199,14 +244,22 @@ private fun filterName(status: JobApplicationStatus?): String = when (status) {
     JobApplicationStatus.PENDING -> "pending"
 }
 
-/** Filter chips: All Applications / Shortlisted / Accepted / Rejected (web Work.tsx). */
+/**
+ * Filter chips: All Applications / Shortlisted / Accepted / Rejected (web Work.tsx),
+ * each with its live count. "All Applications" counts the PENDING ones — the
+ * actioned rows live under their own chip, so the numbers add up.
+ */
 @Composable
-private fun StatusFilterRow(selected: JobApplicationStatus?, onSelect: (JobApplicationStatus?) -> Unit) {
+private fun StatusFilterRow(
+    selected: JobApplicationStatus?,
+    counts: Map<JobApplicationStatus, Int>,
+    onSelect: (JobApplicationStatus?) -> Unit,
+) {
     val options: List<Pair<String, JobApplicationStatus?>> = listOf(
-        "All Applications" to null,
-        "Shortlisted" to JobApplicationStatus.SHORTLISTED,
-        "Accepted" to JobApplicationStatus.ACCEPTED,
-        "Rejected" to JobApplicationStatus.REJECTED,
+        "All Applications (${counts[JobApplicationStatus.PENDING] ?: 0})" to null,
+        "Shortlisted (${counts[JobApplicationStatus.SHORTLISTED] ?: 0})" to JobApplicationStatus.SHORTLISTED,
+        "Accepted (${counts[JobApplicationStatus.ACCEPTED] ?: 0})" to JobApplicationStatus.ACCEPTED,
+        "Rejected (${counts[JobApplicationStatus.REJECTED] ?: 0})" to JobApplicationStatus.REJECTED,
     )
     Row(
         modifier = Modifier
@@ -249,7 +302,9 @@ private fun ApplicantRow(app: JobApplicationRow, onClick: () -> Unit) {
                 Text(app.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
             }
             Text("@${app.username}", fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
-            app.coverNote?.takeIf { it.isNotEmpty() }?.let {
+            // Preview the pitch: the cover letter, or the (required) "why
+            // interested" answer when no letter was attached.
+            app.notePreview?.let {
                 Text(
                     it,
                     style = LokipsType.sans(13),
@@ -266,6 +321,156 @@ private fun ApplicantRow(app: JobApplicationRow, onClick: () -> Unit) {
             )
         }
     }
+}
+
+/**
+ * STATELESS application detail — the application itself, opened from a row inside
+ * manage-work: identity, applied date, HOT badge, current status and EVERY
+ * submitted answer, with "View profile" as a secondary action and the
+ * Shortlist / Accept / Reject controls at the bottom. Rendered in a
+ * [ModalBottomSheet] by [JobApplicationsContent]; the screenshot test renders it
+ * directly.
+ */
+@Composable
+internal fun JobApplicationDetail(
+    app: JobApplicationRow,
+    updating: Boolean,
+    actionsEnabled: Boolean,
+    onOpenProfile: () -> Unit,
+    onSetStatus: (JobApplicationStatus) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Identity
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            UserAvatar(app.name, app.avatar, size = 52.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(app.name, style = LokipsType.sans(19, FontWeight.Bold), color = colors.ink)
+                    if (app.isHot) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(HotOrange.copy(alpha = 0.15f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(Icons.Filled.LocalFireDepartment, null, tint = HotOrange, modifier = Modifier.size(11.dp))
+                            Text("HOT", style = LokipsType.sans(10, FontWeight.Bold), color = HotOrange)
+                        }
+                    }
+                }
+                Text("@${app.username}", fontSize = 13.sp, fontFamily = InterFamily, color = colors.muted)
+                app.applicantTagline?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = LokipsType.sans(13), color = colors.ink)
+                }
+                app.applicantLocation?.takeIf { it.isNotBlank() }?.let {
+                    Text("📍 $it", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ApplicationStatusPill(app.status)
+            Text(
+                "Applied ${RelativeTime.fullDateTime(app.appliedAt)}",
+                fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted,
+            )
+        }
+
+        // Secondary action — the row itself no longer navigates here.
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(colors.hover)
+                .clickable { onOpenProfile() }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Outlined.Person, null, tint = colors.ink, modifier = Modifier.size(15.dp))
+            Text("View profile", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
+        }
+
+        HorizontalDivider(color = colors.border)
+
+        // Every answer the candidate submitted.
+        AnswerBlock("Why are you interested?", app.whyInterested)
+        AnswerBlock("Cover letter", app.coverNote)
+
+        val facts = listOfNotNull(
+            app.email?.takeIf { it.isNotBlank() }?.let { "Email" to it },
+            app.phone?.takeIf { it.isNotBlank() }?.let { "Phone" to it },
+            app.currentRole?.takeIf { it.isNotBlank() }?.let { "Current role" to it },
+            app.experience?.takeIf { it.isNotBlank() }?.let { "Experience" to it },
+            app.expectedSalary?.takeIf { it.isNotBlank() }?.let { "Expected salary" to it },
+            app.noticePeriod?.takeIf { it.isNotBlank() }?.let { "Notice period" to it },
+        )
+        if (facts.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                facts.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            label,
+                            style = LokipsType.sans(13),
+                            color = colors.muted,
+                            modifier = Modifier.weight(0.42f),
+                        )
+                        Text(value, style = LokipsType.sans(14, FontWeight.Medium), color = colors.ink, modifier = Modifier.weight(0.58f))
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = colors.border)
+
+        Text("DECISION", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+        StatusControls(
+            app = app,
+            updating = updating,
+            enabled = actionsEnabled,
+            onSetStatus = onSetStatus,
+        )
+    }
+}
+
+/** One free-text answer; renders nothing when the candidate left it blank. */
+@Composable
+private fun AnswerBlock(label: String, value: String?) {
+    val text = value?.takeIf { it.isNotBlank() } ?: return
+    val colors = LokipsTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label.uppercase(), style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
+        Text(text, style = LokipsType.sans(15), color = colors.ink)
+    }
+}
+
+/** The application's current status, publisher-facing wording. */
+@Composable
+private fun ApplicationStatusPill(status: JobApplicationStatus) {
+    val colors = LokipsTheme.colors
+    val (label, color) = when (status) {
+        JobApplicationStatus.PENDING -> "Pending" to PillBlue
+        JobApplicationStatus.SHORTLISTED -> "Shortlisted" to HotOrange
+        JobApplicationStatus.ACCEPTED -> "Accepted" to colors.success
+        JobApplicationStatus.REJECTED -> "Rejected" to colors.error
+    }
+    Text(
+        label,
+        style = LokipsType.sans(11, FontWeight.SemiBold),
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
 }
 
 @Composable
@@ -340,25 +545,30 @@ class JobApplicationsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * OPTIMISTIC: the row moves to its new status (and therefore out of "All
+     * Applications") the instant the publisher taps, then rolls back to the
+     * previous status if the server refuses (client 2026-08-11).
+     */
     fun setStatus(app: JobApplicationRow, status: JobApplicationStatus, onError: () -> Unit) {
         val job = jobId ?: return
-        if (_ui.value.updating != null) return
+        if (_ui.value.updating != null || app.status == status) return
+        val previous = app.status
+        _ui.update { it.copy(applications = it.applications.withStatus(app.applicantId, status), updating = app.applicantId) }
         viewModelScope.launch {
-            _ui.update { it.copy(updating = app.applicantId) }
             val ok = runCatching {
                 jobRepository.updateApplicationStatus(jobId = job, applicantId = app.applicantId, status = status)
             }.isSuccess
-            if (ok) {
-                _ui.update { state ->
-                    val updated = state.applications.map {
-                        if (it.applicantId == app.applicantId) it.copy(status = status) else it
-                    }
-                    state.copy(applications = updated, updating = null)
-                }
-            } else {
-                _ui.update { it.copy(updating = null) }
-                onError()
+            _ui.update {
+                it.copy(
+                    applications = if (ok) it.applications else it.applications.withStatus(app.applicantId, previous),
+                    updating = null,
+                )
             }
+            if (!ok) onError()
         }
     }
+
+    private fun List<JobApplicationRow>.withStatus(applicantId: String, status: JobApplicationStatus) =
+        map { if (it.applicantId == applicantId) it.copy(status = status) else it }
 }

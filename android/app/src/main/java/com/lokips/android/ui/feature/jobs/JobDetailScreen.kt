@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -56,6 +57,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.Job
+import com.lokips.android.data.model.JobApplicationStatus
 import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
@@ -63,7 +65,6 @@ import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,13 +126,11 @@ fun JobDetailScreen(
         when {
             job != null -> JobDetailContent(
                 job = job,
-                hasApplied = ui.hasApplied,
                 isPublisher = ui.isPublisher,
                 isPromoting = ui.isPromoting,
                 onPromote = { showPromoteConfirm = true },
                 onViewApplications = { onOpenApplications(job.id) },
                 onApply = { showApply = true },
-                onWithdraw = { vm.withdraw() },
             )
 
             ui.isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -152,6 +151,9 @@ fun JobDetailScreen(
             job = detailJob,
             onDismiss = { showApply = false },
             onApplied = { vm.markApplied() },
+            // 409 — an application already existed. Re-read the job so the footer
+            // shows the server's truth (status included), not our stale guess.
+            onAlreadyApplied = { vm.refresh() },
             onOpenCredits = onOpenCredits,
         )
     }
@@ -183,13 +185,11 @@ fun JobDetailScreen(
 @Composable
 internal fun JobDetailContent(
     job: Job,
-    hasApplied: Boolean,
     isPublisher: Boolean,
     isPromoting: Boolean,
     onPromote: () -> Unit,
     onViewApplications: () -> Unit,
     onApply: () -> Unit,
-    onWithdraw: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
     Column(
@@ -251,13 +251,11 @@ internal fun JobDetailContent(
         Spacer(Modifier.size(8.dp))
         ActionFooter(
             job = job,
-            hasApplied = hasApplied,
             isPublisher = isPublisher,
             isPromoting = isPromoting,
             onPromote = onPromote,
             onViewApplications = onViewApplications,
             onApply = onApply,
-            onWithdraw = onWithdraw,
         )
     }
 }
@@ -265,13 +263,11 @@ internal fun JobDetailContent(
 @Composable
 private fun ActionFooter(
     job: Job,
-    hasApplied: Boolean,
     isPublisher: Boolean,
     isPromoting: Boolean,
     onPromote: () -> Unit,
     onViewApplications: () -> Unit,
     onApply: () -> Unit,
-    onWithdraw: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
     when {
@@ -297,12 +293,10 @@ private fun ActionFooter(
             )
         }
 
-        hasApplied -> FooterButton(
-            text = "Applied — withdraw",
-            icon = null,
-            filled = false,
-            onClick = onWithdraw,
-        )
+        // Applied already: a dead, informative state. There is no withdraw
+        // affordance any more — an application can never be taken back, which is
+        // exactly what keeps a second one impossible (client 2026-08-11).
+        job.hasApplied -> AppliedFooter(job)
 
         else -> FooterButton(
             text = "Apply for this position",
@@ -310,6 +304,43 @@ private fun ActionFooter(
             filled = true,
             background = colors.blue,
             onClick = onApply,
+        )
+    }
+}
+
+/**
+ * "✅ Applied" / "✅ Applied · Shortlisted" — NOT a button: no click target, no
+ * ripple, so the same job can't be applied to twice from here.
+ */
+@Composable
+private fun AppliedFooter(job: Job) {
+    val colors = LokipsTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .background(colors.success.copy(alpha = 0.12f))
+                .border(1.dp, colors.success.copy(alpha = 0.35f), RoundedCornerShape(50))
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(Icons.Filled.Check, null, tint = colors.success, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.size(6.dp))
+            Text(
+                job.appliedLabel,
+                style = LokipsType.sans(15, FontWeight.SemiBold),
+                color = colors.success,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            "You can only apply once — applications can't be withdrawn.",
+            style = LokipsType.sans(13),
+            color = colors.muted,
         )
     }
 }
@@ -372,7 +403,6 @@ class JobDetailViewModel @Inject constructor(
 
     data class UiState(
         val job: Job? = null,
-        val hasApplied: Boolean = false,
         val isPublisher: Boolean = false,
         val isLoading: Boolean = false,
         val isPromoting: Boolean = false,
@@ -383,38 +413,44 @@ class JobDetailViewModel @Inject constructor(
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
     private var loaded = false
+    private var jobId: String? = null
 
     fun load(jobId: String) {
+        this.jobId = jobId
         if (loaded) return
         loaded = true
+        fetch(jobId)
+    }
+
+    /** Re-read the job — used after a 409 so the footer settles on server truth. */
+    fun refresh() {
+        jobId?.let { fetch(it) }
+    }
+
+    /**
+     * `GET /jobs/:id` carries the viewer's own `hasApplied` / `applicationStatus`,
+     * so the old cross-reference against `/me/applications` (one extra round trip,
+     * and blind to the status) is gone.
+     */
+    private fun fetch(jobId: String) {
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = true) }
-            val jobDeferred = async { runCatching { jobRepository.fetch(jobId) }.getOrNull() }
-            // Server doesn't include "did I apply" on /jobs/:id; cross-reference /me/applications.
-            val mineDeferred = async { runCatching { jobRepository.myApplications() }.getOrNull() ?: emptyList() }
-            val job = jobDeferred.await()
-            val applied = mineDeferred.await().any { it.jobId == jobId }
+            val job = runCatching { jobRepository.fetch(jobId) }.getOrNull()
             _ui.update {
                 it.copy(
-                    job = job,
-                    hasApplied = applied,
+                    job = job ?: it.job,
                     isPublisher = job != null && job.publisherId == sessionManager.user?.id,
                     isLoading = false,
-                    error = if (job == null) "Couldn't load job" else null,
+                    error = if (job == null && it.job == null) "Couldn't load job" else null,
                 )
             }
         }
     }
 
+    /** Optimistic post-apply state; the next [refresh] replaces it with server truth. */
     fun markApplied() {
-        _ui.update { it.copy(hasApplied = true) }
-    }
-
-    fun withdraw() {
-        val jobId = _ui.value.job?.id ?: return
-        viewModelScope.launch {
-            val ok = runCatching { jobRepository.withdraw(jobId) }.isSuccess
-            if (ok) _ui.update { it.copy(hasApplied = false) }
+        _ui.update {
+            it.copy(job = it.job?.copy(hasApplied = true, applicationStatus = JobApplicationStatus.PENDING))
         }
     }
 

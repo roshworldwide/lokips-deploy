@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.lokips.android.ui.feature.auth.UsernameStatus
+import com.lokips.android.ui.feature.companies.CompanyWizardMode
 import com.lokips.android.ui.feature.companies.CreateCompanyContent
 import com.lokips.android.ui.feature.companies.CreateCompanyViewModel
 import com.lokips.android.ui.theme.LokipsTheme
@@ -36,11 +38,31 @@ class CreateCompanyScreenshotTest {
         size = "11-50 employees",
     )
 
+    /** Step 1 with the live user-ID check reporting the ID as taken (Next is blocked). */
+    private val step1Taken = step1.copy(username = "lokips", usernameStatus = UsernameStatus.TAKEN)
+
+    /**
+     * The wizard resumed after email verification: three steps, not five, and a
+     * header that says what is left to do.
+     */
+    private val resumed = CreateCompanyViewModel.UiState(
+        step = 3,
+        mode = CompanyWizardMode.COMPLETE_REGISTRATION,
+        name = "Lokips Inc.",
+        username = "lokips",
+        industry = "Technology",
+        size = "11-50 employees",
+        tagline = "Where work finds you",
+        description = "Lokips is a professional network for builders — jobs, tools, clubs and " +
+            "companies in one place.",
+        sessionReady = true,
+    )
+
     @Composable
-    private fun Frame(dark: Boolean) {
+    private fun Frame(dark: Boolean, ui: CreateCompanyViewModel.UiState = step1) {
         LokipsTheme(darkTheme = dark) {
             Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) {
-                CreateCompanyContent(ui = step1)
+                CreateCompanyContent(ui = ui)
             }
         }
     }
@@ -50,4 +72,16 @@ class CreateCompanyScreenshotTest {
 
     @Test
     fun createCompany_dark() = captureRoboImage("screenshots/phase7/create_company_dark.png") { Frame(true) }
+
+    @Test
+    fun createCompanyIdTaken_light() =
+        captureRoboImage("screenshots/phase7/create_company_id_taken_light.png") { Frame(false, step1Taken) }
+
+    @Test
+    fun createCompanyResume_light() =
+        captureRoboImage("screenshots/phase7/create_company_resume_light.png") { Frame(false, resumed) }
+
+    @Test
+    fun createCompanyResume_dark() =
+        captureRoboImage("screenshots/phase7/create_company_resume_dark.png") { Frame(true, resumed) }
 }

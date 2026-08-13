@@ -54,6 +54,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.text.style.TextOverflow
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Job
+import com.lokips.android.data.model.JobApplicationStatus
 import com.lokips.android.data.model.JobMode
 import com.lokips.android.data.model.JobType
 import com.lokips.android.data.model.UserType
@@ -116,7 +117,10 @@ fun JobsListScreen(
         ApplyJobScreen(
             job = job,
             onDismiss = { applyingJob = null },
-            onApplied = { applyingJob = null },
+            // Flip the row to "✓ Applied" straight away so the quick-apply can't
+            // be tapped twice; a 409 (stale row) refetches the list instead.
+            onApplied = { viewModel.markApplied(job.id); applyingJob = null },
+            onAlreadyApplied = { viewModel.load(); applyingJob = null },
             onOpenCredits = onOpenCredits,
         )
     }
@@ -410,18 +414,32 @@ private fun JobRow(
             }
         }
         // Inline "Apply →" quick-action (hidden for company accounts, web showApplyButton).
+        // Already applied → a dead "✓ Applied [· Shortlisted]" pill instead: the
+        // row must never offer a second application (client 2026-08-11).
         if (showApplyButton) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text(
-                    "Apply →",
-                    style = LokipsType.sans(13, FontWeight.SemiBold),
-                    color = Color.White,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.blue)
-                        .clickable { onApply() }
-                        .padding(horizontal = 16.dp, vertical = 7.dp),
-                )
+                if (job.hasApplied) {
+                    Text(
+                        "✓ ${job.appliedLabel}",
+                        style = LokipsType.sans(13, FontWeight.SemiBold),
+                        color = colors.success,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.success.copy(alpha = 0.12f))
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                    )
+                } else {
+                    Text(
+                        "Apply →",
+                        style = LokipsType.sans(13, FontWeight.SemiBold),
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.blue)
+                            .clickable { onApply() }
+                            .padding(horizontal = 16.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
     }
@@ -526,6 +544,24 @@ class JobsListViewModel @Inject constructor(
     fun clearFilters() {
         _ui.update { it.copy(modeFilter = null, typeFilter = null, hotOnly = false) }
         load()
+    }
+
+    /**
+     * Optimistic "I just applied" for one row — `GET /jobs` carries `hasApplied`,
+     * but the list isn't refetched after the inline apply sheet closes.
+     */
+    fun markApplied(jobId: String) {
+        _ui.update { state ->
+            state.copy(
+                jobs = state.jobs.map {
+                    if (it.id == jobId) {
+                        it.copy(hasApplied = true, applicationStatus = JobApplicationStatus.PENDING)
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
     }
 
     fun load() {

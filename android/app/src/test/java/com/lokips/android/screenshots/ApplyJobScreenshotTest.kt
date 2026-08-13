@@ -40,7 +40,7 @@ class ApplyJobScreenshotTest {
                     isSubmitting = false,
                     error = null,
                     onCancel = {},
-                    onSubmit = { _, _ -> },
+                    onSubmit = {},
                     onOpenCredits = {},
                 )
             }

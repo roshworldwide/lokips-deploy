@@ -510,10 +510,12 @@ private fun JobListingCard(job: Job, publisherName: String, publisherHandle: Str
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (isSelf) {
-                    Text("Your Listing", style = LokipsType.sans(12, FontWeight.Medium), color = colors.muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 10.dp, vertical = 5.dp))
-                } else {
-                    Pill("Apply Now →", filled = true, onClick = onClick)
+                when {
+                    isSelf -> Text("Your Listing", style = LokipsType.sans(12, FontWeight.Medium), color = colors.muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 10.dp, vertical = 5.dp))
+                    // `hasApplied` rides along on every job payload — don't invite a
+                    // second application the server would refuse (client 2026-08-11).
+                    job.hasApplied -> Text("✓ ${job.appliedLabel}", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.success, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.success.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp))
+                    else -> Pill("Apply Now →", filled = true, onClick = onClick)
                 }
             }
         }

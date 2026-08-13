@@ -553,8 +553,10 @@ interface LokipsApi {
         @Body body: com.lokips.android.data.model.ApplyJobPayload,
     ): Response<Unit>
 
-    @DELETE("jobs/{id}/apply")
-    suspend fun withdrawJobApplication(@Path("id") id: String): Response<Unit>
+    // NOTE: `DELETE jobs/{id}/apply` (withdraw) is deliberately NOT bound. The
+    // backend now always answers 409 "Applications cannot be withdrawn once
+    // submitted." — deleting the row was the loophole for applying to the same
+    // job twice (client 2026-08-11) — so there is no client affordance for it.
 
     @GET("jobs/{id}/applications")
     suspend fun jobApplications(@Path("id") id: String): JobApplicationRowListEnvelope
