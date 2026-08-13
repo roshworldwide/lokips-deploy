@@ -11,16 +11,20 @@ import {
   normalizeJobType,
   displayMode,
   displayJobType,
+  displayApplicationStatus,
+  appliedStateLabel,
   applyToJob,
   fetchMyApplications,
   fetchJobApplications,
   updateApplicationStatus,
   fetchJobCredits,
   type ApiJob,
+  type ApplicationStatus,
+  type JobApplication,
   type PublisherJobApplication,
 } from '@/lib/api/jobs';
 import { purchase } from '@/lib/payments';
-import { apiErrorMessage } from '@/lib/apiClient';
+import { apiErrorMessage, ApiError } from '@/lib/apiClient';
 
 // Animated Search Bar Component
 function AnimatedSearchBar({ value, onChange }: { value: string; onChange: (val: string) => void }) {
@@ -117,6 +121,46 @@ interface Job {
   createdAt: number;
   isHotJob?: boolean;
   hotJobBadge?: boolean;
+  /** The signed-in viewer's own application state, straight off the payload. */
+  hasApplied?: boolean;
+  applicationStatus?: ApplicationStatus | null;
+}
+
+/** Timestamp → "3h ago". Shared by the cards, the detail pages and the applicant list. */
+function timeAgo(timestamp: number): string {
+  const seconds = Math.floor((Date.now() - timestamp) / 1000);
+  if (seconds < 60) return 'Just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+/** "Ada Lovelace" → "AL" */
+function initialsOf(name: string): string {
+  return (name || '?').split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
+}
+
+/** Tailwind classes for a status pill, keyed by application status. */
+const STATUS_PILL: Record<ApplicationStatus, string> = {
+  pending: 'bg-muted text-muted-foreground',
+  shortlisted: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-300',
+  accepted: 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300',
+  rejected: 'bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300',
+};
+
+/**
+ * The "you've already applied" button. Non-interactive on purpose — one
+ * application per job, permanently, and withdrawal is not offered.
+ */
+function AppliedBadge({ status, className = '' }: { status: ApplicationStatus; className?: string }) {
+  return (
+    <span
+      aria-disabled="true"
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full bg-green-600/10 text-green-700 dark:text-green-400 font-semibold cursor-default select-none ${className}`}
+    >
+      ✓ {appliedStateLabel(status)}
+    </span>
+  );
 }
 
 // ─────────────────────────────────────────────────────────
@@ -350,24 +394,16 @@ function LuxuryPage({ onBack, currentUser }: { onBack: () => void; currentUser: 
   );
 }
 
-function JobCard({ job, onClick, onApply, showApplyButton }: { 
-  job: Job; 
-  onClick: () => void; 
+function JobCard({ job, onClick, onApply, showApplyButton, applicationStatus }: {
+  job: Job;
+  onClick: () => void;
   onApply: () => void;
   showApplyButton: boolean;
+  /** Non-null once the viewer has applied — the button turns into a state. */
+  applicationStatus: ApplicationStatus | null;
 }) {
   const navigate = useNavigate();
-  const timeAgo = (timestamp: number) => {
-    const seconds = Math.floor((Date.now() - timestamp) / 1000);
-    if (seconds < 60) return 'Just now';
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-    return `${Math.floor(seconds / 86400)}d ago`;
-  };
-
-  const getInitials = (name: string) => {
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  };
+  const getInitials = initialsOf;
 
   return (
     <div 
@@ -473,18 +509,22 @@ function JobCard({ job, onClick, onApply, showApplyButton }: {
         ))}
       </div>
 
-      {/* Apply Button */}
+      {/* Apply Button — or the already-applied state, which is not a button. */}
       {showApplyButton && (
         <div className="flex justify-end">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onApply();
-            }}
-            className="px-6 py-2 bg-primary text-primary-foreground rounded-full font-medium hover:bg-primary/90 transition-colors"
-          >
-            Apply →
-          </button>
+          {applicationStatus ? (
+            <AppliedBadge status={applicationStatus} className="px-6 py-2 text-sm" />
+          ) : (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onApply();
+              }}
+              className="px-6 py-2 bg-primary text-primary-foreground rounded-full font-medium hover:bg-primary/90 transition-colors"
+            >
+              Apply →
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -492,24 +532,14 @@ function JobCard({ job, onClick, onApply, showApplyButton }: {
 }
 
 // Job Detail Page Component
-function JobDetailPage({ job, onBack, onApply, showApplyButton, hasApplied }: { 
-  job: Job; 
-  onBack: () => void; 
+function JobDetailPage({ job, onBack, onApply, showApplyButton, applicationStatus }: {
+  job: Job;
+  onBack: () => void;
   onApply: () => void;
   showApplyButton: boolean;
-  hasApplied: boolean;
+  applicationStatus: ApplicationStatus | null;
 }) {
-  const timeAgo = (timestamp: number) => {
-    const seconds = Math.floor((Date.now() - timestamp) / 1000);
-    if (seconds < 60) return 'Just now';
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-    return `${Math.floor(seconds / 86400)}d ago`;
-  };
-
-  const getInitials = (name: string) => {
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  };
+  const getInitials = initialsOf;
 
   return (
     <div className="min-h-screen bg-background pb-20">
@@ -610,19 +640,23 @@ function JobDetailPage({ job, onBack, onApply, showApplyButton, hasApplied }: {
           </div>
         )}
 
-        {/* Apply Button */}
+        {/* Apply Button — one application per job, and no way to withdraw it. */}
         {showApplyButton && (
-          <button
-            onClick={hasApplied ? undefined : onApply}
-            disabled={hasApplied}
-            className={`w-full py-4 rounded-full font-bold text-lg mb-6 transition-colors ${
-              hasApplied
-                ? 'bg-green-600 text-white cursor-not-allowed'
-                : 'bg-primary text-primary-foreground hover:bg-primary/90'
-            }`}
-          >
-            {hasApplied ? '✅ Applied' : 'Apply for this position →'}
-          </button>
+          applicationStatus ? (
+            <div className="mb-6 space-y-2">
+              <AppliedBadge status={applicationStatus} className="w-full py-4 text-lg" />
+              <p className="text-xs text-muted-foreground text-center">
+                You've applied for this role. Applications can't be withdrawn once submitted.
+              </p>
+            </div>
+          ) : (
+            <button
+              onClick={onApply}
+              className="w-full py-4 rounded-full font-bold text-lg mb-6 transition-colors bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              Apply for this position →
+            </button>
+          )
         )}
 
         {/* About the Role */}
@@ -749,15 +783,14 @@ function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
       guaranteedResponseBy: applyAsHot ? new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString() : null,
     };
 
-    // Credit deduction for hot apply is handled server-side when isHot=true
-    if (applyAsHot) {
-      const currentCredits = JSON.parse(localStorage.getItem('lokips_luxury_' + currentUser?.id) || '{"hotJobs":0,"hotApps":0}');
-      if (currentCredits.hotApps < 1) {
-        alert('You don\'t have enough Hot Application credits. Visit ✦ Luxury to purchase more.');
-        return;
-      }
-      const updated = { ...currentCredits, hotApps: currentCredits.hotApps - 1 };
-      localStorage.setItem('lokips_luxury_' + currentUser?.id, JSON.stringify(updated));
+    // Credit deduction for hot apply is handled server-side when isHot=true;
+    // the local mirror below is only for the ✦ Luxury balance display.
+    const creditsBefore = applyAsHot
+      ? JSON.parse(localStorage.getItem('lokips_luxury_' + currentUser?.id) || '{"hotJobs":0,"hotApps":0}')
+      : null;
+    if (creditsBefore && creditsBefore.hotApps < 1) {
+      alert('You don\'t have enough Hot Application credits. Visit ✦ Luxury to purchase more.');
+      return;
     }
 
     setSubmitting(true);
@@ -767,6 +800,13 @@ function ApplyJobPage({ job, onBack, onSubmit, currentUser }: {
     if (result && result.ok === false) {
       setSubmitError(result.error || 'Could not submit your application.');
       return;
+    }
+    // Only spend the credit once the server has actually taken the application.
+    if (creditsBefore) {
+      localStorage.setItem(
+        'lokips_luxury_' + currentUser?.id,
+        JSON.stringify({ ...creditsBefore, hotApps: creditsBefore.hotApps - 1 }),
+      );
     }
     setShowSuccess(true);
   };
@@ -1038,15 +1078,18 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
   jobs: Job[];
   isCompany: boolean;
 }) {
+  const navigate = useNavigate();
   // Individuals have no "My Job Posts" tab, so land them on Applied Jobs.
   const [activeTab, setActiveTab] = useState<'posts' | 'applied'>(isCompany ? 'posts' : 'applied');
   const [selectedJobForApplicants, setSelectedJobForApplicants] = useState<Job | null>(null);
-  const [selectedApplication, setSelectedApplication] = useState<any>(null);
-  const [applicationFilter, setApplicationFilter] = useState<'all' | 'shortlisted' | 'rejected' | 'accepted'>('all');
+  const [selectedApplication, setSelectedApplication] = useState<PublisherJobApplication | null>(null);
+  const [applicationFilter, setApplicationFilter] = useState<ApplicationStatus>('pending');
   const [jobApplicants, setJobApplicants] = useState<PublisherJobApplication[]>([]);
   const [applicantsLoading, setApplicantsLoading] = useState(false);
   const [applicantsError, setApplicantsError] = useState<string | null>(null);
   const [statusPending, setStatusPending] = useState<string | null>(null);
+  const [myApplications, setMyApplications] = useState<JobApplication[]>([]);
+  const [myApplicationsLoading, setMyApplicationsLoading] = useState(false);
 
   // Get user's posted jobs
   const myJobs = jobs.filter(j => j.publisherId === currentUser?.id);
@@ -1063,44 +1106,61 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
     setApplicantsError(null);
     fetchJobApplications(selectedJobForApplicants.id)
       .then((apps) => { if (!cancelled) setJobApplicants(apps); })
-      .catch((e: any) => { if (!cancelled) setApplicantsError(e?.message || 'Failed to load applicants'); })
+      .catch((e: any) => { if (!cancelled) setApplicantsError(apiErrorMessage(e) || 'Failed to load applicants'); })
       .finally(() => { if (!cancelled) setApplicantsLoading(false); });
     return () => { cancelled = true; };
   }, [selectedJobForApplicants?.id]);
 
-  // Update an applicant's status via the API and reflect in local state.
-  const setApplicantStatus = async (
-    applicantId: string,
-    status: 'shortlisted' | 'accepted' | 'rejected',
-  ) => {
+  // The viewer's own applications (Applied Jobs tab).
+  useEffect(() => {
+    if (isCompany || !currentUser?.id) return;
+    let cancelled = false;
+    setMyApplicationsLoading(true);
+    fetchMyApplications()
+      .then((apps) => { if (!cancelled) setMyApplications(apps); })
+      .catch(() => {/* leave the empty state in place */})
+      .finally(() => { if (!cancelled) setMyApplicationsLoading(false); });
+    return () => { cancelled = true; };
+  }, [isCompany, currentUser?.id]);
+
+  /**
+   * Move an application to a new status. Optimistic: the row leaves the current
+   * tab and lands in its new one straight away (and the counts follow), rolling
+   * back if the server refuses.
+   */
+  const setApplicantStatus = async (applicantId: string, status: ApplicationStatus) => {
     if (!selectedJobForApplicants) return;
+    const previous = jobApplicants.find((a) => a.applicantId === applicantId)?.status;
     setStatusPending(applicantId);
+    setJobApplicants((prev) => prev.map((a) => (a.applicantId === applicantId ? { ...a, status } : a)));
+    setSelectedApplication((cur) => (cur && cur.applicantId === applicantId ? { ...cur, status } : cur));
     try {
       await updateApplicationStatus(selectedJobForApplicants.id, applicantId, status);
-      setJobApplicants((prev) => prev.map((a) =>
-        a.applicantId === applicantId ? { ...a, status } : a,
-      ));
-      setSelectedApplication((cur: any) =>
-        cur && cur.applicantId === applicantId ? { ...cur, status } : cur,
-      );
-    } catch (err: any) {
-      alert(err?.message || 'Could not update application status');
+    } catch (err) {
+      if (previous) {
+        setJobApplicants((prev) => prev.map((a) => (a.applicantId === applicantId ? { ...a, status: previous } : a)));
+        setSelectedApplication((cur) => (cur && cur.applicantId === applicantId ? { ...cur, status: previous } : cur));
+      }
+      alert(apiErrorMessage(err) || 'Could not update application status');
     } finally {
       setStatusPending(null);
     }
   };
 
-  // Get user's applications
-  const myApplications = JSON.parse(localStorage.getItem('lokips_job_applications') || '[]')
-    .filter((app: any) => app.applicantId === currentUser?.id);
-
-  const timeAgo = (timestamp: number) => {
-    const seconds = Math.floor((Date.now() - timestamp) / 1000);
-    if (seconds < 60) return 'Just now';
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-    return `${Math.floor(seconds / 86400)}d ago`;
+  // Tab counts. "All applications" deliberately holds only the un-actioned ones:
+  // once you shortlist/accept/reject someone they belong to that section, and
+  // showing them in both made the list impossible to work through.
+  const countsByStatus: Record<ApplicationStatus, number> = {
+    pending: 0, shortlisted: 0, accepted: 0, rejected: 0,
   };
+  for (const a of jobApplicants) countsByStatus[a.status] += 1;
+
+  const APPLICATION_TABS: { key: ApplicationStatus; label: string }[] = [
+    { key: 'pending', label: 'All Applications' },
+    { key: 'shortlisted', label: 'Shortlisted' },
+    { key: 'accepted', label: 'Accepted' },
+    { key: 'rejected', label: 'Rejected' },
+  ];
 
   // Show applicant list for a job
   if (selectedJobForApplicants && !selectedApplication) {
@@ -1128,48 +1188,22 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
               </button>
             </div>
             
-            {/* Filter Dropdown */}
+            {/* Status sections. Actioning an application moves it out of
+                "All Applications" and into the tab for its new status. */}
             <div className="flex gap-2 flex-wrap">
-              <button
-                onClick={() => setApplicationFilter('all')}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                  applicationFilter === 'all'
-                    ? 'bg-foreground text-background'
-                    : 'bg-background text-foreground border border-border hover:bg-accent'
-                }`}
-              >
-                All Applications
-              </button>
-              <button
-                onClick={() => setApplicationFilter('shortlisted')}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                  applicationFilter === 'shortlisted'
-                    ? 'bg-foreground text-background'
-                    : 'bg-background text-foreground border border-border hover:bg-accent'
-                }`}
-              >
-                Shortlisted
-              </button>
-              <button
-                onClick={() => setApplicationFilter('accepted')}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                  applicationFilter === 'accepted'
-                    ? 'bg-foreground text-background'
-                    : 'bg-background text-foreground border border-border hover:bg-accent'
-                }`}
-              >
-                Accepted
-              </button>
-              <button
-                onClick={() => setApplicationFilter('rejected')}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                  applicationFilter === 'rejected'
-                    ? 'bg-foreground text-background'
-                    : 'bg-background text-foreground border border-border hover:bg-accent'
-                }`}
-              >
-                Rejected
-              </button>
+              {APPLICATION_TABS.map(({ key, label }) => (
+                <button
+                  key={key}
+                  onClick={() => setApplicationFilter(key)}
+                  className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+                    applicationFilter === key
+                      ? 'bg-foreground text-background'
+                      : 'bg-background text-foreground border border-border hover:bg-accent'
+                  }`}
+                >
+                  {label} ({countsByStatus[key]})
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -1182,28 +1216,6 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
             if (applicantsError) {
               return <div className="text-center py-20 text-red-600">{applicantsError}</div>;
             }
-            const normalizeStatus = (s: string | undefined) =>
-              s === 'rejected' ? 'rejected' : s === 'accepted' ? 'accepted' : s === 'shortlisted' ? 'shortlisted' : 'pending';
-            const filteredApplicants = jobApplicants
-              .map((a) => ({
-                applicantId: a.applicantId,
-                name: a.name,
-                email: '',
-                appliedAt: a.appliedAt,
-                isHotApplication: a.isHot,
-                status: normalizeStatus(a.status),
-                whyInterested: a.coverNote ?? '',
-                coverLetter: a.coverNote ?? '',
-                avatar: a.avatar,
-                username: a.username,
-              }))
-              .filter((applicant) => {
-                if (applicationFilter === 'all') return true;
-                return applicant.status === applicationFilter;
-              })
-              // Sort: Hot Applications first
-              .sort((a, b) => (b.isHotApplication ? 1 : 0) - (a.isHotApplication ? 1 : 0));
-
             if (jobApplicants.length === 0) {
               return (
                 <div className="text-center py-20">
@@ -1212,111 +1224,113 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
               );
             }
 
+            const filteredApplicants = jobApplicants
+              .filter((a) => a.status === applicationFilter)
+              // Hot applications first — that's what the credit buys.
+              .sort((a, b) => (b.isHot ? 1 : 0) - (a.isHot ? 1 : 0));
+
             if (filteredApplicants.length === 0) {
               return (
                 <div className="text-center py-20">
-                  <p className="text-muted-foreground">No {applicationFilter} applications</p>
+                  <p className="text-muted-foreground">
+                    {applicationFilter === 'pending'
+                      ? "You've reviewed every application — check the other sections."
+                      : `No ${applicationFilter} applications yet`}
+                  </p>
                 </div>
               );
             }
 
-            return filteredApplicants.map((applicant: any, idx: number) => {
-              const fullApp = applicant;
-              
-              return (
-                <div key={idx} className={`border rounded-xl p-5 hover:shadow-md transition-shadow ${applicant.isHotApplication ? 'border-purple-400 bg-purple-50/30 dark:bg-purple-950/20' : 'border-border'}`}>
-                  {/* HOT Application Badge */}
-                  {applicant.isHotApplication && (
-                    <div style={{ marginBottom: 8 }}>
-                      <span style={{
-                        display: 'inline-flex', alignItems: 'center', gap: 4,
-                        padding: '3px 10px', borderRadius: 999,
-                        background: 'linear-gradient(135deg, #8B5CF6, #6366F1)',
-                        color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.05em',
-                      }}>
-                        ⚡ HOT APPLICATION
-                      </span>
-                      {applicant.guaranteedResponseBy && (
-                        <span style={{ fontSize: 11, color: '#6B7280', marginLeft: 8 }}>
-                          Respond by {new Date(applicant.guaranteedResponseBy).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  {/* Header */}
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="flex-1">
-                      <h3 className="font-bold text-lg mb-1">{applicant.name}</h3>
-                      <div className="text-sm text-muted-foreground">
-                        {applicant.email}
-                      </div>
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      Applied {timeAgo(applicant.appliedAt)}
+            return filteredApplicants.map((applicant) => (
+              // The whole row opens THE APPLICATION — the publisher's job here is
+              // to read what was submitted, not to browse a profile.
+              <button
+                key={applicant.applicantId}
+                type="button"
+                onClick={() => setSelectedApplication(applicant)}
+                className={`w-full text-left border rounded-xl p-5 hover:shadow-md hover:bg-accent/40 transition-all ${applicant.isHot ? 'border-purple-400 bg-purple-50/30 dark:bg-purple-950/20' : 'border-border'}`}
+              >
+                {/* HOT Application Badge */}
+                {applicant.isHot && (
+                  <div style={{ marginBottom: 8 }}>
+                    <span style={{
+                      display: 'inline-flex', alignItems: 'center', gap: 4,
+                      padding: '3px 10px', borderRadius: 999,
+                      background: 'linear-gradient(135deg, #8B5CF6, #6366F1)',
+                      color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.05em',
+                    }}>
+                      ⚡ HOT APPLICATION
+                    </span>
+                  </div>
+                )}
+
+                {/* Header */}
+                <div className="flex items-start gap-3 mb-3">
+                  <div className="w-11 h-11 rounded-full bg-primary/10 flex items-center justify-center text-primary font-semibold flex-shrink-0 overflow-hidden">
+                    {applicant.avatar
+                      ? <img src={applicant.avatar} alt={applicant.name} className="w-full h-full object-cover" />
+                      : initialsOf(applicant.name)}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-bold text-lg leading-tight truncate">{applicant.name}</h3>
+                    <div className="text-sm text-muted-foreground truncate">
+                      @{applicant.username}
+                      {applicant.applicantTagline ? ` · ${applicant.applicantTagline}` : ''}
                     </div>
                   </div>
-
-                  {/* Key Info Grid */}
-                  <div className="grid grid-cols-2 gap-3 mb-4 p-3 bg-muted/30 rounded-lg">
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-0.5">Experience</div>
-                      <div className="text-sm font-medium">{fullApp?.experience || applicant.experience || 'Not specified'}</div>
-                    </div>
-                    <div>
-                      <div className="text-xs text-muted-foreground mb-0.5">Expected Salary</div>
-                      <div className="text-sm font-medium">{fullApp?.expectedSalary || 'Not specified'}</div>
-                    </div>
-                    {fullApp?.currentRole && (
-                      <div className="col-span-2">
-                        <div className="text-xs text-muted-foreground mb-0.5">Current Role</div>
-                        <div className="text-sm font-medium">{fullApp.currentRole}</div>
-                      </div>
-                    )}
-                    {applicant.phone && (
-                      <div className="col-span-2">
-                        <div className="text-xs text-muted-foreground mb-0.5">Phone</div>
-                        <div className="text-sm font-medium">{applicant.phone}</div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => {
-                        if (fullApp) {
-                          setSelectedApplication(fullApp);
-                        }
-                      }}
-                      className="flex-1 py-2 px-4 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
-                    >
-                      View Full Application
-                    </button>
+                  <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${STATUS_PILL[applicant.status]}`}>
+                      {displayApplicationStatus(applicant.status)}
+                    </span>
+                    <span className="text-xs text-muted-foreground">Applied {timeAgo(applicant.appliedAt)}</span>
                   </div>
                 </div>
-              );
-            });
+
+                {/* Key Info Grid */}
+                <div className="grid grid-cols-2 gap-3 mb-4 p-3 bg-muted/30 rounded-lg">
+                  <div>
+                    <div className="text-xs text-muted-foreground mb-0.5">Experience</div>
+                    <div className="text-sm font-medium">{applicant.experience || 'Not specified'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground mb-0.5">Expected Salary</div>
+                    <div className="text-sm font-medium">{applicant.expectedSalary || 'Not specified'}</div>
+                  </div>
+                  {applicant.currentRole && (
+                    <div className="col-span-2">
+                      <div className="text-xs text-muted-foreground mb-0.5">Current Role</div>
+                      <div className="text-sm font-medium">{applicant.currentRole}</div>
+                    </div>
+                  )}
+                </div>
+
+                {(applicant.whyInterested || applicant.coverNote) && (
+                  <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
+                    {applicant.whyInterested || applicant.coverNote}
+                  </p>
+                )}
+
+                <span className="text-sm font-medium text-primary">Open application →</span>
+              </button>
+            ));
           })()}
         </div>
       </div>
     );
   }
 
-  // Show full application details (priority over applicant list)
+  // The APPLICATION itself, opened inside manage-work. Every answer the
+  // candidate submitted lives here; their profile is a secondary link, not the
+  // destination a click on an applicant lands on.
   if (selectedApplication) {
-    const handleDownloadResume = () => {
-      if (selectedApplication.resume) {
-        const blob = new Blob([selectedApplication.resume], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${selectedApplication.applicantName.replace(/\s+/g, '_')}_Resume.txt`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      }
-    };
+    const app = selectedApplication;
+    const busy = statusPending === app.applicantId;
+    const answers: { label: string; value: string | null }[] = [
+      { label: 'Current role', value: app.currentRole },
+      { label: 'Experience', value: app.experience },
+      { label: 'Expected salary', value: app.expectedSalary },
+      { label: 'Notice period', value: app.noticePeriod },
+    ];
 
     return (
       <div className="min-h-screen bg-background pb-20">
@@ -1330,8 +1344,13 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
                 </svg>
               </button>
               <div className="flex-1">
-                <h1 className="text-xl font-bold">Application Details</h1>
-                <p className="text-sm text-muted-foreground">Applied {timeAgo(selectedApplication.appliedAt)}</p>
+                <h1 className="text-xl font-bold">Application</h1>
+                <p className="text-sm text-muted-foreground">
+                  {selectedJobForApplicants?.title} · Applied{' '}
+                  {new Date(app.appliedAt).toLocaleDateString(undefined, {
+                    day: 'numeric', month: 'short', year: 'numeric',
+                  })} ({timeAgo(app.appliedAt)})
+                </p>
               </div>
             </div>
           </div>
@@ -1340,27 +1359,61 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
         <div className="max-w-4xl mx-auto px-4 py-6">
           {/* Candidate Header Card */}
           <div className="bg-card border border-border rounded-xl p-6 mb-6">
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                <h2 className="text-2xl font-bold mb-2">{selectedApplication.applicantName}</h2>
-                <p className="text-muted-foreground mb-1">Applied for <span className="font-semibold text-foreground">{selectedApplication.jobTitle}</span></p>
-                <p className="text-sm text-muted-foreground">at {selectedApplication.company}</p>
+            {app.isHot && (
+              <div style={{ marginBottom: 12 }}>
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  padding: '3px 10px', borderRadius: 999,
+                  background: 'linear-gradient(135deg, #8B5CF6, #6366F1)',
+                  color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.05em',
+                }}>
+                  ⚡ HOT APPLICATION
+                </span>
               </div>
+            )}
+
+            <div className="flex items-start gap-4 mb-4">
+              <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xl flex-shrink-0 overflow-hidden">
+                {app.avatar
+                  ? <img src={app.avatar} alt={app.name} className="w-full h-full object-cover" />
+                  : initialsOf(app.name)}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h2 className="text-2xl font-bold leading-tight">{app.name}</h2>
+                <p className="text-muted-foreground">@{app.username}</p>
+                {app.applicantTagline && <p className="text-sm mt-1">{app.applicantTagline}</p>}
+                {app.applicantLocation && (
+                  <p className="text-sm text-muted-foreground flex items-center gap-1 mt-1">
+                    <MapPin className="w-3.5 h-3.5" />
+                    {app.applicantLocation}
+                  </p>
+                )}
+                {/* Secondary, deliberately not the primary action. */}
+                <button
+                  onClick={() => navigate(`/profile/${app.username}`)}
+                  className="text-sm font-medium text-primary hover:underline mt-2"
+                >
+                  View profile →
+                </button>
+              </div>
+              <span className={`px-3 py-1 rounded-full text-xs font-semibold flex-shrink-0 ${STATUS_PILL[app.status]}`}>
+                {displayApplicationStatus(app.status)}
+              </span>
             </div>
 
             {/* Quick Stats */}
             <div className="grid grid-cols-3 gap-4 p-4 bg-muted/30 rounded-lg">
               <div>
                 <div className="text-xs text-muted-foreground mb-1">Experience</div>
-                <div className="font-semibold">{selectedApplication.experience || 'Not specified'}</div>
+                <div className="font-semibold">{app.experience || 'Not specified'}</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground mb-1">Expected Salary</div>
-                <div className="font-semibold">{selectedApplication.expectedSalary || 'Not specified'}</div>
+                <div className="font-semibold">{app.expectedSalary || 'Not specified'}</div>
               </div>
               <div>
                 <div className="text-xs text-muted-foreground mb-1">Notice Period</div>
-                <div className="font-semibold">{selectedApplication.noticePeriod || 'Not specified'}</div>
+                <div className="font-semibold">{app.noticePeriod || 'Not specified'}</div>
               </div>
             </div>
           </div>
@@ -1368,40 +1421,41 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
           {/* Action Buttons */}
           <div className="flex gap-2 mb-2 max-w-md flex-wrap">
             {(() => {
-              const aid = selectedApplication.applicantId;
-              const busy = statusPending === aid;
-              const cur = selectedApplication.status;
               const baseBtn = 'px-6 py-2 border rounded-full text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
               return (
                 <>
                   <button
-                    disabled={busy || cur === 'accepted'}
-                    onClick={() => setApplicantStatus(aid, 'accepted')}
-                    className={`${baseBtn} border-green-600 text-green-600 hover:bg-green-50 ${cur === 'accepted' ? 'bg-green-50' : ''}`}
+                    disabled={busy || app.status === 'accepted'}
+                    onClick={() => setApplicantStatus(app.applicantId, 'accepted')}
+                    className={`${baseBtn} border-green-600 text-green-600 hover:bg-green-50 dark:hover:bg-green-950/30 ${app.status === 'accepted' ? 'bg-green-50 dark:bg-green-950/30' : ''}`}
                   >
-                    {cur === 'accepted' ? '✓ Accepted' : 'Accept'}
+                    {app.status === 'accepted' ? '✓ Accepted' : 'Accept'}
                   </button>
                   <button
-                    disabled={busy || cur === 'shortlisted'}
-                    onClick={() => setApplicantStatus(aid, 'shortlisted')}
-                    className={`${baseBtn} border-yellow-600 text-yellow-600 hover:bg-yellow-50 ${cur === 'shortlisted' ? 'bg-yellow-50' : ''}`}
+                    disabled={busy || app.status === 'shortlisted'}
+                    onClick={() => setApplicantStatus(app.applicantId, 'shortlisted')}
+                    className={`${baseBtn} border-yellow-600 text-yellow-600 hover:bg-yellow-50 dark:hover:bg-yellow-950/30 ${app.status === 'shortlisted' ? 'bg-yellow-50 dark:bg-yellow-950/30' : ''}`}
                   >
-                    {cur === 'shortlisted' ? '✓ Shortlisted' : 'Shortlist'}
+                    {app.status === 'shortlisted' ? '✓ Shortlisted' : 'Shortlist'}
                   </button>
                   <button
-                    disabled={busy || cur === 'rejected'}
-                    onClick={() => setApplicantStatus(aid, 'rejected')}
-                    className={`${baseBtn} border-red-600 text-red-600 hover:bg-red-50 ${cur === 'rejected' ? 'bg-red-50' : ''}`}
+                    disabled={busy || app.status === 'rejected'}
+                    onClick={() => setApplicantStatus(app.applicantId, 'rejected')}
+                    className={`${baseBtn} border-red-600 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 ${app.status === 'rejected' ? 'bg-red-50 dark:bg-red-950/30' : ''}`}
                   >
-                    {cur === 'rejected' ? '✓ Rejected' : 'Reject'}
+                    {app.status === 'rejected' ? '✓ Rejected' : 'Reject'}
                   </button>
                 </>
               );
             })()}
           </div>
-          {statusPending === selectedApplication.applicantId && (
-            <div className="text-xs text-muted-foreground mb-4">Updating…</div>
-          )}
+          <div className="text-xs text-muted-foreground mb-4">
+            {busy
+              ? 'Updating…'
+              : app.status === 'pending'
+                ? 'Deciding moves this application into its own section.'
+                : `Filed under ${displayApplicationStatus(app.status)}.`}
+          </div>
 
           {/* Details Sections */}
           <div className="space-y-4">
@@ -1416,29 +1470,36 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-sm">
                   <span className="text-muted-foreground w-24">Email:</span>
-                  <a href={`mailto:${selectedApplication.applicantEmail}`} className="text-primary hover:underline">{selectedApplication.applicantEmail}</a>
+                  {app.email
+                    ? <a href={`mailto:${app.email}`} className="text-primary hover:underline">{app.email}</a>
+                    : <span className="text-muted-foreground">Not shared</span>}
                 </div>
-                {selectedApplication.applicantPhone && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="text-muted-foreground w-24">Phone:</span>
-                    <a href={`tel:${selectedApplication.applicantPhone}`} className="text-primary hover:underline">{selectedApplication.applicantPhone}</a>
-                  </div>
-                )}
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground w-24">Phone:</span>
+                  {app.phone
+                    ? <a href={`tel:${app.phone}`} className="text-primary hover:underline">{app.phone}</a>
+                    : <span className="text-muted-foreground">Not shared</span>}
+                </div>
               </div>
             </div>
 
             {/* Professional Details */}
-            {selectedApplication.currentRole && (
-              <div className="bg-card border border-border rounded-xl p-5">
-                <h3 className="font-bold text-lg mb-3 flex items-center gap-2">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                  </svg>
-                  Current Role
-                </h3>
-                <p className="text-sm">{selectedApplication.currentRole}</p>
+            <div className="bg-card border border-border rounded-xl p-5">
+              <h3 className="font-bold text-lg mb-3 flex items-center gap-2">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+                Professional Details
+              </h3>
+              <div className="space-y-2">
+                {answers.map(({ label, value }) => (
+                  <div key={label} className="flex items-start gap-2 text-sm">
+                    <span className="text-muted-foreground w-32 flex-shrink-0">{label}:</span>
+                    <span className={value ? '' : 'text-muted-foreground'}>{value || 'Not specified'}</span>
+                  </div>
+                ))}
               </div>
-            )}
+            </div>
 
             {/* Why Interested */}
             <div className="bg-card border border-border rounded-xl p-5">
@@ -1448,11 +1509,13 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
                 </svg>
                 Why are you interested?
               </h3>
-              <p className="text-sm whitespace-pre-wrap leading-relaxed">{selectedApplication.whyInterested}</p>
+              <p className={`text-sm whitespace-pre-wrap leading-relaxed ${app.whyInterested ? '' : 'text-muted-foreground'}`}>
+                {app.whyInterested || 'No answer given.'}
+              </p>
             </div>
 
             {/* Cover Letter */}
-            {selectedApplication.coverLetter && (
+            {app.coverNote && (
               <div className="bg-card border border-border rounded-xl p-5">
                 <h3 className="font-bold text-lg mb-3 flex items-center gap-2">
                   <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1460,31 +1523,7 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
                   </svg>
                   Cover Letter
                 </h3>
-                <p className="text-sm whitespace-pre-wrap leading-relaxed">{selectedApplication.coverLetter}</p>
-              </div>
-            )}
-
-            {/* Resume */}
-            {selectedApplication.resume && (
-              <div className="bg-card border border-border rounded-xl p-5">
-                <h3 className="font-bold text-lg mb-3 flex items-center gap-2">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  Resume
-                </h3>
-                <div className="bg-muted/30 p-4 rounded-lg mb-3">
-                  <p className="text-sm whitespace-pre-wrap font-mono text-xs leading-relaxed max-h-60 overflow-y-auto">{selectedApplication.resume}</p>
-                </div>
-                <button
-                  onClick={handleDownloadResume}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                  </svg>
-                  Download Resume
-                </button>
+                <p className="text-sm whitespace-pre-wrap leading-relaxed">{app.coverNote}</p>
               </div>
             )}
           </div>
@@ -1557,8 +1596,12 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <h3 className="font-bold text-lg mb-1">{job.title}</h3>
+                      {/* No applicant count here: the list payload doesn't carry
+                          one, and "0 applicants" on a job with applicants is
+                          worse than not saying. The real count is in the header
+                          of the applicants view this row opens. */}
                       <p className="text-sm text-muted-foreground mb-2">
-                        {job.applicants.length} applicants · Posted {timeAgo(job.createdAt)}
+                        View applications · Posted {timeAgo(job.createdAt)}
                       </p>
                     </div>
                     <svg className="w-5 h-5 text-muted-foreground flex-shrink-0 mt-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1574,34 +1617,31 @@ function ManageWorkPage({ onBack, currentUser, jobs, isCompany }: {
         {/* Applied Jobs Tab */}
         {activeTab === 'applied' && !isCompany && (
           <div className="space-y-4">
-            {myApplications.length === 0 ? (
+            {myApplicationsLoading && myApplications.length === 0 && (
+              <div className="text-center py-20 text-muted-foreground">Loading your applications…</div>
+            )}
+            {!myApplicationsLoading && myApplications.length === 0 && (
               <div className="text-center py-20">
                 <Briefcase className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
                 <h3 className="text-xl font-semibold mb-2">No applications yet</h3>
                 <p className="text-muted-foreground">Start applying to jobs to see them here</p>
               </div>
-            ) : (
-              myApplications.map((app: any) => (
-                <div key={app.id} className="border border-border rounded-xl p-4">
-                  <h3 className="font-bold text-lg mb-1">{app.jobTitle}</h3>
-                  <p className="text-sm text-muted-foreground mb-3">{app.company}</p>
-                  <div className="flex items-center justify-between">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                      app.status === 'submitted' ? 'bg-yellow-100 text-yellow-800' :
-                      app.status === 'under_review' ? 'bg-blue-100 text-blue-800' :
-                      app.status === 'accepted' ? 'bg-green-100 text-green-800' :
-                      'bg-red-100 text-red-800'
-                    }`}>
-                      {app.status === 'submitted' ? '⏳ Under Review' :
-                       app.status === 'under_review' ? '⏳ Under Review' :
-                       app.status === 'accepted' ? '✅ Accepted' :
-                       '❌ Rejected'}
+            )}
+            {myApplications.map((app) => {
+              const job = jobs.find((j) => j.id === app.jobId);
+              return (
+                <div key={app.jobId} className="border border-border rounded-xl p-4">
+                  <h3 className="font-bold text-lg mb-1">{job?.title ?? 'Job listing'}</h3>
+                  <p className="text-sm text-muted-foreground mb-3">{job?.company ?? job?.publisherName ?? ''}</p>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className={`px-3 py-1 rounded-full text-xs font-semibold ${STATUS_PILL[app.status]}`}>
+                      {app.status === 'pending' ? '⏳ Under review' : displayApplicationStatus(app.status)}
                     </span>
                     <span className="text-xs text-muted-foreground">Applied {timeAgo(app.appliedAt)}</span>
                   </div>
                 </div>
-              ))
-            )}
+              );
+            })}
           </div>
         )}
       </div>
@@ -2176,6 +2216,8 @@ function adaptApiJobToJob(j: ApiJob): Job {
     createdAt: j.createdAt,
     isHotJob: j.isHot,
     hotJobBadge: j.isHot,
+    hasApplied: j.hasApplied,
+    applicationStatus: j.applicationStatus,
   };
 }
 
@@ -2198,13 +2240,21 @@ export default function Work() {
   const { jobs: apiJobs, isLoading: isLoadingJobs, error: jobsError, prependJob, refresh: refreshJobs } = useJobs();
   const jobs: Job[] = apiJobs.map(adaptApiJobToJob);
 
-  // Track which jobs the current user has applied to (Set of job IDs)
-  const [appliedJobIds, setAppliedJobIds] = useState<Set<string>>(new Set());
+  // The viewer's own applications, jobId → status. Each job payload already
+  // carries `hasApplied`/`applicationStatus`, so this is only needed for jobs
+  // not in the current list and for the optimistic entry we add on submit.
+  const [myApplications, setMyApplications] = useState<Record<string, ApplicationStatus>>({});
   useEffect(() => {
     if (!user) return;
     fetchMyApplications()
-      .then((apps) => setAppliedJobIds(new Set(apps.map((a) => a.jobId))))
-      .catch(() => {/* ignore — hasApplied will just return false */});
+      .then((apps) => {
+        setMyApplications((prev) => {
+          const next = { ...prev };
+          for (const a of apps) next[a.jobId] = a.status;
+          return next;
+        });
+      })
+      .catch(() => {/* ignore — the job payload's hasApplied still gates Apply */});
   }, [user]);
 
   // Handle ?openJob=<id> URL param (from profile Work tab)
@@ -2286,24 +2336,53 @@ export default function Work() {
     // Success modal is handled in PostJobPage component
   };
 
-  const hasApplied = (jobId: string) => appliedJobIds.has(jobId);
+  /**
+   * The viewer's application status for a job, or null if they haven't applied.
+   * The server's own view of the job wins — it's re-fetched — with the local map
+   * covering the optimistic window between submit and the next refresh.
+   */
+  const applicationStatusFor = (jobId: string): ApplicationStatus | null => {
+    const apiJob = apiJobs.find((j) => j.id === jobId);
+    if (apiJob?.hasApplied) return apiJob.applicationStatus ?? 'pending';
+    return myApplications[jobId] ?? null;
+  };
 
   const handleApplyJob = async (application: any): Promise<{ ok: boolean; error?: string }> => {
-    if (appliedJobIds.has(application.jobId)) {
+    const jobId: string = application.jobId;
+    if (applicationStatusFor(jobId)) {
       return { ok: false, error: 'You have already applied to this job.' };
     }
-    // Optimistic update
-    setAppliedJobIds((prev) => new Set([...prev, application.jobId]));
+    // Optimistic update — a fresh application always starts as pending.
+    setMyApplications((prev) => ({ ...prev, [jobId]: 'pending' }));
     try {
-      await applyToJob(application.jobId, {
-        coverNote: application.whyInterested || application.coverLetter || undefined,
+      // Send the WHOLE form. These answers used to be collected and dropped,
+      // leaving the publisher with nothing but a cover note to judge.
+      await applyToJob(jobId, {
+        coverNote: application.coverLetter || undefined,
+        whyInterested: application.whyInterested || undefined,
+        phone: application.applicantPhone || undefined,
+        currentRole: application.currentRole || undefined,
+        experience: application.experience || undefined,
+        expectedSalary: application.expectedSalary || undefined,
+        noticePeriod: application.noticePeriod || undefined,
         isHot: application.isHotApplication || false,
       });
-    } catch (err: any) {
-      // Rollback optimistic update on failure
-      setAppliedJobIds((prev) => { const s = new Set(prev); s.delete(application.jobId); return s; });
-      const msg = err?.message || 'Could not submit your application. Please try again.';
-      return { ok: false, error: msg };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        // An application already exists — our view was stale. Keep the "Applied"
+        // state and re-fetch so every button for this job corrects itself.
+        void refreshJobs();
+      } else {
+        setMyApplications((prev) => {
+          const next = { ...prev };
+          delete next[jobId];
+          return next;
+        });
+      }
+      return {
+        ok: false,
+        error: apiErrorMessage(err) || 'Could not submit your application. Please try again.',
+      };
     }
 
     // Create notification for job poster (local — no notifications API needed here)
@@ -2360,7 +2439,7 @@ export default function Work() {
         }}
         onApply={() => setView('apply')}
         showApplyButton={!isCompany}
-        hasApplied={hasApplied(selectedJob.id)}
+        applicationStatus={applicationStatusFor(selectedJob.id)}
       />
     );
   }
@@ -2370,12 +2449,10 @@ export default function Work() {
       <ApplyJobPage
         job={selectedJob}
         onBack={() => setView('detail')}
-        onSubmit={(application) => {
-          // Fire-and-forget the API call. ApplyJobPage handles its own
-          // success modal; switching the parent view here would unmount the
-          // child before the modal could render.
-          handleApplyJob(application);
-        }}
+        // Hand the promise back so ApplyJobPage can tell success from failure —
+        // it only shows its success modal once the server has accepted. Nothing
+        // here changes the view, so the child stays mounted throughout.
+        onSubmit={(application) => handleApplyJob(application)}
         currentUser={user}
       />
     );
@@ -2533,6 +2610,7 @@ export default function Work() {
               setView('apply');
             }}
             showApplyButton={!isCompany}
+            applicationStatus={applicationStatusFor(job.id)}
           />
         ))}
 

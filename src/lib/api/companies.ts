@@ -41,6 +41,18 @@ export async function createCompany(payload: CreateCompanyPayload): Promise<ApiC
   return r.company;
 }
 
+/**
+ * The signed-in viewer's own companies. An EMPTY array on a `type: 'company'`
+ * account means the registration wizard never got past creating the company
+ * page — the account exists (the email was verified) but there is nothing to
+ * hire, post, or be found as. `CompanySetupGuard` in App.tsx uses this to send
+ * the user back into the remaining wizard steps.
+ */
+export async function fetchMyCompanies(): Promise<ApiCompany[]> {
+  const r = await apiGet<{ companies: ApiCompany[] }>('/companies/mine');
+  return r.companies;
+}
+
 export async function fetchCompany(id: string): Promise<ApiCompany> {
   const r = await apiGet<{ company: ApiCompany }>(`/companies/${encodeURIComponent(id)}`);
   return r.company;

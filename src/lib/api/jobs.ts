@@ -1,5 +1,8 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
 
+/** Lifecycle of a single application, as the publisher moves it along. */
+export type ApplicationStatus = 'pending' | 'shortlisted' | 'accepted' | 'rejected';
+
 export interface ApiJob {
   id: string;
   title: string;
@@ -19,6 +22,14 @@ export interface ApiJob {
   publisherHandle: string | null;
   publisherAvatar: string | null;
   createdAt: number;
+  /**
+   * Whether the SIGNED-IN viewer has already applied, and where that
+   * application stands. Both are computed per-request by the backend, so every
+   * job payload is enough to render the Apply button honestly — no client-side
+   * guessing, no "apply twice" loophole. Anonymous viewers get `false`/`null`.
+   */
+  hasApplied: boolean;
+  applicationStatus: ApplicationStatus | null;
 }
 
 export interface CreateJobPayload {
@@ -58,7 +69,7 @@ export interface JobCredits {
 
 export interface JobApplication {
   jobId: string;
-  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected';
+  status: ApplicationStatus;
   isHot: boolean;
   appliedAt: number;
 }
@@ -87,6 +98,34 @@ export function displayMode(mode: string | null): string {
 export function displayJobType(type: string | null): string {
   if (!type) return '';
   return ({ full_time: 'Full-time', part_time: 'Part-time', contract: 'Contract', internship: 'Internship' } as Record<string, string>)[type] ?? type;
+}
+
+/** Publisher-facing status label (applicant lists, status pills). */
+export function displayApplicationStatus(status: ApplicationStatus): string {
+  return ({
+    pending: 'Pending',
+    shortlisted: 'Shortlisted',
+    accepted: 'Accepted',
+    rejected: 'Rejected',
+  } as Record<ApplicationStatus, string>)[status];
+}
+
+/**
+ * Applicant-facing label for the (non-interactive) Apply button once they've
+ * applied. "Rejected" is the publisher's word, not something to say back to the
+ * candidate in a button.
+ */
+export function appliedStateLabel(status: ApplicationStatus): string {
+  switch (status) {
+    case 'shortlisted':
+      return 'Applied · Shortlisted';
+    case 'accepted':
+      return 'Applied · Accepted';
+    case 'rejected':
+      return 'Applied · Not selected';
+    default:
+      return 'Applied';
+  }
 }
 
 function qs(params: Record<string, string | number | undefined>): string {
@@ -134,12 +173,33 @@ export async function buyJobCredits(kind: 'hot_job' | 'hot_app', quantity: numbe
   await apiPost<{ ok: true }>('/me/job-credits/buy', { kind, quantity });
 }
 
-export async function applyToJob(id: string, opts: { coverNote?: string; isHot?: boolean } = {}): Promise<{ ok: boolean; status: string }> {
-  return apiPost<{ ok: boolean; status: string }>(`/jobs/${encodeURIComponent(id)}/apply`, opts);
+/**
+ * Everything the apply form collects. The extra fields below used to be typed
+ * by the applicant and then dropped on the floor — the publisher opened the
+ * application and found nothing but the cover note.
+ */
+export interface ApplyJobPayload {
+  coverNote?: string;
+  isHot?: boolean;
+  phone?: string;
+  currentRole?: string;
+  experience?: string;
+  expectedSalary?: string;
+  noticePeriod?: string;
+  whyInterested?: string;
 }
 
-export async function unapplyJob(id: string): Promise<{ ok: boolean }> {
-  return apiDelete<{ ok: boolean }>(`/jobs/${encodeURIComponent(id)}/apply`);
+/**
+ * Apply once. A second attempt answers **409** with
+ * "You have already applied to this job." — surface that message and re-fetch
+ * the job so `hasApplied` flips the button.
+ *
+ * There is deliberately no `unapplyJob`: DELETE /jobs/:id/apply now always
+ * fails with 409 ("Applications cannot be withdrawn once submitted."), because
+ * withdraw-then-reapply was the way around the one-application rule.
+ */
+export async function applyToJob(id: string, opts: ApplyJobPayload = {}): Promise<{ ok: boolean; status: string }> {
+  return apiPost<{ ok: boolean; status: string }>(`/jobs/${encodeURIComponent(id)}/apply`, opts);
 }
 
 export async function fetchMyApplications(): Promise<JobApplication[]> {
@@ -147,15 +207,30 @@ export async function fetchMyApplications(): Promise<JobApplication[]> {
   return r.applications;
 }
 
+/**
+ * One row of GET /jobs/:id/applications — the publisher's view of an
+ * application. It carries the applicant's answers as submitted, so the
+ * manage-work section can open the APPLICATION itself instead of bouncing the
+ * publisher to a profile page.
+ */
 export interface PublisherJobApplication {
   applicantId: string;
   name: string;
   username: string;
   avatar: string | null;
-  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected';
+  status: ApplicationStatus;
   isHot: boolean;
   coverNote: string | null;
   appliedAt: number;
+  email: string | null;
+  phone: string | null;
+  currentRole: string | null;
+  experience: string | null;
+  expectedSalary: string | null;
+  noticePeriod: string | null;
+  whyInterested: string | null;
+  applicantTagline: string | null;
+  applicantLocation: string | null;
 }
 
 export async function fetchJobApplications(jobId: string): Promise<PublisherJobApplication[]> {
@@ -168,7 +243,7 @@ export async function fetchJobApplications(jobId: string): Promise<PublisherJobA
 export async function updateApplicationStatus(
   jobId: string,
   applicantId: string,
-  status: 'pending' | 'shortlisted' | 'accepted' | 'rejected',
+  status: ApplicationStatus,
 ): Promise<void> {
   await apiPatch<{ ok: true; status: string }>(
     `/jobs/${encodeURIComponent(jobId)}/applications/${encodeURIComponent(applicantId)}`,

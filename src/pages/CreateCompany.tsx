@@ -1,7 +1,7 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck, Loader2 } from 'lucide-react';
 import { COUNTRIES } from '@/data/countries';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,10 +10,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { motion, AnimatePresence } from 'framer-motion';
 import { CustomToast } from '@/components/CustomToast';
 import { useAuth, establishSession } from '@/hooks/useAuth';
-import { createCompany } from '@/lib/api/companies';
+import { createCompany, fetchMyCompanies } from '@/lib/api/companies';
 import { uploadFile } from '@/lib/api/users';
 import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
+import {
+  useIdentifierAvailability,
+  USERNAME_REGEX,
+  USERNAME_RULE_HINT,
+  type AvailabilityStatus,
+} from '@/hooks/useIdentifierAvailability';
+import {
+  clearCompanyWizardDraft,
+  resumableCompanyWizardDraft,
+  saveCompanyWizardDraft,
+} from '@/lib/companyWizardDraft';
 
 /** "www.example.com" → "https://www.example.com" (backend validates with z.url()). */
 function normalizeWebsite(raw: string): string | undefined {
@@ -22,9 +33,48 @@ function normalizeWebsite(raw: string): string | undefined {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Inline availability feedback, in the same language the individual signup
+ * uses: a spinner while checking, green tick when free, red cross when taken.
+ */
+function AvailabilityHint({
+  status,
+  value,
+  label,
+  invalidMessage,
+}: {
+  status: AvailabilityStatus;
+  value: string;
+  label: string;
+  invalidMessage: string;
+}) {
+  if (status === 'idle') return null;
+  if (status === 'checking') {
+    return (
+      <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1.5">
+        <Loader2 className="w-3 h-3 animate-spin" />
+        Checking availability…
+      </p>
+    );
+  }
+  if (status === 'available') {
+    return <p className="text-xs text-green-600 mt-1.5">✓ {value} is available</p>;
+  }
+  if (status === 'taken') {
+    return (
+      <p className="text-xs text-red-500 mt-1.5">
+        ✗ {value} is already registered. {label === 'email' ? 'Sign in instead, or use another address.' : 'Try another one.'}
+      </p>
+    );
+  }
+  return <p className="text-xs text-red-500 mt-1.5">{invalidMessage}</p>;
+}
+
 export default function CreateCompany() {
   const navigate = useNavigate();
-  const { signUp, isAuthenticated, updateProfile } = useAuth();
+  const { signUp, isAuthenticated, updateProfile, user, isLoading: authLoading } = useAuth();
   const [step, setStep] = useState(1);
   const [showSuccess, setShowSuccess] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
@@ -47,6 +97,13 @@ export default function CreateCompany() {
   // Set once the OTP has been confirmed and the session established, so a retry
   // after a failed createCompany doesn't re-confirm the (now consumed) code.
   const sessionReadyRef = useRef(false);
+  // "Resume" = signed in as a company that owns no company page. The account is
+  // already registered (the email was verified), so the credentials + OTP steps
+  // are behind us and only the company-profile steps remain.
+  const [resumeMode, setResumeMode] = useState(false);
+  const [resumeChecked, setResumeChecked] = useState(false);
+
+  const totalSteps = resumeMode ? 3 : 5;
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ show: true, message, type });
@@ -80,6 +137,102 @@ export default function CreateCompany() {
     password: '',
     confirmPassword: ''
   });
+
+  // ── Live availability checks ──────────────────────────────────────────────
+  // The company user ID is typed on step 1 but used by POST /auth/signup on
+  // step 4 — so a taken ID used to surface only after four steps of typing.
+  // These check as you type and gate the step they belong to.
+  const usernameStatus = useIdentifierAvailability(formData.username, {
+    enabled: !resumeMode,
+    validate: (v) => USERNAME_REGEX.test(v),
+  });
+  const companyEmailStatus = useIdentifierAvailability(formData.email, {
+    enabled: !resumeMode,
+    validate: (v) => EMAIL_REGEX.test(v),
+  });
+  const adminEmailStatus = useIdentifierAvailability(formData.adminEmail, {
+    enabled: !resumeMode && !isAuthenticated,
+    validate: (v) => EMAIL_REGEX.test(v),
+  });
+
+  /**
+   * Snapshot the wizard for a possible resume. Logo/banner are deliberately
+   * dropped: they're base64 data URLs and would blow the localStorage quota,
+   * taking the whole draft with them. Passwords are never stored.
+   */
+  const persistDraft = (
+    nextStep: number,
+    emailVerified = sessionReadyRef.current,
+    ownerId: string | null = user?.id ?? null,
+  ) => {
+    saveCompanyWizardDraft({
+      userId: ownerId,
+      step: nextStep,
+      emailVerified,
+      form: {
+        companyName: formData.companyName,
+        username: formData.username,
+        industry: formData.industry,
+        companySize: formData.companySize,
+        website: formData.website,
+        email: formData.email,
+        phoneCode: formData.phoneCode,
+        phone: formData.phone,
+        country: formData.country,
+        city: formData.city,
+        address: formData.address,
+        description: formData.description,
+        tagline: formData.tagline,
+        adminEmail: formData.adminEmail,
+      },
+    });
+  };
+
+  // Resume an interrupted registration. Only a verified draft is resumable —
+  // before verification nothing is registered and everything is discarded.
+  useEffect(() => {
+    if (resumeChecked || authLoading) return;
+    // Mid-flow in this very session (we just confirmed the OTP) — not a resume.
+    if (sessionReadyRef.current || !user || user.type !== 'company') {
+      if (!authLoading) setResumeChecked(true);
+      return;
+    }
+    let cancelled = false;
+    fetchMyCompanies()
+      .then((companies) => {
+        if (cancelled) return;
+        setResumeChecked(true);
+        if (companies.length > 0) return; // nothing owed — normal signed-in company
+        const draft = resumableCompanyWizardDraft(user.id);
+        // Fall back to the account itself where the draft is missing — e.g. the
+        // user finished verification on another device, so there is no draft
+        // here at all, but the name/ID they registered with still apply.
+        setFormData((prev) => ({
+          ...prev,
+          ...draft?.form,
+          companyName: draft?.form?.companyName || user.name || '',
+          username: draft?.form?.username || user.username || '',
+          adminEmail: draft?.form?.adminEmail || user.email || '',
+        }));
+        // The account exists, so there is no code left to confirm.
+        sessionReadyRef.current = true;
+        setResumeMode(true);
+        // Pick up on the step they'd reached (capped to the 3 that remain).
+        setStep(Math.min(Math.max(draft?.step ?? 1, 1), 3));
+      })
+      .catch(() => {
+        if (!cancelled) setResumeChecked(true);
+      });
+    return () => { cancelled = true; };
+  }, [user, authLoading, resumeChecked]);
+
+  // Abandoning before verification discards everything (the client's rule) —
+  // there is no account yet, so there is nothing to come back to.
+  useEffect(() => {
+    return () => {
+      if (!sessionReadyRef.current) clearCompanyWizardDraft();
+    };
+  }, []);
 
   const industries = [
     'Technology',
@@ -162,18 +315,33 @@ export default function CreateCompany() {
         showToast('Please fill in all required fields', 'error');
         return;
       }
-      // Validate username format
-      if (formData.username.length < 3) {
-        showToast('Company User ID must be at least 3 characters long', 'error');
-        return;
-      }
-      if (!/^[a-z0-9_]+$/.test(formData.username)) {
-        showToast('Company User ID can only contain lowercase letters, numbers, and underscores', 'error');
-        return;
+      // The ID has to clear the same rule the backend enforces, and it has to
+      // be free — you can't discover either of those four steps from here.
+      if (!resumeMode) {
+        if (!USERNAME_REGEX.test(formData.username)) {
+          showToast(`Company User ID: ${USERNAME_RULE_HINT}`, 'error');
+          return;
+        }
+        if (usernameStatus === 'taken') {
+          showToast(`@${formData.username} is already registered. Please choose another Company User ID.`, 'error');
+          return;
+        }
+        if (usernameStatus === 'checking') {
+          showToast('Just checking that ID is free — one moment.', 'info');
+          return;
+        }
       }
     } else if (step === 2) {
       if (!formData.email || !formData.country || !formData.city) {
         showToast('Please fill in all required fields', 'error');
+        return;
+      }
+      if (!EMAIL_REGEX.test(formData.email)) {
+        showToast('Please enter a valid company email address', 'error');
+        return;
+      }
+      if (!resumeMode && companyEmailStatus === 'taken') {
+        showToast(`${formData.email} already belongs to a Lokips account. Sign in instead, or use another address.`, 'error');
         return;
       }
     } else if (step === 3) {
@@ -182,6 +350,7 @@ export default function CreateCompany() {
         return;
       }
     }
+    persistDraft(step + 1);
     setStep(step + 1);
   };
 
@@ -196,9 +365,12 @@ export default function CreateCompany() {
       showToast('Please fill in all required fields', 'error');
       return;
     }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(formData.adminEmail)) {
+    if (!EMAIL_REGEX.test(formData.adminEmail)) {
       showToast('Please enter a valid email address', 'error');
+      return;
+    }
+    if (adminEmailStatus === 'taken') {
+      showToast(`${formData.adminEmail} already belongs to a Lokips account. Sign in instead, or use another address.`, 'error');
       return;
     }
     const freeEmailProviders = [
@@ -246,6 +418,7 @@ export default function CreateCompany() {
           type: 'company',
         });
       }
+      persistDraft(5);
       setStep(5);
       showToast(`✉️ Verification code sent to ${adminEmail}`, 'success');
     } catch (err) {
@@ -275,39 +448,18 @@ export default function CreateCompany() {
     }
   };
 
-  const handleSubmit = async () => {
-    if (!verificationCode.trim()) {
-      setVerificationError('Please enter the verification code.');
-      return;
-    }
+  /**
+   * Everything that happens AFTER the email is verified: upload the branding,
+   * create the company page, mirror the details onto the user record.
+   *
+   * Split out because it is reached two ways — straight after the OTP, and on a
+   * later visit by someone who verified their email and then closed the tab
+   * before the company page existed (see `resumeMode`).
+   */
+  const createCompanyProfile = async () => {
     setIsVerifying(true);
     setSubmitError(null);
-    setVerificationError('');
-    const adminEmail = formData.adminEmail || formData.email;
-
     try {
-      // Confirming the code is what CREATES the reserved account and issues its
-      // first token — so a wrong/expired code leaves nothing behind. Confirm
-      // exactly ONCE: on a retry after a later step failed, the code is already
-      // consumed, so re-confirming would wrongly report "incorrect code".
-      if (!sessionReadyRef.current) {
-        let confirmed;
-        try {
-          confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
-        } catch (err) {
-          setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
-          setIsVerifying(false);
-          return;
-        }
-        // Publish the brand-new session so the calls below are authed. This
-        // page is exempt from AuthGuard's redirect and nothing here navigates
-        // until the awaits below finish, so the wizard stays mounted.
-        if (confirmed.token && confirmed.user) {
-          establishSession(confirmed.token, confirmed.user);
-        }
-        sessionReadyRef.current = true;
-      }
-
       // Upload logo/banner to get real (short) URLs. Best-effort: on failure we
       // fall back to the data URLs for the company record and skip the user
       // avatar/banner (PATCH /users/me rejects URLs over 2048 chars).
@@ -364,6 +516,8 @@ export default function CreateCompany() {
         showToast('Account created, but some details could not be saved to your profile. You can add them in Edit Profile.', 'error');
       }
 
+      // Registration is complete — there is nothing left to resume.
+      clearCompanyWizardDraft();
       setShowSuccess(true);
       setTimeout(() => navigate('/'), 2000);
     } catch (err) {
@@ -372,10 +526,51 @@ export default function CreateCompany() {
       // clear the retry won't need a new code (handleSubmit skips re-confirm).
       setSubmitError(
         `Your email is verified, but we couldn't finish creating the company page: ${apiErrorMessage(err)} ` +
-          'Tap "Verify & Create Account" to retry — no new code is needed.',
+          (resumeMode
+            ? 'Please try again.'
+            : 'Tap "Verify & Create Account" to retry — no new code is needed.'),
       );
       setIsVerifying(false);
     }
+  };
+
+  const handleSubmit = async () => {
+    if (!verificationCode.trim()) {
+      setVerificationError('Please enter the verification code.');
+      return;
+    }
+    setVerificationError('');
+    const adminEmail = formData.adminEmail || formData.email;
+
+    // Confirming the code is what CREATES the reserved account and issues its
+    // first token — so a wrong/expired code leaves nothing behind. Confirm
+    // exactly ONCE: on a retry after a later step failed, the code is already
+    // consumed, so re-confirming would wrongly report "incorrect code".
+    if (!sessionReadyRef.current) {
+      setIsVerifying(true);
+      let confirmed;
+      try {
+        confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
+      } catch (err) {
+        setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
+        setIsVerifying(false);
+        return;
+      }
+      // Publish the brand-new session so the calls below are authed. This
+      // page is exempt from AuthGuard's redirect and nothing here navigates
+      // until the awaits below finish, so the wizard stays mounted.
+      if (confirmed.token && confirmed.user) {
+        establishSession(confirmed.token, confirmed.user);
+      }
+      sessionReadyRef.current = true;
+      // FROM HERE THE ACCOUNT IS REGISTERED. Mark the draft resumable so that
+      // closing the tab now lands the user back on the remaining steps instead
+      // of an empty app with no company. `user` in this closure is still the
+      // pre-session value, so stamp the id from the confirm response.
+      persistDraft(1, true, confirmed.user?.id ?? user?.id ?? null);
+    }
+
+    await createCompanyProfile();
   };
 
   return (
@@ -446,15 +641,17 @@ export default function CreateCompany() {
           </button>
           
           {/* Already have account link */}
-          <p className="text-sm text-muted-foreground">
-            Already have an account?{' '}
-            <button
-              onClick={() => navigate('/auth?action=login')}
-              className="text-primary font-semibold hover:underline"
-            >
-              Login
-            </button>
-          </p>
+          {!resumeMode && (
+            <p className="text-sm text-muted-foreground">
+              Already have an account?{' '}
+              <button
+                onClick={() => navigate('/auth?action=login')}
+                className="text-primary font-semibold hover:underline"
+              >
+                Login
+              </button>
+            </p>
+          )}
         </div>
 
         {/* Header */}
@@ -471,22 +668,37 @@ export default function CreateCompany() {
             <div className="flex-1">
               <h1 className="text-3xl font-bold flex items-center gap-3">
                 <Building2 className="w-8 h-8 text-primary" />
-                Create Company Account
+                {resumeMode ? 'Finish Your Company Account' : 'Create Company Account'}
               </h1>
               <p className="text-muted-foreground mt-2">
-                Step {step} of 5 - {step === 1 ? 'Basic Information' : step === 2 ? 'Contact & Location' : step === 3 ? 'About Your Company' : step === 4 ? 'Account Credentials' : 'Email Verification'}
+                Step {step} of {totalSteps} - {step === 1 ? 'Basic Information' : step === 2 ? 'Contact & Location' : step === 3 ? 'About Your Company' : step === 4 ? 'Account Credentials' : 'Email Verification'}
               </p>
             </div>
           </div>
 
           {/* Progress Bar */}
           <div className="h-2 bg-muted rounded-full overflow-hidden">
-            <div 
+            <div
               className="h-full bg-primary transition-all duration-300"
-              style={{ width: `${(step / 5) * 100}%` }}
+              style={{ width: `${(step / totalSteps) * 100}%` }}
             />
           </div>
         </div>
+
+        {/* Resume banner — the account exists, the company page doesn't. */}
+        {resumeMode && (
+          <div className="mb-8 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 p-5">
+            <CheckCircle className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <p className="font-medium mb-1">Your email is verified — {totalSteps} steps left</p>
+              <p className="text-muted-foreground">
+                Your company account is registered, but your company page isn't set up yet. Finish
+                these steps and you'll be able to post jobs and be found on Lokips. We've kept the
+                details you filled in — you may need to add your logo and banner again.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Step 1: Basic Information + Branding */}
         {step === 1 && (
@@ -520,11 +732,20 @@ export default function CreateCompany() {
                     }}
                     placeholder="companyuserid"
                     className="text-lg p-6"
-                    maxLength={30}
+                    maxLength={20}
+                    disabled={resumeMode}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
-                    Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.
+                    Unique user ID for your company. {USERNAME_RULE_HINT} Cannot be changed later.
                   </p>
+                  {!resumeMode && (
+                    <AvailabilityHint
+                      status={usernameStatus}
+                      value={`@${formData.username}`}
+                      label="username"
+                      invalidMessage={USERNAME_RULE_HINT}
+                    />
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -652,7 +873,13 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button onClick={handleNext} className="w-full py-6 text-lg">
+            {/* A taken or malformed ID can't advance — that's the whole point of
+                checking here instead of four steps later. */}
+            <Button
+              onClick={handleNext}
+              className="w-full py-6 text-lg"
+              disabled={!resumeMode && (usernameStatus === 'taken' || usernameStatus === 'invalid')}
+            >
               Next
             </Button>
           </div>
@@ -690,6 +917,14 @@ export default function CreateCompany() {
                   type="email"
                   className="p-6"
                 />
+                {!resumeMode && (
+                  <AvailabilityHint
+                    status={companyEmailStatus}
+                    value={formData.email}
+                    label="email"
+                    invalidMessage="Please enter a valid email address."
+                  />
+                )}
               </div>
 
               <div>
@@ -779,7 +1014,11 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button onClick={handleNext} className="w-full py-6 text-lg">
+            <Button
+              onClick={handleNext}
+              className="w-full py-6 text-lg"
+              disabled={!resumeMode && companyEmailStatus === 'taken'}
+            >
               Next
             </Button>
           </div>
@@ -824,9 +1063,32 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button onClick={handleNext} className="w-full py-6 text-lg">
-              Next
-            </Button>
+            {/* Resuming: the account and password already exist, so this is the
+                last step — creating the company page itself. */}
+            {resumeMode ? (
+              <>
+                {submitError && (
+                  <p className="text-sm text-destructive text-center">{submitError}</p>
+                )}
+                <Button
+                  onClick={() => {
+                    if (!formData.description) {
+                      showToast('Please provide a company description', 'error');
+                      return;
+                    }
+                    void createCompanyProfile();
+                  }}
+                  className="w-full py-6 text-lg"
+                  disabled={isVerifying}
+                >
+                  {isVerifying ? 'Creating company page…' : 'Create Company Page'}
+                </Button>
+              </>
+            ) : (
+              <Button onClick={handleNext} className="w-full py-6 text-lg">
+                Next
+              </Button>
+            )}
           </div>
         )}
 
@@ -853,6 +1115,12 @@ export default function CreateCompany() {
                 <p className="text-xs text-muted-foreground mt-1">
                   Use your business email. Personal emails (Gmail, Yahoo, etc.) are not allowed.
                 </p>
+                <AvailabilityHint
+                  status={adminEmailStatus}
+                  value={formData.adminEmail}
+                  label="email"
+                  invalidMessage="Please enter a valid email address."
+                />
               </div>
 
               <div>
@@ -942,7 +1210,11 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button onClick={handleSendVerification} disabled={isSendingCode} className="w-full py-6 text-lg">
+            <Button
+              onClick={handleSendVerification}
+              disabled={isSendingCode || adminEmailStatus === 'taken'}
+              className="w-full py-6 text-lg"
+            >
               {isSendingCode ? 'Sending code…' : 'Continue to Verification'}
             </Button>
           </div>

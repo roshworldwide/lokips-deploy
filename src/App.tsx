@@ -20,6 +20,7 @@ import { ReplyProvider } from "@/contexts/ReplyContext";
 import { UniversalPostActionsProvider } from "@/contexts/UniversalPostActionsContext";
 import { BlocksProvider } from "@/contexts/BlocksContext";
 import { ToolInteractionsProvider } from "@/contexts/ToolInteractionsContext";
+import { fetchMyCompanies } from "@/lib/api/companies";
 // Core/first-paint pages stay eager; everything else is code-split via React.lazy.
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
@@ -105,6 +106,49 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   }, [navigate, location.pathname, user, isLoading]);
 
   return <>{children}</>;
+};
+
+/**
+ * Finish-your-company-registration gate.
+ *
+ * A company account becomes real the moment its email is verified — but the
+ * company page is only created by the LAST step of the wizard. Someone who
+ * closes the tab in between owns an account with no company: they can't post
+ * jobs, and nobody can find them. Rather than dropping them into a normal
+ * signed-in app, send them back to the wizard, which resumes at the steps they
+ * still owe (prefilled from `lokips_company_wizard_draft`).
+ *
+ * Mirrors AuthGuard: an effect + navigate, with the auth/onboarding/wizard
+ * pages exempt so the flow itself — and the way out (log out, switch account) —
+ * stays reachable.
+ */
+const CompanySetupGuard = (): null => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, isLoading } = useAuth();
+  const checkedForRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (isLoading || !user || user.type !== 'company') return;
+    const exempt = ['/auth', '/onboarding', '/create-company', '/login', '/signup'];
+    if (exempt.some((p) => location.pathname.startsWith(p))) return;
+    // One check per account per session — this must not run on every navigation.
+    if (checkedForRef.current === user.id) return;
+    checkedForRef.current = user.id;
+    let cancelled = false;
+    fetchMyCompanies()
+      .then((companies) => {
+        // Only an empty list is actionable. On any error we stay put: a network
+        // hiccup must never bounce a working company account into the wizard.
+        if (!cancelled && companies.length === 0) navigate('/create-company', { replace: true });
+      })
+      .catch(() => {
+        checkedForRef.current = null; // let a later navigation retry
+      });
+    return () => { cancelled = true; };
+  }, [navigate, location.pathname, user, isLoading]);
+
+  return null;
 };
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -242,6 +286,7 @@ const App = () => {
                   <PushPermissionBanner />
                   <AuthGuard>
                     {/* <PhoneVerifyBanner /> */}
+                    <CompanySetupGuard />
                     <ScrollToTop />
                     <Suspense fallback={<PageFallback />}>
                     <Routes>
