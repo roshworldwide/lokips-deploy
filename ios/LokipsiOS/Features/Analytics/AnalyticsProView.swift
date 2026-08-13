@@ -188,7 +188,16 @@ private struct AnalyticsProContent: View {
             NavigationStack { ComposePostView() }
         }
         .sheet(isPresented: $showCreateClub) {
-            NavigationStack { CreateClubView(onCreated: { _ in }) }
+            // CreateClubView never self-dismisses on success — both success
+            // exits ("View Club" and the 3s auto-redirect) go through this
+            // callback, so it has to close the sheet and land on the club
+            // (Android MainScaffold.kt:427-435).
+            NavigationStack {
+                CreateClubView(onCreated: { club in
+                    showCreateClub = false
+                    path.append(MoreRoute.club(club.id))
+                })
+            }
         }
         .sheet(isPresented: $showEditProfile) {
             NavigationStack { EditProfileView() }

@@ -82,8 +82,11 @@ struct JobApplicationDetailView: View {
             HStack(spacing: 8) {
                 statusBadge(app.status)
                 Spacer(minLength: 0)
-                Text("Applied \(RelativeTime.short(fromUnixMs: app.appliedAt))")
+                // The exact timestamp, not the inbox row's relative "3d" —
+                // opening the application should add precision.
+                Text("Applied \(RelativeTime.fullDateTime(fromUnixMs: app.appliedAt))")
                     .font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         .padding(14)
@@ -139,10 +142,13 @@ struct JobApplicationDetailView: View {
     @ViewBuilder
     private var answers: some View {
         if let why = app.whyInterested, !why.isEmpty {
-            card("Why they're interested", icon: "sparkles") {
+            // Labelled with the question exactly as the candidate saw it.
+            card("Why are you interested?", icon: "sparkles") {
                 Text(why).font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)
             }
         }
+        // The `!= whyInterested` guard only covers legacy rows: iOS used to copy
+        // the why-interested answer into coverNote when no letter was written.
         if let note = app.coverNote, !note.isEmpty, note != app.whyInterested {
             card("Cover letter", icon: "doc.text") {
                 Text(note).font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)

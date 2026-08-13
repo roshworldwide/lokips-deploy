@@ -78,7 +78,7 @@ struct JobDetailView: View {
 
             HStack(spacing: 8) {
                 if let type = job.type {
-                    pill(label(for: type), color: .blue)
+                    pill(type.displayName, color: .blue)
                 }
                 if let salary = job.salary, !salary.isEmpty {
                     pill(salary, color: .green)
@@ -141,17 +141,24 @@ struct JobDetailView: View {
             }
         } else if let applied = job.appliedLabel {
             // Terminal state: one application per job, and withdrawal is not
-            // allowed — so this is text, not a button (nothing left to tap).
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                Text(applied).font(LokipsFont.sans(15, .semibold))
+            // allowed — so this is text, not a button (nothing left to tap), and
+            // the caption below says so instead of leaving the user hunting.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text(applied).font(LokipsFont.sans(15, .semibold))
+                }
+                .foregroundStyle(.lokipsSuccess)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Color.lokipsSuccess.opacity(0.12))
+                .clipShape(Capsule())
+                .accessibilityIdentifier("jobAppliedState")
+
+                Text("You can only apply once — applications can't be withdrawn.")
+                    .font(LokipsFont.sans(13))
+                    .foregroundStyle(.lokipsMuted)
             }
-            .foregroundStyle(.lokipsSuccess)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(Color.lokipsSuccess.opacity(0.12))
-            .clipShape(Capsule())
-            .accessibilityIdentifier("jobAppliedState")
         } else {
             Button("Apply for this position") {
                 showApply = true
@@ -186,15 +193,6 @@ struct JobDetailView: View {
             .background(color.opacity(0.12))
             .foregroundStyle(color)
             .clipShape(Capsule())
-    }
-
-    private func label(for type: JobType) -> String {
-        switch type {
-        case .fullTime: return "Full-time"
-        case .partTime: return "Part-time"
-        case .contract: return "Contract"
-        case .internship: return "Internship"
-        }
     }
 
     private func load() async {

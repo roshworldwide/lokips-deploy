@@ -4,8 +4,12 @@ import SwiftUI
 /// an upgrade prompt (with a path to Premium) instead of the screen. Mirrors the
 /// web's `SubscriberRoute` and Android `MainScaffold.SubscriberGate`.
 ///
-/// Implemented inside the gated views (RevenueAnalyticsView, AnalyticsProView)
-/// rather than at the navigation layer so the route registrations stay unchanged.
+/// Implemented inside the gated view (AnalyticsProView) rather than at the
+/// navigation layer so the route registrations stay unchanged.
+///
+/// Only the Dashboard (AnalyticsPro) belongs here. Revenue Analytics is open to
+/// EVERY signed-in user — gating both made that screen answer "Dashboard is a
+/// subscriber feature" (client 2026-08-10), so do NOT re-wrap it.
 struct SubscriberGate<Content: View>: View {
     @Binding var path: NavigationPath
     @ViewBuilder var content: () -> Content

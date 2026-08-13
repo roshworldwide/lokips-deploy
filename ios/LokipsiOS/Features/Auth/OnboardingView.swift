@@ -35,7 +35,7 @@ struct OnboardingView: View {
                 }
                 footer
             }
-            .lokipsCard(padding: 24)
+            .lokipsCard(padding: 32)
             .frame(maxWidth: 500)
             .padding(16)
         }
@@ -50,9 +50,9 @@ struct OnboardingView: View {
             Text("What are you interested in?")
                 .font(LokipsFont.sans(24, .bold))
                 .foregroundStyle(.lokipsInk)
-                .padding(.bottom, 4)
+                .padding(.bottom, 8)
             Text("Select topics to personalize your feed")
-                .font(LokipsFont.sans(15))
+                .font(LokipsFont.sans(16))
                 .foregroundStyle(.lokipsMuted)
                 .padding(.bottom, 24)
 
@@ -87,9 +87,9 @@ struct OnboardingView: View {
             Text("Suggested accounts to follow")
                 .font(LokipsFont.sans(24, .bold))
                 .foregroundStyle(.lokipsInk)
-                .padding(.bottom, 4)
+                .padding(.bottom, 8)
             Text("Follow at least 3 accounts")
-                .font(LokipsFont.sans(15))
+                .font(LokipsFont.sans(16))
                 .foregroundStyle(.lokipsMuted)
                 .padding(.bottom, 24)
 

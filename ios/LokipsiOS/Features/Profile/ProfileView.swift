@@ -230,8 +230,10 @@ struct ProfileView: View {
                 .font(LokipsFont.sans(13))
                 .foregroundStyle(.lokipsMuted)
                 .multilineTextAlignment(.center)
-            // Android deep-links Settings & Privacy → Blocked accounts here;
-            // iOS has no route to that specific section, so unblock inline.
+            // Unblock inline — one tap, where Android routes into Settings &
+            // Privacy → Blocked accounts. That section is now reachable on iOS
+            // too (`MoreRoute.settings(section:)`), offered below as the
+            // secondary path for managing the whole list.
             Button { Task { await unblockUser(user) } } label: {
                 Text("Unblock")
                     .font(LokipsFont.sans(14, .bold))
@@ -241,6 +243,13 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 6)
+
+            Button { path.append(MoreRoute.settings(section: "Blocked")) } label: {
+                Text("Manage blocked accounts")
+                    .font(LokipsFont.sans(13))
+                    .foregroundStyle(.lokipsMuted)
+            }
+            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
@@ -330,8 +339,13 @@ struct ProfileView: View {
             .padding(.top, 8)
 
             // Counts row — Followers / Following / (own only) Profile views.
-            // Android removed the separate "See who viewed your profile" row;
-            // the count itself is the tap target.
+            // DIVERGENCE (deliberate): web and Android render only the two
+            // stats. Android deleted its "See who viewed your profile" row in
+            // 27f15e4 and put nothing in its place, so ProfileViewsScreen is
+            // unreachable there. iOS keeps the affordance as a third own-profile
+            // stat (the count itself is the tap target); the extra
+            // `userService.profileViews` call in loadAll() exists only to fill
+            // it. Propose the same stat to Android/web rather than dropping it.
             HStack(spacing: 16) {
                 countStat(followersCount, "Followers") {
                     path.append(ProfileRoute.followersFollowing(username: user.username, tab: .followers))
@@ -640,7 +654,10 @@ struct ProfileView: View {
                         action: isSelf ? ("Publish your first tool", { path.append(MoreRoute.publishTool) }) : nil
                     )
                 } else {
-                    ForEach(live) { tool in projectRow(tool) }
+                    ForEach(live) { tool in
+                        projectRow(tool)
+                        Divider().overlay(Color.lokipsBorder)
+                    }
                 }
             case .offline:
                 if !isSelf && !isFollowing {
@@ -665,7 +682,10 @@ struct ProfileView: View {
                         action: isSelf ? ("Create your first private project", { path.append(MoreRoute.publishTool) }) : nil
                     )
                 } else {
-                    ForEach(offline) { tool in projectRow(tool) }
+                    ForEach(offline) { tool in
+                        projectRow(tool)
+                        Divider().overlay(Color.lokipsBorder)
+                    }
                 }
             }
         }
@@ -673,6 +693,8 @@ struct ProfileView: View {
         .task { await loadProjects(for: user.id) }
     }
 
+    /// Same chrome as the club row above — Android renders both through the one
+    /// `RowItem` composable (16dp padding + a full-width divider).
     private func projectRow(_ tool: Tool) -> some View {
         Button { path.append(MoreRoute.tool(tool.id)) } label: {
             HStack(spacing: 12) {
@@ -686,7 +708,7 @@ struct ProfileView: View {
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
-            .padding(.vertical, 10)
+            .padding(16)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -872,7 +894,10 @@ struct ProfileView: View {
             // Web parity: only standalone posts + thread heads appear on a
             // profile; de-duplicate ids defensively (repeated ids break ForEach).
             let filtered = fetched.filter { $0.threadId == nil || $0.isThreadHead }
-            for p in filtered where feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
+            // Seed the SSOT cache ONLY — a profile visit must never inject that
+            // user's posts into the viewer's own feed order (Android parity:
+            // ProfileViewModel calls feedStore.cache, not prepend).
+            feedStore.cache(filtered)
             var seen = Set<String>()
             posts = filtered.filter { seen.insert($0.id).inserted }
             postsNextCursor = cursor
@@ -889,7 +914,7 @@ struct ProfileView: View {
         do {
             let (fetched, next) = try await postService.postsByUser(user.id, cursor: cursor, limit: 20)
             let filtered = fetched.filter { $0.threadId == nil || $0.isThreadHead }
-            for p in filtered where feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
+            feedStore.cache(filtered)
             // Drop ids we already hold — an overlapping page must never
             // produce a repeated ForEach id.
             let existing = Set(posts.map(\.id))
@@ -911,7 +936,7 @@ struct ProfileView: View {
         guard !loadedReposts else { return }
         loadedReposts = true
         let fetched = (try? await postService.repostsByUser(userId)) ?? []
-        for p in fetched where feedStore.post(for: p.id) == nil { feedStore.prepend(p) }
+        feedStore.cache(fetched)
         var seen = Set<String>()
         reposts = fetched.filter { seen.insert($0.id).inserted }
     }
@@ -1284,6 +1309,17 @@ private struct JobListingCard: View {
                             .font(LokipsFont.sans(12, .medium)).foregroundStyle(.lokipsMuted)
                             .padding(.horizontal, 10).padding(.vertical, 5)
                             .background(Color.lokipsHover).clipShape(Capsule())
+                    } else if let applied = job.appliedLabel {
+                        // `hasApplied` rides along on every job payload — never
+                        // invite a second application the server would refuse
+                        // (client 2026-08-11). The card still opens the job.
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 10))
+                            Text(applied).font(LokipsFont.sans(12, .semibold))
+                        }
+                        .foregroundStyle(.lokipsSuccess)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.lokipsSuccess.opacity(0.12)).clipShape(Capsule())
                     } else {
                         Text("Apply Now →")
                             .font(LokipsFont.sans(14, .bold)).foregroundStyle(.white)

@@ -41,19 +41,23 @@ extension View {
 
 /// Skeleton row that approximates a post card while loading.
 struct PostCardSkeleton: View {
+    /// One theme-derived tone for every placeholder shape (Android:
+    /// `LokipsTheme.colors.muted.copy(alpha = 0.15f)`).
+    private let base = Color.lokipsMuted.opacity(0.15)
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Circle()
-                .fill(Color(.systemGray5))
+                .fill(base)
                 .frame(width: 40, height: 40)
                 .shimmer()
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Capsule().fill(Color(.systemGray5)).frame(width: 120, height: 12).shimmer()
-                    Capsule().fill(Color(.systemGray6)).frame(width: 64, height: 10).shimmer()
+                    Capsule().fill(base).frame(width: 120, height: 12).shimmer()
+                    Capsule().fill(base).frame(width: 64, height: 10).shimmer()
                 }
-                Capsule().fill(Color(.systemGray5)).frame(maxWidth: .infinity, maxHeight: 14).shimmer()
-                Capsule().fill(Color(.systemGray5)).frame(width: 200, height: 14).shimmer()
+                Capsule().fill(base).frame(maxWidth: .infinity).frame(height: 14).shimmer()
+                Capsule().fill(base).frame(width: 200, height: 14).shimmer()
             }
         }
         .padding(16)

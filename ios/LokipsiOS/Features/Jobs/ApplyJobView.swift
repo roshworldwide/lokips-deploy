@@ -151,10 +151,10 @@ struct ApplyJobView: View {
             try await service.apply(
                 job.id,
                 ApplyJobPayload(
-                    // The cover letter is the cover note when the candidate
-                    // wrote one; otherwise the why-interested answer stands in
-                    // (it's the required field) so the note is never empty.
-                    coverNote: letter ?? why ?? "",
+                    // The two answers stay distinct: copying why-interested into
+                    // the cover note made the publisher read the same paragraph
+                    // twice (the card simply doesn't render when it's blank).
+                    coverNote: letter ?? "",
                     isHot: applyAsHot,
                     phone: trimmed(phone),
                     currentRole: trimmed(currentRole),

@@ -652,8 +652,8 @@ private struct FormTextField: View {
                 TextField(placeholder, text: $text)
             }
         }
-        .font(LokipsFont.sans(15))
-        .padding(.horizontal, 12).padding(.vertical, 12)
+        .font(LokipsFont.sans(17))
+        .padding(.horizontal, 12).padding(.vertical, 14)
         .background(Color.lokipsSurface)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.lokipsBorder, lineWidth: 1))
@@ -683,7 +683,7 @@ private struct PickerField: View {
                 }
             } label: {
                 HStack {
-                    Text(selection).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk).lineLimit(1)
+                    Text(selection).font(LokipsFont.sans(17)).foregroundStyle(.lokipsInk).lineLimit(1)
                     Spacer(minLength: 6)
                     Image(systemName: "chevron.down").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                 }

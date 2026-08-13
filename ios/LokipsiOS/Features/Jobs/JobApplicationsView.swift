@@ -114,19 +114,19 @@ struct JobApplicationsView: View {
     }
 
     private var emptyTitle: String {
-        filter == nil ? "No new applications" : "No \(filterName) applications"
+        filter == nil ? "Nothing left to review" : "No \(filterName) applications"
     }
 
     private var emptyMessage: String? {
         filter == nil
-            ? "Shortlisted, accepted and rejected applications move to their own tab."
+            ? "Shortlisted, accepted and rejected applications move to their own tabs."
             : nil
     }
 
     /// Human name for the empty state / matches the web filter button labels.
     private var filterName: String {
         switch filter {
-        case nil: return "new"
+        case nil: return "All"
         case .shortlisted: return "shortlisted"
         case .accepted: return "accepted"
         case .rejected: return "rejected"

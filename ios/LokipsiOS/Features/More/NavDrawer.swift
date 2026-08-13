@@ -18,7 +18,10 @@ struct NavDrawer: View {
     var onClose: () -> Void
 
     @State private var showAccountMenu = false
-    @State private var showAddAccount = false
+    /// Which auth screen the add-account cover opens on — the two rows are
+    /// distinct destinations on both references (Android `addAccountMode`,
+    /// web `/auth?action=login|signup`), not one shared landing.
+    @State private var addAccountMode: AddAccountMode?
 
     /// Home-indicator inset (the drawer ignores the bottom safe area, so we add
     /// it back to the last row). 0 on devices without a home indicator.
@@ -45,15 +48,16 @@ struct NavDrawer: View {
         ]
     }
 
-    // The web "More" submenu (LogoDropdownMenu.tsx / Android `NavDrawer.MoreRow`).
-    private var moreItems: [(label: String, action: DrawerAction)] {
+    // The web "More" submenu (LogoDropdownMenu.tsx / Android `NavDrawer.MoreRow`),
+    // icons included — Android renders each entry with a leading Icon.
+    private var moreItems: [(icon: String, label: String, action: DrawerAction)] {
         [
-            ("Clubs",       .more(.clubs)),
-            ("Ads Office",  .more(.ads)),
-            // ("Innovation",  .more(.innovation)), // temporarily hidden
-            ("Dashboard",   .more(.analyticsPro)),
-            ("Revenue",     .more(.revenueAnalytics)),
-            ("Help Centre", .more(.helpCentre)),
+            ("person.3",            "Clubs",       .more(.clubs)),
+            ("megaphone",           "Ads Office",  .more(.ads)),
+            // ("lightbulb", "Innovation", .more(.innovation)), // temporarily hidden
+            ("briefcase",           "Dashboard",   .more(.analyticsPro)),
+            ("chart.bar",           "Revenue",     .more(.revenueAnalytics)),
+            ("questionmark.circle", "Help Centre", .more(.helpCentre)),
         ]
     }
 
@@ -72,19 +76,24 @@ struct NavDrawer: View {
             }
             Divider().overlay(Color.lokipsBorder)
             row(icon: "gearshape", label: "Settings & Privacy", labelSize: 16) {
-                onNavigate(.more(.settings))
+                onNavigate(.more(.settings()))
             }
             Divider().overlay(Color.lokipsBorder)
             Button {
                 Task { await authStore.signOut() }
                 onClose()
             } label: {
-                Text("Log out @\(authStore.user?.username ?? "")")
-                    .font(LokipsFont.sans(15, .medium))
-                    .foregroundStyle(.lokipsError)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 12) {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.lokipsError)
+                    Text("Log out @\(authStore.user?.username ?? "")")
+                        .font(LokipsFont.sans(14, .medium))
+                        .foregroundStyle(.lokipsError)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             // The drawer ignores the bottom safe area so its background fills the
             // screen — pad the last row up so it clears the home indicator.
@@ -115,7 +124,7 @@ struct NavDrawer: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button { onNavigate(.section(.profile)) } label: {
-                    UserAvatar(name: authStore.user?.name ?? "User", imageURL: authStore.user?.avatar, size: 44)
+                    UserAvatar(name: authStore.user?.name ?? "User", imageURL: authStore.user?.avatar, size: 48)
                 }
                 .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 1) {
@@ -126,8 +135,9 @@ struct NavDrawer: View {
                 }
                 Spacer()
                 Button { withAnimation(.snappy(duration: 0.2)) { showAccountMenu.toggle() } } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(.lokipsMuted)
+                    Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(.lokipsInk)
                 }
+                .accessibilityLabel("Account options")
             }
             .padding(16)
 
@@ -149,16 +159,16 @@ struct NavDrawer: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    accountButton(icon: "plus", "Add an existing account") { showAddAccount = true }
-                    accountButton(icon: "person.badge.plus", "Create a new account") { showAddAccount = true }
+                    accountButton(icon: "plus", "Add an existing account") { addAccountMode = .login }
+                    accountButton(icon: "person.2", "Create a new account") { addAccountMode = .signup }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
             }
         }
         .overlay(alignment: .bottom) { Divider().overlay(Color.lokipsBorder) }
-        .fullScreenCover(isPresented: $showAddAccount) {
-            AddAccountCover()
+        .fullScreenCover(item: $addAccountMode) { mode in
+            AddAccountCover(initialMode: mode)
         }
     }
 
@@ -204,8 +214,10 @@ struct NavDrawer: View {
     /// "More" opens a popup menu (not an inline expand the user must scroll past).
     private var moreRow: some View {
         Menu {
+            // SwiftUI Menu renders Label icons trailing on iOS (Android puts
+            // them leading) — that placement is system-controlled.
             ForEach(moreItems, id: \.label) { sub in
-                Button { onNavigate(sub.action) } label: { Text(sub.label) }
+                Button { onNavigate(sub.action) } label: { Label(sub.label, systemImage: sub.icon) }
             }
         } label: {
             HStack(spacing: 16) {
@@ -228,26 +240,43 @@ struct NavDrawer: View {
     }
 }
 
+/// Which auth screen the add-account cover opens on.
+enum AddAccountMode: Identifiable {
+    case login, signup
+    var id: Self { self }
+}
+
 /// Presents the auth flow to add/switch into another account. Dismisses once a
 /// different account becomes active (the new session is auto-saved to
 /// `MultiAccountStore` on sign-in/up).
+///
+/// Goes STRAIGHT to Login or Signup — neither reference shows the marketing
+/// landing during add-account (Android `MainScaffold` branches
+/// `SignupScreen` / `LoginScreen`; web navigates to `/auth?action=…`). Both
+/// screens carry their own toolbar ✕, so the cover adds no close overlay.
 private struct AddAccountCover: View {
+    let initialMode: AddAccountMode
+
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
     @State private var startUserId: String?
+    /// Swapped in place by Login's "Sign up" footer, mirroring Android's
+    /// `onSignUp = { addAccountMode = "signup" }`.
+    @State private var mode: AddAccountMode?
 
     var body: some View {
-        AuthLandingView()
-            .overlay(alignment: .topTrailing) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 26)).foregroundStyle(.lokipsMuted)
-                        .padding(16)
-                }
+        NavigationStack {
+            switch mode ?? initialMode {
+            case .login:  LoginView(onSignUp: { mode = .signup })
+            case .signup: SignupView()
             }
-            .onAppear { startUserId = authStore.user?.id }
-            .onChange(of: authStore.user?.id) { _, newId in
-                if newId != startUserId { dismiss() }
-            }
+        }
+        // A cover is its own presentation layer, so the root ToastHost never
+        // paints over it — mount one here too.
+        .overlay(alignment: .top) { ToastHost() }
+        .onAppear { startUserId = authStore.user?.id }
+        .onChange(of: authStore.user?.id) { _, newId in
+            if newId != startUserId { dismiss() }
+        }
     }
 }

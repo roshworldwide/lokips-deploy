@@ -222,7 +222,7 @@ struct ClubsListView: View {
                         .foregroundStyle(.lokipsInk)
                         .lineLimit(1)
                     if club.isVerified {
-                        Image(systemName: "checkmark.seal.fill")
+                        Image(systemName: "crown.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(Color.lokipsBlue)
                             .accessibilityLabel("Verified")

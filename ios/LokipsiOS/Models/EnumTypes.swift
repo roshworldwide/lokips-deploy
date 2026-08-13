@@ -28,11 +28,21 @@ enum PostMediaType: String, Codable, Sendable {
     case video
 }
 
-/// Job work mode.
+/// Job work mode. Raw values are the wire format — display copy lives in
+/// `displayName` (web/Android render "On-site", not "Onsite").
 enum JobMode: String, Codable, CaseIterable, Sendable {
     case remote
     case hybrid
     case onsite
+
+    /// Web parity: "Remote" / "Hybrid" / "On-site".
+    var displayName: String {
+        switch self {
+        case .remote: return "Remote"
+        case .hybrid: return "Hybrid"
+        case .onsite: return "On-site"
+        }
+    }
 }
 
 /// Job employment type.
@@ -41,6 +51,19 @@ enum JobType: String, Codable, CaseIterable, Sendable {
     case partTime = "part_time"
     case contract
     case internship
+
+    var displayName: String {
+        switch self {
+        case .fullTime: return "Full-time"
+        case .partTime: return "Part-time"
+        case .contract: return "Contract"
+        case .internship: return "Internship"
+        }
+    }
+
+    /// Order for chips/pickers — matches the web ordering (Full-time, Part-time,
+    /// Internship, Contract) rather than the declaration order of `allCases`.
+    static let displayOrder: [JobType] = [.fullTime, .partTime, .internship, .contract]
 }
 
 /// Notification kind. Backend writes one row per event in `notifications.type`.

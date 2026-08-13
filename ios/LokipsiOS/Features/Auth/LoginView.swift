@@ -4,6 +4,12 @@ import SwiftUI
 /// (`src/pages/Auth.tsx`). Two steps: identifier → "Next", then password →
 /// "Log in", with a back arrow on step 2.
 struct LoginView: View {
+    /// Host-supplied "open Signup" hook. Both references cross-link Login →
+    /// Signup (web swaps the modals, Android navigates); when a host owns the
+    /// Signup presentation it passes this so the two don't fight over the
+    /// presentation layer. Standalone, the local sheet below is the fallback.
+    var onSignUp: (() -> Void)? = nil
+
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
 
@@ -21,6 +27,7 @@ struct LoginView: View {
     /// True while the step-1 identifier pre-check runs.
     @State private var isCheckingIdentifier = false
     @State private var showForgot: Bool = false
+    @State private var showSignup: Bool = false
     @State private var showSocialMessage = false
     @State private var socialProvider = ""
 
@@ -55,11 +62,12 @@ struct LoginView: View {
         .sheet(isPresented: $showForgot) {
             NavigationStack { ForgotPasswordView() }
         }
-        .alert("\(socialProvider) Sign-In", isPresented: $showSocialMessage) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("\(socialProvider) authentication will be available soon. For now, sign in with your email and password.")
+        .sheet(isPresented: $showSignup) {
+            NavigationStack { SignupView() }
         }
+        .socialComingSoonAlert(provider: socialProvider,
+                               isPresented: $showSocialMessage,
+                               onCreateAccount: openSignup)
     }
 
     // MARK: - Step 1: identifier
@@ -159,10 +167,22 @@ struct LoginView: View {
         HStack(spacing: 4) {
             Text("Don't have an account?").font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
             Text("Sign up").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsBlue)
-                .onTapGesture { dismiss() }
+                .onTapGesture { openSignup() }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
+    }
+
+    /// "Sign up" used to only `dismiss()`, dropping the user back on whatever
+    /// presented Login with nothing opened — both references open the Signup
+    /// screen from here.
+    ///
+    /// The host owns the sequencing when it supplied `onSignUp` (it may need to
+    /// close its own presentation of Login first), so this never calls
+    /// `dismiss()`: a full-screen add-account cover would tear itself down
+    /// instead of swapping to Signup.
+    private func openSignup() {
+        if let onSignUp { onSignUp() } else { showSignup = true }
     }
 
     private func socialButton(_ title: String, @ViewBuilder icon: () -> some View) -> some View {

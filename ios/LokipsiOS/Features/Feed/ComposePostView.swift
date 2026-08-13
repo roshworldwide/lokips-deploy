@@ -1,6 +1,7 @@
 import SwiftUI
 #if canImport(UIKit)
 import PhotosUI
+import UniformTypeIdentifiers
 #endif
 
 /// Shared with the reply composers in PostDetailView.
@@ -35,8 +36,15 @@ struct ComposePostView: View {
     @State private var videoPickerItem: PhotosPickerItem?
     @State private var uploadedVideoURL: String?
     @State private var uploadingVideo: Bool = false
+    /// Local preview of the picked video while it uploads, so the composer can
+    /// show a preview + spinner instead of the selection appearing to vanish
+    /// (Android `attachedVideoUri`). The flag flips on the moment the clip is
+    /// picked; the still frame lands once the movie data is decoded.
+    @State private var hasAttachedVideo: Bool = false
+    @State private var attachedVideoPoster: UIImage?
     @State private var error: String?
     @State private var replyPermission: ReplyPermission = .everyone
+    @State private var showEmoji = false
     @State private var showCodeEditor = false
     @State private var codeText = ""
     @State private var codeLang = "swift"
@@ -62,15 +70,16 @@ struct ComposePostView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
                     UserAvatar(
                         name: authStore.user?.name ?? "?",
-                        imageURL: authStore.user?.avatar
+                        imageURL: authStore.user?.avatar,
+                        size: 48
                     )
 
                     ZStack(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text("What's happening?")
+                            Text("What's going on?")
                                 .font(LokipsFont.sans(17))
                                 .foregroundStyle(.lokipsMuted)
                                 .allowsHitTesting(false)
@@ -85,10 +94,11 @@ struct ComposePostView: View {
                 // Thread posts — chained "add another post" rows.
                 ForEach(Array(threadPosts.enumerated()), id: \.element.id) { index, threadPost in
                     Divider().overlay(Color.lokipsBorder.opacity(0.5))
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) {
                         UserAvatar(
                             name: authStore.user?.name ?? "?",
-                            imageURL: authStore.user?.avatar
+                            imageURL: authStore.user?.avatar,
+                            size: 48
                         )
                         ZStack(alignment: .topLeading) {
                             if threadPost.content.isEmpty {
@@ -145,6 +155,46 @@ struct ComposePostView: View {
                     }
                 }
 
+                // Picked video (Android ComposePostScreen.kt:283-313). The still
+                // is the clip's first frame; the play glyph marks it as a video,
+                // and the scrim + spinner cover it while the upload runs.
+                if hasAttachedVideo {
+                    ZStack(alignment: .topTrailing) {
+                        ZStack {
+                            Color.black
+                            if let poster = attachedVideoPoster {
+                                Image(uiImage: poster)
+                                    .resizable()
+                                    .scaledToFill()
+                            }
+                            if uploadingVideo {
+                                Color.black.opacity(0.4)
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 48))
+                                    .foregroundStyle(.white.opacity(0.9))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 240)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                        Button {
+                            removeVideo()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(LokipsFont.sans(12, .bold))
+                                .foregroundStyle(.white)
+                                .padding(6)
+                                .background(.black.opacity(0.6))
+                                .clipShape(Circle())
+                        }
+                        .padding(8)
+                        .accessibilityLabel("Remove video")
+                    }
+                }
+
                 if let error {
                     Text(error)
                         .font(LokipsFont.sans(13))
@@ -168,11 +218,11 @@ struct ComposePostView: View {
                     }
                     toolbarIcon("chart.bar.xaxis") { comingSoon("Polls") }
                     toolbarIcon("plus") { addThreadPost() }
-                    Menu {
-                        ForEach(lokipsCommonEmojis, id: \.self) { e in Button(e) { text += e } }
-                    } label: {
-                        Image(systemName: "face.smiling").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
-                    }
+                    toolbarIcon("face.smiling") { showEmoji = true }
+                        .popover(isPresented: $showEmoji) {
+                            LokipsEmojiGrid { e in text += e }
+                                .presentationCompactAdaptation(.popover)
+                        }
                     // Calendar icon is filled while a schedule is set.
                     toolbarIcon(scheduledAt != nil ? "calendar.circle.fill" : "calendar") { showSchedule = true }
                     toolbarIcon(location != nil ? "mappin.circle.fill" : "mappin.and.ellipse") {
@@ -219,15 +269,22 @@ struct ComposePostView: View {
 
                 HStack {
                     Menu {
-                        Picker("Who can reply?", selection: $replyPermission) {
-                            Label("Everyone", systemImage: "globe").tag(ReplyPermission.everyone)
-                            Label("People you follow", systemImage: "person.2").tag(ReplyPermission.following)
-                            Label("Mentioned only", systemImage: "at").tag(ReplyPermission.mentioned)
-                            Label("Verified only", systemImage: "checkmark.seal").tag(ReplyPermission.verified)
+                        // Explicit buttons (not a Picker) so each row can carry
+                        // the reference's two-line title + description, and the
+                        // globe repeats on every row like Android's single
+                        // Icons.Outlined.Public leading icon.
+                        ForEach(ReplyPermission.allCases, id: \.self) { permission in
+                            Button {
+                                replyPermission = permission
+                            } label: {
+                                Text(replyPermissionOptionTitle(permission))
+                                Text(replyPermissionOptionDescription(permission))
+                                Image(systemName: "globe")
+                            }
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: replyPermissionIcon)
+                            Image(systemName: "globe")
                             Text(replyPermissionLabel).font(LokipsFont.sans(13, .semibold))
                         }
                         .foregroundStyle(.lokipsBlue)
@@ -248,10 +305,8 @@ struct ComposePostView: View {
                     Image(systemName: "xmark").foregroundStyle(.lokipsInk)
                 }
             }
-            ToolbarItem(placement: .principal) {
-                Image("LokipsLogo").resizable().scaledToFill()
-                    .frame(width: 30, height: 30).clipShape(Circle())
-            }
+            // No title in the composer bar — the references leave it empty
+            // (Android `title = {}`); the logo belongs to the feed header only.
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await submit() }
@@ -261,11 +316,11 @@ struct ComposePostView: View {
                             ProgressView().tint(.white)
                         } else {
                             Text(threadPosts.isEmpty ? "Post" : "Post All")
-                                .font(LokipsFont.sans(15, .bold)).foregroundStyle(.white)
+                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.white)
                         }
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
                     .background(canSubmit ? Color.lokipsBlue : Color.lokipsBlueDisabled)
                     .clipShape(Capsule())
                 }
@@ -324,27 +379,43 @@ struct ComposePostView: View {
 
     // MARK: - Computed
 
+    /// Mirrors Android `canSubmit()`: keyed off the UPLOADED urls (never the
+    /// local image), and closed while either upload is in flight — otherwise a
+    /// post can go out claiming media it doesn't have.
     private var canSubmit: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= charLimit else { return false }
-        return !trimmed.isEmpty || attachedImage != nil || uploadedVideoURL != nil
+        guard !uploadingImage && !uploadingVideo else { return false }
+        return !trimmed.isEmpty || uploadedImageURL != nil || uploadedVideoURL != nil
     }
 
-    private var replyPermissionIcon: String {
+    /// Trigger copy for the reply-audience row (Android `replyPermissionTriggerLabel`).
+    private var replyPermissionLabel: String {
         switch replyPermission {
-        case .everyone:   return "globe"
-        case .following:  return "person.2"
-        case .mentioned:  return "at"
-        case .verified:   return "checkmark.seal"
+        case .everyone:   return "Everyone can reply"
+        case .following:  return "People you follow"
+        case .mentioned:  return "Only people you mention"
+        case .verified:   return "Verified accounts only"
         }
     }
 
-    private var replyPermissionLabel: String {
-        switch replyPermission {
+    /// Menu-row title (Android `replyPermissionOptionTitle`).
+    private func replyPermissionOptionTitle(_ permission: ReplyPermission) -> String {
+        switch permission {
         case .everyone:   return "Everyone"
-        case .following:  return "Following"
-        case .mentioned:  return "Mentioned"
-        case .verified:   return "Verified"
+        case .following:  return "People you follow"
+        case .mentioned:  return "Only people you mention"
+        case .verified:   return "Verified accounts only"
+        }
+    }
+
+    /// Menu-row secondary line (Android `replyPermissionOptionDesc`).
+    private func replyPermissionOptionDescription(_ permission: ReplyPermission) -> String {
+        switch permission {
+        case .everyone:   return "Anyone can reply"
+        case .following:  return "Only people you follow"
+        case .mentioned:  return "Only mentioned users"
+        case .verified:   return "Only verified users"
         }
     }
 
@@ -365,33 +436,77 @@ struct ComposePostView: View {
         if let data = try? await item.loadTransferable(type: Data.self),
            let img = UIImage(data: data) {
             attachedImage = img
+            // A post carries one media kind; choosing an image clears any video
+            // (Android ComposePostViewModel.kt:103).
+            removeVideo()
             await uploadImage(img)
         }
     }
 
     private func loadPickedVideo(_ item: PhotosPickerItem?) async {
         guard let item else { return }
+        // Show the picked video immediately (preview + spinner) and clear any
+        // image — a post carries one media kind.
+        hasAttachedVideo = true
+        attachedVideoPoster = nil
+        uploadedVideoURL = nil
+        attachedImage = nil
+        uploadedImageURL = nil
         uploadingVideo = true
         defer { uploadingVideo = false }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return }
+            guard let data = try await item.loadTransferable(type: Data.self) else {
+                hasAttachedVideo = false
+                return
+            }
             // Reject oversize videos up front instead of uploading for minutes
             // only to have the server truncate + reject them.
             guard data.count <= maxVideoBytes else {
                 error = "Video is too large (max \(maxVideoBytes / (1024 * 1024)) MB)."
+                hasAttachedVideo = false
                 videoPickerItem = nil
                 return
             }
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "mov"
+            let poster = await posterFrame(for: data, fileExtension: ext)
+            // The clip may have been removed — or replaced by an image — while
+            // the frame was decoding; don't resurrect it.
+            guard hasAttachedVideo else { return }
+            attachedVideoPoster = poster
             let resp = try await uploadService.upload(data: data, filename: "clip.mp4", mime: "video/mp4")
+            guard hasAttachedVideo else { return }
             uploadedVideoURL = resp.url
-            // A post carries one media kind; choosing a video clears any image.
-            attachedImage = nil
-            uploadedImageURL = nil
         } catch let err as APIError {
             error = err.errorDescription
+            hasAttachedVideo = false
         } catch {
             self.error = error.localizedDescription
+            hasAttachedVideo = false
         }
+    }
+
+    /// Android `removeVideo()` — detach the clip, its preview and its upload.
+    /// Clearing `videoPickerItem` also lets the same clip be re-picked.
+    private func removeVideo() {
+        hasAttachedVideo = false
+        attachedVideoPoster = nil
+        uploadedVideoURL = nil
+        videoPickerItem = nil
+    }
+
+    /// First frame of the picked clip, for the composer preview. The picked
+    /// movie only exists as `Data`, so it is staged in a temp file for the same
+    /// AVAssetImageGenerator path the feed uses for remote videos.
+    private func posterFrame(for data: Data, fileExtension: String) async -> UIImage? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("compose-\(UUID().uuidString).\(fileExtension)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            try data.write(to: url)
+        } catch {
+            return nil
+        }
+        return await PosterFrameCache.image(for: url)
     }
 
     private func uploadImage(_ image: UIImage) async {
@@ -399,6 +514,9 @@ struct ComposePostView: View {
         defer { uploadingImage = false }
         do {
             let response = try await uploadService.uploadImage(image)
+            // The image may have been removed — or replaced by a video — while
+            // it uploaded; don't resurrect it.
+            guard attachedImage != nil else { return }
             uploadedImageURL = response.url
         } catch let err as APIError {
             error = err.errorDescription
@@ -410,13 +528,22 @@ struct ComposePostView: View {
     }
 
     private func submit() async {
+        // Belt and braces (web InlinePostCreator:56-58) — the Post button is
+        // already disabled mid-upload, but never publish a draft whose media
+        // URL hasn't landed: the attachment would be silently dropped.
+        guard !uploadingImage && !uploadingVideo else {
+            ToastCenter.shared.show("Media is still uploading.", systemImage: "clock", tint: .lokipsBlue)
+            return
+        }
         error = nil
         isSubmitting = true
         defer { isSubmitting = false }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Both derived from the UPLOADED urls, so media and mediaType can never
+        // disagree (Android ComposePostViewModel.kt:164-169).
         let media: [String]? = uploadedVideoURL.map { [$0] } ?? uploadedImageURL.map { [$0] }
-        let mediaType: PostMediaType? = uploadedVideoURL != nil ? .video : (attachedImage != nil ? .image : nil)
+        let mediaType: PostMediaType? = uploadedVideoURL != nil ? .video : (uploadedImageURL != nil ? .image : nil)
         let threadContents = threadPosts
             .map { $0.content.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -471,6 +598,42 @@ struct ComposePostView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+/// The 20 shared emoji laid out 5 per row (Android ComposePostScreen.kt:329-341
+/// chunks them into four rows of five at 22sp with 8dp of tap padding) instead
+/// of one long scrolling menu.
+///
+/// PARITY-NOTE: the reply composers in PostDetailView.swift still render
+/// `lokipsCommonEmojis` as a vertical `Menu`; that file belongs to another
+/// batch, so it should adopt this grid the same way (a `toolbarIcon` +
+/// `.popover` hosting `LokipsEmojiGrid`).
+struct LokipsEmojiGrid: View {
+    var onPick: (String) -> Void
+
+    /// A 22pt glyph with 8pt of tap padding on every side.
+    private let cell: CGFloat = 38
+    private let spacing: CGFloat = 8
+
+    var body: some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.fixed(cell), spacing: spacing), count: 5),
+            spacing: spacing
+        ) {
+            ForEach(lokipsCommonEmojis, id: \.self) { e in
+                // Picking does NOT dismiss — the reference menu also stays open
+                // so several emoji can be tapped in a row.
+                Button {
+                    onPick(e)
+                } label: {
+                    Text(e).font(.system(size: 22)).frame(width: cell, height: cell)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(8)
+        .frame(width: 5 * cell + 4 * spacing + 16)
     }
 }
 

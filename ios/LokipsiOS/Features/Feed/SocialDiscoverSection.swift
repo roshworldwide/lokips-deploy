@@ -9,13 +9,16 @@ struct WhoToFollowCard: View {
     @Binding var path: NavigationPath
     @Environment(\.authStore) private var authStore
 
-    @State private var suggested: [User] = []
-    @State private var followed: Set<String> = []
-
     private let userService = UserService()
     private let followService = FollowService()
 
     var body: some View {
+        // Reading the shared store inside `body` is what registers this card
+        // for Observation updates, so a Follow tapped on ANY interleaved card
+        // repaints all of them.
+        let store = WhoToFollowStore.shared
+        let suggested = store.suggested
+        let followed = store.followed
         VStack(alignment: .leading, spacing: 10) {
             Text("Who to follow")
                 .font(LokipsFont.sans(18, .bold))
@@ -26,7 +29,7 @@ struct WhoToFollowCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ForEach(suggested) { user in
-                    suggestionRow(user)
+                    suggestionRow(user, followed: followed)
                 }
             }
         }
@@ -39,7 +42,7 @@ struct WhoToFollowCard: View {
         .task { await loadSuggested() }
     }
 
-    private func suggestionRow(_ user: User) -> some View {
+    private func suggestionRow(_ user: User, followed: Set<String>) -> some View {
         HStack(spacing: 10) {
             Button { path.append(FeedTabView.Route.profile(user.username)) } label: {
                 HStack(spacing: 10) {
@@ -64,38 +67,77 @@ struct WhoToFollowCard: View {
     }
 
     private func loadSuggested() async {
+        let store = WhoToFollowStore.shared
         let selfId = authStore.user?.id ?? ""
-        let followingList = Set(authStore.user?.followingList ?? [])
-        followed = followingList
+        // Seed the follow set from the session exactly ONCE. Every card's
+        // `.task` runs this, and a LazyVStack row re-fires it when it scrolls
+        // back in — re-seeding would revert an optimistic Follow.
+        store.seedFollowed(authStore.user?.followingList ?? [])
         // One fetch per feed session, shared by every interleaved card.
-        if let cached = WhoToFollowSuggestionsCache.suggested {
-            suggested = cached.filter { $0.id != selfId }
-            return
-        }
+        guard !store.hasLoaded else { return }
         // Real recommendations with a popular/random fallback, so the card is
         // never empty. This used to be `search("a")` — whoever happened to
         // have an "a" in their name (client 2026-08-10).
         let results = (try? await userService.suggested(limit: 10)) ?? []
-        let picks = Array(results.filter { $0.id != selfId && !followingList.contains($0.id) }.prefix(3))
-        WhoToFollowSuggestionsCache.suggested = picks
-        suggested = picks
+        let picks = Array(results.filter { $0.id != selfId && !store.followed.contains($0.id) }.prefix(3))
+        store.setSuggested(picks)
     }
 
     private func toggleFollow(_ user: User) async {
-        let wasFollowing = followed.contains(user.id)
-        if wasFollowing { followed.remove(user.id) } else { followed.insert(user.id) }
+        let store = WhoToFollowStore.shared
+        let wasFollowing = store.followed.contains(user.id)
+        store.setFollowing(user.id, !wasFollowing)
         do {
             if wasFollowing { _ = try await followService.unfollow(user.id) }
             else { _ = try await followService.follow(user.id) }
         } catch {
-            if wasFollowing { followed.insert(user.id) } else { followed.remove(user.id) }
+            store.setFollowing(user.id, wasFollowing)
         }
+        // PARITY-NOTE: the follow should also land in
+        // `authStore.user.followingList` so ProfileView / FollowersFollowingView
+        // / PostCardView agree without a refetch, but `AuthStore.user` is a
+        // read-only computed projection of `phase` and AuthStore.swift is owned
+        // by another batch. Needs a small `AuthStore.setFollowing(_:_:)` there.
     }
 }
 
-/// Session-scoped suggestion cache so interleaved cards don't each refetch
-/// (Android shares one DiscoverViewModel per destination for the same reason).
+/// Feed-session-scoped state shared by every interleaved "Who to follow" card.
+/// Android resolves ONE `DiscoverViewModel` per nav destination via
+/// `hiltViewModel()` (SocialDiscoverSection.kt:40-42), so the card after post
+/// 10 and the card after post 20 read the same `suggested`/`followed` state.
+/// Holding either per-card meant the cards disagreed after a Follow, and a
+/// recycled LazyVStack row reverted its own button.
+@Observable
 @MainActor
-enum WhoToFollowSuggestionsCache {
-    static var suggested: [User]?
+final class WhoToFollowStore {
+    static let shared = WhoToFollowStore()
+
+    /// The picks, fetched once and shared by every card.
+    private(set) var suggested: [User] = []
+    /// Ids the user follows — seeded from the session, then flipped
+    /// optimistically.
+    private(set) var followed: Set<String> = []
+
+    /// True once the single shared fetch has happened. An empty result still
+    /// counts, so cards don't re-hit the network for a known-empty list.
+    private(set) var hasLoaded = false
+
+    private var didSeedFollowed = false
+
+    private init() {}
+
+    func seedFollowed(_ ids: [String]) {
+        guard !didSeedFollowed else { return }
+        didSeedFollowed = true
+        followed = Set(ids)
+    }
+
+    func setSuggested(_ users: [User]) {
+        suggested = users
+        hasLoaded = true
+    }
+
+    func setFollowing(_ id: String, _ isFollowing: Bool) {
+        if isFollowing { followed.insert(id) } else { followed.remove(id) }
+    }
 }

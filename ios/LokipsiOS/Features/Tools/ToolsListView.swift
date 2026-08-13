@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Tools / Services marketplace — port of the web `Marketplace` page ("Web
+/// Web Network marketplace — port of the web `Marketplace` page ("Web
 /// Network" tab), kept in lock-step with Android's `ToolsListScreen`. Search
 /// capsule (autocomplete + typewriter placeholder) · category filter from the
 /// TAAFT taxonomy · grid heading + count · AI-insight search states · a 2-up
@@ -27,6 +27,14 @@ struct ToolsListView: View {
     @State private var nextCursor: String?
     @State private var loadTask: Task<Void, Never>?
     @State private var animatedPlaceholder = ""
+    @State private var showVoiceSearch = false
+    /// Set right before a PROGRAMMATIC `query` write (suggestion tap, voice
+    /// transcript). SwiftUI's `.onChange(of:)` fires regardless of the source,
+    /// so without this the assignment re-entered `onQueryChange`, re-opened the
+    /// autocomplete dropdown and cleared `searchSubmitted` — cancelling the
+    /// search that had just been submitted. Android is immune because
+    /// `onQueryChange` is only wired to the text field's own onValueChange.
+    @State private var suppressQueryChange = false
     @FocusState private var searchFocused: Bool
 
     private let service = ToolService()
@@ -50,7 +58,10 @@ struct ToolsListView: View {
             mainContent
         } else {
             mainContent
-                .navigationTitle("Services")
+                // "Web Network" everywhere — Android's ToolsTopBar, the web
+                // tab and the drawer row all use it, and "Services" is a
+                // different screen (Features/Services/ServicesView).
+                .navigationTitle("Web Network")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -73,6 +84,20 @@ struct ToolsListView: View {
         .background(Color.lokipsBackground)
         .task { load() }
         .refreshable { await loadAsync() }
+        // Real speech recognition, same overlay the Search tab uses — Android
+        // and web both run a live recognizer here (this used to be a
+        // "coming soon" toast).
+        .fullScreenCover(isPresented: $showVoiceSearch) {
+            VoiceSearchOverlay(
+                onSubmit: { spoken in
+                    showVoiceSearch = false
+                    let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { return }
+                    setQueryAndSubmit(t)
+                },
+                onCancel: { showVoiceSearch = false }
+            )
+        }
     }
 
     // MARK: - Search row
@@ -108,9 +133,11 @@ struct ToolsListView: View {
                 } label: {
                     Image(systemName: "plus").font(.system(size: 17)).foregroundStyle(.lokipsInk)
                 }
-                Button { comingSoon("Voice search") } label: {
+                Button { showVoiceSearch = true } label: {
                     Image(systemName: "mic").font(.system(size: 16)).foregroundStyle(.lokipsInk)
-                }.buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Voice search")
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
             .background(Color.lokipsHover).clipShape(Capsule())
@@ -368,6 +395,12 @@ struct ToolsListView: View {
     // MARK: - Events (Android ToolsListViewModel parity)
 
     private func onQueryChange(old: String, new: String) {
+        // A programmatic write already decided what the search state should be
+        // (see `suppressQueryChange`) — don't let the echo undo it.
+        if suppressQueryChange {
+            suppressQueryChange = false
+            return
+        }
         // 100-word input limit — same contract as desktop; extra words are
         // dropped as typed/pasted. The backend truncates defensively too.
         let capped = Self.capWords(new)
@@ -401,8 +434,20 @@ struct ToolsListView: View {
     }
 
     private func selectSuggestion(_ s: String) {
+        setQueryAndSubmit(s)
+    }
+
+    /// Android's `setQueryAndSubmit`: write the query, drop the dropdown, run
+    /// the search — as ONE state change the field's `.onChange` can't undo.
+    private func setQueryAndSubmit(_ s: String) {
+        // Only arm the guard when the write actually changes the value —
+        // otherwise no `.onChange` fires and the flag would swallow the next
+        // real keystroke.
+        suppressQueryChange = s != query
         query = s
         suggestions = []
+        // Dismiss the keyboard so a refocus can't re-open the dropdown.
+        searchFocused = false
         submitSearch()
     }
 

@@ -39,6 +39,10 @@ struct AdsOfficeView: View {
                             } label: {
                                 row(for: campaign)
                             }
+                            // Without this the default list-button style tints
+                            // the whole label blue; Android's row is a plain
+                            // clickable Column with ink text.
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -109,6 +113,7 @@ struct AdsOfficeView: View {
             HStack {
                 Text(prettyType(campaign.type))
                     .font(LokipsFont.sans(15, .semibold))
+                    .foregroundStyle(.lokipsInk)
                 Spacer()
                 statusBadge(campaign.status)
             }

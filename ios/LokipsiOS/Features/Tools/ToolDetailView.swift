@@ -384,7 +384,11 @@ struct ToolDetailView: View {
         if (tool.category?.isEmpty == false) || !tags.isEmpty {
             FlowLayout(spacing: 8) {
                 if let category = tool.category, !category.isEmpty {
-                    pill(category.capitalized, color: .lokipsBlue)
+                    // Uppercase the FIRST character only (Android's
+                    // `replaceFirstChar`). `.capitalized` would mangle the
+                    // stored taxonomy leaves — "SEO Optimization" →
+                    // "Seo Optimization", "DevOps" → "Devops".
+                    pill(category.prefix(1).capitalized + category.dropFirst(), color: .lokipsBlue)
                 }
                 ForEach(tags, id: \.self) { tag in
                     Text("#\(tag)").font(LokipsFont.sans(12, .semibold)).foregroundStyle(.lokipsBlue)
@@ -467,7 +471,8 @@ struct ToolDetailView: View {
                 statRow("Published", RelativeTime.absolute(fromUnixMs: tool.createdAt))
                 statRow("Version", "1.0")
                 if let category = tool.category, !category.isEmpty {
-                    statRow("Category", category.capitalized)
+                    // First char only — see `tagsRow`.
+                    statRow("Category", category.prefix(1).capitalized + category.dropFirst())
                 }
             }
         }
@@ -566,7 +571,7 @@ struct ToolDetailView: View {
                     }
                 }
                 .frame(width: 36, height: 36)
-                .background(canPostComment ? Color.blue : Color(.systemGray3))
+                .background(canPostComment ? Color.lokipsBlue : Color.lokipsMuted.opacity(0.4))
                 .clipShape(Circle())
                 .disabled(!canPostComment || isPostingComment)
             }

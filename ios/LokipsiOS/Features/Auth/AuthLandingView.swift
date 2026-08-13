@@ -117,7 +117,19 @@ struct AuthLandingView: View {
         }
         .background(Color.lokipsBackground.ignoresSafeArea())
         .sheet(isPresented: $showLogin) {
-            NavigationStack { LoginView() }
+            NavigationStack {
+                // Login's "Sign up" (and its social "Create account") route
+                // back here: the landing already owns the Signup sheet, so
+                // close Login first and open Signup on the next turn — two
+                // sheets can't hand over in the same frame.
+                LoginView(onSignUp: {
+                    showLogin = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        showSignup = true
+                    }
+                })
+            }
         }
         .sheet(isPresented: $showSignup) {
             NavigationStack { SignupView() }
@@ -130,12 +142,9 @@ struct AuthLandingView: View {
         .fullScreenCover(isPresented: $showCreateCompany) {
             NavigationStack { CreateCompanyView() }
         }
-        .alert("\(socialProvider) Sign-In", isPresented: $showSocialMessage) {
-            Button("Create account") { showSignup = true }
-            Button("Close", role: .cancel) {}
-        } message: {
-            Text("\(socialProvider) authentication will be available soon. For now, please create an account using email and password.")
-        }
+        .socialComingSoonAlert(provider: socialProvider,
+                               isPresented: $showSocialMessage,
+                               onCreateAccount: { showSignup = true })
     }
 
     private func socialButton(_ title: String, @ViewBuilder icon: () -> some View) -> some View {
@@ -157,6 +166,26 @@ struct AuthLandingView: View {
         Link(text, destination: URL(string: url)!)
             .font(LokipsFont.sans(13))
             .foregroundStyle(.lokipsMuted)
+    }
+}
+
+// MARK: - Shared "social sign-in coming soon" alert
+
+extension View {
+    /// The ONE Google/Apple placeholder dialog, shared by the landing and the
+    /// sign-in sheet exactly as the references share theirs (web renders a
+    /// single `socialAuthMessage` modal for both; Android reproduces it in
+    /// `AuthLandingScreen` and `LoginScreen` verbatim). The two iOS copies had
+    /// drifted on both the body copy and the action set.
+    func socialComingSoonAlert(provider: String,
+                               isPresented: Binding<Bool>,
+                               onCreateAccount: @escaping () -> Void) -> some View {
+        alert("\(provider) Sign-In", isPresented: isPresented) {
+            Button("Create account") { onCreateAccount() }
+            Button("Close", role: .cancel) {}
+        } message: {
+            Text("\(provider) authentication will be available soon. For now, please create an account using email and password.")
+        }
     }
 }
 

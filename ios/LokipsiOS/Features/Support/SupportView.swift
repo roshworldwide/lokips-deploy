@@ -48,7 +48,33 @@ struct SupportView: View {
                 Label("Request a callback", systemImage: "phone.fill")
             }
         } footer: {
-            Text("Average first response time: under 24 hours on business days.")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Our team typically responds within 24–48 hours. For urgent issues, please describe your problem in detail.")
+                    .font(LokipsFont.sans(12))
+                    .foregroundStyle(.lokipsMuted)
+                    .padding(.vertical, 8)
+
+                // Direct contacts — mirrors SupportScreen.kt:112-136 /
+                // ContactSupport.tsx:319-332.
+                Text("You can also reach us directly:")
+                    .font(LokipsFont.sans(13))
+                    .foregroundStyle(.lokipsMuted)
+                    .padding(.top, 8)
+                Link(destination: URL(string: "mailto:support@lokips.com")!) {
+                    Text("General support — support@lokips.com")
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsBlue)
+                }
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+                Link(destination: URL(string: "mailto:business@lokips.com")!) {
+                    Text("Business enquiries — business@lokips.com")
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsBlue)
+                }
+                .padding(.vertical, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

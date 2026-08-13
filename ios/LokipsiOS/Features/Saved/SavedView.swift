@@ -14,6 +14,12 @@ struct SavedView: View {
     @State private var isLoadingPosts = false
     @State private var isLoadingTools = false
     @State private var isLoadingIdeas = false
+    // Per-tab load failures — surfaced instead of collapsing into the empty
+    // state, which would tell the user they have nothing saved when the fetch
+    // actually failed. `.refreshable` is the retry path.
+    @State private var postsError: String?
+    @State private var toolsError: String?
+    @State private var ideasError: String?
 
     private let postService = PostService()
     private let toolService = ToolService()
@@ -26,7 +32,8 @@ struct SavedView: View {
             HStack(spacing: 0) {
                 savedTab("Posts", .posts)
                 savedTab("Tools", .tools)
-                savedTab("Ideas", .ideas)
+                // Ideas hidden along with the Innovation section.
+                // savedTab("Ideas", .ideas)
             }
             .padding(.top, 8)
             Divider().overlay(Color.lokipsBorder)
@@ -35,8 +42,19 @@ struct SavedView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.lokipsBackground)
-        .navigationTitle("Saved")
         .navigationBarTitleDisplayMode(.inline)
+        // Two-line title — count over subtitle, mirroring Android's Column
+        // TopAppBar title. The count is posts only, as on Android.
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text("Saved (\(posts.count))")
+                        .font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                    Text("Posts you've saved for later")
+                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
+                }
+            }
+        }
         .task(id: tab) { await loadCurrent() }
         .refreshable { await loadCurrent() }
     }
@@ -73,11 +91,13 @@ struct SavedView: View {
     private var postsList: some View {
         if isLoadingPosts && posts.isEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if postsError != nil && posts.isEmpty {
+            errorState(postsError)
         } else if posts.isEmpty {
             EmptyStateView(
                 systemImage: "bookmark",
-                title: "No saved posts",
-                message: "Tap the bookmark on any post to save it for later."
+                title: "No saved items yet",
+                message: "When you save posts, they'll appear here. Save items by clicking the bookmark icon."
             )
         } else {
             ScrollView {
@@ -110,10 +130,15 @@ struct SavedView: View {
 
     // MARK: - Tools
 
+    /// Saved tools render as the same 2-up `AIToolCard` grid as the Tools tab
+    /// (ToolsListView's `resultsGrid`). A lazy grid is safe here — unlike the
+    /// tool-detail page, there is no scrolling parent.
     @ViewBuilder
     private var toolsList: some View {
         if isLoadingTools && tools.isEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if toolsError != nil && tools.isEmpty {
+            errorState(toolsError)
         } else if tools.isEmpty {
             EmptyStateView(
                 systemImage: "wrench.and.screwdriver",
@@ -122,51 +147,15 @@ struct SavedView: View {
             )
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                          alignment: .leading, spacing: 10) {
                     ForEach(tools) { tool in
-                        Button { path.append(MoreRoute.tool(tool.id)) } label: {
-                            toolRow(tool)
-                        }
-                        .buttonStyle(.plain)
-                        Divider().overlay(Color.lokipsBorder).padding(.leading, 76)
+                        AIToolCard(tool: tool, onOpen: { path.append(MoreRoute.tool(tool.id)) })
                     }
                 }
+                .padding(.horizontal, 12).padding(.vertical, 10)
             }
         }
-    }
-
-    private func toolRow(_ tool: Tool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let image = tool.image, let url = URL(string: image) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase { img.resizable().scaledToFill() }
-                        else { Color.lokipsHover }
-                    }
-                } else {
-                    ZStack {
-                        Color.lokipsHover
-                        Image(systemName: "wrench.and.screwdriver.fill")
-                            .foregroundStyle(.lokipsMuted)
-                    }
-                }
-            }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(tool.name).font(LokipsFont.sans(15, .semibold))
-                if !tool.tagline.isEmpty {
-                    Text(tool.tagline)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.lokipsMuted)
-                        .lineLimit(2)
-                }
-            }
-            Spacer()
-        }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .contentShape(Rectangle())
     }
 
     // MARK: - Ideas
@@ -175,6 +164,8 @@ struct SavedView: View {
     private var ideasList: some View {
         if isLoadingIdeas && ideas.isEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
+        } else if ideasError != nil && ideas.isEmpty {
+            errorState(ideasError)
         } else if ideas.isEmpty {
             EmptyStateView(
                 systemImage: "lightbulb",
@@ -208,6 +199,19 @@ struct SavedView: View {
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
 
+    // MARK: - Error state
+
+    /// Centered error text — mirrors Android's shared `ErrorState` composable,
+    /// down to its "Failed to load saved posts" fallback message.
+    private func errorState(_ message: String?) -> some View {
+        Text(message ?? "Failed to load saved posts")
+            .font(LokipsFont.sans(14))
+            .foregroundStyle(.lokipsError)
+            .multilineTextAlignment(.center)
+            .padding(40)
+            .frame(maxWidth: .infinity)
+    }
+
     // MARK: - Loading
 
     private func loadCurrent() async {
@@ -220,6 +224,7 @@ struct SavedView: View {
 
     private func loadPosts() async {
         isLoadingPosts = posts.isEmpty
+        postsError = nil
         defer { isLoadingPosts = false }
         do {
             let (saved, _) = try await postService.savedPosts()
@@ -228,21 +233,28 @@ struct SavedView: View {
                 feedStore.prepend(post)
             }
             posts = saved
-        } catch {}
+        }
+        catch let e as APIError { postsError = e.errorDescription }
+        catch { postsError = error.localizedDescription }
     }
 
     private func loadTools() async {
         isLoadingTools = tools.isEmpty
+        toolsError = nil
         defer { isLoadingTools = false }
-        tools = (try? await toolService.savedByMe()) ?? []
+        do { tools = try await toolService.savedByMe() }
+        catch let e as APIError { toolsError = e.errorDescription }
+        catch { toolsError = error.localizedDescription }
     }
 
     private func loadIdeas() async {
         isLoadingIdeas = ideas.isEmpty
+        ideasError = nil
         defer { isLoadingIdeas = false }
         // Backend has no /innovation/ideas/saved endpoint; client-side filter
         // on isSaved is enough (typical idea set is small).
-        let all = (try? await innovationService.list(limit: 200)) ?? []
-        ideas = all.filter(\.isSaved)
+        do { ideas = try await innovationService.list(limit: 200).filter(\.isSaved) }
+        catch let e as APIError { ideasError = e.errorDescription }
+        catch { ideasError = error.localizedDescription }
     }
 }

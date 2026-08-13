@@ -42,14 +42,28 @@ struct MainTabView: View {
                     .transition(.opacity)
                     .onTapGesture { closeDrawer() }
                 NavDrawer(onNavigate: handleDrawer, onClose: closeDrawer)
-                    .frame(width: UIScreen.main.bounds.width * 0.85)
+                    // Capped at 320 like both references (Android's fixed
+                    // 320.dp Surface, web's `w-[80%] max-w-xs`) — 85% alone
+                    // ran ~364pt on a Pro Max and far wider on iPad.
+                    .frame(width: min(UIScreen.main.bounds.width * 0.85, 320))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .ignoresSafeArea(edges: .bottom)
+                    // Swipe the open drawer left to close it — Material's
+                    // ModalNavigationDrawer is drag-dismissible both ways.
+                    // Simultaneous so the drawer's own list still scrolls; the
+                    // horizontal/vertical thresholds keep a scroll from closing it.
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 25)
+                            .onEnded { v in
+                                if v.translation.width < -70, abs(v.translation.height) < 60 {
+                                    closeDrawer()
+                                }
+                            }
+                    )
                     .transition(.move(edge: .leading))
                     .zIndex(1)
             }
         }
-        .overlay(alignment: .top) { ToastHost() }
     }
 
     private var tabShell: some View {
@@ -187,7 +201,7 @@ struct MainTabView: View {
                     } label: { Label("Work", systemImage: "briefcase.fill") }
                     Button {
                         profilePath.append(MoreRoute.tools)
-                    } label: { Label("Services", systemImage: "wrench.and.screwdriver.fill") }
+                    } label: { Label("Web Network", systemImage: "globe") }
                     // Innovation temporarily hidden
                     // Button {
                     //     profilePath.append(MoreRoute.innovation)
@@ -205,13 +219,13 @@ struct MainTabView: View {
                     } label: { Label("Ads Office", systemImage: "megaphone.fill") }
                     Button {
                         profilePath.append(MoreRoute.revenueAnalytics)
-                    } label: { Label("Revenue & Analytics", systemImage: "chart.bar.fill") }
+                    } label: { Label("Revenue", systemImage: "chart.bar.fill") }
                     Button {
                         profilePath.append(MoreRoute.payouts)
                     } label: { Label("Payouts", systemImage: "indianrupeesign.circle.fill") }
                     Button {
                         profilePath.append(MoreRoute.premium)
-                    } label: { Label("Premium", systemImage: "crown.fill") }
+                    } label: { Label("Executive Room", systemImage: "crown.fill") }
                 }
                 Section("Library") {
                     Button {
@@ -220,8 +234,8 @@ struct MainTabView: View {
                 }
                 Section("App") {
                     Button {
-                        profilePath.append(MoreRoute.settings)
-                    } label: { Label("Settings", systemImage: "gearshape.fill") }
+                        profilePath.append(MoreRoute.settings())
+                    } label: { Label("Settings & Privacy", systemImage: "gearshape.fill") }
                     Button {
                         profilePath.append(MoreRoute.support)
                     } label: { Label("Help & Support", systemImage: "questionmark.circle.fill") }
@@ -229,7 +243,10 @@ struct MainTabView: View {
                 Divider()
                 Button(role: .destructive) {
                     Task { await authStore.signOut() }
-                } label: { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right") }
+                } label: {
+                    Label("Log out @\(authStore.user?.username ?? "")",
+                          systemImage: "rectangle.portrait.and.arrow.right")
+                }
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(.lokipsInk)
             }

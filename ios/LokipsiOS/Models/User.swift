@@ -160,8 +160,11 @@ extension User {
         return (now - Double(createdAt)) / 1000 / 3600
     }
 
-    /// True if the user must complete phone verification before using the app.
-    /// Matches the web app's PhoneVerificationBlock gate.
+    /// Whether the 24h phone-verify grace period has lapsed.
+    ///
+    /// No longer gates the app — `RootView` sends everyone straight in and phone
+    /// verification is voluntary from Settings (matching Android). Kept so the
+    /// gate can be restored by reinstating the branch in `RootView`.
     var mustVerifyPhone: Bool {
         !phoneVerified && hoursSinceSignup >= 24
     }

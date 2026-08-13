@@ -67,6 +67,10 @@ struct VideosView: View {
     @State private var paused = false
     @State private var followed: Set<String> = []
     @State private var loadingReels: Set<String> = []
+    /// Reels whose player hard-failed — drives the ⚠️ "Video failed to load" overlay.
+    @State private var erroredReels: Set<String> = []
+    /// 0..1 playback fraction per reel, reported ~4x/sec by the active player.
+    @State private var progress: [String: Double] = [:]
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var nextCursor: String?
@@ -97,6 +101,8 @@ struct VideosView: View {
         .statusBarHidden()
         .onChange(of: currentId) { _, newValue in
             paused = false   // resume when swiping to a new reel
+            // Android resets the bar to 0 the moment a page goes inactive.
+            progress.removeAll()
             maybeLoadMore(after: newValue)
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenVideos)) { note in
@@ -167,6 +173,12 @@ struct VideosView: View {
             ReelPlayer(url: reel.video, isActive: isCurrent, paused: paused && isCurrent, muted: muted,
                        onLoadingChange: { loading in
                            if loading { loadingReels.insert(reel.id) } else { loadingReels.remove(reel.id) }
+                       },
+                       onErrorChange: { failed in
+                           if failed { erroredReels.insert(reel.id) } else { erroredReels.remove(reel.id) }
+                       },
+                       onProgress: { fraction in
+                           if isCurrent { progress[reel.id] = fraction }
                        })
                 .frame(width: size.width, height: size.height)
                 .clipped()
@@ -178,7 +190,14 @@ struct VideosView: View {
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
                 .allowsHitTesting(false)
 
-            if isCurrent && loadingReels.contains(reel.id) {
+            if isCurrent && erroredReels.contains(reel.id) {
+                // Hard error overlay — mirrors web's ⚠️ "Video failed to load".
+                VStack(spacing: 16) {
+                    Text("⚠️").font(.system(size: 48))
+                    Text("Video failed to load").font(LokipsFont.sans(16)).foregroundStyle(.white)
+                }
+                .allowsHitTesting(false)
+            } else if isCurrent && loadingReels.contains(reel.id) {
                 ProgressView().tint(.white).scaleEffect(1.4).allowsHitTesting(false)
             }
             if isCurrent && paused {
@@ -187,13 +206,11 @@ struct VideosView: View {
             }
 
             VStack {
+                // Back arrow only — neither web nor Android puts anything else
+                // in the reel top bar.
                 HStack {
                     backButton
                     Spacer()
-                    Text("\(idx(reel) + 1) / \(reels.count)")
-                        .font(LokipsFont.sans(13, .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.black.opacity(0.35)).clipShape(Capsule())
                 }
                 .padding(.horizontal, 16).padding(.top, 56)
                 Spacer()
@@ -206,7 +223,7 @@ struct VideosView: View {
                 railButton("arrow.2.squarepath", count: reel.reposts,
                            tint: reel.reposted ? .lokipsSuccess : .white) { toggleRepost(reel) }
                 railButton("bubble.left", count: reel.comments, tint: .white) { openComments(reel) }
-                ShareLink(item: shareText(reel)) {
+                ShareLink(item: shareURL(reel), subject: Text(shareSubject(reel))) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 24)).foregroundStyle(.white)
                         .frame(width: 48)
                 }
@@ -219,10 +236,10 @@ struct VideosView: View {
                 Spacer()
                 HStack(spacing: 10) {
                     UserAvatar(name: reel.authorName, imageURL: reel.authorAvatar, size: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
-                        Text("@\(reel.authorHandle)").font(LokipsFont.sans(13)).foregroundStyle(.white.opacity(0.85))
-                    }
+                        .onTapGesture { openProfile(reel) }
+                    // Author name only — web deliberately omits the @handle here.
+                    Text(reel.authorName).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.white)
+                        .onTapGesture { openProfile(reel) }
                     if reel.authorId != authStore.user?.id {
                         Button { toggleFollow(reel) } label: {
                             Text(followed.contains(reel.authorId) ? "Following" : "Follow")
@@ -255,6 +272,18 @@ struct VideosView: View {
                             .background(.white).clipShape(Capsule())
                     }
                 }
+
+                // Instagram-style playback progress — translucent-white track with
+                // a solid-white fill, sitting BELOW the View Post button.
+                GeometryReader { bar in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.3))
+                        Capsule().fill(.white)
+                            .frame(width: bar.size.width * CGFloat(min(max(progress[reel.id] ?? 0, 0), 1)))
+                    }
+                }
+                .frame(height: 3)
+                .allowsHitTesting(false)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 40)
@@ -271,8 +300,14 @@ struct VideosView: View {
         }
     }
 
-    private func idx(_ reel: VideoReel) -> Int { reels.firstIndex(where: { $0.id == reel.id }) ?? 0 }
-    private func shareText(_ reel: VideoReel) -> String { "Watch \(reel.authorName)'s video on Lokips" }
+    /// Deep link back to the post, mirroring web's `origin/#/social?post=ID`.
+    private func shareURL(_ reel: VideoReel) -> URL {
+        URL(string: "https://lokips.com/#/social?post=\(reel.id)") ?? URL(string: "https://lokips.com")!
+    }
+    /// The share sheet's subject line (Android's `EXTRA_SUBJECT`).
+    private func shareSubject(_ reel: VideoReel) -> String {
+        reel.caption.isEmpty ? "Check this video" : reel.caption
+    }
 
     // MARK: - Interactions
 
@@ -299,6 +334,12 @@ struct VideosView: View {
     private func openComments(_ reel: VideoReel) {
         guard let pid = reel.postId else { return }
         path.append(FeedTabView.Route.post(pid))
+    }
+
+    /// Author avatar / name → their profile (Android `onOpenProfile`).
+    private func openProfile(_ reel: VideoReel) {
+        guard !reel.authorHandle.isEmpty else { return }
+        path.append(FeedTabView.Route.profile(reel.authorHandle))
     }
 
     // MARK: - Load
@@ -370,22 +411,29 @@ struct VideosView: View {
 }
 
 /// AVPlayerLayer-backed video view (controls-free, looping) for reels. Reports
-/// buffering so the player can show a loading spinner.
+/// buffering (loading spinner), hard playback failures (⚠️ overlay) and the
+/// 0..1 playback fraction (progress bar).
 struct ReelPlayer: UIViewRepresentable {
     let url: String
     let isActive: Bool
     let paused: Bool
     let muted: Bool
     var onLoadingChange: (Bool) -> Void = { _ in }
+    var onErrorChange: (Bool) -> Void = { _ in }
+    var onProgress: (Double) -> Void = { _ in }
 
     func makeUIView(context: Context) -> PlayerUIView {
         let v = PlayerUIView()
         v.onLoadingChange = onLoadingChange
+        v.onErrorChange = onErrorChange
+        v.onProgress = onProgress
         return v
     }
 
     func updateUIView(_ view: PlayerUIView, context: Context) {
         view.onLoadingChange = onLoadingChange
+        view.onErrorChange = onErrorChange
+        view.onProgress = onProgress
         view.configure(urlString: url)
         view.player?.isMuted = muted
         if isActive && !paused { view.player?.play() } else { view.player?.pause() }
@@ -396,34 +444,66 @@ struct ReelPlayer: UIViewRepresentable {
     final class PlayerUIView: UIView {
         var player: AVPlayer?
         var onLoadingChange: (Bool) -> Void = { _ in }
+        var onErrorChange: (Bool) -> Void = { _ in }
+        var onProgress: (Double) -> Void = { _ in }
         private var current: String?
         private var statusObs: NSKeyValueObservation?
+        private var itemStatusObs: NSKeyValueObservation?
+        private var timeObs: Any?
+        private var noteTokens: [NSObjectProtocol] = []
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 
         func configure(urlString: String) {
             guard current != urlString, let url = URL(string: urlString) else { return }
             current = urlString
-            statusObs?.invalidate()
+            releaseObservers()
             let p = AVPlayer(url: url)
             p.actionAtItemEnd = .none
             player = p
             playerLayer.player = p
             playerLayer.videoGravity = .resizeAspectFill
             onLoadingChange(true)
+            onErrorChange(false)   // a fresh URL starts clean
             statusObs = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
                 let loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 DispatchQueue.main.async { self?.onLoadingChange(loading) }
             }
-            NotificationCenter.default.addObserver(
+            // Hard failure (bad URL, undecodable asset) → ⚠️ overlay instead of
+            // a spinner that never resolves.
+            itemStatusObs = p.currentItem?.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                DispatchQueue.main.async { self?.onLoadingChange(false); self?.onErrorChange(true) }
+            }
+            // Playback fraction, 4x/sec — matches Android's 250ms poll.
+            timeObs = p.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
+            ) { [weak self, weak p] time in
+                guard let duration = p?.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else { return }
+                self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1))
+            }
+            noteTokens.append(NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main
-            ) { [weak p] _ in p?.seek(to: .zero); p?.play() }
+            ) { [weak p] _ in p?.seek(to: .zero); p?.play() })
+            noteTokens.append(NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemFailedToPlayToEndTime, object: p.currentItem, queue: .main
+            ) { [weak self] _ in self?.onLoadingChange(false); self?.onErrorChange(true) })
         }
 
         func teardown() {
-            statusObs?.invalidate()
+            releaseObservers()
             player?.pause()
-            NotificationCenter.default.removeObserver(self)
+        }
+
+        /// Detaches every observer from the CURRENT player — must run before the
+        /// player is replaced, or the periodic time observer leaks it.
+        private func releaseObservers() {
+            statusObs?.invalidate(); statusObs = nil
+            itemStatusObs?.invalidate(); itemStatusObs = nil
+            if let timeObs { player?.removeTimeObserver(timeObs) }
+            timeObs = nil
+            noteTokens.forEach { NotificationCenter.default.removeObserver($0) }
+            noteTokens.removeAll()
         }
     }
 }

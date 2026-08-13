@@ -47,6 +47,9 @@ struct ForgotPasswordView: View {
             TextField("Email or phone number", text: $identifier)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .textFieldStyle(LokipsTextFieldStyle())
+                // Editing any field clears the previous error (web clears it on
+                // every onChange; Android calls clearError from all four setters).
+                .onChange(of: identifier) { _, _ in error = nil }
                 .padding(.bottom, 8)
             errorText
             blackButton("Find Account", enabled: !identifier.trimmingCharacters(in: .whitespaces).isEmpty) {
@@ -64,7 +67,10 @@ struct ForgotPasswordView: View {
             EmojiCircle(emoji: "📬").padding(.bottom, 16)
             heading("Enter reset code")
             subtitle("We sent a code to your email and phone number")
-            OTPBoxesField(code: $code, hasError: error != nil).padding(.bottom, 16)
+            OTPBoxesField(code: $code, hasError: error != nil)
+                // Retyping the code drops the error line AND the red boxes.
+                .onChange(of: code) { _, _ in error = nil }
+                .padding(.bottom, 16)
             errorText
             blackButton("Verify Code", enabled: true) {
                 guard code.count == 6 else { error = "Enter the 6-digit code."; return }
@@ -80,9 +86,11 @@ struct ForgotPasswordView: View {
             subtitle("Must be at least 6 characters")
             SecureField("New password", text: $newPassword)
                 .textContentType(.newPassword).textFieldStyle(LokipsTextFieldStyle())
+                .onChange(of: newPassword) { _, _ in error = nil }
                 .padding(.bottom, 8)
             SecureField("Confirm new password", text: $confirmPassword)
                 .textContentType(.newPassword).textFieldStyle(LokipsTextFieldStyle())
+                .onChange(of: confirmPassword) { _, _ in error = nil }
                 .padding(.bottom, 8)
             errorText
             blackButton("Reset Password", enabled: true) { Task { await reset() } }

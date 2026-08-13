@@ -127,3 +127,6 @@ ios/build/
 
 # Separate project checked out inside this folder — not part of the monorepo
 /About Lokips.com\ /
+
+# Parity-audit working files (generated)
+.parity/

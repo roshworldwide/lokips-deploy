@@ -35,6 +35,11 @@ struct PublishToolView: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
+    // Success state — set once `create` lands; short-circuits the whole form
+    // (Android `PublishToolViewModel.UiState.publishedToolName/publishedLive`).
+    @State private var publishedToolName: String?
+    @State private var publishedLive = false
+
     private let service = ToolService()
     private let uploadService = UploadService()
 
@@ -55,6 +60,8 @@ struct PublishToolView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, 80)
+            } else if let publishedToolName {
+                publishSuccess(publishedToolName)
             } else {
                 form
             }
@@ -70,6 +77,36 @@ struct PublishToolView: View {
                 bannerImage = img
             }
         }
+    }
+
+    // MARK: - Success state
+
+    /// Full-screen confirmation once the tool is created — mirrors Android's
+    /// `PublishSuccessState` / web's `ToolPublishSuccessModal`. Keeps the
+    /// "Publish" title bar and its back arrow; "Done" pops the screen.
+    private func publishSuccess(_ toolName: String) -> some View {
+        VStack(spacing: 0) {
+            Spacer()
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 64)).foregroundStyle(.lokipsSuccess)
+            Spacer().frame(height: 16)
+            Text("Tool Published! 🎉")
+                .font(LokipsFont.sans(22, .bold)).foregroundStyle(.lokipsInk)
+                .multilineTextAlignment(.center)
+            Spacer().frame(height: 8)
+            Text(publishedLive
+                 ? "\"\(toolName)\" is now live on the Web Network and searchable by everyone."
+                 : "\"\(toolName)\" is saved to your profile as an offline project.")
+                .font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+                .multilineTextAlignment(.center)
+            Spacer().frame(height: 24)
+            Button("Done") { dismiss() }
+                .buttonStyle(LokipsPillButtonStyle(kind: .filled))
+                .padding(.horizontal, 32)
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var form: some View {
@@ -375,13 +412,10 @@ struct PublishToolView: View {
                 isPublished: listingLive,
                 tags: Array(keywordList.prefix(5))
             ))
-            ToastCenter.shared.show(
-                listingLive
-                    ? "Tool Published! 🎉 \"\(created.name)\" is now live on the Web Network."
-                    : "Tool Published! 🎉 \"\(created.name)\" is saved to your profile.",
-                systemImage: "checkmark.circle.fill", tint: .green
-            )
-            dismiss()
+            // Swap the form for the confirmation state rather than toasting and
+            // popping — the offline-project explanation is easy to miss otherwise.
+            publishedLive = listingLive
+            publishedToolName = created.name
         } catch let err as APIError {
             errorMessage = "Error publishing tool: \(err.errorDescription ?? "Please try again.")"
         } catch {

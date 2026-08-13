@@ -113,11 +113,17 @@ struct LokipsPillButtonStyle: ButtonStyle {
     var isEnabled: Bool = true
     var height: CGFloat = 48
     var fontSize: CGFloat = 15
+    /// Opt out of the full-bleed width for the compact inline capsules that sit
+    /// next to a flexible sibling (Settings' "Verify"/"Add" — Android's
+    /// `SettingsFilledPill`). The default stays full-width: it is load-bearing
+    /// for the auth and premium CTAs.
+    var hugsContent: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(LokipsFont.sans(fontSize, .bold))
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, hugsContent ? 18 : 0)
+            .frame(maxWidth: hugsContent ? nil : .infinity)
             .frame(height: height)
             .foregroundStyle(foreground)
             .background(background)

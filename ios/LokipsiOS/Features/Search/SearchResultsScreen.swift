@@ -152,7 +152,11 @@ struct SearchResultsPane: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
                           alignment: .leading, spacing: 10) {
                     ForEach(tools) { tool in
-                        SearchToolCard(
+                        // The SAME card the Web Network grid uses — a bespoke
+                        // twin had drifted (saves+chart.bar instead of
+                        // views+eye, no share, no overflow glyph, no
+                        // favicon-logo fit).
+                        AIToolCard(
                             tool: tool,
                             onOpen: { path.append(MoreRoute.tool(tool.id)) },
                             onToggleLike: { Task { await toggleToolLike(tool) } }
@@ -293,44 +297,104 @@ struct SearchResultsPane: View {
 
 // MARK: - Pushed destination (hashtag taps)
 
-/// The pushed screen a hashtag tap opens: the query echoed in a read-only
-/// search pill, with the full four-tab results underneath. Hashtag taps used
-/// to open a separate hashtag-feed screen; now they land on the SAME Posts /
-/// Web Network / People / Work results a typed search gives — mirrors Android
+/// The pushed screen a hashtag tap opens: the query in a LIVE search field,
+/// with the full four-tab results underneath. Hashtag taps used to open a
+/// separate hashtag-feed screen; now they land on the SAME Posts / Web Network
+/// / People / Work results a typed search gives — mirrors Android
 /// `SearchRoute(initialQuery)` (client 2026-08-10).
+///
+/// The field is editable and re-runnable, exactly like Android's: `SearchScreen`
+/// renders its `SearchField` ABOVE the submitted-results branch, and web's
+/// results page keeps an `<input>` in its sticky header. A read-only pill left
+/// the nav-bar back chevron as the only way out of a mistyped query.
 struct SearchResultsScreen: View {
     let query: String
     @Binding var path: NavigationPath
 
+    /// What's in the field right now.
+    @State private var draft: String
+    /// What the results below are fetched for — only advances on submit.
+    @State private var activeQuery: String
+    @State private var showVoiceSearch = false
+
+    init(query: String, path: Binding<NavigationPath>) {
+        self.query = query
+        self._path = path
+        self._draft = State(initialValue: query)
+        self._activeQuery = State(initialValue: query)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.lokipsMuted)
-                    .frame(width: 20, height: 20)
-                Text(query)
-                    .font(LokipsFont.sans(16))
-                    .foregroundStyle(.lokipsInk)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(Color.lokipsHover)
-            .clipShape(Capsule())
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            searchField
 
-            SearchResultsPane(query: query, path: $path)
+            SearchResultsPane(query: activeQuery, path: $path)
         }
         .background(Color.lokipsBackground.ignoresSafeArea())
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showVoiceSearch) {
+            VoiceSearchOverlay(
+                onSubmit: { spoken in
+                    showVoiceSearch = false
+                    let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { return }
+                    // Fill only — the user confirms with the search key, same
+                    // as the Search tab.
+                    draft = t
+                },
+                onCancel: { showVoiceSearch = false }
+            )
+        }
         .onAppear {
             // Same recents behaviour as a typed-and-submitted search.
             let q = query.trimmingCharacters(in: .whitespaces)
             if q.count >= 2 { RecentSearches.add(q) }
         }
+    }
+
+    /// Same pill as `SearchView.searchField`: icon · field · mic/clear.
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.lokipsMuted)
+                .frame(width: 20, height: 20)
+            TextField("Search for people, topics, or AI tools...", text: $draft)
+                .font(LokipsFont.sans(16))
+                .foregroundStyle(.lokipsInk)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .onSubmit { runSearch() }
+            if draft.isEmpty {
+                Button { showVoiceSearch = true } label: {
+                    Image(systemName: "mic").foregroundStyle(.lokipsMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Voice search")
+            } else {
+                Button { draft = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(Color.lokipsHover)
+        .clipShape(Capsule())
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    /// Re-run for whatever is in the field. `SearchResultsPane` refetches off
+    /// its `.task(id: query)`, so swapping `activeQuery` is the whole job.
+    private func runSearch() {
+        let q = draft.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, q != activeQuery else { return }
+        activeQuery = q
+        if q.count >= 2 { RecentSearches.add(q) }
     }
 }
 
@@ -355,110 +419,5 @@ struct FollowPillButton: View {
                 }
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Web Network result card
-
-/// Full tool card for the Web Network results — compact twin of the
-/// `ToolsListView` 2-up grid card (that card is private to its view).
-struct SearchToolCard: View {
-    let tool: Tool
-    let onOpen: () -> Void
-    let onToggleLike: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Header — publisher info.
-            HStack(alignment: .top, spacing: 8) {
-                UserAvatar(name: tool.publisherName ?? tool.name, imageURL: tool.publisherAvatar, size: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(tool.publisherName ?? "Unknown")
-                        .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                    Text("@\(tool.publisherHandle ?? "")")
-                        .font(LokipsFont.sans(10)).foregroundStyle(.lokipsMuted).lineLimit(1)
-                    if let cat = tool.category, !cat.isEmpty {
-                        Text(cat).font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsBlue)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Color.lokipsBlue.opacity(0.1)).clipShape(Capsule())
-                            .padding(.top, 1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
-
-            // Media — aspect-video hero.
-            heroImage
-                .padding(.horizontal, 8).padding(.bottom, 8)
-
-            // Content — name + 2-line tagline.
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tool.name).font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                Text(tool.tagline.isEmpty ? tool.description : tool.tagline)
-                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 10).padding(.bottom, 8)
-
-            Spacer(minLength: 4)
-            Divider().overlay(Color.lokipsBorder)
-            HStack(spacing: 0) {
-                footerStat("bubble.left", tool.comments)
-                Spacer(minLength: 0)
-                Button(action: onToggleLike) {
-                    footerStat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
-                               tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
-                }
-                .buttonStyle(.plain)
-                Spacer(minLength: 0)
-                footerStat("chart.bar", tool.saves)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 6)
-        }
-        .frame(maxWidth: .infinity, minHeight: 264, alignment: .top)
-        .background(Color.lokipsBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.06), radius: 4, x: 0, y: 2)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onOpen)
-    }
-
-    private var heroImage: some View {
-        Group {
-            if let img = tool.image, !img.isEmpty, let url = URL(string: img) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let i): i.resizable().scaledToFill()
-                    default: imagePlaceholder
-                    }
-                }
-            } else {
-                imagePlaceholder
-            }
-        }
-        .aspectRatio(16.0 / 9.0, contentMode: .fill)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 0.5))
-    }
-
-    private var imagePlaceholder: some View {
-        ZStack {
-            Color.lokipsHover
-            Text(tool.name).font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsMuted)
-                .lineLimit(1).padding(.horizontal, 8)
-        }
-    }
-
-    private func footerStat(_ icon: String, _ count: Int, tint: Color = .lokipsMuted) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(tint)
-            Text(CompactNumber.format(count)).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-        }
-        .padding(.vertical, 6).padding(.horizontal, 4)
-        .contentShape(Rectangle())
     }
 }

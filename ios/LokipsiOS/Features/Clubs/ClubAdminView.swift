@@ -190,7 +190,7 @@ struct ClubAdminView: View {
                     Button { selectedTab = tab } label: {
                         VStack(spacing: 8) {
                             Text(tab.rawValue)
-                                .font(.system(size: 14, weight: selectedTab == tab ? .bold : .regular))
+                                .font(LokipsFont.sans(14, selectedTab == tab ? .bold : .regular))
                                 .foregroundStyle(selectedTab == tab ? Color.lokipsInk : Color.lokipsMuted)
                             Capsule()
                                 .fill(selectedTab == tab ? Color.lokipsBlue : Color.clear)
@@ -228,7 +228,7 @@ struct ClubAdminView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .adminCard()
+        .adminCard(radius: 16)
 
         sectionTitle("Quick Actions", "gearshape.fill")
         quickAction("pencil", "Edit Club Info") { selectedTab = .settings }
@@ -244,7 +244,7 @@ struct ClubAdminView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .adminCard()
+        .adminCard(radius: 16)
     }
 
     private func activityRow(_ systemImage: String, _ value: String, _ label: String) -> some View {
@@ -271,7 +271,7 @@ struct ClubAdminView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .adminCard()
+        .adminCard(radius: 12, filled: false)
     }
 
     // MARK: - Members
@@ -1106,17 +1106,26 @@ private struct AnnouncementComposer: View {
 
 // MARK: - Card chrome
 
+/// `radius` defaults to 12 — the request/announcement/member rows render at
+/// `rounded-lg` (12px) on web. The stat + activity cards pass 16 to match
+/// `lokipsCard()` / `rounded-xl`. `filled: false` drops the surface fill for
+/// the border-only Quick Action rows (Android's QuickAction has no
+/// `.background(...)`; web uses `<Button variant="outline">`, i.e.
+/// `bg-transparent`).
 private struct AdminCardModifier: ViewModifier {
+    var radius: CGFloat = 12
+    var filled: Bool = true
+
     func body(content: Content) -> some View {
         content
-            .background(Color.lokipsSurface)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .background(filled ? Color.lokipsSurface : Color.clear)
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.lokipsBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: radius))
     }
 }
 
 private extension View {
-    func adminCard() -> some View {
-        modifier(AdminCardModifier())
+    func adminCard(radius: CGFloat = 12, filled: Bool = true) -> some View {
+        modifier(AdminCardModifier(radius: radius, filled: filled))
     }
 }

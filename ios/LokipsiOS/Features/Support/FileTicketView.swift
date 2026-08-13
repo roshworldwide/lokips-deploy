@@ -1,11 +1,13 @@
 import SwiftUI
 
 struct FileTicketView: View {
+    @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
 
     var onCreated: (SupportTicket) -> Void
 
     @State private var type: SupportTicketType = .general
+    @State private var email: String = ""
     @State private var subject: String = ""
     @State private var message: String = ""
     @State private var isSubmitting = false
@@ -32,6 +34,15 @@ struct FileTicketView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                Text("This will be sent to \(destinationEmail(type))")
+                    .font(LokipsFont.sans(12))
+                    .foregroundStyle(.lokipsMuted)
+            }
+            Section("Your email address") {
+                TextField("you@example.com", text: $email)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
             }
             Section("Subject") {
                 TextField("One-line summary", text: $subject)
@@ -46,6 +57,11 @@ struct FileTicketView: View {
         }
         .navigationTitle("New ticket")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // Seed the reply address from the signed-in account (Android
+            // SupportViewModels.kt:63 `prefillEmail`).
+            if email.isEmpty { email = authStore.user?.email ?? "" }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .topBarTrailing) {
@@ -59,8 +75,23 @@ struct FileTicketView: View {
         }
     }
 
+    /// Destination inbox — business@ for a Business Enquiry, otherwise
+    /// support@ (Android `SupportTicketType.destinationEmail()`,
+    /// web ContactSupport.tsx:27-33).
+    private func destinationEmail(_ t: SupportTicketType) -> String {
+        t == .business ? "business@lokips.com" : "support@lokips.com"
+    }
+
+    /// Client-side only — `CreateSupportTicketPayload` doesn't transmit the
+    /// address on any client; both references still block submission on it.
+    private var isEmailValid: Bool {
+        let t = email.trimmingCharacters(in: .whitespaces)
+        return t.contains("@") && t.contains(".")
+    }
+
     private var canSubmit: Bool {
-        subject.trimmingCharacters(in: .whitespaces).count >= 3
+        isEmailValid
+        && subject.trimmingCharacters(in: .whitespaces).count >= 3
         && message.trimmingCharacters(in: .whitespaces).count >= 10
     }
 

@@ -35,7 +35,7 @@ struct UserAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(Color(.separator), lineWidth: 0.5))
+        .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 0.5))
         .overlay {
             // Colored "open to work / hiring" ring — drawn last so it overlays
             // the image/initials. Inset 1pt with a 2.5pt stroke (Android parity).
@@ -49,12 +49,24 @@ struct UserAvatar: View {
 
     private var fallback: some View {
         let initial = String(name.first ?? "?").uppercased()
+        // Brand palette — the same seven hexes, in the same order, as Android
+        // `UserAvatar.kt:45-53`.
         let palette: [Color] = [
-            .blue, .green, .orange, .pink, .purple, .red, .teal,
+            Color(hex: 0x1D9BF0), // blue
+            Color(hex: 0x00BA7C), // green
+            Color(hex: 0xFF7A00), // orange
+            Color(hex: 0xF91880), // pink
+            Color(hex: 0x7856FF), // purple
+            Color(hex: 0xF4212E), // red
+            Color(hex: 0x00B5C9), // teal
         ]
-        // Stable color per name so the same user always gets the same
-        // fallback color.
-        let color = palette[abs(name.hashValue) % palette.count]
+        // Stable color per name so the same user always gets the same fallback
+        // color. `String.hashValue` can NOT be used here: Swift seeds it
+        // randomly per process, so the colour would change on every launch.
+        // This reproduces Java's `String.hashCode()` (s[0]*31^(n-1)+…) over the
+        // UTF-16 code units, so a user's circle is the same colour on iOS,
+        // Android and across launches.
+        let color = palette[abs(Int(javaHash(name))) % palette.count]
         return ZStack {
             color.opacity(0.18)
             Text(initial)
@@ -62,6 +74,15 @@ struct UserAvatar: View {
                 .foregroundStyle(color)
         }
     }
+}
+
+/// Java/Kotlin `String.hashCode()` — `s[0]*31^(n-1) + s[1]*31^(n-2) + … + s[n-1]`
+/// over UTF-16 code units, with 32-bit wrapping arithmetic. Language-specified
+/// on the JVM, so it is stable across processes and identical to what Android's
+/// `UserAvatar` computes for the same name. Widened to `Int` by the caller
+/// before `abs`, which keeps `Int32.min` from trapping.
+private func javaHash(_ s: String) -> Int32 {
+    s.utf16.reduce(Int32(0)) { $0 &* 31 &+ Int32($1) }
 }
 
 /// Ring colour for the "open to work / hiring" avatar outline. Mirrors the web

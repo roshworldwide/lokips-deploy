@@ -19,13 +19,15 @@ struct PostActionsBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // Reply
-            actionButton(icon: "bubble.left", count: post.comments, tint: .lokipsMuted, haptic: true, onTap: onReplyTap)
+            // Reply — the LABEL is "Reply" (a response to a post is a reply
+            // here); the underlying `post.comments` wire field keeps its name.
+            actionButton(icon: "bubble.left", label: "Reply", count: post.comments, tint: .lokipsMuted, haptic: true, onTap: onReplyTap)
             Spacer(minLength: 0)
 
             // Repost — green when active
             actionButton(
                 icon: "arrow.2.squarepath",
+                label: "Repost",
                 count: post.reposts,
                 tint: post.isReposted ? .lokipsSuccess : .lokipsMuted,
                 haptic: true,
@@ -36,6 +38,7 @@ struct PostActionsBar: View {
             // Like — pink + filled when active
             actionButton(
                 icon: post.isLiked ? "heart.fill" : "heart",
+                label: "Like",
                 count: post.likes,
                 tint: post.isLiked ? .lokipsLike : .lokipsMuted,
                 haptic: true,
@@ -48,17 +51,20 @@ struct PostActionsBar: View {
                 actionLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Share")
             Spacer(minLength: 0)
 
             // Views / impressions — display only
             if showImpressions {
-                actionLabel(icon: "chart.bar", count: post.impressions, tint: .lokipsMuted)
+                // Not a Button, so the label rides on the icon itself.
+                actionLabel(icon: "chart.bar", count: post.impressions, tint: .lokipsMuted, label: "Views")
                 Spacer(minLength: 0)
             }
 
             // Save / bookmark — blue + filled when active, no count
             actionButton(
                 icon: post.isSaved ? "bookmark.fill" : "bookmark",
+                label: "Save",
                 count: nil,
                 tint: post.isSaved ? .lokipsBlue : .lokipsMuted,
                 haptic: true,
@@ -73,6 +79,7 @@ struct PostActionsBar: View {
 
     private func actionButton(
         icon: String,
+        label: String,
         count: Int?,
         tint: Color,
         haptic: Bool = false,
@@ -87,13 +94,21 @@ struct PostActionsBar: View {
             actionLabel(icon: icon, count: count, tint: tint)
         }
         .buttonStyle(.plain)
+        // An explicit label REPLACES the merged child text, so the count comes
+        // back as the element's value ("Like, 12").
+        .accessibilityLabel(label)
+        .accessibilityValue(count.map { CompactNumber.format($0) } ?? "")
     }
 
-    private func actionLabel(icon: String, count: Int?, tint: Color) -> some View {
+    private func actionLabel(icon: String, count: Int?, tint: Color, label: String? = nil) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.system(size: iconSize))
                 .foregroundStyle(tint)
+                // Button call sites get their label from the Button itself
+                // (which wins over its children); only the display-only
+                // impressions item needs the label on the icon.
+                .accessibilityLabel(label ?? "")
             if let count {
                 Text(CompactNumber.format(count))
                     .font(LokipsFont.sans(countSize))

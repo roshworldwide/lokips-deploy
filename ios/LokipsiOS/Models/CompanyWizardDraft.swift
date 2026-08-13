@@ -30,6 +30,9 @@ struct CompanyWizardDraft: Codable, Equatable, Sendable {
     var country = "India"
     var city = ""
     var address = ""
+    // Step 1 — Company Branding (uploaded URLs, not the image bytes)
+    var avatarUrl: String?
+    var bannerUrl: String?
     // Step 3 — About Your Company
     var tagline = ""
     var companyDescription = ""

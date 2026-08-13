@@ -117,7 +117,7 @@ struct ClubDetailView: View {
             HStack(spacing: 6) {
                 Text(club.name).font(LokipsFont.sans(20, .bold)).foregroundStyle(.lokipsInk)
                 if club.isVerified {
-                    Image(systemName: "checkmark.seal.fill")
+                    Image(systemName: "crown.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(Color.lokipsBlue)
                         .accessibilityLabel("Verified")
@@ -258,8 +258,8 @@ struct ClubDetailView: View {
         Button { withAnimation(.snappy(duration: 0.18)) { tab = value } } label: {
             VStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 13, weight: tab == value ? .bold : .regular))
-                    .foregroundStyle(tab == value ? Color.lokipsInk : .secondary)
+                    .font(LokipsFont.sans(13, tab == value ? .bold : .regular))
+                    .foregroundStyle(tab == value ? Color.lokipsInk : Color.lokipsMuted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Capsule().fill(tab == value ? Color.lokipsInk : Color.clear)
@@ -390,7 +390,7 @@ struct ClubDetailView: View {
             // section is omitted.
 
             if !admins.isEmpty {
-                sectionHeading("checkmark.seal.fill", "Admins")
+                sectionHeading("crown.fill", "Admins")
                 VStack(spacing: 10) {
                     ForEach(admins) { admin in aboutMemberRow(admin, showBadge: true) }
                 }
@@ -475,10 +475,11 @@ struct ClubDetailView: View {
         if let c { club = c }
         posts = p
         members = m
-        // Push posts into FeedStore so engagement counts stay live.
-        for post in p where feedStore.post(for: post.id) == nil {
-            feedStore.prepend(post)
-        }
+        // Seed the SSOT cache only so engagement counts stay live — never
+        // `prepend`, which would splice club posts into the Home For You tab.
+        // Club posts are excluded from the main feeds server-side
+        // (`p.club_id IS NULL`). Mirrors Android's `feedStore.cache(posts)`.
+        feedStore.cache(p)
     }
 
     /// Join / re-request. 'active' on open clubs; 'pending' when approval is

@@ -45,6 +45,12 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
+        // Toasts live at the ROOT, not inside the signed-in tab shell: splash,
+        // the auth landing, email verification, onboarding and the
+        // company-registration wizard all fire them, and mounting the host in
+        // MainTabView silently dropped every one of those (Android puts
+        // `ToastHost` in the outermost Box — `LokipsApp.kt:53-75`).
+        .overlay(alignment: .top) { ToastHost() }
         .animation(.easeInOut(duration: 0.18), value: authStore.phase)
         // Keyed on the ACCOUNT, and attached to the stable container rather than
         // to the gate it feeds: hanging it off the conditional branch would let
@@ -62,7 +68,7 @@ struct RootView: View {
     @ViewBuilder
     private func signedInRoot(user: User) -> some View {
         // Gates in web order: verify email (at signup) → finish the company
-        // registration → onboarding → phone → app.
+        // registration → onboarding → app.
         if !user.emailVerified {
             EmailVerificationView()
         } else if user.type == .company, companySetupBlocks {
@@ -74,9 +80,12 @@ struct RootView: View {
             companyGate(user: user)
         } else if !user.isOnboarded {
             OnboardingView()
-        } else if user.mustVerifyPhone {
-            PhoneVerifyView()
         } else {
+            // Phone verification temporarily disabled — users go straight to the
+            // app (matches Android `LokipsApp`). Still available voluntarily from
+            // Settings → Account → Verify. Re-enable by restoring:
+            //   } else if user.mustVerifyPhone {
+            //       PhoneVerifyView()
             MainTabView()
         }
     }
@@ -95,6 +104,12 @@ struct RootView: View {
             NavigationStack {
                 CreateCompanyView(
                     resumeDraft: CompanyWizardDraftStore.resumable(for: user.id),
+                    // Android's `CompanyWizardMode.COMPLETE_REGISTRATION`: the
+                    // account is already registered and verified, so only the
+                    // profile half of the wizard is left. Passed explicitly
+                    // rather than inferred from the draft — the draft is nil
+                    // when verification finished on another device.
+                    isCompletingRegistration: true,
                     // Escape hatch: the wizard's ✕ has nothing to dismiss here,
                     // so let it through to the app for this launch rather than
                     // trapping the account behind an unfinishable form.

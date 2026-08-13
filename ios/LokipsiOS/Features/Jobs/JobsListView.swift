@@ -15,8 +15,14 @@ struct JobsListView: View {
     @State private var isLoading = false
     @State private var error: APIError?
     @State private var searchTask: Task<Void, Never>?
+    /// Inline quick-apply — the job whose apply sheet is open (web JobCard "Apply →").
+    @State private var applyingJob: Job?
 
     private let service = JobService()
+
+    /// Companies don't apply to jobs, so the inline Apply affordance is hidden
+    /// for them (Android `showApplyButton = !ui.isCompany`).
+    private var showApplyButton: Bool { authStore.user?.type != .company }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +34,8 @@ struct JobsListView: View {
         .navigationTitle("Work")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Declared first so it sits outermost — SwiftUI lays trailing items
+            // out right-to-left, giving "✦ Luxury" · gear · ⋯ like the web header.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     // Individuals cannot post jobs, so the entry is company-only.
@@ -46,9 +54,35 @@ struct JobsListView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
+            // Manage-work shortcut — duplicated in the ⋯ menu on every client.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { path.append(ManageWorkRoute()) } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("Manage work")
+            }
+            // The monetization CTA both references promote out of the menu.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { path.append(MoreRoute.jobCredits) } label: {
+                    Text("✦ Luxury")
+                        .font(LokipsFont.sans(13, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.orange)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .navigationDestination(for: ManageWorkRoute.self) { _ in
             ManageWorkView(path: $path)
+        }
+        // Inline quick-apply — hosts the same sheet JobDetailView uses so the
+        // feed row can open the apply flow without a detour through the detail.
+        .sheet(item: $applyingJob) { job in
+            NavigationStack {
+                ApplyJobView(job: job) { markApplied(job.id) }
+            }
         }
         .task { await load() }
         .refreshable { await load() }
@@ -95,12 +129,13 @@ struct JobsListView: View {
                 }
                 chip("🔥 Hot", isOn: hotOnly) { hotOnly.toggle() }
                 ForEach(JobMode.allCases, id: \.self) { mode in
-                    chip(mode.rawValue.capitalized, isOn: modeFilter == mode) {
+                    chip(mode.displayName, isOn: modeFilter == mode) {
                         modeFilter = modeFilter == mode ? nil : mode
                     }
                 }
-                ForEach(JobType.allCases, id: \.self) { type in
-                    chip(label(for: type), isOn: typeFilter == type) {
+                // Full-time, Part-time, Internship, Contract — the web ordering.
+                ForEach(JobType.displayOrder, id: \.self) { type in
+                    chip(type.displayName, isOn: typeFilter == type) {
                         typeFilter = typeFilter == type ? nil : type
                     }
                 }
@@ -121,15 +156,6 @@ struct JobsListView: View {
         .buttonStyle(.plain)
     }
 
-    private func label(for type: JobType) -> String {
-        switch type {
-        case .fullTime: return "Full-time"
-        case .partTime: return "Part-time"
-        case .contract: return "Contract"
-        case .internship: return "Internship"
-        }
-    }
-
     // MARK: - List
 
     @ViewBuilder
@@ -140,18 +166,21 @@ struct JobsListView: View {
         } else if list.isEmpty {
             EmptyStateView(
                 systemImage: "briefcase",
-                title: "No jobs match these filters",
-                message: "Try clearing a filter or searching for something else.",
+                title: "No jobs found",
+                message: "Try adjusting your filters or search query",
+                // Neither web nor Android offers this, but a one-tap recovery
+                // beats re-tapping every chip by hand.
                 action: ("Clear filters", { modeFilter = nil; typeFilter = nil; hotOnly = false })
             )
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(list) { job in
-                        Button { path.append(MoreRoute.job(job.id)) } label: {
-                            row(for: job)
-                        }
-                        .buttonStyle(.plain)
+                        // A tap gesture, not a Button: the row now CONTAINS a
+                        // button ("Apply →"), and a nested Button inside a
+                        // Button's label never receives the tap.
+                        row(for: job)
+                            .onTapGesture { path.append(MoreRoute.job(job.id)) }
                         Divider().overlay(Color.lokipsBorder).padding(.leading, 16)
                     }
                 }
@@ -181,25 +210,61 @@ struct JobsListView: View {
             if !job.locationLine.isEmpty {
                 Text(job.locationLine).font(.system(size: 13)).foregroundStyle(.lokipsMuted)
             }
+            // 2-line description preview (web JobCard line-clamp-2).
+            if !job.description.isEmpty {
+                Text(job.description)
+                    .font(LokipsFont.sans(13))
+                    .foregroundStyle(.lokipsMuted)
+                    .lineLimit(2)
+            }
             HStack(spacing: 6) {
                 if let type = job.type {
-                    pill(label(for: type), color: .blue)
+                    pill(type.displayName, color: .blue)
                 }
                 if let salary = job.salary, !salary.isEmpty {
                     pill(salary, color: .green)
                 }
-                // Already applied — the row still opens the job, but the state
-                // is visible from the list so nobody taps in expecting to apply.
-                if let applied = job.appliedLabel {
-                    Spacer(minLength: 0)
-                    HStack(spacing: 3) {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 10))
-                        Text(applied).font(LokipsFont.sans(11, .semibold))
+            }
+            // Tag chips — up to 5 (web JobCard tags.slice(0, 5)).
+            if !job.tags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(job.tags.prefix(5), id: \.self) { tag in
+                            Text(tag)
+                                .font(LokipsFont.sans(11, .medium))
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Color.lokipsHover)
+                                .clipShape(Capsule())
+                        }
                     }
-                    .foregroundStyle(.lokipsSuccess)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Color.lokipsSuccess.opacity(0.12))
-                    .clipShape(Capsule())
+                }
+            }
+            // Inline "Apply →" quick-action (hidden for company accounts).
+            // Already applied → a dead "✓ Applied [· Shortlisted]" capsule: the
+            // row must never offer a second application.
+            if showApplyButton {
+                HStack {
+                    Spacer(minLength: 0)
+                    if let applied = job.appliedLabel {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 11))
+                            Text(applied).font(LokipsFont.sans(13, .semibold))
+                        }
+                        .foregroundStyle(.lokipsSuccess)
+                        .padding(.horizontal, 16).padding(.vertical, 7)
+                        .background(Color.lokipsSuccess.opacity(0.12))
+                        .clipShape(Capsule())
+                    } else {
+                        Button { applyingJob = job } label: {
+                            Text("Apply →")
+                                .font(LokipsFont.sans(13, .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16).padding(.vertical, 7)
+                                .background(Color.lokipsBlue)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -232,6 +297,15 @@ struct JobsListView: View {
         } catch {
             // best-effort
         }
+    }
+
+    /// Optimistic "I just applied" for one row. `.lokipsJobApplied` re-reads the
+    /// whole list a moment later, but flipping locally first means the capsule
+    /// is already correct when the apply sheet slides away.
+    private func markApplied(_ jobId: String) {
+        guard let i = jobs.firstIndex(where: { $0.id == jobId }) else { return }
+        jobs[i].hasApplied = true
+        jobs[i].applicationStatus = .pending
     }
 
     private func scheduleSearch() {

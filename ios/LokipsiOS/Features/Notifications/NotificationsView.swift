@@ -29,6 +29,18 @@ struct NotificationsView: View {
             VStack(spacing: 0) {
                 filterTabs
                 Divider().overlay(Color.lokipsBorder)
+                // A failed fetch has to say so — otherwise the empty state
+                // below claims the account simply has no activity.
+                if let error {
+                    Text(error.errorDescription ?? "Failed to load notifications")
+                        .font(LokipsFont.sans(13, .medium))
+                        .foregroundStyle(.lokipsLike)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Color.lokipsLike.opacity(0.08))
+                    Divider().overlay(Color.lokipsBorder)
+                }
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -41,9 +53,13 @@ struct NotificationsView: View {
                     DrawerAvatar()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Mark all read") { showMarkAllConfirm = true }
-                        .font(LokipsFont.sans(15, .semibold))
-                        .foregroundStyle(.lokipsBlue)
+                    // Hidden once everything on the page is read — nothing to
+                    // mark (NotificationsScreen.kt:164).
+                    if localUnreadCount > 0 {
+                        Button("Mark all read") { showMarkAllConfirm = true }
+                            .font(LokipsFont.sans(15, .semibold))
+                            .foregroundStyle(.lokipsBlue)
+                    }
                 }
             }
             .navigationDestination(for: FeedTabView.Route.self) { route in
@@ -111,6 +127,12 @@ struct NotificationsView: View {
         (filter == .all || filter == .follows) && !pendingRequests.isEmpty
     }
 
+    /// Unread count for the loaded page only — the references gate "Mark all
+    /// read" on this, not on the global badge in `notificationStore`.
+    private var localUnreadCount: Int {
+        items.filter { !$0.isRead }.count
+    }
+
     @ViewBuilder
     private var pendingRequestsSection: some View {
         if showRequests {
@@ -163,11 +185,11 @@ struct NotificationsView: View {
     private var content: some View {
         if isLoading && items.isEmpty && pendingRequests.isEmpty {
             ProgressView().padding(40).frame(maxWidth: .infinity)
-        } else if items.isEmpty && !showRequests {
+        } else if items.isEmpty && !showRequests && error == nil {
             EmptyStateView(
                 systemImage: "bell.slash",
                 title: "No notifications yet",
-                message: "Likes, replies, follows, and messages will show up here."
+                message: "When someone interacts with your posts or profile, you'll see it here."
             )
         } else {
             ScrollView {
@@ -180,7 +202,16 @@ struct NotificationsView: View {
                                 if note.id == items.last?.id { Task { await loadMore() } }
                             }
                     }
-                    if isLoadingMore { ProgressView().padding(.vertical, 16) }
+                    // Spinner and terminal footer are mutually exclusive.
+                    if isLoadingMore {
+                        ProgressView().padding(.vertical, 16)
+                    } else if nextCursor == nil && !items.isEmpty {
+                        Text("You're all caught up")
+                            .font(LokipsFont.sans(12))
+                            .foregroundStyle(.lokipsMuted)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                    }
                 }
             }
         }
@@ -315,6 +346,7 @@ struct NotificationsView: View {
             let (notes, cursor) = try await service.list(filter: filter, cursor: nil, limit: 20)
             items = notes
             nextCursor = cursor
+            error = nil
         } catch let err as APIError {
             error = err
         } catch {

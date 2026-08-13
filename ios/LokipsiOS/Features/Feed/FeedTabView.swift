@@ -22,9 +22,6 @@ struct FeedTabView: View {
     /// onto the home stack — "back" then returns to the feed, not Profile.
     @Binding var path: NavigationPath
     @State private var showCompose: Bool = false
-    /// "Social | Web Network" toggles content INLINE (web SPA behavior — same
-    /// shell, no push/new page).
-    @State private var homeTab: HomeTab = .social
 
     /// Posts found by the background poll but not yet shown — newest first
     /// (server order), rendered as the floating "N new posts" pill.
@@ -34,8 +31,6 @@ struct FeedTabView: View {
     /// card); the active video is the first >=60%-visible video post.
     @State private var videoController = FeedVideoPlayerController()
     @State private var activeVideoPostId: String?
-
-    enum HomeTab { case social, webNetwork }
 
     enum Route: Hashable {
         case post(String)         // post id
@@ -48,24 +43,13 @@ struct FeedTabView: View {
             VStack(spacing: 0) {
                 homeTabBar
                 Divider().overlay(Color.lokipsBorder)
-                Group {
-                    switch homeTab {
-                    case .social:     feedList
-                    case .webNetwork: ToolsListView(path: $path, embedded: true)
-                    }
-                }
-                // Web swaps the inline content instantly — no slide/fade transition.
-                .transaction { $0.animation = nil }
+                feedList
             }
             .overlay(alignment: .bottomTrailing) { composeFAB }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: openDrawer) {
-                        Image(systemName: "line.3.horizontal")
-                            .font(LokipsFont.sans(18, .semibold))
-                            .foregroundStyle(.lokipsInk)
-                    }
+                    DrawerAvatar(action: openDrawer)
                 }
                 ToolbarItem(placement: .principal) {
                     Image("LokipsLogo").resizable().scaledToFill()
@@ -116,8 +100,13 @@ struct FeedTabView: View {
     private var homeTabBar: some View {
         ZStack {
             HStack(spacing: 8) {
-                pill("Social", active: homeTab == .social) { selectHome(.social) }
-                pill("Web Network", active: homeTab == .webNetwork) { selectHome(.webNetwork) }
+                // "Social" is always the active home tab; "Web Network" pushes the
+                // Tools marketplace (web's navigate(AI_NETWORK) on pill tap).
+                // PARITY-NOTE: this was the last caller of `ToolsListView(embedded:)`
+                // — that flag (ToolsListView.swift:12/49) is now unused and can be
+                // dropped by whoever owns that file.
+                pill("Social", active: true) {}
+                pill("Web Network", active: false) { path.append(MoreRoute.tools) }
             }
             HStack {
                 Spacer()
@@ -132,15 +121,6 @@ struct FeedTabView: View {
             }
         }
         .padding(.vertical, 8)
-    }
-
-    /// Switch the inline home tab with NO animation — the web swaps Social /
-    /// Web Network instantly (no slide/fade of the pill or the content).
-    private func selectHome(_ tab: HomeTab) {
-        guard homeTab != tab else { return }
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) { homeTab = tab }
     }
 
     /// Active pill uses the web home's literal #296CD8 (Social.tsx inline style).
@@ -161,8 +141,7 @@ struct FeedTabView: View {
 
     private var composeFAB: some View {
         Button {
-            if homeTab == .webNetwork { path.append(MoreRoute.publishTool) }
-            else { showCompose = true }
+            showCompose = true
         } label: {
             Image(systemName: "plus")
                 .font(LokipsFont.sans(24, .semibold))

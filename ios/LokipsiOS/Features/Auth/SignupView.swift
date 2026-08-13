@@ -87,11 +87,17 @@ struct SignupView: View {
                 Text("Date of birth").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
                 Text("This will not be shown publicly. Confirm your own age, even if this account is for a business, a pet, or something else.")
                     .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                HStack(spacing: 8) {
-                    dobMenu("Month", selection: $dobMonth, options: months)
-                    dobMenu("Day", selection: $dobDay, options: days)
-                    dobMenu("Year", selection: $dobYear, options: years)
+                // Month is deliberately wider than Day/Year so the long month
+                // names fit (web `flex-[2]`/`flex-1`; Android weights 1.4/1/1.1).
+                GeometryReader { row in
+                    let unit = max(row.size.width - 16, 0) / 3.5
+                    HStack(spacing: 8) {
+                        dobMenu("Month", selection: $dobMonth, options: months).frame(width: unit * 1.4)
+                        dobMenu("Day", selection: $dobDay, options: days).frame(width: unit)
+                        dobMenu("Year", selection: $dobYear, options: years).frame(width: unit * 1.1)
+                    }
                 }
+                .frame(height: 52)
             }
 
             if let stepError { Text(stepError).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError) }

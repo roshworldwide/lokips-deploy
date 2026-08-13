@@ -38,14 +38,15 @@ struct MoreRouteView: View {
                 path.removeLast()
                 path.append(MoreRoute.ads)
             }
-        case .premium:          PremiumView()
+        case .premium:          PremiumView(path: $path)
         case .revenueAnalytics: RevenueAnalyticsView(path: $path)
         case .analyticsPro:     AnalyticsProView(path: $path)
         case .payouts:          PayoutsView(path: $path)
         case .banking:          BankingDetailsView()
 
         case .saved:      SavedView(path: $path)
-        case .settings:   SettingsView(path: $path)
+        case .settings(let section):
+            SettingsView(path: $path, initialSection: section)
         case .support:    SupportView()
         case .helpCentre: HelpCentreView(path: $path)
 

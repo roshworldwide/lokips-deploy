@@ -26,10 +26,12 @@ private func fmtMoney(_ n: Double) -> String {
 struct RevenueAnalyticsView: View {
     @Binding var path: NavigationPath
 
+    // Revenue Analytics is open to EVERY signed-in user. Only the Dashboard
+    // (AnalyticsPro) is a subscriber feature — gating both made this screen
+    // answer "Dashboard is a subscriber feature" (client 2026-08-10). The
+    // eligibility gate below (followers + impressions) is the ONLY gate here.
     var body: some View {
-        SubscriberGate(path: $path) {
-            RevenueAnalyticsContent(path: $path)
-        }
+        RevenueAnalyticsContent(path: $path)
     }
 }
 

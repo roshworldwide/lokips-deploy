@@ -63,7 +63,10 @@ struct PhoneVerifyView: View {
             OTPBoxesField(code: $otp, hasError: error != nil).padding(.bottom, 16)
             leftError
             blueButton(isSubmitting ? "Verifying…" : "Verify") { Task { await verifyOTP() } }
-            Button { step = .phone; error = nil } label: {
+            // Wipe the code on the way back — otherwise the boxes stay
+            // pre-filled with the old number's OTP and `verifyOTP()`'s
+            // `otp.count == 6` guard passes against a stale code.
+            Button { step = .phone; error = nil; otp = "" } label: {
                 Text("← Change number").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
             }
             .padding(.top, 16)

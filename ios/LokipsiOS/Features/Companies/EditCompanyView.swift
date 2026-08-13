@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// Edit an existing company profile. Mirrors Android `EditCompanyScreen`:
+/// three labelled sections (IDENTITY / LOCATION / DETAILS), each a bordered
+/// surface card, with every input carrying a visible label above it — a stock
+/// `Form` would leave populated fields unlabelled, and this screen hydrates
+/// every field from the injected `Company` at init.
 struct EditCompanyView: View {
     let company: Company
     var onUpdated: (Company) -> Void
@@ -35,30 +40,44 @@ struct EditCompanyView: View {
     }
 
     var body: some View {
-        Form {
-            Section("Identity") {
-                TextField("Company name", text: $name)
-                TextField("Tagline", text: $tagline)
-                TextField("Industry", text: $industry)
-                TextField("Size", text: $size)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                section("Identity") {
+                    field("Company name", text: $name)
+                    field("Tagline", text: $tagline)
+                    field("Industry", text: $industry)
+                    field("Size", text: $size)
+                }
+                section("Location") {
+                    field("Country", text: $country)
+                    field("City", text: $city)
+                    field("Address", text: $address)
+                }
+                section("Details") {
+                    labeled("Description") {
+                        TextField("Description", text: $description, axis: .vertical)
+                            .lineLimit(4...10)
+                            .textFieldStyle(LokipsTextFieldStyle())
+                    }
+                    labeled("Website") {
+                        TextField("Website", text: $website)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .textFieldStyle(LokipsTextFieldStyle())
+                    }
+                }
+                if let error {
+                    Text(error)
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsError)
+                }
+                Spacer().frame(height: 12)
             }
-            Section("Location") {
-                TextField("Country", text: $country)
-                TextField("City", text: $city)
-                TextField("Address", text: $address)
-            }
-            Section("Details") {
-                TextField("Description", text: $description, axis: .vertical)
-                    .lineLimit(4...10)
-                TextField("Website", text: $website)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-            }
-            if let error {
-                Section { Text(error).foregroundStyle(.red).font(.footnote) }
-            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Color.lokipsBackground)
         .navigationTitle("Edit company")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -73,6 +92,43 @@ struct EditCompanyView: View {
                 }
                 .disabled(isSubmitting)
             }
+        }
+    }
+
+    // MARK: - Field helpers (mirror Android's `Section` / `Labeled`)
+
+    private func section<Content: View>(_ title: String,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased())
+                .font(LokipsFont.sans(12, .semibold))
+                .foregroundStyle(.lokipsMuted)
+            VStack(alignment: .leading, spacing: 14) {
+                content()
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.lokipsSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
+        }
+    }
+
+    private func labeled<Content: View>(_ label: String,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(LokipsFont.sans(13, .semibold))
+                .foregroundStyle(.lokipsInk)
+            content()
+        }
+    }
+
+    /// Label + input; the placeholder repeats the label, as on Android.
+    private func field(_ label: String, text: Binding<String>) -> some View {
+        labeled(label) {
+            TextField(label, text: text)
+                .textFieldStyle(LokipsTextFieldStyle())
         }
     }
 

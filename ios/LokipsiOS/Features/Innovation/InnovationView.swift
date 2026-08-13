@@ -4,6 +4,7 @@ import SwiftUI
 /// toggle + sheet for posting a new idea. Mirrors web's Innovation page.
 struct InnovationView: View {
     @Binding var path: NavigationPath
+    @Environment(\.authStore) private var authStore
 
     @State private var ideas: [InnovationIdea] = []
     @State private var query: String = ""
@@ -11,11 +12,22 @@ struct InnovationView: View {
     @State private var error: APIError?
     @State private var searchTask: Task<Void, Never>?
     @State private var showCreate = false
+    @State private var isOpeningConversation = false
 
     private let service = InnovationService()
+    private let messageService = MessageService()
 
     var body: some View {
         VStack(spacing: 0) {
+            // Branded "Can We?" tagline — mirrors the web page header
+            // (Innovation.tsx:148-151) and Android InnovationScreen.kt:139-146.
+            Text("Can We?")
+                .font(LokipsFont.sans(22, .semibold))
+                .foregroundStyle(.lokipsMuted)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
             searchField
             Divider()
             content
@@ -68,7 +80,7 @@ struct InnovationView: View {
             EmptyStateView(
                 systemImage: "lightbulb",
                 title: "No ideas yet",
-                message: "Drop the first one.",
+                message: "Be the first to share your IDEA !",
                 action: ("Share an idea", { showCreate = true })
             )
         } else {
@@ -90,7 +102,11 @@ struct InnovationView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
+                    // Both the avatar and the name open the profile (Android
+                    // InnovationScreen.kt:233-241); the handle/time do not.
                     Text(idea.authorName).font(LokipsFont.sans(13, .semibold))
+                        .contentShape(Rectangle())
+                        .onTapGesture { path.append(FeedTabView.Route.profile(idea.authorHandle)) }
                     Text("@\(idea.authorHandle)").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
                     Text("·").foregroundStyle(.lokipsMuted)
                     Text(RelativeTime.short(fromUnixMs: idea.createdAt))
@@ -109,6 +125,28 @@ struct InnovationView: View {
                                 .background(Color.lokipsHover)
                                 .clipShape(Capsule())
                         }
+                    }
+                }
+
+                // Send Message — shown only when signed in and viewing someone
+                // else's idea (Innovation.tsx:198-203).
+                if let me = authStore.user?.id, me != idea.userId, !idea.userId.isEmpty {
+                    HStack {
+                        Spacer()
+                        Button {
+                            Task { await openConversation(with: idea) }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "paperplane.fill").font(.system(size: 14))
+                                Text("Send Message").font(LokipsFont.sans(13, .semibold))
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 8)
+                            .background(Color.lokipsBlue)
+                            .foregroundStyle(.white)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isOpeningConversation)
                     }
                 }
             }
@@ -148,6 +186,33 @@ struct InnovationView: View {
         }
     }
 
+    /// Find-or-create the DM with an idea's author and hand it to the Messages
+    /// tab. Messages is a root tab on iOS, so we broadcast rather than push
+    /// (same pattern as `ProfileView.openConversation` / `ToolDetailView`);
+    /// Android navigates to its `ConversationRoute` instead.
+    private func openConversation(with idea: InnovationIdea) async {
+        guard !isOpeningConversation else { return }
+        isOpeningConversation = true
+        defer { isOpeningConversation = false }
+        do {
+            let conversationId = try await messageService.findOrCreate(targetUserId: idea.userId)
+            NotificationCenter.default.post(
+                name: .lokipsOpenConversation,
+                object: nil,
+                userInfo: [
+                    "conversationId": conversationId,
+                    "otherUserName": idea.authorName,
+                ]
+            )
+        } catch {
+            ToastCenter.shared.show(
+                "Could not open the conversation. Please try again.",
+                systemImage: "exclamationmark.triangle.fill",
+                tint: .red
+            )
+        }
+    }
+
     private func toggleSave(_ idea: InnovationIdea) async {
         guard let idx = ideas.firstIndex(where: { $0.id == idea.id }) else { return }
         let next = !idea.isSaved
@@ -163,6 +228,12 @@ struct InnovationView: View {
 
 // MARK: - Create idea sheet
 
+/// PARITY-NOTE: Android `CreateInnovationIdeaSheet` / web `Innovation.tsx`
+/// collapse this to a single free-form field mapped to the title (empty body,
+/// no tags). iOS deliberately keeps title + body + tags — the API
+/// (`CreateInnovationIdeaPayload`) carries all three and `row(for:)` renders
+/// them, so converging would delete capture the list still draws. Divergence
+/// filed for the other two clients rather than fixed here.
 struct CreateInnovationIdeaView: View {
     @Environment(\.dismiss) private var dismiss
 

@@ -250,7 +250,7 @@ struct PostDetailView: View {
             .clipShape(Capsule())
             .padding(.horizontal, 16)
 
-            Divider().overlay(Color.lokipsBorder).padding(.horizontal, 16).padding(.top, 4)
+            Divider().overlay(Color.lokipsBorder).padding(.horizontal, 16).padding(.vertical, 4)
 
             // Engagement stats — order matches web: Reposts, Likes, Replies.
             HStack(spacing: 24) {
@@ -262,12 +262,12 @@ struct PostDetailView: View {
                 Spacer()
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.vertical, 12)
 
             Divider().overlay(Color.lokipsBorder)
             PostActionsBar(post: p, showImpressions: false)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.vertical, 12)
             Divider().overlay(Color.lokipsBorder)
         }
     }
@@ -438,6 +438,12 @@ struct PostDetailView: View {
     }
 
     private func startHeroVideoIfNeeded() {
+        // Only the full-post view mounts `postHeader` (and therefore the only
+        // PostMediaGallery that hosts this controller). In the reply-as-post
+        // view Android never even constructs the player, so nothing plays;
+        // without this guard AVPlayer would happily emit the post's audio at
+        // full volume, looping, with no visible surface and no mute toggle.
+        guard focusReplyId == nil else { heroVideoController.release(); return }
         guard let p = visiblePost, p.mediaType == .video,
               let first = p.media.first, let url = URL(string: first) else { return }
         heroVideoController.setActive(url: url)
@@ -784,10 +790,11 @@ private struct ReplyHeroView: View {
             // repost, like, share, save, each WITH its count (the reply bar
             // used to be three bare icons with no numbers).
             HStack(spacing: 0) {
-                heroAction(icon: "bubble.left", count: reply.repliesCount, tint: .lokipsMuted) {}
+                heroAction(icon: "bubble.left", label: "Reply", count: reply.repliesCount, tint: .lokipsMuted) {}
                 Spacer(minLength: 0)
                 heroAction(
                     icon: "arrow.2.squarepath",
+                    label: "Repost",
                     count: reply.reposts,
                     tint: reply.isReposted ? .lokipsSuccess : .lokipsMuted,
                     action: onRepost
@@ -795,6 +802,7 @@ private struct ReplyHeroView: View {
                 Spacer(minLength: 0)
                 heroAction(
                     icon: reply.isLiked ? "heart.fill" : "heart",
+                    label: "Like",
                     count: reply.likes,
                     tint: reply.isLiked ? .lokipsLike : .lokipsMuted,
                     action: onLike
@@ -804,9 +812,11 @@ private struct ReplyHeroView: View {
                     heroLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Share")
                 Spacer(minLength: 0)
                 heroAction(
                     icon: reply.isSaved ? "bookmark.fill" : "bookmark",
+                    label: "Save",
                     count: nil,
                     tint: reply.isSaved ? .lokipsBlue : .lokipsMuted,
                     action: onSave
@@ -828,6 +838,7 @@ private struct ReplyHeroView: View {
 
     private func heroAction(
         icon: String,
+        label: String,
         count: Int?,
         tint: Color,
         action: @escaping () -> Void
@@ -836,6 +847,10 @@ private struct ReplyHeroView: View {
             heroLabel(icon: icon, count: count, tint: tint)
         }
         .buttonStyle(.plain)
+        // The explicit label replaces the merged child text, so the count comes
+        // back as the element's value ("Like, 12").
+        .accessibilityLabel(label)
+        .accessibilityValue(count.map { CompactNumber.format($0) } ?? "")
     }
 
     private func heroLabel(icon: String, count: Int?, tint: Color) -> some View {
@@ -955,6 +970,7 @@ private struct ReplyRowView: View {
             // post); toggles the inline composer.
             replyAction(
                 icon: "bubble.left",
+                label: "Reply",
                 count: reply.repliesCount,
                 tint: .lokipsMuted,
                 enabled: canReplyHere
@@ -963,6 +979,7 @@ private struct ReplyRowView: View {
             // Repost — backend-backed (POST /replies/:id/repost).
             replyAction(
                 icon: "arrow.2.squarepath",
+                label: "Repost",
                 count: reply.reposts,
                 tint: reply.isReposted ? .lokipsSuccess : .lokipsMuted,
                 enabled: !isPending,
@@ -972,6 +989,7 @@ private struct ReplyRowView: View {
             // Like — backend-backed (POST /replies/:id/like).
             replyAction(
                 icon: reply.isLiked ? "heart.fill" : "heart",
+                label: "Like",
                 count: reply.likes,
                 tint: reply.isLiked ? .lokipsLike : .lokipsMuted,
                 enabled: !isPending,
@@ -988,10 +1006,12 @@ private struct ReplyRowView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Share")
             Spacer(minLength: 0)
             // Save / bookmark — backend-backed (POST /replies/:id/save).
             replyAction(
                 icon: reply.isSaved ? "bookmark.fill" : "bookmark",
+                label: "Save",
                 count: nil,
                 tint: reply.isSaved ? .lokipsBlue : .lokipsMuted,
                 enabled: !isPending,
@@ -1000,7 +1020,7 @@ private struct ReplyRowView: View {
             // Delete — reply owner or post author only.
             if canDelete && !isPending {
                 Spacer(minLength: 0)
-                replyAction(icon: "trash", count: nil, tint: .lokipsMuted, action: onDelete)
+                replyAction(icon: "trash", label: "Delete", count: nil, tint: .lokipsMuted, action: onDelete)
             }
         }
         .padding(.top, 6)
@@ -1009,6 +1029,7 @@ private struct ReplyRowView: View {
 
     private func replyAction(
         icon: String,
+        label: String,
         count: Int?,
         tint: Color,
         enabled: Bool = true,
@@ -1026,6 +1047,8 @@ private struct ReplyRowView: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .accessibilityLabel(label)
+        .accessibilityValue(count.map { CompactNumber.format($0) } ?? "")
     }
 
     private var nestedReplyBox: some View {
@@ -1133,8 +1156,11 @@ private struct ReplyRichContentView: View {
                 }
                 ForEach(parsed.images, id: \.self) { urlString in
                     AsyncImage(url: URL(string: urlString)) { phase in
+                        // `scaledToFit` = Android's ContentScale.FillWidth:
+                        // scaled to the row width with its natural height, only
+                        // CAPPED at 280 — not cropped to it.
                         switch phase {
-                        case .success(let img): img.resizable().scaledToFill()
+                        case .success(let img): img.resizable().scaledToFit()
                         default: Color.lokipsHover
                         }
                     }
@@ -1155,6 +1181,7 @@ private struct ReplyRichContentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Play video")
                 }
             }
         }
@@ -1211,15 +1238,15 @@ private struct ReplyAttachToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             PhotosPicker(selection: $imageItem, matching: .images, photoLibrary: .shared()) {
-                toolbarIcon("photo")
+                toolbarIcon("photo", label: "Attach image", enabled: !draft.uploading)
             }
             .disabled(draft.uploading)
             PhotosPicker(selection: $videoItem, matching: .videos, photoLibrary: .shared()) {
-                toolbarIcon("video")
+                toolbarIcon("video", label: "Attach video", enabled: !draft.uploading)
             }
             .disabled(draft.uploading)
             Button { showCode = true } label: {
-                toolbarIcon("chevron.left.forwardslash.chevron.right")
+                toolbarIcon("chevron.left.forwardslash.chevron.right", label: "Insert code snippet")
             }
             .buttonStyle(.plain)
             Menu {
@@ -1227,7 +1254,7 @@ private struct ReplyAttachToolbar: View {
                     Button(e) { onEmoji(e) }
                 }
             } label: {
-                toolbarIcon("face.smiling")
+                toolbarIcon("face.smiling", label: "Insert emoji")
             }
             if draft.uploading {
                 ProgressView().tint(.lokipsBlue).scaleEffect(0.7).padding(.leading, 4)
@@ -1247,12 +1274,16 @@ private struct ReplyAttachToolbar: View {
         }
     }
 
-    private func toolbarIcon(_ name: String) -> some View {
+    /// Tints by its OWN `enabled` flag, not by `draft.uploading` — only the two
+    /// pickers are disabled during an upload, so greying the code/emoji icons
+    /// too made them look dead while they still worked (Android parity).
+    private func toolbarIcon(_ name: String, label: String, enabled: Bool = true) -> some View {
         Image(systemName: name)
             .font(.system(size: 16))
-            .foregroundStyle(draft.uploading ? Color.lokipsMuted : Color.lokipsBlue)
+            .foregroundStyle(enabled ? Color.lokipsBlue : Color.lokipsMuted)
             .padding(6)
             .contentShape(Rectangle())
+            .accessibilityLabel(label)
     }
 
     private func uploadPickedImage(_ item: PhotosPickerItem?) async {
@@ -1331,6 +1362,7 @@ private struct ReplyDraftPreviews: View {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 32))
                                 .foregroundStyle(.white)
+                                .accessibilityLabel("Attached video")
                         }
                         .frame(maxWidth: .infinity, minHeight: 72)
                         .clipShape(RoundedRectangle(cornerRadius: 10))

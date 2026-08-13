@@ -15,21 +15,25 @@ struct EmptyStateView: View {
                 .foregroundStyle(.lokipsMuted)
                 .padding(.bottom, 4)
             Text(title)
-                .font(.headline)
+                .font(LokipsFont.sans(17, .semibold))
+                .foregroundStyle(.lokipsInk)
                 .multilineTextAlignment(.center)
             if let message {
                 Text(message)
-                    .font(.subheadline)
+                    .font(LokipsFont.sans(15))
                     .foregroundStyle(.lokipsMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }
             if let action {
+                // Brand-outlined pill, not a filled system button — matches
+                // EmptyState.kt's `PillKind.OUTLINE_BRAND` + 48/4 insets.
                 Button(action: action.perform) {
-                    Text(action.label).fontWeight(.semibold)
+                    Text(action.label)
                 }
-                .buttonStyle(.borderedProminent)
-                .padding(.top, 4)
+                .buttonStyle(LokipsPillButtonStyle(kind: .outlineBrand))
+                .padding(.horizontal, 48)
+                .padding(.vertical, 4)
             }
         }
         .padding(.vertical, 60)

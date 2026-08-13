@@ -23,7 +23,7 @@ struct NewMessageView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
-                TextField("To: name or @handle", text: $query)
+                TextField("Search people...", text: $query)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 if !query.isEmpty {
@@ -67,8 +67,8 @@ struct NewMessageView: View {
         } else if results.isEmpty {
             EmptyStateView(
                 systemImage: "person.crop.circle.badge.questionmark",
-                title: "No matches",
-                message: "Try a different name or @handle."
+                title: "No users found",
+                message: nil
             )
         } else {
             ScrollView {

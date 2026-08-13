@@ -40,7 +40,9 @@ enum MoreRoute: Hashable {
     case payouts
     case banking
     case saved
-    case settings
+    /// `section` deep-links straight to a Settings category (e.g. "blocked"),
+    /// mirroring Android's `SettingsRoute(section: String?)`.
+    case settings(section: String? = nil)
     case support
 
     // Services (bookable consulting/dev services)

@@ -71,19 +71,29 @@ extension Job {
     /// Copy for the non-interactive applied state: "Applied", or
     /// "Applied · Shortlisted" once the publisher has actioned it. nil when the
     /// viewer hasn't applied (the Apply button shows instead).
+    ///
+    /// Its own switch rather than `status.label` on purpose: this string is
+    /// APPLICANT-facing, so a rejection reads "Not selected" — "Rejected" is the
+    /// publisher's word, not something to say back to the candidate in a button
+    /// (mirrors Android `Job.appliedLabel` / web `appliedStateLabel()`).
     var appliedLabel: String? {
         guard hasApplied else { return nil }
-        guard let status = applicationStatus, status != .pending else { return "Applied" }
-        return "Applied · \(status.label)"
+        switch applicationStatus {
+        case .shortlisted: return "Applied · Shortlisted"
+        case .accepted: return "Applied · Accepted"
+        case .rejected: return "Applied · Not selected"
+        case .pending, nil: return "Applied"
+        }
     }
 }
 
 extension JobApplicationStatus {
-    /// Title-case display name ("Shortlisted"). Emoji-prefixed variants live
-    /// with their own badges (see ManageWorkView).
+    /// Title-case display name ("Shortlisted"), PUBLISHER-facing — it labels the
+    /// status pill on an incoming application. The applicant sees
+    /// `Job.appliedLabel` (and ManageWorkView's own "⏳ Under Review" badge).
     var label: String {
         switch self {
-        case .pending: return "Under Review"
+        case .pending: return "Pending"
         case .shortlisted: return "Shortlisted"
         case .accepted: return "Accepted"
         case .rejected: return "Rejected"

@@ -71,6 +71,16 @@ struct EditProfileView: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
+    /// Id of the account the form was seeded from. `.onAppear` fires again
+    /// every time a pushed child (Professional Details) is popped, and a
+    /// re-hydrate there would reset every field to the server's values —
+    /// silently discarding what the user typed, and reverting a
+    /// just-uploaded avatar/banner (those live in local state until Save).
+    /// Keyed on the user id, so switching accounts still re-seeds.
+    /// Mirrors web `seededForUserId` (EditProfile.tsx) and Android's
+    /// once-per-VM `init` seed (EditProfileViewModel.kt).
+    @State private var seededUserId: String?
+
     private let uploadService = UploadService()
 
     private var uploadInProgress: Bool { uploadingAvatar || uploadingBanner }
@@ -496,6 +506,9 @@ struct EditProfileView: View {
 
     private func hydrate() {
         guard let user = authStore.user else { return }
+        // Seed once per account — see `seededUserId`.
+        guard seededUserId != user.id else { return }
+        seededUserId = user.id
         let company = user.type == .company
         isCompany = company
         name = user.name

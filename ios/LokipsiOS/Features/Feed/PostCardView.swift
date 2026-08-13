@@ -65,30 +65,38 @@ struct PostCardView: View {
                     .padding(.top, 8)
             }
 
+            // Web CardHeader mobile override: padding 10px 12px 0 12px.
             header(post)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
 
+            // Web CardContent mobile override: padding 2px 12px 8px 12px
+            // (text hugs the author row).
             bodyText(post)
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
 
             if !post.media.isEmpty {
                 let isVideo = post.mediaType == .video
+                // PostMediaGallery carries its own `.padding(.horizontal, 16)`,
+                // so media is inset 4pt further than the text column.
                 PostMediaGallery(
                     media: post.media,
                     isVideo: isVideo,
                     onVideoTap: isVideo ? { onOpenVideo?(post) } : nil,
                     inlinePlayer: isVideo ? inlinePlayer : nil
                 )
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
 
+            // Web: CardContent pb (8) + CardFooter px-3 py-2 → 16 above, 8 below.
             PostActionsBar(post: post, onReplyTap: { showReplyComposer = true })
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
 
-            Divider()
+            // Web card is border-b border-border/50.
+            Divider().overlay(Color.lokipsBorder.opacity(0.5))
         }
         .contentShape(Rectangle())
         .onTapGesture { onOpenDetail(post) }

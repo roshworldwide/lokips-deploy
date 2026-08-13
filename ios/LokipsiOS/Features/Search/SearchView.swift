@@ -110,9 +110,7 @@ struct SearchView: View {
                             Image(systemName: "chevron.backward").foregroundStyle(.lokipsInk)
                         }
                     } else {
-                        Button { NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil) } label: {
-                            Image(systemName: "line.3.horizontal").foregroundStyle(.lokipsInk)
-                        }
+                        DrawerAvatar()
                     }
                 }
             }
@@ -136,8 +134,12 @@ struct SearchView: View {
                         showVoiceSearch = false
                         let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !t.isEmpty else { return }
+                        // FILL the field only — both references stop here
+                        // (Android `viewModel.onQueryChange(spoken)`, web
+                        // `setSearchQuery(transcript)`), so a misheard phrase
+                        // can be corrected in the autocomplete step instead of
+                        // running a full search and polluting recents.
                         query = t
-                        submitSearch()
                     },
                     onCancel: { showVoiceSearch = false }
                 )
@@ -368,21 +370,31 @@ struct SearchView: View {
                         .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
+                // The ✕ is a SIBLING of the row button, not a control nested in
+                // its label — SwiftUI gives a nested control no reliable hit
+                // target, so tapping ✕ used to re-type the term instead of
+                // deleting it (Android gives the close icon its own
+                // `clickable`).
                 ForEach(recentSearches, id: \.self) { term in
-                    Button { query = term } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "clock.arrow.circlepath").foregroundStyle(.lokipsMuted)
-                            Text(term).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
-                            Spacer()
-                            Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: {
-                                Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                    HStack(spacing: 12) {
+                        Button { query = term } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "clock.arrow.circlepath").foregroundStyle(.lokipsMuted)
+                                Text(term).font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
+                                Spacer(minLength: 0)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove")
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        Button { RecentSearches.remove(term); recentSearches = RecentSearches.all } label: {
+                            Image(systemName: "xmark").font(.system(size: 12)).foregroundStyle(.lokipsMuted)
+                                .padding(6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove")
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
                 }
             }
         }

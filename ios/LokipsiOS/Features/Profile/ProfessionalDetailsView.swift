@@ -568,11 +568,18 @@ private struct EntryCard<Content: View>: View {
 
 // MARK: - Skills tag input
 
-/// Comma/return-driven tag input (web `SkillsInput` without the suggestion
-/// catalog — `SKILL_SUGGESTIONS` has no iOS port yet).
+/// Comma/return-driven tag input with autocomplete over `SkillSuggestions`
+/// (port of web `SkillsInput`). Free text is still accepted — the catalog only
+/// speeds up the common cases.
 private struct ProfessionalSkillsInput: View {
     @Binding var skills: [String]
     @State private var draft = ""
+
+    /// Web's filter: case-insensitive contains, minus what's already added,
+    /// capped at 8, and only once the trimmed draft is non-empty.
+    private var suggestions: [String] {
+        SkillSuggestions.matches(for: draft, excluding: skills)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -604,6 +611,29 @@ private struct ProfessionalSkillsInput: View {
                         add(v.replacingOccurrences(of: ",", with: ""))
                     }
                 }
+            // Web floats these in an absolutely-positioned dropdown; inside a
+            // scrolling form an inline list is the right iOS treatment.
+            if !suggestions.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(suggestions, id: \.self) { s in
+                        Button { add(s) } label: {
+                            Text(s)
+                                .font(LokipsFont.sans(14))
+                                .foregroundStyle(.lokipsInk)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if s != suggestions.last {
+                            Divider().overlay(Color.lokipsBorder)
+                        }
+                    }
+                }
+                .background(Color.lokipsBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
+            }
         }
     }
 

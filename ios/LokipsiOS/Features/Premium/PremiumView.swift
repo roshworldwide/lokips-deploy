@@ -23,6 +23,11 @@ private let disabledFg = Color(hex: 0x9E9E9E)
 /// activation dialog is shown) and a "managed on the web" note is displayed.
 /// Web-purchased entitlements still display (current tier highlighted).
 struct PremiumView: View {
+    /// The stack Premium lives on — so a company created from the company-plan
+    /// preview can push straight onto its new profile, the way Android's
+    /// `CreateCompanyRoute` `onCreated` navigates to `CompanyProfileRoute`.
+    @Binding var path: NavigationPath
+
     @Environment(\.authStore) private var authStore
 
     @State private var status: PremiumStatus?
@@ -33,12 +38,18 @@ struct PremiumView: View {
     @State private var successTier: SubscriptionTier?
 
     @State private var yearly = false
-    @State private var subscriptionType = "individual"   // "individual" | "group"
+    /// Explicit toggle choice, nil until the user picks one. The effective
+    /// value is derived below so a company account renders Company pricing on
+    /// the FIRST frame (Android seeds `subscriptionType` at composition);
+    /// flipping it inside `.task` flashed Individual tiers first.
+    @State private var subscriptionTypeOverride: String?
     @State private var showCreateCompany = false
 
     private let service = PremiumService()
 
     private var isCompany: Bool { authStore.user?.type == .company }
+    /// "individual" | "group".
+    private var subscriptionType: String { subscriptionTypeOverride ?? (isCompany ? "group" : "individual") }
     private var currentTier: SubscriptionTier { status?.tier ?? .free }
     private var daysRemaining: Int { Self.daysRemaining(startedAt: status?.startedAt) }
     private var isWithinPeriod: Bool { daysRemaining > 0 }
@@ -104,29 +115,63 @@ struct PremiumView: View {
         .background(Color.lokipsBackground)
         .navigationTitle("Lokips Subscription")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if isCompany { subscriptionType = "group" }
-            await load()
-        }
+        .task { await load() }
         .refreshable { await load() }
         .sheet(isPresented: $showCreateCompany) {
             NavigationStack {
-                CreateCompanyView { _ in showCreateCompany = false }
+                CreateCompanyView { created in
+                    showCreateCompany = false
+                    // Land on the company that was just created instead of
+                    // silently dropping back on Premium (Android's
+                    // `onCreated` navigates to CompanyProfileRoute). Deferred
+                    // one turn so the push doesn't race the sheet dismissal.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        path.append(MoreRoute.company(created.id))
+                    }
+                }
             }
         }
-        .alert(
-            "\(tierLabel(successTier ?? .free)) Activated!",
-            isPresented: Binding(
-                get: { successTier != nil },
-                set: { if !$0 { dismissSuccess() } }
-            )
-        ) {
-            Button("Continue") { dismissSuccess() }
-        } message: {
-            if let t = successTier {
-                let crown = t == .portfolio ? "gold crown" : "red crown"
-                Text("Your \(tierLabel(t)) subscription is now active. Your \(crown) is now visible across the platform.")
+        .overlay {
+            if let t = successTier { successDialog(t) }
+        }
+    }
+
+    /// Tier-activated celebration — crown badge, tier-coloured Continue pill.
+    /// A stock `.alert` rendered Portfolio and Bureaucrat identically; both
+    /// references show `SubscriptionBadge` + a gold/red action.
+    private func successDialog(_ tier: SubscriptionTier) -> some View {
+        ZStack {
+            Color.black.opacity(0.4).ignoresSafeArea()
+            VStack(spacing: 12) {
+                SubscriptionBadge(tier: tier, size: 48)
+                Text("\(tierLabel(tier)) Activated!")
+                    .font(LokipsFont.sans(20, .bold))
+                    .foregroundStyle(.lokipsInk)
+                    .multilineTextAlignment(.center)
+                Text("Your \(tierLabel(tier)) subscription is now active. Your "
+                     + (tier == .portfolio ? "gold crown" : "red crown")
+                     + " is now visible across the platform.")
+                    .font(LokipsFont.sans(14))
+                    .foregroundStyle(.lokipsMuted)
+                    .multilineTextAlignment(.center)
+                Button { dismissSuccess() } label: {
+                    Text("Continue")
+                        .font(LokipsFont.sans(15, .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(tier == .portfolio ? gold : red)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
+            .padding(24)
+            .frame(maxWidth: 320)
+            .background(Color.lokipsBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 32)
         }
     }
 
@@ -185,10 +230,10 @@ struct PremiumView: View {
     private var iconSegmentedToggle: some View {
         HStack(spacing: 2) {
             toggleOption("Individual", icon: "person.fill", on: subscriptionType == "individual") {
-                subscriptionType = "individual"
+                subscriptionTypeOverride = "individual"
             }
             toggleOption("Company", icon: "building.2.fill", on: subscriptionType == "group") {
-                subscriptionType = "group"
+                subscriptionTypeOverride = "group"
             }
         }
         .padding(2)

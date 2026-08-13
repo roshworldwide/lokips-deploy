@@ -25,7 +25,18 @@ struct SettingsView: View {
             }
         }
     }
-    @State private var category: Category = .account
+    @State private var category: Category
+
+    /// `initialSection` is the raw `Category` value a deep link asked for
+    /// (e.g. "blocked" from the profile's blocked banner). Unknown or nil
+    /// falls back to Account, the default landing category.
+    init(path: Binding<NavigationPath>? = nil, initialSection: String? = nil) {
+        self.path = path
+        let start = initialSection.flatMap { raw in
+            Category.allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame }
+        }
+        _category = State(initialValue: start ?? .account)
+    }
 
     // Account
     @State private var editingName = false
@@ -181,7 +192,7 @@ struct SettingsView: View {
                 Spacer()
                 if authStore.user?.phoneVerified != true {
                     Button("Verify") { showPhoneVerify = true }
-                        .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 32))
+                        .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 32, hugsContent: true))
                 }
             }
             .padding(.vertical, 14)
@@ -307,7 +318,7 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onSubmit { addMutedWord() }
                     Button("Add") { addMutedWord() }
-                        .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 36))
+                        .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 36, hugsContent: true))
                         .disabled(newMutedWord.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
