@@ -1,8 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
-import { currentUserId, optionalUser, requireUser } from '../auth/middleware.js';
-import { BadRequest, Forbidden, NotFound } from '../lib/errors.js';
+import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
+import { BadRequest, Conflict, Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { createOrder, publicOrder } from '../lib/orders.js';
@@ -57,11 +57,26 @@ type JobRow = {
   created_at: number;
 };
 
-async function decorateJob(row: JobRow) {
-  const pub = (await getDb()
+/**
+ * @param viewerId  When set, the payload carries this viewer's own application
+ *   state (`hasApplied` / `applicationStatus`). Without it every client had to
+ *   guess, so the Apply button stayed enabled on a job the user had already
+ *   applied to and the second submit died on the server's duplicate guard
+ *   (client 2026-08-11: "it's allowing user to apply multiple times").
+ */
+async function decorateJob(row: JobRow, viewerId?: string | null) {
+  const db = getDb();
+  const pub = (await db
     .prepare('SELECT id, name, username, avatar_url FROM users WHERE id = ?')
     .get(row.publisher_id)) as { id: string; name: string; username: string; avatar_url: string | null } | undefined;
+  const mine = viewerId
+    ? ((await db
+        .prepare('SELECT status FROM job_applications WHERE job_id = ? AND applicant_id = ?')
+        .get(row.id, viewerId)) as { status: string } | undefined)
+    : undefined;
   return {
+    hasApplied: !!mine,
+    applicationStatus: mine?.status ?? null,
     id: row.id,
     title: row.title,
     company: row.company,
@@ -153,14 +168,15 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(`SELECT * FROM jobs WHERE ${where} ORDER BY is_hot DESC, created_at DESC LIMIT ?`)
       .all(...params, q.limit)) as JobRow[];
-    return { jobs: await Promise.all(rows.map(decorateJob)) };
+    const viewerId = tryCurrentUserId(req);
+    return { jobs: await Promise.all(rows.map((r) => decorateJob(r, viewerId))) };
   });
 
-  app.get('/jobs/:id', async (req) => {
+  app.get('/jobs/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const row = (await getDb().prepare('SELECT * FROM jobs WHERE id = ?').get(id)) as JobRow | undefined;
     if (!row) throw NotFound('job not found');
-    return { job: await decorateJob(row) };
+    return { job: await decorateJob(row, tryCurrentUserId(req)) };
   });
 
   app.patch('/jobs/:id', { preHandler: requireUser }, async (req) => {
@@ -257,7 +273,21 @@ const routes: FastifyPluginAsync = async (app) => {
 
   // ── Job Applications ────────────────────────────────────────────────────────
 
-  const ApplyBody = z.object({ coverNote: z.string().max(2000).optional(), isHot: z.boolean().default(false) }).strict();
+  // The whole apply form. Everything past `coverNote`/`isHot` used to be
+  // collected by the clients and silently dropped (migration 025 gave them
+  // columns) — the publisher's application view had nothing to show.
+  const ApplyBody = z
+    .object({
+      coverNote: z.string().max(2000).optional(),
+      isHot: z.boolean().default(false),
+      phone: z.string().max(40).optional(),
+      currentRole: z.string().max(160).optional(),
+      experience: z.string().max(80).optional(),
+      expectedSalary: z.string().max(80).optional(),
+      noticePeriod: z.string().max(80).optional(),
+      whyInterested: z.string().max(2000).optional(),
+    })
+    .strict();
 
   app.post('/jobs/:id/apply', { preHandler: requireUser }, async (req, reply) => {
     const userId = currentUserId(req);
@@ -267,27 +297,57 @@ const routes: FastifyPluginAsync = async (app) => {
     const job = (await db.prepare('SELECT id, publisher_id FROM jobs WHERE id = ?').get(id)) as { id: string; publisher_id: string } | undefined;
     if (!job) throw NotFound('job not found');
     if (job.publisher_id === userId) throw BadRequest('cannot apply to your own job');
+    // One application per person per job, permanently. This was already a 400,
+    // but a 400 is indistinguishable from a validation failure, so clients
+    // couldn't render honest copy — it's a 409 `Conflict` now.
     const existing = await db.prepare('SELECT 1 FROM job_applications WHERE job_id = ? AND applicant_id = ?').get(id, userId);
-    if (existing) throw BadRequest('already applied');
+    if (existing) throw Conflict('You have already applied to this job.');
+    const now = Date.now();
+    const insert = `INSERT INTO job_applications
+        (job_id, applicant_id, cover_note, is_hot, applied_at,
+         phone, applicant_role, experience, expected_salary, notice_period, why_interested)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    const values = (isHot: 0 | 1) => [
+      id,
+      userId,
+      body.coverNote ?? null,
+      isHot,
+      now,
+      body.phone ?? null,
+      body.currentRole ?? null,
+      body.experience ?? null,
+      body.expectedSalary ?? null,
+      body.noticePeriod ?? null,
+      body.whyInterested ?? null,
+    ];
     if (body.isHot) {
       const credits = await getCredits(userId);
       if (credits.hot_apps_remaining <= 0) throw BadRequest('no hot application credits — buy more first');
       await db.transaction(async () => {
-        await db.prepare('INSERT INTO job_applications (job_id, applicant_id, cover_note, is_hot, applied_at) VALUES (?, ?, ?, 1, ?)').run(id, userId, body.coverNote ?? null, Date.now());
-        await db.prepare('UPDATE job_credits SET hot_apps_remaining = hot_apps_remaining - 1, updated_at = ? WHERE user_id = ?').run(Date.now(), userId);
+        await db.prepare(insert).run(...values(1));
+        await db.prepare('UPDATE job_credits SET hot_apps_remaining = hot_apps_remaining - 1, updated_at = ? WHERE user_id = ?').run(now, userId);
       })();
     } else {
-      await db.prepare('INSERT INTO job_applications (job_id, applicant_id, cover_note, applied_at) VALUES (?, ?, ?, ?)').run(id, userId, body.coverNote ?? null, Date.now());
+      await db.prepare(insert).run(...values(0));
     }
     reply.code(201);
     return { ok: true, status: 'pending' };
   });
 
+  /**
+   * Withdrawal is refused (client 2026-08-11: a user must never be able to
+   * apply to the same job twice "at no condition"). Deleting the row was the
+   * loophole — withdraw, then apply again. Kept as a route rather than removed
+   * so already-shipped clients get this explanation instead of a 404.
+   */
   app.delete('/jobs/:id/apply', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
-    await getDb().prepare('DELETE FROM job_applications WHERE job_id = ? AND applicant_id = ?').run(id, userId);
-    return { ok: true };
+    const existing = await getDb()
+      .prepare('SELECT 1 FROM job_applications WHERE job_id = ? AND applicant_id = ?')
+      .get(id, userId);
+    if (!existing) throw NotFound('you have not applied to this job');
+    throw Conflict('Applications cannot be withdrawn once submitted.');
   });
 
   app.get('/jobs/:id/applications', { preHandler: requireUser }, async (req) => {
@@ -299,7 +359,9 @@ const routes: FastifyPluginAsync = async (app) => {
     if (job.publisher_id !== userId) throw Forbidden('not your job');
     const rows = (await db.prepare(`
       SELECT ja.applicant_id, ja.status, ja.is_hot, ja.applied_at, ja.cover_note,
-             u.name, u.username, u.avatar_url
+             ja.phone, ja.applicant_role, ja.experience, ja.expected_salary,
+             ja.notice_period, ja.why_interested,
+             u.name, u.username, u.avatar_url, u.email, u.tagline, u.location
       FROM job_applications ja
       JOIN users u ON u.id = ja.applicant_id
       WHERE ja.job_id = ?
@@ -315,6 +377,17 @@ const routes: FastifyPluginAsync = async (app) => {
         isHot: !!r.is_hot,
         coverNote: r.cover_note,
         appliedAt: r.applied_at,
+        // The rest of the submitted form — the publisher opens this as the
+        // application itself, so it has to carry the answers.
+        email: r.email,
+        phone: r.phone,
+        currentRole: r.applicant_role,
+        experience: r.experience,
+        expectedSalary: r.expected_salary,
+        noticePeriod: r.notice_period,
+        whyInterested: r.why_interested,
+        applicantTagline: r.tagline,
+        applicantLocation: r.location,
       })),
     };
   });

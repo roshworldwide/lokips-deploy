@@ -586,6 +586,16 @@ CREATE TABLE IF NOT EXISTS job_applications (
   status       text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','shortlisted','accepted','rejected')),
   is_hot       integer NOT NULL DEFAULT 0,
   applied_at   bigint NOT NULL,
+  -- The rest of the apply form (migration 025). Publishers read these in the
+  -- application detail view; all optional, older rows have none of them.
+  phone           text,
+  applicant_role  text,
+  experience      text,
+  expected_salary text,
+  notice_period   text,
+  why_interested  text,
+  -- One application per person per job, forever: re-applying is not allowed
+  -- (client 2026-08-11), and withdrawal is refused by the route.
   PRIMARY KEY (job_id, applicant_id)
 );
 CREATE INDEX IF NOT EXISTS idx_job_apps_job       ON job_applications(job_id, applied_at DESC);

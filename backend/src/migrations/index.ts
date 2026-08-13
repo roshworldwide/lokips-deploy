@@ -8,6 +8,7 @@ import { m021 } from './021_message_delivery.js';
 import { m022 } from './022_remove_mock_jobs.js';
 import { m023 } from './023_profile_social_fixes.js';
 import { m024 } from './024_tool_views.js';
+import { m025 } from './025_job_application_details.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -27,6 +28,7 @@ const ALL: Migration[] = [
   m022,
   m023,
   m024,
+  m025,
 ];
 ALL.sort((a, b) => a.version - b.version);
 
