@@ -7,7 +7,6 @@ struct JobDetailView: View {
     @Environment(\.authStore) private var authStore
 
     @State private var job: Job?
-    @State private var alreadyApplied = false
     @State private var isLoading = false
     @State private var showApply = false
     @State private var showPromoteConfirm = false
@@ -37,8 +36,10 @@ struct JobDetailView: View {
         .sheet(isPresented: $showApply) {
             if let job {
                 NavigationStack {
+                    // Re-read the job so `hasApplied` (and a 409's "you already
+                    // applied") is reflected by the button, not guessed locally.
                     ApplyJobView(job: job) {
-                        alreadyApplied = true
+                        Task { await load() }
                     }
                 }
             }
@@ -138,12 +139,19 @@ struct JobDetailView: View {
                 }
                 .buttonStyle(.bordered)
             }
-        } else if alreadyApplied {
-            Button("Applied — withdraw") {
-                Task { await withdraw() }
+        } else if let applied = job.appliedLabel {
+            // Terminal state: one application per job, and withdrawal is not
+            // allowed — so this is text, not a button (nothing left to tap).
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                Text(applied).font(LokipsFont.sans(15, .semibold))
             }
-            .buttonStyle(.bordered)
+            .foregroundStyle(.lokipsSuccess)
             .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Color.lokipsSuccess.opacity(0.12))
+            .clipShape(Capsule())
+            .accessibilityIdentifier("jobAppliedState")
         } else {
             Button("Apply for this position") {
                 showApply = true
@@ -193,27 +201,14 @@ struct JobDetailView: View {
         isLoading = true
         defer { isLoading = false }
         do {
+            // `hasApplied` / `applicationStatus` ride along on the job payload
+            // for the signed-in viewer — no /me/applications cross-reference.
             job = try await service.fetch(jobId)
-            // Check whether the current user has applied (server doesn't
-            // include this on /jobs/:id; we cross-reference /me/applications).
-            let mine = (try? await service.myApplications()) ?? []
-            alreadyApplied = mine.contains(where: { $0.jobId == jobId })
         } catch let err as APIError {
             error = err
         } catch {
             // best-effort
         }
-    }
-
-    private func withdraw() async {
-        do {
-            try await service.withdraw(jobId)
-            alreadyApplied = false
-            ToastCenter.shared.show("Application withdrawn", systemImage: "checkmark.circle.fill", tint: .green)
-        } catch let err as APIError {
-            ToastCenter.shared.show(err.errorDescription ?? "Couldn't withdraw",
-                                  systemImage: "exclamationmark.triangle.fill", tint: .red)
-        } catch {}
     }
 
     private func promote() async {

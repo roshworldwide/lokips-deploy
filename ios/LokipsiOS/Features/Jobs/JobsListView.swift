@@ -56,6 +56,11 @@ struct JobsListView: View {
         .onChange(of: modeFilter) { _, _ in Task { await load() } }
         .onChange(of: typeFilter) { _, _ in Task { await load() } }
         .onChange(of: hotOnly) { _, _ in /* client-side filter, no refetch */ }
+        // An application submitted from a job detail pushed on top of this list
+        // changes `hasApplied` on that row — re-read so it can't offer Apply again.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsJobApplied)) { _ in
+            Task { await load() }
+        }
     }
 
     private var visibleJobs: [Job] {
@@ -182,6 +187,19 @@ struct JobsListView: View {
                 }
                 if let salary = job.salary, !salary.isEmpty {
                     pill(salary, color: .green)
+                }
+                // Already applied — the row still opens the job, but the state
+                // is visible from the list so nobody taps in expecting to apply.
+                if let applied = job.appliedLabel {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 3) {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 10))
+                        Text(applied).font(LokipsFont.sans(11, .semibold))
+                    }
+                    .foregroundStyle(.lokipsSuccess)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.lokipsSuccess.opacity(0.12))
+                    .clipShape(Capsule())
                 }
             }
         }

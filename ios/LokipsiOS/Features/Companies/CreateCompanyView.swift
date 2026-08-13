@@ -17,13 +17,26 @@ import SwiftUI
 /// When presented from a signed-in session (MoreRouteView) the credentials +
 /// verification steps are skipped and step 3 creates a company owned by the
 /// current user.
+///
+/// The wizard also persists what's been typed (`CompanyWizardDraft`) as the user
+/// advances. Before email verification that draft is thrown away on exit —
+/// nothing exists server-side yet. After verification the ACCOUNT exists, so the
+/// draft is what lets `RootView` reopen this wizard at the remaining step
+/// instead of stranding a company account with no company (client 2026-08-11).
 struct CreateCompanyView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authStore) private var authStore
 
+    /// Draft to resume from — passed by the signed-in root gate when a verified
+    /// registration was left unfinished. nil for a fresh wizard.
+    var resumeDraft: CompanyWizardDraft? = nil
+    /// Called instead of `dismiss()` when the wizard is the root gate's content
+    /// (there is no presentation to dismiss there, so the ✕ would do nothing).
+    var onExit: (() -> Void)? = nil
     var onCreated: ((Company) -> Void)? = nil
 
     private let service = CompanyService()
+    private let authService = AuthService()
 
     @State private var step = 1
     // Step 1
@@ -66,6 +79,15 @@ struct CreateCompanyView: View {
     @State private var error: String?
     @State private var isSubmitting = false
 
+    /// Live availability of an identifier against `GET /auth/exists` — same
+    /// states and copy as `SignupView`'s username check, because a taken company
+    /// user ID used to surface only at the very end of the wizard (client
+    /// 2026-08-11).
+    enum Availability: Equatable { case idle, checking, available, taken, invalid }
+
+    @State private var userIdStatus: Availability = .idle
+    @State private var companyEmailStatus: Availability = .idle
+
     /// Frozen at first appearance: the phase flips to `.signedIn` mid-wizard
     /// when the OTP confirm creates the account, and that must not re-shape
     /// the steps under the user.
@@ -73,6 +95,18 @@ struct CreateCompanyView: View {
     @State private var didCaptureAuthState = false
 
     private var totalSteps: Int { needsCredentials ? 5 : 3 }
+
+    /// The company user ID is the account's username, so it must satisfy the
+    /// backend's `usernameRegex` (3–20, starts with a letter) — validating
+    /// anything looser just moves the rejection to the signup call.
+    private static let userIdPattern = "^[a-z][a-z0-9_]{2,19}$"
+
+    /// True when this run is finishing a registration whose email was already
+    /// verified (the account exists; only the company profile is missing).
+    private var isResumedRegistration: Bool { resumeDraft?.emailVerified == true }
+
+    /// Whether the account behind this wizard exists yet.
+    private var accountVerified: Bool { sessionReady || isResumedRegistration }
 
     private let industries = ["Technology", "Finance", "Healthcare", "Education", "Manufacturing",
         "Retail", "Real Estate", "Consulting", "Marketing & Advertising", "Media & Entertainment",
@@ -151,12 +185,18 @@ struct CreateCompanyView: View {
             guard !didCaptureAuthState else { return }
             didCaptureAuthState = true
             needsCredentials = !authStore.isSignedIn
+            hydrate(from: resumeDraft)
             // Defer phase publication while the wizard is on screen so the
             // mid-wizard flips (pendingEmailVerification → signedIn) don't
             // unmount the cover's host view. Released on disappear.
             authStore.holdAuthFlow()
         }
         .onDisappear {
+            // Pre-verification the account does not exist, so leaving discards
+            // the whole registration — including the local draft. Past
+            // verification the draft SURVIVES on purpose: it's what lets the
+            // root gate reopen the wizard at the remaining step.
+            if !accountVerified { CompanyWizardDraftStore.clear() }
             Task {
                 // Abandoning a signup that's still awaiting its code drops the
                 // reservation locally (nothing exists server-side yet) and
@@ -196,12 +236,38 @@ struct CreateCompanyView: View {
             field("Company Name *", text: $companyName, placeholder: "Enter your company name")
             field("Company User ID *", text: $companyUserId, placeholder: "companyuserid")
                 .onChange(of: companyUserId) { _, v in
-                    companyUserId = String(v.lowercased().filter { $0.isLowercase || $0.isNumber || $0 == "_" }.prefix(30))
+                    let cleaned = String(v.lowercased().filter { $0.isLowercase || $0.isNumber || $0 == "_" }.prefix(20))
+                    if cleaned != companyUserId { companyUserId = cleaned }
+                    error = nil
+                    Task { await checkCompanyUserId(cleaned) }
                 }
-            Text("Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.")
+            availabilityView(userIdStatus,
+                             subject: "@\(companyUserId)",
+                             takenCopy: "is already taken. Try another.",
+                             invalidCopy: "Company User ID must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter.")
+            Text("Unique user ID for your company. 3-20 characters: lowercase letters, numbers and underscores, starting with a letter. Cannot be changed later.")
                 .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
             menuField("Industry *", selection: $industry, options: industries, placeholder: "Select industry")
             menuField("Company Size *", selection: $size, options: sizes, placeholder: "Select company size")
+        }
+    }
+
+    /// Shared availability line for step 1's user ID and step 2's email —
+    /// identical visual language to `SignupView.usernameStatusView`.
+    @ViewBuilder
+    private func availabilityView(_ status: Availability, subject: String,
+                                  takenCopy: String, invalidCopy: String) -> some View {
+        switch status {
+        case .checking:
+            Text("Checking availability...").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+        case .available:
+            Text("✓ \(subject) is available").font(LokipsFont.sans(13)).foregroundStyle(.lokipsSuccess)
+        case .taken:
+            Text("✗ \(subject) \(takenCopy)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+        case .invalid:
+            Text(invalidCopy).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError)
+        case .idle:
+            EmptyView()
         }
     }
 
@@ -209,6 +275,14 @@ struct CreateCompanyView: View {
         VStack(alignment: .leading, spacing: 16) {
             field("Website", text: $website, placeholder: "https://www.example.com", keyboard: .URL)
             field("Company Email *", text: $companyEmail, placeholder: "contact@company.com", keyboard: .emailAddress)
+                .onChange(of: companyEmail) { _, v in
+                    error = nil
+                    Task { await checkCompanyEmail(v) }
+                }
+            availabilityView(companyEmailStatus,
+                             subject: companyEmail.trimmingCharacters(in: .whitespaces).lowercased(),
+                             takenCopy: "is already registered. Use another email.",
+                             invalidCopy: "Enter a valid email address.")
             VStack(alignment: .leading, spacing: 6) {
                 fieldLabel("Phone Number")
                 HStack(spacing: 8) {
@@ -442,7 +516,13 @@ struct CreateCompanyView: View {
 
     private func back() {
         error = nil
-        if step > 1 { step -= 1 } else { dismiss() }
+        if step > 1 {
+            step -= 1
+        } else if let onExit {
+            onExit()
+        } else {
+            dismiss()
+        }
     }
 
     private func advance() {
@@ -452,17 +532,41 @@ struct CreateCompanyView: View {
             guard !companyName.isEmpty, !companyUserId.isEmpty, !industry.isEmpty, !size.isEmpty else {
                 error = "Please fill in all required fields"; return }
             guard companyUserId.count >= 3 else { error = "Company User ID must be at least 3 characters long"; return }
-            step = 2
+            // A taken/invalid company user ID has to stop the wizard HERE — it
+            // used to sail through to the signup call five steps later.
+            switch userIdStatus {
+            case .taken:
+                error = "✗ @\(companyUserId) is already taken. Try another."; return
+            case .invalid:
+                error = "Company User ID must be 3-20 characters. Lowercase letters, numbers, underscores only. Must start with a letter."; return
+            case .checking:
+                error = "Checking whether @\(companyUserId) is available…"; return
+            case .idle, .available:
+                break
+            }
+            advance(to: 2)
         case 2:
             guard !companyEmail.isEmpty, !country.isEmpty, !city.isEmpty else {
                 error = "Please fill in all required fields"; return }
-            step = 3
+            guard isValidEmail(companyEmail) else { error = "Please enter a valid company email address"; return }
+            switch companyEmailStatus {
+            case .taken:
+                error = "✗ That email is already registered on Lokips. Use another email."; return
+            case .invalid:
+                error = "Please enter a valid company email address"; return
+            case .checking:
+                error = "Checking whether that email is available…"; return
+            case .idle, .available:
+                break
+            }
+            advance(to: 3)
         case 3:
             guard !companyDescription.trimmingCharacters(in: .whitespaces).isEmpty else {
                 error = "Please provide a company description"; return }
             if needsCredentials {
-                step = 4
+                advance(to: 4)
             } else {
+                saveDraft(step: 3)
                 Task { await createCompanyForSignedIn() }
             }
         case 4:
@@ -478,6 +582,112 @@ struct CreateCompanyView: View {
         default:
             Task { await submitStep5() }
         }
+    }
+
+    /// Move to `next` and snapshot the draft — every advance is a save point.
+    private func advance(to next: Int) {
+        step = next
+        saveDraft(step: next)
+    }
+
+    // MARK: - Draft (resume an interrupted registration)
+
+    /// Everything typed so far, minus the password. `emailVerified` flips the
+    /// draft from "throwaway" to "resumable" (see `CompanyWizardDraft`).
+    private func saveDraft(step: Int) {
+        var draft = CompanyWizardDraft()
+        draft.companyName = companyName
+        draft.companyUserId = companyUserId
+        draft.industry = industry
+        draft.size = size
+        draft.website = website
+        draft.companyEmail = companyEmail
+        draft.phoneCountryCode = phoneCountry.code
+        draft.phoneLocal = phoneLocal
+        draft.country = country
+        draft.city = city
+        draft.address = address
+        draft.tagline = tagline
+        draft.companyDescription = companyDescription
+        draft.adminEmail = adminEmail
+        draft.step = step
+        draft.emailVerified = accountVerified
+        draft.userId = accountVerified ? authStore.user?.id : nil
+        CompanyWizardDraftStore.save(draft)
+    }
+
+    /// Prefill from a resumed draft and land on the step that's left. A verified
+    /// draft always holds steps 1–3 (verification comes after them), so in the
+    /// signed-in shape that's the final "Create Company Account" step.
+    private func hydrate(from draft: CompanyWizardDraft?) {
+        guard let draft else { return }
+        companyName = draft.companyName
+        companyUserId = draft.companyUserId
+        industry = draft.industry
+        size = draft.size
+        website = draft.website
+        companyEmail = draft.companyEmail
+        phoneCountry = draft.phoneCountry
+        phoneLocal = draft.phoneLocal
+        country = draft.country
+        city = draft.city
+        address = draft.address
+        tagline = draft.tagline
+        companyDescription = draft.companyDescription
+        adminEmail = draft.adminEmail
+        step = min(max(draft.step, 1), totalSteps)
+    }
+
+    // MARK: - Live availability (GET /auth/exists)
+
+    /// Debounced availability check for the company user ID. Fails OPEN on a
+    /// transport/rate-limit error (same as `SignupView`) — the signup call is
+    /// still the authority.
+    private func checkCompanyUserId(_ id: String) async {
+        guard !id.isEmpty else { userIdStatus = .idle; return }
+        guard id.range(of: Self.userIdPattern, options: .regularExpression) != nil else {
+            userIdStatus = .invalid; return
+        }
+        userIdStatus = .checking
+        try? await Task.sleep(nanoseconds: 400_000_000)   // debounce
+        guard companyUserId == id else { return }          // superseded by newer input
+        do {
+            let result = try await authService.exists(identifier: id)
+            guard companyUserId == id else { return }
+            userIdStatus = isConflict(result) ? .taken : .available
+        } catch {
+            userIdStatus = .available
+        }
+    }
+
+    /// Same check for the company email — `/auth/exists` resolves an email or a
+    /// username on the one `identifier` param.
+    private func checkCompanyEmail(_ raw: String) async {
+        let email = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !email.isEmpty else { companyEmailStatus = .idle; return }
+        guard isValidEmail(email) else { companyEmailStatus = .invalid; return }
+        companyEmailStatus = .checking
+        try? await Task.sleep(nanoseconds: 400_000_000)   // debounce
+        guard normalizedCompanyEmail == email else { return }
+        do {
+            let result = try await authService.exists(identifier: email)
+            guard normalizedCompanyEmail == email else { return }
+            companyEmailStatus = isConflict(result) ? .taken : .available
+        } catch {
+            companyEmailStatus = .available
+        }
+    }
+
+    private var normalizedCompanyEmail: String {
+        companyEmail.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    /// A hit is only a conflict when it's SOMEONE ELSE's account — a signed-in
+    /// owner may reuse their own address as the company contact.
+    private func isConflict(_ result: ExistsResponse) -> Bool {
+        guard result.exists else { return false }
+        if let owner = result.userId, owner == authStore.user?.id { return false }
+        return true
     }
 
     /// Step 4 → 5: start the signup, advance.
@@ -498,7 +708,7 @@ struct CreateCompanyView: View {
             error = err.errorDescription ?? "Couldn't start signup"
             return
         }
-        step = 5
+        advance(to: 5)
         verificationCode = ""
         verificationError = nil
         ToastCenter.shared.show("Verification code sent to \(target)")
@@ -547,18 +757,24 @@ struct CreateCompanyView: View {
             // (fresh signup → mirror onto the user profile below).
             mirrorProfileOnCreate = !wasSignedIn
             sessionReady = true
+            // The account now EXISTS: from here the draft is resumable, so a
+            // kill before the company create lands back on this wizard rather
+            // than in the app with no company.
+            saveDraft(step: 5)
         }
 
         await createCompany(mirrorProfile: mirrorProfileOnCreate)
     }
 
-    /// Signed-in owner adding a company from step 3 — no signup, no OTP, no
-    /// profile mirror (an existing user's own profile must not be overwritten).
+    /// Signed-in owner adding a company from step 3 — no signup, no OTP.
+    /// The profile mirror runs only when this is a RESUMED registration (a
+    /// brand-new company account finishing what it started); an existing user's
+    /// own profile must never be overwritten by a second company.
     private func createCompanyForSignedIn() async {
         guard !isSubmitting else { return }
         isSubmitting = true
         defer { isSubmitting = false }
-        await createCompany(mirrorProfile: false)
+        await createCompany(mirrorProfile: isResumedRegistration)
     }
 
     private func createCompany(mirrorProfile: Bool) async {
@@ -576,6 +792,10 @@ struct CreateCompanyView: View {
         do {
             let company = try await service.create(payload)
             if mirrorProfile { await mirrorCompanyOntoProfile(website: website) }
+            // Registration is complete — nothing left to resume.
+            CompanyWizardDraftStore.clear()
+            // `onCreated` is what closes the root-gate presentation; `dismiss()`
+            // is a no-op there and the modal/pushed presentations need it.
             onCreated?(company)
             ToastCenter.shared.show("Company created", systemImage: "checkmark.circle.fill", tint: .green)
             dismiss()

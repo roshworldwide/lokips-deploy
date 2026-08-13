@@ -2,11 +2,10 @@ import SwiftUI
 
 /// Apply form. Pre-fills name + email from AuthStore; collects the full web
 /// `ApplyJobPage` field set (phone, current role, years of experience,
-/// expected salary, notice period, why-interested, cover letter). The backend
-/// `/apply` endpoint only persists coverNote + isHot, so (like the web) the
-/// extra fields are collected for the candidate to review; `whyInterested`
-/// becomes the coverNote. A "Hot Apply" toggle spends one hot-app credit and
-/// surfaces the application to the top of the publisher's inbox.
+/// expected salary, notice period, why-interested, cover letter) and SENDS all
+/// of it — `/apply` persists every field now, and the publisher opens the
+/// application to read the answers back. A "Hot Apply" toggle spends one
+/// hot-app credit and surfaces the application to the top of the inbox.
 struct ApplyJobView: View {
     let job: Job
     var onApplied: () -> Void = {}
@@ -137,6 +136,8 @@ struct ApplyJobView: View {
         }
         .task {
             credits = try? await service.credits()
+            // Pre-fill the phone from the profile, like name + email above.
+            if phone.isEmpty, let p = authStore.user?.phone, !p.isEmpty { phone = p }
         }
     }
 
@@ -144,22 +145,56 @@ struct ApplyJobView: View {
         error = nil
         isSubmitting = true
         defer { isSubmitting = false }
-        let note = whyInterested.trimmingCharacters(in: .whitespaces)
+        let why = trimmed(whyInterested)
+        let letter = trimmed(coverLetter)
         do {
             try await service.apply(
                 job.id,
                 ApplyJobPayload(
-                    coverNote: note.isEmpty ? coverLetter.trimmingCharacters(in: .whitespaces) : note,
-                    isHot: applyAsHot
+                    // The cover letter is the cover note when the candidate
+                    // wrote one; otherwise the why-interested answer stands in
+                    // (it's the required field) so the note is never empty.
+                    coverNote: letter ?? why ?? "",
+                    isHot: applyAsHot,
+                    phone: trimmed(phone),
+                    currentRole: trimmed(currentRole),
+                    experience: trimmed(experience),
+                    expectedSalary: trimmed(expectedSalary),
+                    noticePeriod: trimmed(noticePeriod),
+                    whyInterested: why
                 )
             )
             ToastCenter.shared.show("Application sent", systemImage: "checkmark.circle.fill", tint: .green)
+            NotificationCenter.default.post(name: .lokipsJobApplied, object: nil)
             onApplied()
             dismiss()
         } catch let err as APIError {
+            // 409 = already applied (stale Apply button). Say so and let the
+            // caller re-read the job so the button corrects itself.
+            if case .conflict = err {
+                ToastCenter.shared.show(err.errorDescription ?? "You have already applied to this job.",
+                                        systemImage: "exclamationmark.triangle.fill", tint: .red)
+                NotificationCenter.default.post(name: .lokipsJobApplied, object: nil)
+                onApplied()
+                dismiss()
+                return
+            }
             error = err.errorDescription
         } catch {
             self.error = error.localizedDescription
         }
     }
+
+    /// Trimmed, or nil when blank — nil fields are omitted from the payload.
+    private func trimmed(_ s: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+}
+
+extension Notification.Name {
+    /// An application was submitted (or the server said one already exists).
+    /// Job lists re-read so their rows show the "Applied" state right away
+    /// instead of offering Apply again until the next manual refresh.
+    static let lokipsJobApplied = Notification.Name("LokipsJobApplied")
 }

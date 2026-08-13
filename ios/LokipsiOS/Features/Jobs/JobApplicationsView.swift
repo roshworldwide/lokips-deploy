@@ -2,23 +2,38 @@ import SwiftUI
 
 /// Publisher's inbox of applications for one job. Hot applicants are
 /// surfaced at the top of the list (server already orders by is_hot DESC,
-/// applied_at ASC). Status filter chips (All Applications / Shortlisted /
-/// Accepted / Rejected) narrow the list; each row taps to the applicant's
-/// profile with status controls below it.
+/// applied_at ASC).
+///
+/// Two client-reported rules shape this screen (2026-08-11):
+///  • tapping a row opens THE APPLICATION (`JobApplicationDetailView`), not the
+///    applicant's profile — the profile is a secondary action in there;
+///  • "All Applications" is the un-actioned inbox: once a candidate is
+///    shortlisted / accepted / rejected the row LEAVES it and lives under its
+///    own status chip. Actioning moves it immediately (optimistic) and the chip
+///    counts follow.
 struct JobApplicationsView: View {
     let jobId: String
     @Binding var path: NavigationPath
 
     @State private var applications: [JobApplicationRow] = []
-    /// Status filter — nil = "All Applications" (web filter buttons row).
+    /// Status filter — nil = "All Applications", which means `pending` only.
     @State private var filter: JobApplicationStatus?
+    /// Non-nil pushes the application detail.
+    @State private var selected: JobApplicationRow?
     @State private var isLoading = false
+    @State private var updating: String?
     @State private var error: APIError?
 
     private let service = JobService()
 
+    /// The chip's rows. "All Applications" holds exactly the pending ones.
     private var filtered: [JobApplicationRow] {
-        applications.filter { filter == nil || $0.status == filter }
+        let target = filter ?? .pending
+        return applications.filter { $0.status == target }
+    }
+
+    private func count(_ status: JobApplicationStatus) -> Int {
+        applications.filter { $0.status == status }.count
     }
 
     var body: some View {
@@ -49,6 +64,16 @@ struct JobApplicationsView: View {
                 .buttonStyle(.plain)
             }
         }
+        .navigationDestination(item: $selected) { app in
+            JobApplicationDetailView(
+                jobId: jobId,
+                application: app,
+                path: $path,
+                // Keep the list in step with the detail's actions so the row has
+                // already moved section by the time we come back.
+                onStatusChanged: { status in applyLocally(status, to: app.applicantId) }
+            )
+        }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -66,19 +91,19 @@ struct JobApplicationsView: View {
         } else if filtered.isEmpty {
             EmptyStateView(
                 systemImage: "tray",
-                title: "No \(filterName) applications",
-                message: nil
+                title: emptyTitle,
+                message: emptyMessage
             )
         } else {
             List {
                 Section("\(filtered.count) application\(filtered.count == 1 ? "" : "s")") {
                     ForEach(filtered) { app in
                         VStack(alignment: .leading, spacing: 10) {
-                            Button { path.append(FeedTabView.Route.profile(app.username)) } label: {
-                                row(for: app)
+                            Button { selected = app } label: { row(for: app) }
+                                .buttonStyle(.plain)
+                            ApplicationStatusButtons(current: app.status, isBusy: updating == app.applicantId) { status in
+                                Task { await setStatus(app, status) }
                             }
-                            .buttonStyle(.plain)
-                            statusControls(for: app)
                         }
                         .padding(.vertical, 4)
                     }
@@ -88,10 +113,20 @@ struct JobApplicationsView: View {
         }
     }
 
+    private var emptyTitle: String {
+        filter == nil ? "No new applications" : "No \(filterName) applications"
+    }
+
+    private var emptyMessage: String? {
+        filter == nil
+            ? "Shortlisted, accepted and rejected applications move to their own tab."
+            : nil
+    }
+
     /// Human name for the empty state / matches the web filter button labels.
     private var filterName: String {
         switch filter {
-        case nil: return "All"
+        case nil: return "new"
         case .shortlisted: return "shortlisted"
         case .accepted: return "accepted"
         case .rejected: return "rejected"
@@ -99,20 +134,21 @@ struct JobApplicationsView: View {
         }
     }
 
-    /// Filter chips: All Applications / Shortlisted / Accepted / Rejected (web Work.tsx).
+    /// Filter chips: All Applications / Shortlisted / Accepted / Rejected (web
+    /// Work.tsx), each carrying its live count.
     private var statusFilterRow: some View {
-        let options: [(String, JobApplicationStatus?)] = [
-            ("All Applications", nil),
-            ("Shortlisted", .shortlisted),
-            ("Accepted", .accepted),
-            ("Rejected", .rejected),
+        let options: [(String, JobApplicationStatus?, Int)] = [
+            ("All Applications", nil, count(.pending)),
+            ("Shortlisted", .shortlisted, count(.shortlisted)),
+            ("Accepted", .accepted, count(.accepted)),
+            ("Rejected", .rejected, count(.rejected)),
         ]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(options, id: \.0) { label, status in
+                ForEach(options, id: \.0) { label, status, n in
                     let isOn = filter == status
                     Button { filter = status } label: {
-                        Text(label)
+                        Text("\(label) (\(n))")
                             .font(LokipsFont.sans(13, .semibold))
                             .foregroundStyle(isOn ? Color.lokipsBackground : Color.lokipsInk)
                             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -137,7 +173,9 @@ struct JobApplicationsView: View {
                     Text(app.name).font(LokipsFont.sans(15, .semibold))
                 }
                 Text("@\(app.username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
-                if let note = app.coverNote, !note.isEmpty {
+                // Preview of the answer the publisher screens on — the full
+                // application is one tap away.
+                if let note = app.whyInterested ?? app.coverNote, !note.isEmpty {
                     Text(note).font(LokipsFont.sans(13)).lineLimit(3).padding(.top, 4)
                 }
                 Text(RelativeTime.short(fromUnixMs: app.appliedAt))
@@ -146,50 +184,34 @@ struct JobApplicationsView: View {
                     .padding(.top, 2)
             }
             Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
         }
+        .contentShape(Rectangle())
     }
 
-    @State private var updating: String?
+    // MARK: - Status
 
-    @ViewBuilder
-    private func statusControls(for app: JobApplicationRow) -> some View {
-        HStack(spacing: 8) {
-            statusButton("Shortlist", .shortlisted, app, color: .orange)
-            statusButton("Accept", .accepted, app, color: .lokipsSuccess)
-            statusButton("Reject", .rejected, app, color: .lokipsError)
-            if updating == app.applicantId { ProgressView().scaleEffect(0.7) }
-        }
-    }
-
-    private func statusButton(_ label: String, _ status: JobApplicationStatus, _ app: JobApplicationRow, color: Color) -> some View {
-        let active = app.status == status
-        return Button {
-            Task { await setStatus(app, status) }
-        } label: {
-            HStack(spacing: 3) {
-                if active { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)) }
-                Text(label).font(LokipsFont.sans(12, .semibold))
-            }
-            .foregroundStyle(active ? .white : color)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(active ? color : color.opacity(0.12))
-            .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(updating != nil)
-    }
-
+    /// Optimistic — the row leaves "All Applications" for its status chip the
+    /// moment it's actioned; a server failure puts it back.
     private func setStatus(_ app: JobApplicationRow, _ status: JobApplicationStatus) async {
+        guard updating == nil, app.status != status else { return }
+        let previous = app.status
         updating = app.applicantId
+        applyLocally(status, to: app.applicantId)
         defer { updating = nil }
         do {
             try await service.updateApplicationStatus(jobId: jobId, applicantId: app.applicantId, status: status)
-            if let i = applications.firstIndex(where: { $0.applicantId == app.applicantId }) {
-                applications[i].status = status
-            }
+            Haptics.success()
         } catch {
-            ToastCenter.shared.show("Couldn't update status. Try again.", systemImage: "exclamationmark.triangle.fill", tint: .red)
+            applyLocally(previous, to: app.applicantId)
+            ToastCenter.shared.show("Couldn't update status. Try again.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
+    }
+
+    private func applyLocally(_ status: JobApplicationStatus, to applicantId: String) {
+        guard let i = applications.firstIndex(where: { $0.applicantId == applicantId }) else { return }
+        applications[i].status = status
     }
 
     private func load() async {

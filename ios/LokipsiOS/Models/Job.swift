@@ -19,15 +19,75 @@ struct Job: Codable, Identifiable, Hashable, Sendable {
     var isHot: Bool
     var hotUntil: Int64?
     var createdAt: Int64
+    /// Whether the REQUESTING viewer already applied — server-computed from the
+    /// bearer token on `GET /jobs`, `GET /jobs/:id` and `POST /jobs`. This is
+    /// what gates the Apply affordance; without it the button stayed live on a
+    /// job the user had already applied to and the second submit died on the
+    /// server's duplicate guard (client 2026-08-11).
+    var hasApplied: Bool = false
+    /// The viewer's own application status when `hasApplied` — nil otherwise.
+    var applicationStatus: JobApplicationStatus?
+
+    enum CodingKeys: String, CodingKey {
+        case id, publisherId, title, company, location, mode, type, salary
+        case experience, description, skills, tags, isHot, hotUntil, createdAt
+        case hasApplied, applicationStatus
+    }
 }
 
 extension Job {
+    /// Custom decode so the viewer-state fields (added later, and omitted for
+    /// anonymous requests) fall back to "not applied" instead of failing the
+    /// whole payload.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        publisherId = try c.decode(String.self, forKey: .publisherId)
+        title = try c.decode(String.self, forKey: .title)
+        company = try c.decodeIfPresent(String.self, forKey: .company)
+        location = try c.decodeIfPresent(String.self, forKey: .location)
+        mode = try c.decodeIfPresent(JobMode.self, forKey: .mode)
+        type = try c.decodeIfPresent(JobType.self, forKey: .type)
+        salary = try c.decodeIfPresent(String.self, forKey: .salary)
+        experience = try c.decodeIfPresent(String.self, forKey: .experience)
+        description = try c.decode(String.self, forKey: .description)
+        skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        isHot = try c.decodeIfPresent(Bool.self, forKey: .isHot) ?? false
+        hotUntil = try c.decodeIfPresent(Int64.self, forKey: .hotUntil)
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        hasApplied = try c.decodeIfPresent(Bool.self, forKey: .hasApplied) ?? false
+        applicationStatus = try c.decodeIfPresent(JobApplicationStatus.self, forKey: .applicationStatus)
+    }
+
     /// Compact "Remote · San Francisco" header line.
     var locationLine: String {
         [mode?.rawValue.capitalized, location]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
+    }
+
+    /// Copy for the non-interactive applied state: "Applied", or
+    /// "Applied · Shortlisted" once the publisher has actioned it. nil when the
+    /// viewer hasn't applied (the Apply button shows instead).
+    var appliedLabel: String? {
+        guard hasApplied else { return nil }
+        guard let status = applicationStatus, status != .pending else { return "Applied" }
+        return "Applied · \(status.label)"
+    }
+}
+
+extension JobApplicationStatus {
+    /// Title-case display name ("Shortlisted"). Emoji-prefixed variants live
+    /// with their own badges (see ManageWorkView).
+    var label: String {
+        switch self {
+        case .pending: return "Under Review"
+        case .shortlisted: return "Shortlisted"
+        case .accepted: return "Accepted"
+        case .rejected: return "Rejected"
+        }
     }
 }
 
@@ -78,7 +138,10 @@ struct JobApplication: Codable, Identifiable, Hashable, Sendable {
     var id: String { jobId }
 }
 
-/// Row in the publisher's "applications received" inbox.
+/// Row in the publisher's "applications received" inbox. Carries the WHOLE
+/// submitted form (migration 025 gave the answers columns) because the
+/// publisher opens the row as the application itself — `JobApplicationDetailView`
+/// renders every field below.
 struct JobApplicationRow: Codable, Identifiable, Hashable, Sendable {
     let applicantId: String
     var name: String
@@ -88,6 +151,16 @@ struct JobApplicationRow: Codable, Identifiable, Hashable, Sendable {
     var isHot: Bool
     var coverNote: String?
     let appliedAt: Int64
+    // The submitted answers + applicant contact/profile details.
+    var email: String?
+    var phone: String?
+    var currentRole: String?
+    var experience: String?
+    var expectedSalary: String?
+    var noticePeriod: String?
+    var whyInterested: String?
+    var applicantTagline: String?
+    var applicantLocation: String?
 
     var id: String { applicantId }
 }
@@ -100,9 +173,19 @@ struct JobApplicationRowListEnvelope: Decodable {
     let applications: [JobApplicationRow]
 }
 
+/// `POST /jobs/:id/apply` body. Everything past `coverNote`/`isHot` used to be
+/// collected by the apply form and thrown away; the backend persists all of it
+/// now, and the publisher's application view reads it back. nil fields are
+/// omitted (the schema is `.strict()`, but every extra key is optional).
 struct ApplyJobPayload: Encodable {
     var coverNote: String = ""
     var isHot: Bool = false
+    var phone: String?
+    var currentRole: String?
+    var experience: String?
+    var expectedSalary: String?
+    var noticePeriod: String?
+    var whyInterested: String?
 }
 
 // MARK: - Job credits

@@ -22,16 +22,20 @@ struct JobService {
         if let mode { items.append(.init(name: "mode", value: mode.rawValue)) }
         if let type { items.append(.init(name: "type", value: type.rawValue)) }
         if let publisherId { items.append(.init(name: "publisherId", value: publisherId)) }
+        // Authed on purpose: the route is `optionalUser`, and the token is what
+        // makes the server stamp each row with the viewer's own `hasApplied` /
+        // `applicationStatus`. Signed out it degrades to the anonymous payload.
         let env = try await client.request(
-            Endpoint(path: "/jobs", method: .GET, query: items, requiresAuth: false),
+            Endpoint(path: "/jobs", method: .GET, query: items),
             as: JobListEnvelope.self
         )
         return env.jobs
     }
 
+    /// Authed for the same reason as `list` — `hasApplied` gates the Apply button.
     func fetch(_ id: String) async throws -> Job {
         let env = try await client.request(
-            Endpoint(path: "/jobs/\(id)", method: .GET, requiresAuth: false),
+            Endpoint(path: "/jobs/\(id)", method: .GET),
             as: JobEnvelope.self
         )
         return env.job
@@ -73,14 +77,16 @@ struct JobService {
     // MARK: - Applications
 
     /// Apply to a job. `isHot: true` uses one `hot_apps_remaining` credit.
+    /// Throws `APIError.conflict` ("You have already applied to this job.") on a
+    /// second attempt — one application per person per job, permanently.
+    ///
+    /// There is deliberately no `withdraw`: `DELETE /jobs/:id/apply` always
+    /// 409s now ("Applications cannot be withdrawn once submitted."), because
+    /// withdraw-then-reapply was the loophole around the duplicate guard.
     func apply(_ id: String, _ payload: ApplyJobPayload) async throws {
         try await client.request(
             Endpoint(path: "/jobs/\(id)/apply", method: .POST, body: payload)
         )
-    }
-
-    func withdraw(_ id: String) async throws {
-        try await client.request(Endpoint(path: "/jobs/\(id)/apply", method: .DELETE))
     }
 
     /// Applications received on a job. Publisher only.

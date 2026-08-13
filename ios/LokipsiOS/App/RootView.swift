@@ -7,6 +7,22 @@ import SwiftUI
 struct RootView: View {
     @Environment(\.authStore) private var authStore
 
+    /// Whether a `company`-type account still owes us its company profile —
+    /// resolved per signed-in account via `GET /companies/mine`.
+    private enum CompanySetup: Equatable {
+        case unknown
+        case needed
+        case satisfied
+        /// The user stepped out of the wizard for this launch (the draft
+        /// survives, so the gate returns next launch). Carries the account it
+        /// applies to, so switching accounts doesn't inherit the skip.
+        case skipped(String)
+    }
+
+    @State private var companySetup: CompanySetup = .unknown
+
+    private let companyService = CompanyService()
+
     var body: some View {
         ZStack {
             switch authStore.phase {
@@ -30,19 +46,88 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: authStore.phase)
+        // Keyed on the ACCOUNT, and attached to the stable container rather than
+        // to the gate it feeds: hanging it off the conditional branch would let
+        // the verdict re-trigger its own lookup.
+        .task(id: companyGateKey) { await resolveCompanySetup() }
+    }
+
+    /// Changes when the account changes, and when a wizard releases its hold on
+    /// the auth flow (which is when the answer can have changed).
+    private var companyGateKey: String {
+        guard let user = authStore.user else { return "none" }
+        return "\(user.id)|\(user.type.rawValue)|\(user.emailVerified)|\(authStore.isAuthFlowHeld)"
     }
 
     @ViewBuilder
     private func signedInRoot(user: User) -> some View {
-        // Gates in web order: verify email (at signup) → onboarding → phone → app.
+        // Gates in web order: verify email (at signup) → finish the company
+        // registration → onboarding → phone → app.
         if !user.emailVerified {
             EmailVerificationView()
+        } else if user.type == .company, companySetupBlocks {
+            // Email verification is what REGISTERS the account, so a company
+            // account owning no company is a half-finished registration: it has
+            // to land back on the remaining wizard steps instead of in the app
+            // with no company (client 2026-08-11) — including after the app was
+            // killed mid-registration.
+            companyGate(user: user)
         } else if !user.isOnboarded {
             OnboardingView()
         } else if user.mustVerifyPhone {
             PhoneVerifyView()
         } else {
             MainTabView()
+        }
+    }
+
+    private var companySetupBlocks: Bool {
+        switch companySetup {
+        case .unknown, .needed: return true
+        case .satisfied, .skipped: return false
+        }
+    }
+
+    @ViewBuilder
+    private func companyGate(user: User) -> some View {
+        switch companySetup {
+        case .needed:
+            NavigationStack {
+                CreateCompanyView(
+                    resumeDraft: CompanyWizardDraftStore.resumable(for: user.id),
+                    // Escape hatch: the wizard's ✕ has nothing to dismiss here,
+                    // so let it through to the app for this launch rather than
+                    // trapping the account behind an unfinishable form.
+                    onExit: { companySetup = .skipped(user.id) },
+                    onCreated: { _ in companySetup = .satisfied }
+                )
+            }
+        default:
+            // One `/companies/mine` round trip. The splash beats flashing the
+            // app for a moment before bouncing into the wizard.
+            SplashView()
+        }
+    }
+
+    /// A company account with at least one company is done. Anything else —
+    /// including a failed lookup — leaves the app reachable: a flaky network
+    /// must never trap a signed-in user behind the wizard.
+    private func resolveCompanySetup() async {
+        // A held auth flow means a create-company wizard is mid-registration
+        // (it defers the phase flips it causes); it owns the outcome until it
+        // releases, and the key change on release re-runs this.
+        guard !authStore.isAuthFlowHeld else { return }
+        guard let user = authStore.user, user.type == .company, user.emailVerified else {
+            companySetup = .satisfied
+            return
+        }
+        if case .skipped(let skippedFor) = companySetup, skippedFor == user.id { return }
+        companySetup = .unknown
+        do {
+            let mine = try await companyService.mine()
+            companySetup = mine.isEmpty ? .needed : .satisfied
+        } catch {
+            companySetup = .satisfied
         }
     }
 }
