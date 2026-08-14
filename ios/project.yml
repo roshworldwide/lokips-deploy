@@ -82,6 +82,13 @@ targets:
         # every TestFlight upload after the first is rejected as a duplicate.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Export compliance, declared in the binary so TestFlight stops holding
+        # every build behind the "Missing Compliance" prompt. The app performs
+        # no cryptography of its own — audited: no CryptoKit/CommonCrypto, no
+        # SecKeyEncrypt/CCCrypt. It only uses HTTPS (TLS) and the Keychain, both
+        # provided by iOS, which is the standard exemption. Matches what was
+        # already declared for builds 1 and 2.
+        ITSAppUsesNonExemptEncryption: false
         # Required by App Store validation. The UI is a portrait phone layout
         # (mirroring the web/Android clients), but the target ships iPad too
         # (TARGETED_DEVICE_FAMILY 1,2) and iPad multitasking demands all four.
