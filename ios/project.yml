@@ -22,6 +22,10 @@ options:
 settings:
   base:
     PRODUCT_NAME: Lokips
+    # Set DEVELOPMENT_TEAM in the environment (or pass it to xcodebuild) —
+    # `${DEVELOPMENT_TEAM}` is expanded by XcodeGen at generate time.
+    DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+    CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.10"
@@ -68,6 +72,11 @@ targets:
       path: LokipsiOS/Resources/Info.plist
       properties:
         CFBundleDisplayName: Lokips
+        # Inherit from the build settings so fastlane can bump the build number.
+        # Without these XcodeGen emits its defaults (1.0 / 1) into the plist and
+        # every TestFlight upload after the first is rejected as a duplicate.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LokipsAPIBaseURL: $(API_BASE_URL)
         UIAppFonts:
           - Inter.ttf
@@ -98,6 +107,9 @@ targets:
     entitlements:
       path: LokipsiOS/Resources/LokipsiOS.entitlements
       properties:
+        # Stays `development`: Xcode rewrites aps-environment to `production`
+        # at export time when signing with an app-store distribution profile.
+        # Hardcoding production here breaks Debug builds on a real device.
         aps-environment: development
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.lokips.ios

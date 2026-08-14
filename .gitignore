@@ -130,3 +130,7 @@ ios/build/
 
 # Parity-audit working files (generated)
 .parity/
+
+# Locally vendored Ruby gems (fastlane)
+ios/vendor/
+ios/.bundle/

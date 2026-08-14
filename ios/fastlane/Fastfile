@@ -17,6 +17,10 @@ default_platform(:ios)
 #   APP_STORE_CONNECT_API_KEY_PATH    # path to AuthKey_XXXXXXXXXX.p8
 #   APP_STORE_CONNECT_API_KEY_ID
 #   APP_STORE_CONNECT_API_ISSUER_ID
+#   DEVELOPMENT_TEAM                  # 10-char Team ID that owns the app
+#
+# The .p8 stays on disk and is referenced by PATH — never paste its contents
+# anywhere, and never commit it.
 #
 # CI ships the same Fastfile — see .github/workflows/ios.yml.
 
@@ -60,7 +64,18 @@ platform :ios do
       key_filepath: ENV["APP_STORE_CONNECT_API_KEY_PATH"],
     )
 
-    increment_build_number(xcodeproj: "LokipsiOS.xcodeproj")
+    # `before_all` regenerates the project from project.yml, which resets
+    # CURRENT_PROJECT_VERSION to its spec value on every run — so a local
+    # increment would upload the same build number forever. Ask App Store
+    # Connect what the highest build is and go one past it instead.
+    latest = begin
+      latest_testflight_build_number(api_key: api_key, initial_build_number: 0)
+    rescue StandardError => e
+      UI.important("Could not read the latest TestFlight build (#{e.message}); starting at 0.")
+      0
+    end
+    increment_build_number(xcodeproj: "LokipsiOS.xcodeproj", build_number: latest + 1)
+    UI.message("Uploading build #{latest + 1}")
 
     build_app(
       project: "LokipsiOS.xcodeproj",
@@ -70,6 +85,10 @@ platform :ios do
       output_directory: "build",
       clean: true,
       silent: true,
+      # Lets xcodebuild create/refresh the distribution cert + provisioning
+      # profile through the API key, so no one has to manage them by hand.
+      xcargs: "-allowProvisioningUpdates",
+      export_team_id: ENV["DEVELOPMENT_TEAM"],
     )
 
     upload_to_testflight(
