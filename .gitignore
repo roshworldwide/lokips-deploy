@@ -138,3 +138,6 @@ ios/.bundle/
 # ...but keep credential TEMPLATES (no secrets in them)
 !.env.testflight.example
 !*.env.example
+
+# App Store Connect private keys — NEVER commit
+*.p8

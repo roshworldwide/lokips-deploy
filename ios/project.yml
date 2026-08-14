@@ -35,10 +35,15 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
   configs:
     Debug:
+      APS_ENVIRONMENT: development
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
       ONLY_ACTIVE_ARCH: YES
       API_BASE_URL: http://localhost:4000/api/v1
     Release:
+      # Distribution profiles can only carry the production APNs environment;
+      # leaving `development` here made automatic signing hunt for a DEVELOPMENT
+      # profile at archive time, which needs registered devices.
+      APS_ENVIRONMENT: production
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
       ONLY_ACTIVE_ARCH: NO
       API_BASE_URL: https://api.lokips.com/api/v1
@@ -77,6 +82,16 @@ targets:
         # every TestFlight upload after the first is rejected as a duplicate.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Required by App Store validation. The UI is a portrait phone layout
+        # (mirroring the web/Android clients), but the target ships iPad too
+        # (TARGETED_DEVICE_FAMILY 1,2) and iPad multitasking demands all four.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         LokipsAPIBaseURL: $(API_BASE_URL)
         UIAppFonts:
           - Inter.ttf
@@ -107,10 +122,9 @@ targets:
     entitlements:
       path: LokipsiOS/Resources/LokipsiOS.entitlements
       properties:
-        # Stays `development`: Xcode rewrites aps-environment to `production`
-        # at export time when signing with an app-store distribution profile.
-        # Hardcoding production here breaks Debug builds on a real device.
-        aps-environment: development
+        # Driven per-configuration by APS_ENVIRONMENT (development in Debug,
+        # production in Release) — see `settings.configs` above.
+        aps-environment: $(APS_ENVIRONMENT)
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.lokips.ios
     settings:

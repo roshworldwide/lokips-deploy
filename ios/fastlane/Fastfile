@@ -1,3 +1,5 @@
+require "shellwords"
+
 default_platform(:ios)
 
 # Lokips iOS — build + TestFlight pipeline.
@@ -77,6 +79,15 @@ platform :ios do
     increment_build_number(xcodeproj: "LokipsiOS.xcodeproj", build_number: latest + 1)
     UI.message("Uploading build #{latest + 1}")
 
+    # Automatic signing insists on a DEVELOPMENT profile at archive time, and
+    # this team has no registered devices, so that can never be satisfied.
+    # Create the distribution certificate + App Store profile explicitly and
+    # sign manually against them instead.
+    cert(api_key: api_key, output_path: "build/signing")
+    sigh(api_key: api_key, app_identifier: "com.lokips.ios", output_path: "build/signing")
+    profile_name = lane_context[SharedValues::SIGH_NAME]
+    UI.message("Signing with profile: #{profile_name}")
+
     build_app(
       project: "LokipsiOS.xcodeproj",
       scheme: "LokipsiOS",
@@ -87,8 +98,24 @@ platform :ios do
       silent: true,
       # Lets xcodebuild create/refresh the distribution cert + provisioning
       # profile through the API key, so no one has to manage them by hand.
-      xcargs: "-allowProvisioningUpdates",
       export_team_id: ENV["DEVELOPMENT_TEAM"],
+      export_options: {
+        method: "app-store",
+        signingStyle: "manual",
+        teamID: ENV.fetch("DEVELOPMENT_TEAM"),
+        provisioningProfiles: { "com.lokips.ios" => profile_name },
+      },
+      # xcodebuild needs the API key handed to it directly (fastlane's own
+      # api_key only covers the upload), plus explicit manual-signing settings.
+      xcargs: [
+        "-authenticationKeyPath", ENV.fetch("APP_STORE_CONNECT_API_KEY_PATH"),
+        "-authenticationKeyID", ENV.fetch("APP_STORE_CONNECT_API_KEY_ID"),
+        "-authenticationKeyIssuerID", ENV.fetch("APP_STORE_CONNECT_API_ISSUER_ID"),
+        "CODE_SIGN_STYLE=Manual",
+        "CODE_SIGN_IDENTITY=Apple Distribution",
+        "PROVISIONING_PROFILE_SPECIFIER=#{profile_name}",
+        "DEVELOPMENT_TEAM=#{ENV.fetch('DEVELOPMENT_TEAM')}",
+      ].shelljoin,
     )
 
     upload_to_testflight(
