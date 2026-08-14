@@ -134,3 +134,7 @@ ios/build/
 # Locally vendored Ruby gems (fastlane)
 ios/vendor/
 ios/.bundle/
+
+# ...but keep credential TEMPLATES (no secrets in them)
+!.env.testflight.example
+!*.env.example
