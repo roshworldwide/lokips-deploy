@@ -73,6 +73,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Job
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
@@ -616,7 +617,11 @@ internal fun ProfileHeader(
                         text = { Text("Share Profile") },
                         onClick = {
                             showMenu = false
-                            val url = "https://lokips.com/@${user.username}"
+                            // Canonical web route (`/profile/:username`) — the old
+                            // `lokips.com/@user` shape has no web route, so the SPA
+                            // catch-all dumped share recipients on the social feed
+                            // (client 2026-08-16, issue 7).
+                            val url = ShareLinks.profile(user.username)
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, url)

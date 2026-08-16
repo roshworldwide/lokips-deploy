@@ -79,6 +79,7 @@ import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.ToolCollaborator
 import com.lokips.android.data.model.ToolComment
@@ -202,9 +203,13 @@ fun ToolDetailScreen(
                     }
                 },
                 onShare = {
+                    // Share the canonical web URL (issue 7) — recipients land on
+                    // the tool's page. Backend `/tools/:idOrSlug` accepts either;
+                    // the id is immutable, so prefer it.
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "Check out ${tool.name} on Lokips")
+                        putExtra(Intent.EXTRA_SUBJECT, "Check out ${tool.name} on Lokips")
+                        putExtra(Intent.EXTRA_TEXT, "Check out ${tool.name} on Lokips\n${ShareLinks.tool(tool.id)}")
                     }
                     context.startActivity(Intent.createChooser(send, null))
                 },

@@ -64,6 +64,7 @@ import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.layout.height
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.ShareLinks
 import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.UserAvatar
@@ -103,8 +104,10 @@ fun VideosScreen(
         onFollow = { reel -> vm.toggleFollow(reel) },
         onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) },
         onShare = { reel ->
-            // Deep link back to the post, mirroring web's origin/#/social?post=ID.
-            val shareUrl = "https://lokips.com/#/social?post=${reel.id}"
+            // Canonical share link for the post via ShareLinks — the old
+            // `lokips.com/#/social?post=…` hash route no longer exists on web
+            // (issue 7).
+            val shareUrl = ShareLinks.post(reel.postId ?: reel.id)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, shareUrl)

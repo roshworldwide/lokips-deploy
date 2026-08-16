@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.theme.LokipsTheme
@@ -75,10 +76,15 @@ fun PostActionsBar(
         ) { store.toggleLike(post.id) }
 
         Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize, "Share") {
+            // Canonical web URL appended to the text (Android share sheets carry
+            // ONE text field) — recipients land on lokips.com/post/<id>. Before
+            // this the share carried only static text with no link (client
+            // 2026-08-16, issue 7).
             val text = post.content.ifEmpty { "Check out this post on Lokips" }
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, text)
+                putExtra(Intent.EXTRA_SUBJECT, "Post by @${post.authorHandle} on Lokips")
+                putExtra(Intent.EXTRA_TEXT, "$text\n${ShareLinks.post(post.id)}")
             }
             context.startActivity(Intent.createChooser(send, null))
         }

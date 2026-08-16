@@ -66,6 +66,7 @@ import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Club
 import com.lokips.android.data.model.ClubMember
 import com.lokips.android.data.model.ClubMemberStatus
@@ -139,9 +140,12 @@ fun ClubDetailScreen(
             actions = {
                 if (club != null) {
                     IconButton(onClick = {
+                        // Share a real link (web /club/:id) — a bare string share
+                        // gave recipients nothing to open (issue 7).
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "Check out the ${club.name} club on Lokips")
+                            putExtra(Intent.EXTRA_SUBJECT, "Check out the ${club.name} club on Lokips")
+                            putExtra(Intent.EXTRA_TEXT, "Check out the ${club.name} club on Lokips\n${ShareLinks.club(club.id)}")
                         }
                         context.startActivity(Intent.createChooser(send, null))
                     }) {

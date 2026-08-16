@@ -86,6 +86,7 @@ import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ReplyContent
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Reply
 import com.lokips.android.data.model.ReplyPermission
@@ -566,11 +567,15 @@ private fun ReplyHero(
         }
 
         Spacer(Modifier.height(12.dp))
-        HashtagText(
+        // Rich rendering (ReplyContent.parse) — a media reply's embedded upload
+        // URL renders as the image/video/code block itself, exactly like reply
+        // rows. Rendering `reply.content` raw here showed the storage URL as
+        // text (client 2026-08-16, issue 9).
+        ReplyRichContent(
             content = reply.content,
+            onOpenHashtag = onOpenHashtag,
+            onOpenProfile = onOpenProfile,
             fontSize = 16,
-            onHashtag = onOpenHashtag,
-            onMention = onOpenProfile,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
@@ -618,9 +623,12 @@ private fun ReplyHero(
                 onClick = onLike,
             )
             Action(Icons.Outlined.Share, null, colors.muted, 18.dp, 13, "Share") {
+                // Share the canonical thread URL, not the raw content (which
+                // for a media reply is a storage URL — issue 9 / issue 7).
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, reply.content)
+                    putExtra(Intent.EXTRA_SUBJECT, "Reply by @${reply.authorHandle} on Lokips")
+                    putExtra(Intent.EXTRA_TEXT, ShareLinks.replyThread(reply.postId, reply.id))
                 }
                 heroContext.startActivity(Intent.createChooser(send, null))
             }
@@ -678,9 +686,27 @@ private fun AncestorRow(
                 Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
                 Text("@$handle", style = LokipsType.sans(15), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(content, style = LokipsType.sans(15), color = colors.ink)
+            Text(ancestorSnippet(content), style = LokipsType.sans(15), color = colors.ink)
         }
     }
+}
+
+/**
+ * Compact context text for an ancestor row: the parsed prose with any
+ * attachments reduced to compact markers instead of raw URLs/fences — a media
+ * reply used to print its embedded upload URL as text (client 2026-08-16,
+ * issue 9). Unparseable/plain content round-trips unchanged (parse is tolerant).
+ */
+private fun ancestorSnippet(content: String): String {
+    val parsed = ReplyContent.parse(content)
+    val parts = buildList {
+        val prose = parsed.text.trim()
+        if (prose.isNotEmpty()) add(prose)
+        if (parsed.images.isNotEmpty()) add("📷 Photo")
+        if (parsed.videos.isNotEmpty()) add("🎬 Video")
+        if (parsed.codeSnippets.isNotEmpty()) add("💻 Code")
+    }
+    return if (parts.isEmpty()) content else parts.joinToString("  ")
 }
 
 @Composable
@@ -806,18 +832,19 @@ private fun ReplyRow(
                         enabled = !isPending,
                         onClick = onLike,
                     )
-                    // Share — local Android share sheet with a deep link to the
-                    // parent post (mirrors VideosScreen); no per-reply web route.
+                    // Share — canonical web thread URL for THIS reply
+                    // (ShareLinks; the old hash-route link dumped recipients on
+                    // the generic social feed — issue 7).
                     ReplyAction(
                         icon = Icons.Outlined.Share,
                         count = null,
                         tint = colors.muted,
                         contentDescription = "Share",
                         onClick = {
-                            val shareUrl = "https://lokips.com/#/social?post=${reply.postId}"
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                putExtra(Intent.EXTRA_SUBJECT, "Reply by @${reply.authorHandle} on Lokips")
+                                putExtra(Intent.EXTRA_TEXT, ShareLinks.replyThread(reply.postId, reply.id))
                             }
                             context.startActivity(Intent.createChooser(send, null))
                         },
@@ -1036,8 +1063,12 @@ private fun ReplyComposer(
 
 // ── Rich-reply machinery (web-format attachments — see core/common/ReplyContent) ──
 
-/** Per-composer attachment draft: one image, one video, any number of code snippets. */
-private class ReplyDraftAttachments {
+/**
+ * Per-composer attachment draft: one image, one video, any number of code
+ * snippets. Internal: shared with the feed's X-style reply modal
+ * ([PostCardView]'s ReplyComposerSheet) so both composers use one machinery.
+ */
+internal class ReplyDraftAttachments {
     var imageUrl by mutableStateOf<String?>(null)
     var videoUrl by mutableStateOf<String?>(null)
     var uploading by mutableStateOf(false)
@@ -1065,7 +1096,7 @@ private class ReplyDraftAttachments {
 
 /** Attach toolbar — image · video · code snippet · emoji. */
 @Composable
-private fun ReplyToolbar(
+internal fun ReplyToolbar(
     draft: ReplyDraftAttachments,
     attach: ReplyAttachController?,
     onEmoji: (String) -> Unit,
@@ -1147,7 +1178,7 @@ private fun ReplyToolbarIcon(
 
 /** Draft previews — attached image/video thumbnails, code chips, upload error. */
 @Composable
-private fun ReplyDraftPreviews(draft: ReplyDraftAttachments, modifier: Modifier = Modifier) {
+internal fun ReplyDraftPreviews(draft: ReplyDraftAttachments, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
     if (draft.imageUrl == null && draft.videoUrl == null && draft.codeSnippets.isEmpty() && draft.error == null) return
 
@@ -1222,25 +1253,29 @@ private fun DraftRemoveBadge(modifier: Modifier = Modifier, onClick: () -> Unit)
  * blocks, image URLs → inline images, video URLs → tappable dark placeholders,
  * remaining prose → the usual hashtag/mention text. Unparseable content simply
  * renders as text ([ReplyContent.parse] is tolerant).
+ *
+ * [fontSize] is the prose size — 14 in reply rows, 16 when a reply is the hero.
  */
 @Composable
 private fun ReplyRichContent(
     content: String,
     onOpenHashtag: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    fontSize: Int = 14,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
     val parsed = remember(content) { ReplyContent.parse(content) }
 
     if (!parsed.hasAttachments) {
-        HashtagText(content = content, fontSize = 14, onHashtag = onOpenHashtag, onMention = onOpenProfile)
+        HashtagText(content = content, fontSize = fontSize, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = modifier)
         return
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (parsed.text.isNotBlank()) {
-            HashtagText(content = parsed.text, fontSize = 14, onHashtag = onOpenHashtag, onMention = onOpenProfile)
+            HashtagText(content = parsed.text, fontSize = fontSize, onHashtag = onOpenHashtag, onMention = onOpenProfile)
         }
         parsed.codeSnippets.forEach { snippet ->
             Column(

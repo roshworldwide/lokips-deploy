@@ -96,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.ui.components.EmptyStateView
@@ -1283,11 +1284,13 @@ class ToolsListViewModel @Inject constructor(
         }
     }
 
-    fun shareText(tool: Tool): String {
-        val site = tool.websiteUrl
-        return if (!site.isNullOrEmpty()) "Check out ${tool.name} on Lokips — $site"
-        else "Check out ${tool.name} on Lokips"
-    }
+    /**
+     * Share text + the canonical Lokips tool URL (issue 7) — recipients land on
+     * the tool's page instead of receiving a bare string. Backend
+     * `/tools/:idOrSlug` accepts either; the id is immutable, so prefer it.
+     */
+    fun shareText(tool: Tool): String =
+        "Check out ${tool.name} on Lokips\n${ShareLinks.tool(tool.id)}"
 
     // ── search helpers (ported from web) ──────────────────────────────────────
 
