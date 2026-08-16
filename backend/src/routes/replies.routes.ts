@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
-import { hiddenUserIds } from '../lib/blocks.js';
+import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
@@ -71,9 +71,24 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       | { reply_id: string; c: number }[]) repostCounts.set(r.reply_id, r.c);
     for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_saves WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
       | { reply_id: string; c: number }[]) saveCounts.set(r.reply_id, r.c);
+    // repliesCount is the WHOLE subtree under each reply, not just direct
+    // children (client 2026-08-16): when D replies to C, which replied to B,
+    // D's reply must count at B as well — "all reply posts under user B's
+    // reply mark at user B's reply post count", exactly like the post-level
+    // counter that already counts every reply on the post.
     for (const r of (await db
-      .prepare(`SELECT parent_reply_id, COUNT(*) AS c FROM replies WHERE parent_reply_id IN (${ph}) AND is_hidden = 0 GROUP BY parent_reply_id`)
-      .all(...ids)) as { parent_reply_id: string; c: number }[]) childCounts.set(r.parent_reply_id, r.c);
+      .prepare(
+        `WITH RECURSIVE sub AS (
+           SELECT id, parent_reply_id AS root FROM replies
+           WHERE parent_reply_id IN (${ph}) AND is_hidden = 0
+           UNION ALL
+           SELECT r.id, s.root FROM replies r
+           JOIN sub s ON r.parent_reply_id = s.id
+           WHERE r.is_hidden = 0
+         )
+         SELECT root, COUNT(*) AS c FROM sub GROUP BY root`,
+      )
+      .all(...ids)) as { root: string; c: number }[]) childCounts.set(r.root, r.c);
     if (viewerId) {
       for (const r of (await db.prepare(`SELECT reply_id FROM reply_likes WHERE user_id = ? AND reply_id IN (${ph})`).all(viewerId, ...ids)) as
         | { reply_id: string }[]) liked.add(r.reply_id);
@@ -190,6 +205,14 @@ const routes: FastifyPluginAsync = async (app) => {
     const { id: postId } = parseParams(req, IdParam);
     const q = parseQuery(req, RepliesQuery);
     const cur = decodeCursor(q.cursor);
+    // The thread of a blocked author's post is as invisible as the post
+    // itself (mirrors GET /posts/:id — client 2026-08-16, issue 13).
+    const postOwner = (await getDb()
+      .prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
+      .get(postId)) as { user_id: string } | undefined;
+    if (postOwner && (await isBlockedEitherWay(tryCurrentUserId(req), postOwner.user_id))) {
+      throw NotFound('post not found');
+    }
     const params: unknown[] = [postId];
     let where = 'post_id = ? AND is_hidden = 0';
     if (q.parent) {

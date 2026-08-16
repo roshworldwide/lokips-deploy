@@ -9,7 +9,8 @@ const BASE = '/api/v1';
  *  - Under a post, ONLY direct replies (parent_reply_id IS NULL) are listed.
  *  - A reply to a reply must NOT appear under the post; it lives one level
  *    down, fetched with ?parent=<replyId> (or by opening GET /replies/:id).
- *  - Every reply is a full post: own likes + own DIRECT-children repliesCount.
+ *  - Every reply is a full post: own likes + a repliesCount covering its WHOLE
+ *    subtree (client 2026-08-16), mirroring the post-level total.
  *  - A post's `comments` counter counts EVERY reply in the conversation at any
  *    depth (client 2026-07-29) — the count is the whole thread even though the
  *    page lists only direct replies.
@@ -57,7 +58,7 @@ describe('replies — X.com threading model', () => {
     // 1) Under the post: ONLY the direct reply. Quotes' replies must not leak.
     const top = (await app.inject({ method: 'GET', url: `${BASE}/posts/${post.id}/replies` })).json().replies;
     expect(top.map((r: { content: string }) => r.content)).toEqual(['okk karo']);
-    // parent_id null → direct reply; count on it = its DIRECT children (2).
+    // parent_id null → direct reply; count = its subtree (2 children, no deeper).
     expect(top[0].parentReplyId).toBeNull();
     expect(top[0].repliesCount).toBe(2);
 
@@ -121,5 +122,52 @@ describe('replies — X.com threading model', () => {
     // drops it from 2 to 1.
     const gotPost = (await app.inject({ method: 'GET', url: `${BASE}/posts/${post.id}` })).json().post;
     expect(gotPost.comments).toBe(1);
+  });
+});
+
+/**
+ * Client 2026-08-16, issue 9: A posts; B replies to the post; C replies to B;
+ * D replies to C. B's repliesCount must include BOTH C and D (the whole
+ * subtree), and the post's total counts all three.
+ */
+describe('reply counts aggregate the whole subtree', () => {
+  it("counts descendants at every ancestor reply", async () => {
+    const app = await makeApp();
+    try {
+      const a = await signup(app);
+      const b = await signup(app);
+      const c = await signup(app);
+      const d = await signup(app);
+      const BASE = '/api/v1';
+
+      const post = (
+        await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content: 'root post' } })
+      ).json().post;
+      const rb = (
+        await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/replies`, headers: b.auth, payload: { content: 'B reply' } })
+      ).json().reply;
+      const rc = (
+        await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/replies`, headers: c.auth, payload: { content: 'C reply', parentReplyId: rb.id } })
+      ).json().reply;
+      await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/replies`, headers: d.auth, payload: { content: 'D reply', parentReplyId: rc.id } });
+
+      // B's reply carries the whole subtree: C + D = 2.
+      const top = (await app.inject({ method: 'GET', url: `${BASE}/posts/${post.id}/replies` })).json().replies;
+      expect(top).toHaveLength(1);
+      expect(top[0].repliesCount).toBe(2);
+
+      // C's reply (listed under B) counts D.
+      const underB = (
+        await app.inject({ method: 'GET', url: `${BASE}/posts/${post.id}/replies?parent=${rb.id}` })
+      ).json().replies;
+      expect(underB).toHaveLength(1);
+      expect(underB[0].repliesCount).toBe(1);
+
+      // The post total counts all three replies (unchanged behavior).
+      const fresh = (await app.inject({ method: 'GET', url: `${BASE}/posts/${post.id}`, headers: a.auth })).json().post;
+      expect(fresh.comments).toBe(3);
+    } finally {
+      await app.close();
+    }
   });
 });

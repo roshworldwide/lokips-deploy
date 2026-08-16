@@ -6,7 +6,7 @@ import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, decodeFeedCursor, encodeCursor, encodeFeedCursor, makeId } from '../lib/paginate.js';
 import { extractHashtags, publicPost, type PostRow } from '../lib/serializers.js';
-import { hiddenUserIds } from '../lib/blocks.js';
+import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -343,6 +343,10 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!row) throw NotFound('post not found');
     // A future-scheduled post exists only for its author until it publishes.
     if (row.scheduled_at && row.scheduled_at > Date.now() && row.user_id !== viewer) throw NotFound('post not found');
+    // A block hides content in BOTH directions everywhere. The feed already
+    // filtered this author out; the direct read has to agree or a cached id /
+    // deep link keeps the post reachable (client 2026-08-16, issue 13).
+    if (await isBlockedEitherWay(viewer, row.user_id)) throw NotFound('post not found');
     return { post: (await decoratePosts([row], viewer))[0] };
   });
 
@@ -620,6 +624,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const q = parseQuery(req, Cursor);
     const cur = decodeCursor(q.cursor);
     const viewer = tryCurrentUserId(req);
+    // Blocked either way -> the author has no visible posts for this viewer.
+    if (await isBlockedEitherWay(viewer, userId)) return { posts: [], nextCursor: null };
     const params: unknown[] = [userId];
     let where = 'user_id = ? AND deleted_at IS NULL AND club_id IS NULL';
     // Authors see their own pending scheduled posts on their profile; nobody else does.
@@ -639,6 +645,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/posts/reposts-by-user/:userId', { preHandler: optionalUser }, async (req) => {
     const { userId } = parseParams(req, ByUserParam);
     const q = parseQuery(req, Cursor);
+    if (await isBlockedEitherWay(tryCurrentUserId(req), userId)) return { posts: [], nextCursor: null };
     const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM post_reposts r

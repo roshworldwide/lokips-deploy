@@ -195,3 +195,55 @@ describe('blockedByMe + bulk notification read', () => {
     expect(stillUnread.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+/**
+ * Client 2026-08-16, issue 13: the feed hid a blocked author's posts, but the
+ * DIRECT reads didn't agree — a cached post id or deep link kept the content
+ * reachable. Every read path must treat the post as nonexistent.
+ */
+describe('blocks cover direct post reads', () => {
+  let app: FastifyInstance;
+  let a: TestUser; // blocker + author
+  let b: TestUser; // blocked viewer
+  let postId: string;
+
+  beforeAll(async () => {
+    app = await makeApp();
+    a = await signup(app);
+    b = await signup(app);
+    const post = (
+      await app.inject({ method: 'POST', url: '/api/v1/posts', headers: a.auth, payload: { content: 'hidden from b' } })
+    ).json().post;
+    postId = post.id;
+    await app.inject({ method: 'POST', url: `/api/v1/blocks/${b.user.id}`, headers: a.auth });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('404s the single-post read for the blocked viewer', async () => {
+    const res = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: b.auth });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('404s the reply thread of the hidden post', async () => {
+    const res = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}/replies`, headers: b.auth });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('returns empty pages from by-user and reposts-by-user', async () => {
+    const posts = await app.inject({ method: 'GET', url: `/api/v1/posts/by-user/${a.user.id}`, headers: b.auth });
+    expect(posts.json().posts).toEqual([]);
+    const reposts = await app.inject({ method: 'GET', url: `/api/v1/posts/reposts-by-user/${a.user.id}`, headers: b.auth });
+    expect(reposts.json().posts).toEqual([]);
+  });
+
+  it('still serves the post to the author and to strangers', async () => {
+    const mine = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: a.auth });
+    expect(mine.statusCode).toBe(200);
+    const c = await signup(app);
+    const theirs = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: c.auth });
+    expect(theirs.statusCode).toBe(200);
+  });
+});
