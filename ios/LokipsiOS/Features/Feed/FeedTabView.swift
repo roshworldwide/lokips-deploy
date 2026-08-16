@@ -47,10 +47,25 @@ struct FeedTabView: View {
     /// checkpoint stays disarmed and normal infinite scroll continues, so the
     /// user is never trapped re-reading the same 20 posts.
     @State private var checkpointHeadId: String?
+    /// iOS 17 scroll-position binding — the RELIABLE way to move this list
+    /// programmatically. ScrollViewReader.scrollTo silently no-ops against
+    /// this lazy list (verified live: the viewport never moved), which also
+    /// means the "N new posts" pill's old scroll never worked.
+    @State private var scrollAnchor: String?
     /// Latest video-card frames + viewport height, cached so the active-video
     /// pass can re-run when the feed becomes visible again.
     @State private var videoFrames: [String: CGRect] = [:]
     @State private var feedViewportHeight: CGFloat = 0
+
+    /// Frame of the 20th feed row in the feed's coordinate space — the
+    /// checkpoint must fire on actual VISIBILITY, not LazyVStack
+    /// materialization, which runs a couple of rows ahead of the viewport.
+    private struct CheckpointRowFramePreferenceKey: PreferenceKey {
+        static let defaultValue: CGRect? = nil
+        static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+            value = nextValue() ?? value
+        }
+    }
 
     enum Route: Hashable {
         case post(String)         // post id
@@ -197,7 +212,9 @@ struct FeedTabView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        Color.clear.frame(height: 0).id("feed-top")
+                        // 1pt, not 0: ScrollViewReader.scrollTo against a
+                        // zero-sized view is unreliable (silent no-op).
+                        Color.clear.frame(height: 1).id("feed-top")
                         // The client's "loading button from top": whenever a
                         // refresh runs over existing content (open, foreground
                         // return, 20-post checkpoint, pull), say so instead of
@@ -265,8 +282,22 @@ struct FeedTabView: View {
                             }
                         }
                     }
+                    .scrollTargetLayout()
                 }
+                .scrollPosition(id: $scrollAnchor, anchor: .top)
                 .coordinateSpace(name: "feed")
+                .onPreferenceChange(CheckpointRowFramePreferenceKey.self) { frame in
+                    // Fire once the 20th row is genuinely on screen: reading
+                    // 20 posts deep returns the reader to the top with the
+                    // refresh banner and a fresh feed. Armed once per feed
+                    // head — a refresh that brings nothing new leaves normal
+                    // infinite scroll in place instead of trapping the reader.
+                    guard let frame,
+                          frame.minY < geo.size.height, frame.maxY > 0 else { return }
+                    // Preference callbacks run during layout — hop out of the
+                    // pass before mutating scroll state.
+                    Task { @MainActor in autoCheckpointRefresh() }
+                }
                 .onPreferenceChange(FeedVideoFramesPreferenceKey.self) { frames in
                     videoFrames = frames
                     feedViewportHeight = geo.size.height
@@ -276,7 +307,7 @@ struct FeedTabView: View {
                 // posts and returns to the top of the feed.
                 .overlay(alignment: .top) {
                     if !pendingNew.isEmpty {
-                        newPostsPill(proxy: proxy)
+                        newPostsPill()
                     }
                 }
                 .refreshable { await refreshFeed() }
@@ -360,13 +391,20 @@ struct FeedTabView: View {
                 }
             }
         }
+        .background {
+            // 20-post auto-refresh checkpoint (client 2026-08-20): report this
+            // row's frame; the checkpoint fires only when it actually enters
+            // the viewport (materialization runs ahead of what the user sees).
+            if index + 1 == 20 {
+                GeometryReader { rowGeo in
+                    Color.clear.preference(
+                        key: CheckpointRowFramePreferenceKey.self,
+                        value: rowGeo.frame(in: .named("feed"))
+                    )
+                }
+            }
+        }
         .onAppear {
-            // 20-post auto-refresh checkpoint (client 2026-08-20): reading 20
-            // posts deep sends the reader back to the top with the refresh
-            // banner and a fresh feed. Armed once per distinct feed head — if
-            // the refresh brings nothing new, infinite scroll resumes below
-            // instead of trapping the reader in the same 20 posts.
-            if index + 1 == 20 { autoCheckpointRefresh(proxy: proxy) }
             // Infinite scroll trigger.
             if post.id == lastId {
                 Task { await store.loadMore(feedKind) }
@@ -384,15 +422,20 @@ struct FeedTabView: View {
     /// Scroll-depth checkpoint: fires when the 20th post becomes visible.
     /// Scrolls to the top FIRST (so the refresh banner is what the user sees),
     /// then refreshes. `checkpointHeadId` keeps it one-shot per feed head.
-    private func autoCheckpointRefresh(proxy: ScrollViewProxy) {
+    private func autoCheckpointRefresh() {
         let state = currentState
         let head = store.posts(feedKind).first?.id
         guard !state.isRefreshing, let head, head != checkpointHeadId else { return }
         checkpointHeadId = head
-        withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("feed-top", anchor: .top) }
+        // Immediately + again after the refresh settles: the first move can
+        // lose to in-flight swipe deceleration; the second is authoritative.
+        withAnimation(.easeInOut(duration: 0.3)) { scrollAnchor = head }
         Task {
             await refreshFeed()
             lastFullRefreshAt = Date()
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            let newHead = store.posts(feedKind).first?.id ?? head
+            withAnimation(.easeInOut(duration: 0.3)) { scrollAnchor = newHead }
         }
     }
 
@@ -422,11 +465,13 @@ struct FeedTabView: View {
         pendingNew = newOnes + pendingNew
     }
 
-    private func newPostsPill(proxy: ScrollViewProxy) -> some View {
+    private func newPostsPill() -> some View {
         Button {
             store.prependAll(pendingNew, into: feedKind)
             pendingNew = []
-            withAnimation { proxy.scrollTo("feed-top", anchor: .top) }
+            if let newest = store.posts(feedKind).first?.id {
+                withAnimation { scrollAnchor = newest }
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.up")
