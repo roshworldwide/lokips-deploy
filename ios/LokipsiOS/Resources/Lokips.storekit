@@ -1,0 +1,142 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "F4E1B7A2",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_IN",
+    "_storefront" : "IND",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21600001",
+      "localizations" : [
+
+      ],
+      "name" : "Lokips Premium Plans",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "999.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6760000003",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Bureaucrat tier, billed monthly.",
+              "displayName" : "Bureaucrat Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.lokips.bureaucrat.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Bureaucrat Monthly",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "10999.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6760000004",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Bureaucrat tier, billed yearly.",
+              "displayName" : "Bureaucrat Yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.lokips.bureaucrat.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Bureaucrat Yearly",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "499.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6760000001",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Portfolio tier, billed monthly.",
+              "displayName" : "Portfolio Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.lokips.portfolio.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Portfolio Monthly",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "5499.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6760000002",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Portfolio tier, billed yearly.",
+              "displayName" : "Portfolio Yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.lokips.portfolio.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Portfolio Yearly",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

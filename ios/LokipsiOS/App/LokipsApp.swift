@@ -12,6 +12,7 @@ struct LokipsApp: App {
     @State private var notificationStore = NotificationStore()
     @State private var inboxStore = InboxStore()
     @State private var pushTokenStore = PushTokenStore()
+    @State private var subscriptionStore = SubscriptionStore()
 
     /// The account the shared stores currently hold data FOR. The stores live
     /// for the app's lifetime, so when the signed-in user id changes to a
@@ -30,7 +31,13 @@ struct LokipsApp: App {
                 .environment(\.notificationStore, notificationStore)
                 .environment(\.inboxStore, inboxStore)
                 .environment(\.pushTokenStore, pushTokenStore)
+                .environment(\.subscriptionStore, subscriptionStore)
                 .task {
+                    // App-lifetime StoreKit 2 transaction listener — renewals,
+                    // Ask-to-Buy approvals, and redemptions that didn't finish
+                    // in a previous session (Apple requires it to start early
+                    // in the app's lifecycle).
+                    subscriptionStore.startTransactionListener()
                     // Single bootstrap on cold launch.
                     await authStore.bootstrap()
                 }

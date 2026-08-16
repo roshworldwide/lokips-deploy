@@ -18,10 +18,16 @@ private let disabledFg = Color(hex: 0x9E9E9E)
 /// can preview Company plans behind a blur with a "Create Company Account"
 /// prompt.
 ///
-/// Digital-goods gating (App Store 3.1.1): when `BuildConfig.purchasesEnabled`
-/// is false the upgrade buttons don't open real checkout (a simulated
-/// activation dialog is shown) and a "managed on the web" note is displayed.
-/// Web-purchased entitlements still display (current tier highlighted).
+/// Purchasing (App Store 3.1.1): INDIVIDUAL Portfolio/Bureaucrat plans are
+/// bought in-app through StoreKit 2 (`SubscriptionStore`) — Apple's own
+/// billing, which is exactly what 3.1.1 requires for digital goods. Cards show
+/// the real localized `displayPrice` once products load (hardcoded ₹ fallback
+/// otherwise), and a Restore Purchases button covers the App Review
+/// requirement. `BuildConfig.purchasesEnabled` only gates the LEGACY
+/// Razorpay/web checkout, which still backs Company/group plans — no group
+/// products exist in App Store Connect, so those stay web-managed (simulated
+/// activation dialog + "managed on the web" note). Web-purchased entitlements
+/// still display (current tier highlighted).
 struct PremiumView: View {
     /// The stack Premium lives on — so a company created from the company-plan
     /// preview can push straight onto its new profile, the way Android's
@@ -29,6 +35,8 @@ struct PremiumView: View {
     @Binding var path: NavigationPath
 
     @Environment(\.authStore) private var authStore
+    @Environment(\.subscriptionStore) private var subscriptionStore
+    @Environment(\.openURL) private var openURL
 
     @State private var status: PremiumStatus?
     @State private var isLoading = false
@@ -101,8 +109,42 @@ struct PremiumView: View {
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
 
-                if !BuildConfig.purchasesEnabled {
-                    Text("Subscriptions are managed on the web. Plans you already have stay active here.")
+                // Restore Purchases (App Review requirement) + Apple-managed
+                // cancellation for StoreKit-backed subscriptions.
+                VStack(spacing: 10) {
+                    Button {
+                        Task { await restore() }
+                    } label: {
+                        Group {
+                            if subscriptionStore.isRestoring {
+                                ProgressView()
+                            } else {
+                                Text("Restore Purchases")
+                                    .font(LokipsFont.sans(14, .semibold))
+                            }
+                        }
+                        .foregroundStyle(Color.lokipsBlue)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(subscriptionStore.isRestoring)
+
+                    if currentTier != .free && isWithinPeriod {
+                        Button {
+                            // Apple-billed subscriptions are cancelled through
+                            // Apple, not a Lokips endpoint.
+                            openURL(URL(string: "https://apps.apple.com/account/subscriptions")!)
+                        } label: {
+                            Text("Manage Subscription")
+                                .font(LokipsFont.sans(14, .semibold))
+                                .foregroundStyle(Color.lokipsBlue)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+
+                if subscriptionType == "group" && !BuildConfig.purchasesEnabled {
+                    Text("Company subscriptions are managed on the web. Plans you already have stay active here.")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)
                 }
@@ -115,8 +157,14 @@ struct PremiumView: View {
         .background(Color.lokipsBackground)
         .navigationTitle("Lokips Subscription")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
+        .task {
+            await subscriptionStore.loadProducts()
+            await load()
+        }
+        .refreshable {
+            await subscriptionStore.loadProducts()
+            await load()
+        }
         .sheet(isPresented: $showCreateCompany) {
             NavigationStack {
                 CreateCompanyView { created in
@@ -348,7 +396,7 @@ struct PremiumView: View {
                     Text("₹0").font(LokipsFont.sans(34, .bold)).foregroundStyle(.lokipsInk)
                     Text("per month").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                 } else {
-                    Text("₹\(Self.price(spec.tier, subscriptionType, yearly: yearly))")
+                    Text(priceText(spec.tier))
                         .font(LokipsFont.sans(34, .bold))
                         .foregroundStyle(.lokipsInk)
                     Text(subscriptionType == "group" ? "per user/month" : "per month")
@@ -357,7 +405,7 @@ struct PremiumView: View {
                     if yearly {
                         let savings = Self.savings(spec.tier, subscriptionType)
                         HStack(spacing: 4) {
-                            Text("Billed ₹\(Self.yearlyTotal(spec.tier, subscriptionType)) annually")
+                            Text(billedAnnuallyText(spec.tier))
                                 .font(LokipsFont.sans(11))
                                 .foregroundStyle(.lokipsMuted)
                             if savings > 0 {
@@ -381,7 +429,7 @@ struct PremiumView: View {
                 tierButton(
                     state: state,
                     enabled: actionable && processingTier == nil,
-                    loading: BuildConfig.purchasesEnabled && processingTier == spec.tier
+                    loading: processingTier == spec.tier
                 ) {
                     triggerSubscribe(spec.tier)
                 }
@@ -635,6 +683,34 @@ struct PremiumView: View {
         type == "individual" ? pricingFor(tier, type).savings : 0
     }
 
+    /// Card headline price. Individual plans show the REAL StoreKit product's
+    /// localized price once products have loaded (yearly → the per-month
+    /// equivalent, matching the "per month" caption); hardcoded ₹ fallback
+    /// when loading failed (offline / products not configured) and for
+    /// Company plans, which have no StoreKit products.
+    private func priceText(_ tier: SubscriptionTier) -> String {
+        if subscriptionType == "individual",
+           let product = subscriptionStore.product(for: tier, yearly: yearly) {
+            if yearly {
+                // ₹5,499 / 12 → "₹458", mirroring the hardcoded rounding.
+                return (product.price / 12)
+                    .formatted(product.priceFormatStyle.precision(.fractionLength(0)))
+            }
+            return product.displayPrice
+        }
+        return "₹\(Self.price(tier, subscriptionType, yearly: yearly))"
+    }
+
+    /// "Billed … annually" line under a yearly price — real product price when
+    /// available, hardcoded fallback otherwise.
+    private func billedAnnuallyText(_ tier: SubscriptionTier) -> String {
+        if subscriptionType == "individual",
+           let product = subscriptionStore.product(for: tier, yearly: true) {
+            return "Billed \(product.displayPrice) annually"
+        }
+        return "Billed ₹\(Self.yearlyTotal(tier, subscriptionType)) annually"
+    }
+
     // MARK: - Helpers
 
     /// Days left in the 30-day period (0 if expired / no plan) — web getDaysRemaining.
@@ -735,10 +811,16 @@ struct PremiumView: View {
     // MARK: - Actions
 
     private func triggerSubscribe(_ tier: SubscriptionTier) {
-        if BuildConfig.purchasesEnabled {
+        if subscriptionType == "individual" {
+            // Individual plans: real Apple In-App Purchase (StoreKit 2) —
+            // Apple's own billing, so `purchasesEnabled` (which gates the
+            // legacy Razorpay path) does not apply.
+            Task { await purchaseWithApple(tier) }
+        } else if BuildConfig.purchasesEnabled {
+            // Legacy Razorpay/web checkout — Company/group plans only.
             Task { await subscribe(to: tier) }
         } else {
-            // Simulated activation (digital-goods gating).
+            // Simulated activation (digital-goods gating, Company plans).
             successTier = tier
         }
     }
@@ -749,9 +831,57 @@ struct PremiumView: View {
         status = try? await service.status()
     }
 
-    /// Create the (server-priced) subscription order, then run it through
-    /// checkout (dev auto-settles). Only invoked when `purchasesEnabled` is
-    /// true. On success the screen shows the tier-activated dialog.
+    /// Apple In-App Purchase for an individual plan: StoreKit purchase →
+    /// on-device verification → backend redemption (`POST /premium/apple`) →
+    /// `finish()`, all inside `SubscriptionStore.purchase`. On success the
+    /// screen refreshes and shows the tier-activated dialog.
+    private func purchaseWithApple(_ tier: SubscriptionTier) async {
+        processingTier = tier
+        defer { processingTier = nil }
+        switch await subscriptionStore.purchase(tier: tier, yearly: yearly) {
+        case .success:
+            await load()
+            // Refresh the signed-in user so the new tier lands in the session
+            // immediately — this is what makes the crown appear next to the
+            // username on the profile and in feed author rows after upgrade.
+            await authStore.refreshMe(silently: true)
+            Haptics.lightTap()
+            successTier = tier
+        case .cancelled:
+            break // User backed out of the payment sheet — stay silent.
+        case .pending:
+            // Ask to Buy etc. — the transaction listener redeems it when the
+            // approval lands.
+            ToastCenter.shared.show("Purchase is pending approval.",
+                                    systemImage: "clock.fill")
+        case .failed(let message):
+            ToastCenter.shared.show(message,
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    /// Restore Purchases (App Review requirement): App Store sync + redeem the
+    /// newest active entitlement with the backend.
+    private func restore() async {
+        switch await subscriptionStore.restorePurchases() {
+        case .restored(let tier):
+            await load()
+            await authStore.refreshMe(silently: true)
+            ToastCenter.shared.show("\(tierLabel(tier)) subscription restored.",
+                                    systemImage: "checkmark.circle.fill")
+        case .nothingToRestore:
+            ToastCenter.shared.show("Nothing to restore.")
+        case .failed(let message):
+            ToastCenter.shared.show(message,
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    /// LEGACY Razorpay checkout: create the (server-priced) subscription
+    /// order, then run it through checkout (dev auto-settles). Only reachable
+    /// for Company/group plans with `purchasesEnabled` — individual plans go
+    /// through StoreKit in `purchaseWithApple`. On success the screen shows
+    /// the tier-activated dialog.
     private func subscribe(to tier: SubscriptionTier) async {
         processingTier = tier
         defer { processingTier = nil }

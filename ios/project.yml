@@ -68,6 +68,10 @@ targets:
         excludes:
           # XcodeGen otherwise tries to compile the .xcconfig as a source.
           - Config/Lokips.xcconfig
+          # StoreKit-testing config: referenced by the SCHEME (run action) and
+          # bundled into the unit-test target — it must not ship inside the
+          # app bundle, so keep it out of the app target's resources.
+          - Resources/Lokips.storekit
     resources:
       - path: LokipsiOS/Resources/Assets.xcassets
       - path: LokipsiOS/Resources/Localizable.strings
@@ -157,6 +161,11 @@ targets:
     platform: iOS
     sources:
       - path: LokipsiOSTests
+      # StoreKitTest: SubscriptionStoreTests loads the StoreKit configuration
+      # straight from the test bundle (SKTestSession(contentsOf:)) instead of
+      # relying on the scheme's run-action wiring — copy it in as a resource.
+      - path: LokipsiOS/Resources/Lokips.storekit
+        buildPhase: resources
     dependencies:
       - target: LokipsiOS
     settings:
@@ -201,6 +210,10 @@ schemes:
         LokipsiOSUITests: [test]
     run:
       config: Debug
+      # Local StoreKit environment: Debug runs buy the 4 subscription products
+      # against this file (simulator-testable, no App Store Connect involved).
+      # Release/TestFlight builds ignore it and talk to the real App Store.
+      storeKitConfiguration: LokipsiOS/Resources/Lokips.storekit
     test:
       config: Debug
       targets:
