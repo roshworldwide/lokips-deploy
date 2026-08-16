@@ -38,6 +38,15 @@ struct FeedTabView: View {
     /// the feed is back on screen — otherwise a like from the Reels screen
     /// could restart feed audio UNDER the reels (client issue 1).
     @State private var isFeedVisible = true
+    /// Epoch of the last FULL feed refresh — drives the visible refresh on
+    /// re-foregrounding (client 2026-08-20: "when I open the app, it should
+    /// again refresh", not silently paint the cached feed).
+    @State private var lastFullRefreshAt = Date.distantPast
+    /// Head post id the 20-post auto-refresh checkpoint last fired for. One
+    /// checkpoint per distinct feed head: if a refresh brings nothing new the
+    /// checkpoint stays disarmed and normal infinite scroll continues, so the
+    /// user is never trapped re-reading the same 20 posts.
+    @State private var checkpointHeadId: String?
     /// Latest video-card frames + viewport height, cached so the active-video
     /// pass can re-run when the feed becomes visible again.
     @State private var videoFrames: [String: CGRect] = [:]
@@ -189,6 +198,22 @@ struct FeedTabView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         Color.clear.frame(height: 0).id("feed-top")
+                        // The client's "loading button from top": whenever a
+                        // refresh runs over existing content (open, foreground
+                        // return, 20-post checkpoint, pull), say so instead of
+                        // silently swapping posts underneath the reader.
+                        if state.isRefreshing && !posts.isEmpty {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(.lokipsBlue)
+                                Text("Refreshing your feed…")
+                                    .font(LokipsFont.sans(13, .semibold))
+                                    .foregroundStyle(.lokipsMuted)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.lokipsHover)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                        }
                         if state.isRefreshing && posts.isEmpty {
                             ForEach(0..<5, id: \.self) { _ in
                                 PostCardSkeleton()
@@ -212,7 +237,7 @@ struct FeedTabView: View {
                             .padding(.top, 40)
                         } else {
                             ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
-                                feedRow(post, index: index, lastId: posts.last?.id)
+                                feedRow(post, index: index, lastId: posts.last?.id, proxy: proxy)
                             }
                             if state.isLoading {
                                 HStack(spacing: 8) {
@@ -258,15 +283,24 @@ struct FeedTabView: View {
             }
         }
         .task {
-            if store.posts(feedKind).isEmpty {
-                await store.refresh(feedKind)
-            }
+            // Opening the feed ALWAYS refreshes (client 2026-08-20) — cached
+            // posts stay visible under the "Refreshing your feed…" banner
+            // rather than being presented as if they were current.
+            await refreshFeed()
+            lastFullRefreshAt = Date()
         }
         // Poll page 1 every ~45s, but ONLY while the app is foregrounded.
         // Re-entering .active restarts the task, which polls immediately —
         // doubling as the on-resume refresh check (Android parity).
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            // Coming back to a stale foreground = "opening the app": run the
+            // full visible refresh. A quick app-switch keeps the gentler
+            // new-posts pill flow instead of yanking anything.
+            if Date().timeIntervalSince(lastFullRefreshAt) > 120, isFeedVisible {
+                await refreshFeed()
+                lastFullRefreshAt = Date()
+            }
             while !Task.isCancelled {
                 await pollForNewPosts()
                 try? await Task.sleep(nanoseconds: 45_000_000_000)
@@ -298,7 +332,7 @@ struct FeedTabView: View {
     }
 
     @ViewBuilder
-    private func feedRow(_ post: Post, index: Int, lastId: String?) -> some View {
+    private func feedRow(_ post: Post, index: Int, lastId: String?, proxy: ScrollViewProxy) -> some View {
         let isVideoPost = post.mediaType == .video && !post.media.isEmpty
         PostCardView(
             postId: post.id,
@@ -327,6 +361,12 @@ struct FeedTabView: View {
             }
         }
         .onAppear {
+            // 20-post auto-refresh checkpoint (client 2026-08-20): reading 20
+            // posts deep sends the reader back to the top with the refresh
+            // banner and a fresh feed. Armed once per distinct feed head — if
+            // the refresh brings nothing new, infinite scroll resumes below
+            // instead of trapping the reader in the same 20 posts.
+            if index + 1 == 20 { autoCheckpointRefresh(proxy: proxy) }
             // Infinite scroll trigger.
             if post.id == lastId {
                 Task { await store.loadMore(feedKind) }
@@ -340,6 +380,21 @@ struct FeedTabView: View {
     }
 
     // MARK: - Feed freshness (poll + pill)
+
+    /// Scroll-depth checkpoint: fires when the 20th post becomes visible.
+    /// Scrolls to the top FIRST (so the refresh banner is what the user sees),
+    /// then refreshes. `checkpointHeadId` keeps it one-shot per feed head.
+    private func autoCheckpointRefresh(proxy: ScrollViewProxy) {
+        let state = currentState
+        let head = store.posts(feedKind).first?.id
+        guard !state.isRefreshing, let head, head != checkpointHeadId else { return }
+        checkpointHeadId = head
+        withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("feed-top", anchor: .top) }
+        Task {
+            await refreshFeed()
+            lastFullRefreshAt = Date()
+        }
+    }
 
     private func refreshFeed() async {
         await store.refresh(feedKind)
