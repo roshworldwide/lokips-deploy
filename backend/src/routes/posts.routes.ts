@@ -106,6 +106,10 @@ export function publishedSql(alias?: string): string {
  * social feed.
  */
 const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_json, '') ~* '\\.(mp4|mov|m4v|webm|avi)')`;
+// A post is feed-visible only if it isn't a thread continuation. Heads have
+// is_thread_head = 1 (the column default); continuations carry the head's id
+// (or the web's synthetic thread-… key) in thread_id with is_thread_head = 0.
+const THREAD_HEAD_SQL = "(p.thread_id IS NULL OR p.is_thread_head = 1)";
 
 /**
  * v2 feed cursor: an independent keyset position per feed tier, because the
@@ -350,6 +354,45 @@ const routes: FastifyPluginAsync = async (app) => {
     return { post: (await decoratePosts([row], viewer))[0] };
   });
 
+  /**
+   * The full thread a post belongs to, oldest first — the x.com "view post"
+   * page renders these connected under the head, before the replies (client
+   * 2026-08-18, issue 4: threads existed in the data but nothing ever served
+   * them back, so the thread "vanished" after posting).
+   *
+   * Thread key: continuations carry `thread_id` = the head's id (mobile) or
+   * the web's synthetic `thread-…` key; a mobile head's own thread_id is NULL,
+   * so the key is COALESCE(thread_id, id). Returns every member INCLUDING the
+   * head; a post with no thread returns `{ posts: [] }`.
+   */
+  app.get('/posts/:id/thread', { preHandler: optionalUser }, async (req) => {
+    const { id } = parseParams(req, IdParam);
+    const viewer = tryCurrentUserId(req);
+    const db = getDb();
+    const row = (await db.prepare('SELECT * FROM posts WHERE id = ? AND deleted_at IS NULL').get(id)) as PostRow | undefined;
+    if (!row) throw NotFound('post not found');
+    if (row.scheduled_at && row.scheduled_at > Date.now() && row.user_id !== viewer) throw NotFound('post not found');
+    if (await isBlockedEitherWay(viewer, row.user_id)) throw NotFound('post not found');
+
+    const key = row.thread_id ?? row.id;
+    const hasThread =
+      row.thread_id !== null ||
+      !!(await db.prepare('SELECT 1 FROM posts WHERE thread_id = ? AND deleted_at IS NULL LIMIT 1').get(key));
+    if (!hasThread) return { posts: [] };
+
+    const params: unknown[] = [key, key];
+    let where = `(p.id = ? OR p.thread_id = ?) AND p.deleted_at IS NULL AND ${publishedSql('p')}`;
+    if (viewer) {
+      // Authors see their own still-scheduled continuations.
+      where = `(p.id = ? OR p.thread_id = ?) AND p.deleted_at IS NULL AND (${publishedSql('p')} OR p.user_id = ?)`;
+      params.push(viewer);
+    }
+    const rows = (await db
+      .prepare(`SELECT p.* FROM posts p WHERE ${where} ORDER BY p.created_at ASC, p.id ASC LIMIT 25`)
+      .all(...params)) as PostRow[];
+    return { posts: await decoratePosts(rows, viewer) };
+  });
+
   app.patch('/posts/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
@@ -436,7 +479,9 @@ const routes: FastifyPluginAsync = async (app) => {
     const viewer = tryCurrentUserId(req);
 
     // ── base set + tier CASE (shared by both paths) ───────────────────────
-    const base = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p')];
+    // Thread continuations never appear as standalone feed items — only the
+    // head does; the rest render on the head's post page (client 2026-08-18).
+    const base = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p'), THREAD_HEAD_SQL];
     if (q.contentType === 'video') base.push(VIDEO_SQL);
     else if (q.contentType === 'social') base.push(`NOT ${VIDEO_SQL}`);
     // Muting a user hides their posts from the muter's feed entirely, until
@@ -595,7 +640,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(
         `SELECT p.* FROM posts p JOIN follows f ON f.followed_id = p.user_id
-         WHERE ${where} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`,
+         WHERE ${where} AND ${THREAD_HEAD_SQL} ORDER BY p.created_at DESC, p.id DESC LIMIT ?`,
       )
       .all(...params, q.limit)) as PostRow[];
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
@@ -612,7 +657,7 @@ const routes: FastifyPluginAsync = async (app) => {
               + (SELECT COUNT(*) FROM post_reposts r WHERE r.post_id = p.id) * 2
               + (SELECT COUNT(*) FROM replies   c WHERE c.post_id = p.id) * 3 AS score
          FROM posts p
-         WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ? AND ${publishedSql('p')}
+         WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND p.created_at >= ? AND ${publishedSql('p')} AND ${THREAD_HEAD_SQL}
          ORDER BY score DESC, p.created_at DESC LIMIT ?`,
       )
       .all(since, q.limit)) as PostRow[];
@@ -664,7 +709,7 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(
         `SELECT p.* FROM posts p
            JOIN post_hashtags h ON h.post_id = p.id
-          WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')}
+          WHERE h.tag = ? AND p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${THREAD_HEAD_SQL}
           ORDER BY p.created_at DESC LIMIT ?`,
       )
       .all(tag.toLowerCase(), q.limit)) as PostRow[];
@@ -682,7 +727,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const cur = decodeCursor(q.cursor);
     const viewer = tryCurrentUserId(req);
     const params: unknown[] = [NEWS_TAGS];
-    let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')}
+    let where = `p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${THREAD_HEAD_SQL}
       AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ANY (?::text[]))`;
     if (cur) {
       where += ' AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))';

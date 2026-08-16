@@ -914,13 +914,50 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const { id, requestId } = parseParams(req, CollabActionParam);
     const db = getDb();
-    const tool = (await db.prepare('SELECT owner_id FROM tools WHERE id = ?').get(id)) as { owner_id: string } | undefined;
+    const tool = (await db.prepare('SELECT owner_id, name FROM tools WHERE id = ?').get(id)) as
+      | { owner_id: string; name: string }
+      | undefined;
     if (!tool) throw NotFound('tool not found');
     if (tool.owner_id !== userId) throw Forbidden('only the tool owner can accept');
+    const request = (await db
+      .prepare('SELECT requester_id FROM tool_collaboration_requests WHERE id = ? AND tool_id = ?')
+      .get(requestId, id)) as { requester_id: string } | undefined;
     const r = await db
       .prepare("UPDATE tool_collaboration_requests SET status = 'accepted', responded_at = ? WHERE id = ? AND tool_id = ?")
       .run(Date.now(), requestId, id);
     if (r.changes === 0) throw NotFound('request not found');
+
+    // Tell the requester (client 2026-08-18, issue 7: the owner accepted and
+    // the requester "was not notified"). Mirrors the collaboration_request
+    // notification the owner got when the request arrived.
+    if (request && request.requester_id !== userId) {
+      const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
+        | { name: string; username: string; avatar_url: string | null }
+        | undefined;
+      await db.prepare(
+        `INSERT INTO notifications (id, user_id, actor_id, type, tool_id, payload_json, created_at)
+         VALUES (?, ?, ?, 'collaboration_accepted', ?, ?, ?)`,
+      ).run(
+        makeId('ntf'),
+        request.requester_id,
+        userId,
+        id,
+        JSON.stringify({
+          userName: me?.name,
+          userHandle: me?.username,
+          userAvatar: me?.avatar_url,
+          toolName: tool.name,
+          message: `accepted your collaboration request on ${tool.name}`,
+        }),
+        Date.now(),
+      );
+      void pushTo(request.requester_id, {
+        title: me?.name ?? 'Tool owner',
+        body: `accepted your collaboration request on ${tool.name}`,
+        type: 'collaboration_accepted',
+        actorId: userId,
+      });
+    }
     return { ok: true };
   });
 
