@@ -363,7 +363,13 @@ struct ToolDetailView: View {
             stat("eye", tool.views)
             stat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
                  tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
-            ShareLink(item: "Check out \(tool.name) on Lokips") {
+            // Share the canonical web URL (issue 7) — this used to send the
+            // bare "Check out …" string with no link at all. Backend
+            // `/tools/:idOrSlug` accepts either; the id is immutable, so
+            // prefer it.
+            ShareLink(item: ShareLinks.tool(tool.id),
+                      subject: Text("Check out \(tool.name) on Lokips"),
+                      message: Text("Check out \(tool.name) on Lokips")) {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 15)).foregroundStyle(.lokipsMuted)
             }.buttonStyle(.plain)
             Spacer(minLength: 0)

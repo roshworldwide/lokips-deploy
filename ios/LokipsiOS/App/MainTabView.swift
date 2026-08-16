@@ -32,6 +32,10 @@ struct MainTabView: View {
                         .onEnded { v in
                             if !drawerOpen, v.startLocation.x < 60,
                                v.translation.width > 70, abs(v.translation.height) < 60 {
+                                // Announce like every other drawer entry point so
+                                // listeners (e.g. Search's keyboard dismissal)
+                                // fire on the swipe path too.
+                                NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
                                 withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
                             }
                         }

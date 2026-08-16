@@ -48,7 +48,12 @@ struct ClubDetailView: View {
         .toolbar {
             if let club {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    ShareLink(item: "Check out the \(club.name) club on Lokips") {
+                    // Share a real link (web /club/:id) — a bare string share
+                    // gave recipients nothing to open (same class as issue 7).
+                    ShareLink(
+                        item: ShareLinks.club(club.id),
+                        subject: Text("Check out the \(club.name) club on Lokips")
+                    ) {
                         Image(systemName: "square.and.arrow.up")
                     }
                     Button { notificationsEnabled.toggle() } label: {
@@ -60,6 +65,14 @@ struct ClubDetailView: View {
         }
         .task { await load() }
         .refreshable { await load() }
+        // Membership changed on another clubs surface (e.g. the list under
+        // this screen, or a second detail of the same club) — patch in place
+        // so this header never renders a stale Join/Request button.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsClubMembershipChanged)) { note in
+            guard note.userInfo?["clubId"] as? String == clubId else { return }
+            let status = (note.userInfo?["status"] as? String).flatMap(ClubMemberStatus.init(rawValue:))
+            applyMembershipChange(status)
+        }
         .sheet(isPresented: $showCompose) {
             if let club {
                 NavigationStack {
@@ -482,6 +495,22 @@ struct ClubDetailView: View {
         feedStore.cache(p)
     }
 
+    /// Patch membership from a `.lokipsClubMembershipChanged` broadcast (the
+    /// viewer joined/left via the clubs LIST while this detail is in the
+    /// stack). Idempotent for self-posted notifications — the count only
+    /// moves on an actual active⇄non-active transition.
+    private func applyMembershipChange(_ status: ClubMemberStatus?) {
+        guard var c = club else { return }
+        let wasActive = c.isMember == true
+        let isActive = status == .active
+        if isActive && !wasActive { c.memberCount += 1 }
+        if !isActive && wasActive { c.memberCount = max(0, c.memberCount - 1) }
+        c.isMember = isActive
+        c.memberStatus = status
+        c.memberRole = isActive ? (c.memberRole ?? .member) : nil
+        club = c
+    }
+
     /// Join / re-request. 'active' on open clubs; 'pending' when approval is
     /// needed (including a re-request after a declined one).
     private func join(_ club: Club) async {
@@ -494,6 +523,9 @@ struct ClubDetailView: View {
             self.club?.memberStatus = status
             self.club?.memberRole = status == .active ? .member : nil
             if status == .active { self.club?.memberCount += 1 }
+            // Tell the clubs list (and any other surface) so the state
+            // survives pop-back instead of reverting to "Join"/"Request".
+            postClubMembershipChange(clubId: club.id, status: status)
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't join",
                                   systemImage: "exclamationmark.triangle.fill", tint: .red)
@@ -517,6 +549,8 @@ struct ClubDetailView: View {
             if wasActive, let count = self.club?.memberCount, count > 0 {
                 self.club?.memberCount = count - 1
             }
+            // Covers leave AND cancel-request — the list's row resets too.
+            postClubMembershipChange(clubId: club.id, status: nil)
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't leave",
                                   systemImage: "exclamationmark.triangle.fill", tint: .red)

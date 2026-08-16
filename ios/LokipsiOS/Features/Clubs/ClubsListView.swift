@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// Cross-screen club membership sync (list ⇄ detail). Posted after any
+/// join / request / leave / cancel-request SUCCEEDS on the server, so every
+/// clubs surface still in the navigation stack patches its state in place —
+/// pop-back no longer shows the pre-join "Join"/"Request to Join" button.
+/// userInfo: "clubId" (String), "status" (String — a ClubMemberStatus
+/// rawValue, or "none" after leaving / cancelling a request).
+extension Notification.Name {
+    static let lokipsClubMembershipChanged = Notification.Name("LokipsClubMembershipChanged")
+}
+
+/// Broadcast a successful membership change (nil status = no membership).
+@MainActor
+func postClubMembershipChange(clubId: String, status: ClubMemberStatus?) {
+    NotificationCenter.default.post(
+        name: .lokipsClubMembershipChanged, object: nil,
+        userInfo: ["clubId": clubId, "status": status?.rawValue ?? "none"]
+    )
+}
+
 /// Browse + search clubs — mirrors Android `ClubsListScreen` / the web `Clubs`
 /// page. Search capsule + category chips at the top, a "Discover Clubs"
 /// heading, then the clubs list. Each row has a per-club
@@ -17,6 +36,11 @@ struct ClubsListView: View {
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var showCreate = false
+    /// Clubs with a join/leave server call in flight — gates re-taps and
+    /// protects the optimistic row from being clobbered by a silent refresh.
+    @State private var mutatingClubIds: Set<String> = []
+    /// First load finished — enables the silent pop-back refresh.
+    @State private var hasLoaded = false
 
     private let service = ClubService()
 
@@ -66,6 +90,21 @@ struct ClubsListView: View {
         .refreshable { await load() }
         .onChange(of: query) { _, _ in scheduleSearch() }
         .onChange(of: category) { _, _ in Task { await load() } }
+        // Instant sync: ClubDetailView (and this list) broadcast every
+        // successful join/request/leave — patch the row in place so the
+        // state survives pop-back with zero refetch latency.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsClubMembershipChanged)) { note in
+            guard let clubId = note.userInfo?["clubId"] as? String else { return }
+            let status = (note.userInfo?["status"] as? String).flatMap(ClubMemberStatus.init(rawValue:))
+            applyMembershipChange(clubId: clubId, status: status)
+        }
+        // Safety net: re-appearing (pop-back from a detail) re-syncs from the
+        // server WITHOUT flashing a loading state — current rows stay on
+        // screen and only the diff is applied.
+        .onAppear {
+            guard hasLoaded else { return }
+            Task { await silentRefresh() }
+        }
     }
 
     // MARK: - Top bar
@@ -325,7 +364,10 @@ struct ClubsListView: View {
     private func load() async {
         isLoading = clubs.isEmpty
         error = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            hasLoaded = true
+        }
         do {
             clubs = try await service.list(
                 category: category.isEmpty ? nil : category,
@@ -338,6 +380,34 @@ struct ClubsListView: View {
         }
     }
 
+    /// Pop-back refresh: refetch the current list and swap it in without any
+    /// loading UI. Rows with a mutation still in flight keep their optimistic
+    /// state; a failed fetch keeps the current content untouched.
+    private func silentRefresh() async {
+        guard let fresh = try? await service.list(
+            category: category.isEmpty ? nil : category,
+            query: query.isEmpty ? nil : query
+        ) else { return }
+        clubs = fresh.map { server in
+            mutatingClubIds.contains(server.id)
+                ? (clubs.first(where: { $0.id == server.id }) ?? server)
+                : server
+        }
+    }
+
+    /// Patch one row from a `.lokipsClubMembershipChanged` broadcast.
+    /// Idempotent for self-posted notifications: the count only moves on an
+    /// actual active⇄non-active transition.
+    private func applyMembershipChange(clubId: String, status: ClubMemberStatus?) {
+        guard let i = clubs.firstIndex(where: { $0.id == clubId }) else { return }
+        let wasActive = clubs[i].isMember == true
+        let isActive = status == .active
+        if isActive && !wasActive { clubs[i].memberCount += 1 }
+        if !isActive && wasActive { clubs[i].memberCount = max(0, clubs[i].memberCount - 1) }
+        clubs[i].isMember = isActive
+        clubs[i].memberStatus = status
+    }
+
     private func scheduleSearch() {
         searchTask?.cancel()
         searchTask = Task {
@@ -348,9 +418,13 @@ struct ClubsListView: View {
     }
 
     /// Optimistically join/leave a club, then reconcile against the server.
-    /// Mirrors Android `ClubsListViewModel.toggleJoin`.
+    /// Mirrors Android `ClubsListViewModel.toggleJoin`. On success the change
+    /// is broadcast (`.lokipsClubMembershipChanged`); on failure the row is
+    /// rolled back AND an error toast is shown — never a fake
+    /// "Joined"/"Requested" state.
     private func toggleJoin(_ clubId: String) {
-        guard let idx = clubs.firstIndex(where: { $0.id == clubId }) else { return }
+        guard !mutatingClubIds.contains(clubId),
+              let idx = clubs.firstIndex(where: { $0.id == clubId }) else { return }
         let original = clubs[idx]
         let wasJoined = original.isMember == true
 
@@ -365,19 +439,35 @@ struct ClubsListView: View {
             if !original.requiresApproval { clubs[idx].memberCount += 1 }
         }
 
+        mutatingClubIds.insert(clubId)
         Task {
-            if wasJoined {
-                let ok = (try? await service.leave(clubId)) != nil
-                if !ok { revert(clubId, original) }
-            } else {
-                if let status = try? await service.join(clubId) {
+            defer { mutatingClubIds.remove(clubId) }
+            do {
+                if wasJoined {
+                    try await service.leave(clubId)
+                    postClubMembershipChange(clubId: clubId, status: nil)
+                } else {
+                    let status = try await service.join(clubId)
                     if let i = clubs.firstIndex(where: { $0.id == clubId }) {
                         clubs[i].isMember = status == .active
                         clubs[i].memberStatus = status
+                        // The optimistic count guessed from requiresApproval;
+                        // correct it if the server decided differently.
+                        if status == .active && original.requiresApproval {
+                            clubs[i].memberCount += 1
+                        } else if status != .active && !original.requiresApproval {
+                            clubs[i].memberCount = max(0, clubs[i].memberCount - 1)
+                        }
                     }
-                } else {
-                    revert(clubId, original)
+                    postClubMembershipChange(clubId: clubId, status: status)
                 }
+            } catch {
+                revert(clubId, original)
+                let fallback = wasJoined ? "Couldn't leave the club." : "Couldn't join the club."
+                ToastCenter.shared.show(
+                    (error as? APIError)?.errorDescription ?? fallback,
+                    systemImage: "exclamationmark.triangle.fill", tint: .red
+                )
             }
         }
     }

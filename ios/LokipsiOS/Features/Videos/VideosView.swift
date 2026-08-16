@@ -76,6 +76,13 @@ struct VideosView: View {
     @State private var nextCursor: String?
     /// Post id the pager should open on (feed video tap), applied once loaded.
     @State private var pendingStartPostId: String?
+    /// Actions with a server call in flight ("like:<id>" / "repost:<id>").
+    /// Rapid taps must not stack optimistic toggles onto unresolved requests
+    /// (client bug: like/repost "taking multiple inputs").
+    @State private var togglingIds: Set<String> = []
+    /// Set when a push (View Post / profile) auto-paused playback, so popping
+    /// back resumes — while a manual pause stays paused.
+    @State private var resumeOnAppear = false
 
     private let postService = PostService()
     private let followService = FollowService()
@@ -116,6 +123,22 @@ struct VideosView: View {
             // A feed tap may have latched a start post before this view existed.
             if let latched = VideosLaunch.shared.consume() { pendingStartPostId = latched }
             await load()
+        }
+        // Pushing View Post / a profile over the reels must NOT leave this
+        // reel's audio running under the new screen (client bug: two videos
+        // audible at once). Auto-pause on cover, auto-resume on return —
+        // unless the viewer had paused manually.
+        .onDisappear {
+            if !paused {
+                paused = true
+                resumeOnAppear = true
+            }
+        }
+        .onAppear {
+            if resumeOnAppear {
+                paused = false
+                resumeOnAppear = false
+            }
         }
     }
 
@@ -226,7 +249,9 @@ struct VideosView: View {
                 ShareLink(item: shareURL(reel), subject: Text(shareSubject(reel))) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 24)).foregroundStyle(.white)
                         .frame(width: 48)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 railButton(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", count: nil, tint: .white) { muted.toggle() }
             }
             .padding(.trailing, 12).padding(.bottom, 120)
@@ -290,6 +315,11 @@ struct VideosView: View {
         }
     }
 
+    /// Rail action button. `.plain` style + an explicit full-rect content
+    /// shape give a tap ONE unambiguous target: without the contentShape the
+    /// transparent gaps between icon and count fell through to the
+    /// pause/play layer underneath, so taps landed inconsistently (client
+    /// bug: like/repost "taking multiple inputs").
     private func railButton(_ icon: String, count: Int?, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
@@ -297,12 +327,15 @@ struct VideosView: View {
                 if let count { Text(CompactNumber.format(count)).font(LokipsFont.sans(12, .semibold)).foregroundStyle(.white) }
             }
             .frame(width: 48)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
-    /// Deep link back to the post, mirroring web's `origin/#/social?post=ID`.
+    /// Canonical share link for the post via ShareLinks — the old
+    /// `lokips.com/#/social?post=…` hash route no longer exists on web.
     private func shareURL(_ reel: VideoReel) -> URL {
-        URL(string: "https://lokips.com/#/social?post=\(reel.id)") ?? URL(string: "https://lokips.com")!
+        ShareLinks.post(reel.postId ?? reel.id)
     }
     /// The share sheet's subject line (Android's `EXTRA_SUBJECT`).
     private func shareSubject(_ reel: VideoReel) -> String {
@@ -311,18 +344,52 @@ struct VideosView: View {
 
     // MARK: - Interactions
 
+    /// One tap = ONE toggle. The local `reels` counters are this screen's
+    /// only display source (`reels` is never re-derived from FeedStore
+    /// mid-session, so the store's own optimistic bump can't double-count
+    /// here), and the in-flight guard drops taps that arrive while the
+    /// previous server call is unresolved — rapid taps used to stack
+    /// like/unlike requests whose responses raced each other.
     private func toggleLike(_ reel: VideoReel) {
-        guard let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
+        let key = "like:\(reel.id)"
+        guard !togglingIds.contains(key),
+              let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
         reels[i].liked.toggle()
         reels[i].likes += reels[i].liked ? 1 : -1
-        if let pid = reel.postId { Task { await feedStore.toggleLike(pid) } }
+        guard let pid = reel.postId else { return }
+        togglingIds.insert(key)
+        Task {
+            await feedStore.toggleLike(pid)
+            reconcileFromStore(reelId: reel.id, postId: pid)
+            togglingIds.remove(key)
+        }
     }
 
     private func toggleRepost(_ reel: VideoReel) {
-        guard let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
+        let key = "repost:\(reel.id)"
+        guard !togglingIds.contains(key),
+              let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
         reels[i].reposted.toggle()
         reels[i].reposts += reels[i].reposted ? 1 : -1
-        if let pid = reel.postId { Task { await feedStore.toggleRepost(pid) } }
+        guard let pid = reel.postId else { return }
+        togglingIds.insert(key)
+        Task {
+            await feedStore.toggleRepost(pid)
+            reconcileFromStore(reelId: reel.id, postId: pid)
+            togglingIds.remove(key)
+        }
+    }
+
+    /// After the store call settles, copy its post state back onto the reel:
+    /// FeedStore rolls its optimistic bump back on server failure, and this
+    /// keeps the rail from showing a like/repost that never stuck.
+    private func reconcileFromStore(reelId: String, postId: String) {
+        guard let p = feedStore.post(for: postId),
+              let i = reels.firstIndex(where: { $0.id == reelId }) else { return }
+        reels[i].liked = p.isLiked
+        reels[i].likes = p.likes
+        reels[i].reposted = p.isReposted
+        reels[i].reposts = p.reposts
     }
 
     private func toggleFollow(_ reel: VideoReel) {

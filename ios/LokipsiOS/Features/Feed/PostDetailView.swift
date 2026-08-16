@@ -315,7 +315,11 @@ struct PostDetailView: View {
                             .foregroundStyle(.lokipsMuted)
                             .lineLimit(1)
                     }
-                    Text(content)
+                    // Context snippet: the PARSED prose, never the raw content
+                    // — a media reply's embedded upload URL used to print as
+                    // text here (client 2026-08-16, issue 9). Attachments
+                    // collapse to compact markers.
+                    Text(ancestorSnippet(from: content))
                         .font(LokipsFont.sans(15))
                         .foregroundStyle(.lokipsInk)
                         .multilineTextAlignment(.leading)
@@ -338,6 +342,20 @@ struct PostDetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// One-line-style context text for an ancestor row: the parsed prose with
+    /// any attachments reduced to compact markers instead of raw URLs/fences.
+    private func ancestorSnippet(from content: String) -> String {
+        let parsed = ReplyContent.parse(content)
+        var parts: [String] = []
+        let prose = parsed.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !prose.isEmpty { parts.append(prose) }
+        if !parsed.images.isEmpty { parts.append("📷 Photo") }
+        if !parsed.videos.isEmpty { parts.append("🎬 Video") }
+        if !parsed.codeSnippets.isEmpty { parts.append("💻 Code") }
+        // Unparseable/plain content round-trips unchanged (parse is tolerant).
+        return parts.isEmpty ? content : parts.joined(separator: "  ")
     }
 
     // MARK: - Replies (one level, X.com model)
@@ -760,10 +778,14 @@ private struct ReplyHeroView: View {
             }
             .padding(.horizontal, 16)
 
-            HashtagText(
+            // Rich rendering (ReplyContent.parse) — a media reply's embedded
+            // upload URL renders as the image/video/code block itself, exactly
+            // like reply rows. Rendering `reply.content` raw here showed the
+            // storage URL as text (client 2026-08-16, issue 9).
+            ReplyRichContentView(
                 content: reply.content,
-                onHashtag: onOpenHashtag,
-                onMention: onOpenProfile,
+                onOpenHashtag: onOpenHashtag,
+                onOpenProfile: onOpenProfile,
                 fontSize: 16
             )
             .padding(.horizontal, 16)
@@ -808,7 +830,12 @@ private struct ReplyHeroView: View {
                     action: onLike
                 )
                 Spacer(minLength: 0)
-                ShareLink(item: reply.content) {
+                // Share the canonical thread URL, not the raw content (which
+                // for a media reply is a storage URL — issue 9).
+                ShareLink(
+                    item: ShareLinks.replyThread(postId: reply.postId, replyId: reply.id),
+                    subject: Text("Reply by @\(reply.authorHandle) on Lokips")
+                ) {
                     heroLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
                 }
                 .buttonStyle(.plain)
@@ -996,9 +1023,13 @@ private struct ReplyRowView: View {
                 action: onLike
             )
             Spacer(minLength: 0)
-            // Share — native share sheet with a deep link to the parent post
-            // (no per-reply web route).
-            ShareLink(item: "https://lokips.com/#/social?post=\(reply.postId)") {
+            // Share — native share sheet with the canonical thread URL
+            // (ShareLinks; the old hash-route link dumped recipients on the
+            // generic social feed).
+            ShareLink(
+                item: ShareLinks.replyThread(postId: reply.postId, replyId: reply.id),
+                subject: Text("Reply by @\(reply.authorHandle) on Lokips")
+            ) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 14))
                     .foregroundStyle(.lokipsMuted)
@@ -1117,20 +1148,22 @@ private struct ReplyRichContentView: View {
     let content: String
     var onOpenHashtag: (String) -> Void
     var onOpenProfile: (String) -> Void
+    /// Prose size — 14 in reply rows, 16 when a reply is the hero.
+    var fontSize: CGFloat = 14
 
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         let parsed = ReplyContent.parse(content)
         if !parsed.hasAttachments {
-            HashtagText(content: content, onHashtag: onOpenHashtag, onMention: onOpenProfile, fontSize: 14)
+            HashtagText(content: content, onHashtag: onOpenHashtag, onMention: onOpenProfile, fontSize: fontSize)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 if !parsed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    HashtagText(content: parsed.text, onHashtag: onOpenHashtag, onMention: onOpenProfile, fontSize: 14)
+                    HashtagText(content: parsed.text, onHashtag: onOpenHashtag, onMention: onOpenProfile, fontSize: fontSize)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1222,7 +1255,9 @@ struct ReplyDraft {
 
 /// Attach toolbar — image · video · code snippet · emoji. Images are resized
 /// (≤2048px long edge, JPEG .85) before upload; videos get the 50 MB pre-check.
-private struct ReplyAttachToolbar: View {
+/// Internal (not file-private): PostCardView's XReplyModal-style sheet reuses
+/// it, mirroring the web's shared ComposerToolbar.
+struct ReplyAttachToolbar: View {
     @Binding var draft: ReplyDraft
     var onEmoji: (String) -> Void
 
@@ -1336,7 +1371,9 @@ private struct ReplyAttachToolbar: View {
 }
 
 /// Draft previews — attached image/video thumbnails, code chips, upload error.
-private struct ReplyDraftPreviews: View {
+/// Internal (not file-private): shared with PostCardView's reply modal, like
+/// the web's ComposerAttachments.
+struct ReplyDraftPreviews: View {
     @Binding var draft: ReplyDraft
 
     var body: some View {

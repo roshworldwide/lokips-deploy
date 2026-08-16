@@ -31,6 +31,17 @@ struct FeedTabView: View {
     /// card); the active video is the first >=60%-visible video post.
     @State private var videoController = FeedVideoPlayerController()
     @State private var activeVideoPostId: String?
+    /// True only while the feed is the visible top view of its stack. Pushing
+    /// ANY destination (Reels, post, profile) flips it false, which releases
+    /// the shared player and blocks every re-arm path (preference updates,
+    /// body re-evaluations from FeedStore changes, scene-phase resume) until
+    /// the feed is back on screen — otherwise a like from the Reels screen
+    /// could restart feed audio UNDER the reels (client issue 1).
+    @State private var isFeedVisible = true
+    /// Latest video-card frames + viewport height, cached so the active-video
+    /// pass can re-run when the feed becomes visible again.
+    @State private var videoFrames: [String: CGRect] = [:]
+    @State private var feedViewportHeight: CGFloat = 0
 
     enum Route: Hashable {
         case post(String)         // post id
@@ -227,7 +238,9 @@ struct FeedTabView: View {
                 }
                 .coordinateSpace(name: "feed")
                 .onPreferenceChange(FeedVideoFramesPreferenceKey.self) { frames in
-                    updateActiveVideo(frames: frames, viewportHeight: geo.size.height)
+                    videoFrames = frames
+                    feedViewportHeight = geo.size.height
+                    updateActiveVideo()
                 }
                 // Floating "N new posts" pill — tapping prepends the buffered
                 // posts and returns to the top of the feed.
@@ -254,16 +267,26 @@ struct FeedTabView: View {
                 try? await Task.sleep(nanoseconds: 45_000_000_000)
             }
         }
-        // Pause inline video on app background, resume on return.
+        // Pause inline video on app background, resume on return — but only
+        // resume when the feed is actually the visible screen (this view stays
+        // in the NavigationStack hierarchy while covered, so its onChange
+        // still fires under a pushed Reels screen).
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background, .inactive: videoController.pause()
-            case .active: videoController.resume()
+            case .active: if isFeedVisible { videoController.resume() }
             @unknown default: break
             }
         }
-        // Release the shared player when the feed leaves the screen.
+        // Re-arm autoplay when the feed comes back on screen (pop from a push).
+        .onAppear {
+            isFeedVisible = true
+            updateActiveVideo()
+        }
+        // Fires on ANY push over the feed too, not just tab switches: hard
+        // release so nothing can keep sounding under the covering screen.
         .onDisappear {
+            isFeedVisible = false
             activeVideoPostId = nil
             videoController.release()
         }
@@ -364,14 +387,25 @@ struct FeedTabView: View {
 
     // MARK: - Video autoplay
 
-    private func updateActiveVideo(frames: [String: CGRect], viewportHeight: CGFloat) {
+    private func updateActiveVideo() {
+        // HARD GATE: while another screen covers the feed, a FeedStore update
+        // (e.g. a like made on the Reels screen) re-evaluates this body and
+        // can re-fire the frame preference — (re)starting playback here would
+        // put feed audio UNDER the reels. Never arm the player unless the
+        // feed is the visible top view; make sure it stays released instead.
+        guard isFeedVisible else {
+            activeVideoPostId = nil
+            videoController.release()
+            return
+        }
+        guard feedViewportHeight > 0 else { return }
         let posts = visiblePosts
         let orderedVideoIds = posts
             .filter { $0.mediaType == .video && !$0.media.isEmpty }
             .map(\.id)
         let active = activeFeedVideoPostId(
-            frames: frames,
-            viewportHeight: viewportHeight,
+            frames: videoFrames,
+            viewportHeight: feedViewportHeight,
             orderedVideoIds: orderedVideoIds
         )
         guard active != activeVideoPostId else { return }

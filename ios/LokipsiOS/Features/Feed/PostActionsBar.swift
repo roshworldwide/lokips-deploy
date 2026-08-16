@@ -46,8 +46,16 @@ struct PostActionsBar: View {
             )
             Spacer(minLength: 0)
 
-            // Share — native share sheet (no count shown)
-            ShareLink(item: shareText) {
+            // Share — native share sheet (no count shown). The ITEM is the
+            // canonical web URL (recipients land on lokips.com/post/<id>);
+            // the post text rides along as the subject/message preview.
+            // Before this the share carried only static text with no link
+            // (client 2026-08-16, issue 7).
+            ShareLink(
+                item: ShareLinks.post(post.id),
+                subject: Text("Post by @\(post.authorHandle) on Lokips"),
+                message: Text(shareText)
+            ) {
                 actionLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
             }
             .buttonStyle(.plain)

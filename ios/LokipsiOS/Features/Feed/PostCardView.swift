@@ -123,10 +123,13 @@ struct PostCardView: View {
                 .presentationDetents([.height(320)])
         }
         .sheet(isPresented: $showReplyComposer) {
+            // X.com-style reply modal (web XReplyModal parity) — the quoted
+            // post needs room, so this is a large sheet, not a 260pt strip.
             PostReplyComposerSheet(post: post) { ok in
                 if ok { store.adjustComments(post.id, by: 1) }
             }
-            .presentationDetents([.height(260)])
+            .presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
         }
     }
 
@@ -403,20 +406,50 @@ struct PostCardView: View {
         }
     }
 
-    /// Mute = BOTH the server (feeds exclude on every device) AND the local mirror.
+    /// Mute = BOTH the server (feeds exclude on every device) AND the local
+    /// mirror. The mirror is applied optimistically (feed filters hide the
+    /// author immediately) and UNDONE if the server call fails — previously a
+    /// failed call still showed the success toast and destroyed the posts
+    /// locally, i.e. mute silently didn't stick (client "not working" report).
+    /// `store.remove` is destructive (no undo until a refetch), so it runs
+    /// only AFTER the server confirms.
     private func muteAuthor(_ post: Post) {
-        Task { _ = try? await BlockService().mute(post.userId) }
         AccountBlockStore.mute(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
-        store.remove(post.id)
-        ToastCenter.shared.show("You won't see posts from @\(post.authorHandle)", systemImage: "speaker.slash")
+        Task {
+            do {
+                _ = try await BlockService().mute(post.userId)
+                store.remove(post.id)
+                ToastCenter.shared.show("You won't see posts from @\(post.authorHandle)", systemImage: "speaker.slash")
+            } catch {
+                AccountBlockStore.unmute(post.userId)
+                ToastCenter.shared.show(
+                    "Couldn't mute @\(post.authorHandle) — try again.",
+                    systemImage: "exclamationmark.triangle.fill",
+                    tint: .red
+                )
+            }
+        }
     }
 
-    /// Block = BOTH the server AND the local mirror.
+    /// Block = BOTH the server AND the local mirror — same optimistic-with-
+    /// rollback pattern as `muteAuthor`: never claim "Blocked" unless the
+    /// server actually blocked.
     private func blockAuthor(_ post: Post) {
-        Task { _ = try? await BlockService().block(post.userId) }
         AccountBlockStore.block(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
-        store.remove(post.id)
-        ToastCenter.shared.show("Blocked @\(post.authorHandle)", systemImage: "hand.raised")
+        Task {
+            do {
+                _ = try await BlockService().block(post.userId)
+                store.remove(post.id)
+                ToastCenter.shared.show("Blocked @\(post.authorHandle)", systemImage: "hand.raised")
+            } catch {
+                AccountBlockStore.unblock(post.userId)
+                ToastCenter.shared.show(
+                    "Couldn't block @\(post.authorHandle) — try again.",
+                    systemImage: "exclamationmark.triangle.fill",
+                    tint: .red
+                )
+            }
+        }
     }
 }
 
@@ -461,70 +494,304 @@ private struct ImpressionsSheet: View {
     }
 }
 
-// MARK: - Reply composer sheet
+// MARK: - Reply composer sheet (web XReplyModal)
 
-/// Inline reply composer sheet — port of the web XReplyModal (comment icon →
-/// reply box). `onDone(ok)` fires after the round-trip so the host can bump
-/// the cached reply count.
+/// X.com-style reply modal — a faithful port of the web's desktop
+/// `src/components/XReplyModal.tsx`, which is what the feed's reply icon opens
+/// there. Anatomy (top → bottom, exactly as web):
+///   ✕ header · the ORIGINAL post quoted (avatar + name + badge + @handle +
+///   relative time, content, first media) with a vertical thread rail running
+///   from the author's avatar down to YOUR avatar · a muted "Replying to
+///   @handle" line (handle in blue) · the composer row ("Post your reply") ·
+///   footer with the reply-audience line, the shared attachment toolbar, the
+///   280-char progress ring and the blue "Reply" pill (disabled until there is
+///   text or an attachment).
+/// `onDone(ok)` fires after the round-trip so the host can bump the cached
+/// reply count.
 private struct PostReplyComposerSheet: View {
     let post: Post
     var onDone: (Bool) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.authStore) private var authStore
     @State private var text: String = ""
+    @State private var draft = ReplyDraft()
     @State private var submitting: Bool = false
+    /// Web parity: the modal shows an audience selector; like the web's local
+    /// `replyPermission` state it is presentational (the reply endpoint takes
+    /// no audience field).
+    @State private var replyPermission: ReplyPermission = .everyone
+    @FocusState private var editorFocused: Bool
 
+    /// Web XReplyModal `characterLimit`.
+    private let characterLimit = 280
+    private var remainingChars: Int { characterLimit - text.count }
+    private var isOverLimit: Bool { remainingChars < 0 }
+    private var charFraction: Double { Double(text.count) / Double(characterLimit) }
+
+    /// Web `canSubmit`: text OR an attachment is a complete reply, within the
+    /// limit, and nothing mid-flight.
     private var canReply: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !submitting
+        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.hasAny)
+            && !isOverLimit && !submitting && !draft.uploading
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Replying to @\(post.authorHandle)")
-                .font(LokipsFont.sans(13))
-                .foregroundStyle(.lokipsMuted)
-
-            TextField("Write a reply...", text: $text, axis: .vertical)
-                .lineLimit(3...6)
-                .font(LokipsFont.sans(15))
-                .foregroundStyle(.lokipsInk)
-                .padding(10)
-                .background(Color.lokipsHover)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-            HStack {
-                Spacer()
-                Button {
-                    submit()
-                } label: {
-                    Group {
-                        if submitting {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Reply").font(LokipsFont.sans(15, .bold)).foregroundStyle(.white)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(canReply ? Color.lokipsBlue : Color.lokipsBlueDisabled)
-                    .clipShape(Capsule())
+        VStack(spacing: 0) {
+            header
+            Divider().overlay(Color.lokipsBorder)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    quotedPost
+                    composerRow
                 }
-                .disabled(!canReply)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
             }
+            footer
+        }
+        .background(Color.lokipsBackground)
+        .onAppear { editorFocused = true }
+    }
+
+    // MARK: Header — ✕ only (web: the Reply pill lives in the footer)
+
+    private var header: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.lokipsInk)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
             Spacer()
         }
-        .padding(16)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: Quoted original post + thread rail
+
+    private var quotedPost: some View {
+        HStack(alignment: .top, spacing: 12) {
+            UserAvatar(name: post.authorName, imageURL: post.authorAvatar, size: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(post.authorName)
+                        .font(LokipsFont.sans(14, .semibold))
+                        .foregroundStyle(.lokipsInk)
+                        .lineLimit(1)
+                    SubscriptionBadge(tier: post.authorSubscriptionTier, size: 14)
+                    Text("@\(post.authorHandle)")
+                        .font(LokipsFont.sans(12))
+                        .foregroundStyle(.lokipsMuted)
+                        .lineLimit(1)
+                    Text("·")
+                        .font(LokipsFont.sans(12))
+                        .foregroundStyle(.lokipsMuted)
+                    Text(RelativeTime.short(fromUnixMs: post.createdAt))
+                        .font(LokipsFont.sans(12))
+                        .foregroundStyle(.lokipsMuted)
+                }
+
+                if !post.content.isEmpty {
+                    Text(post.content)
+                        .font(LokipsFont.sans(15))
+                        .foregroundStyle(.lokipsInk)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if let first = post.media.first {
+                    quotedMedia(first)
+                        .padding(.top, 4)
+                }
+
+                // Web: "Replying to <blue @handle>".
+                (Text("Replying to ")
+                    .foregroundStyle(Color.lokipsMuted)
+                 + Text("@\(post.authorHandle)")
+                    .foregroundStyle(Color.lokipsBlue))
+                    .font(LokipsFont.sans(13))
+                    .padding(.top, 4)
+            }
+            .padding(.bottom, 12) // web pb-3
+            Spacer(minLength: 0)
+        }
+        .background(alignment: .topLeading) {
+            // Thread connector (web `w-0.5 bg-border flex-1 my-1`): from just
+            // under the author's 40pt avatar down to the composer row, centered
+            // on the avatar column.
+            Rectangle()
+                .fill(Color.lokipsBorder)
+                .frame(width: 2)
+                .padding(.leading, 19)
+                .padding(.top, 40 + 4)
+                .padding(.bottom, 4)
+        }
+    }
+
+    @ViewBuilder
+    private func quotedMedia(_ urlString: String) -> some View {
+        if post.mediaType == .video {
+            ZStack {
+                Color.black
+                Image(systemName: "play.fill")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 140)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .accessibilityLabel("Post video")
+        } else {
+            AsyncImage(url: URL(string: urlString)) { phase in
+                switch phase {
+                case .success(let img): img.resizable().scaledToFill()
+                default: Color.lokipsHover
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 140)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 1))
+            .accessibilityLabel("Post media")
+        }
+    }
+
+    // MARK: Composer row — your avatar + "Post your reply"
+
+    private var composerRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            UserAvatar(
+                name: authStore.user?.name ?? "You",
+                imageURL: authStore.user?.avatar,
+                size: 40
+            )
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Post your reply", text: $text, axis: .vertical)
+                    .lineLimit(3...12)
+                    .font(LokipsFont.sans(15))
+                    .foregroundStyle(.lokipsInk)
+                    .focused($editorFocused)
+
+                ReplyDraftPreviews(draft: $draft)
+            }
+        }
+        .padding(.bottom, 16)
+    }
+
+    // MARK: Footer — audience line, toolbar, char ring, Reply pill
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(Color.lokipsBorder)
+
+            // Reply-audience line (web labels verbatim).
+            Menu {
+                Button("Everyone") { replyPermission = .everyone }
+                Button("People you follow") { replyPermission = .following }
+                Button("Only people you mention") { replyPermission = .mentioned }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe").font(.system(size: 14))
+                    Text(permissionLabel).font(LokipsFont.sans(13, .medium))
+                }
+                .foregroundStyle(.lokipsBlue)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+
+            HStack(spacing: 12) {
+                // Shared attachment toolbar — image · video · code · emoji
+                // (web ComposerToolbar equivalent).
+                ReplyAttachToolbar(draft: $draft, onEmoji: { text += $0 })
+                Spacer()
+                if !text.isEmpty {
+                    charRing
+                }
+                replyButton
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+        }
         .background(Color.lokipsBackground)
     }
 
+    private var permissionLabel: String {
+        switch replyPermission {
+        case .everyone:  return "Everyone can reply"
+        case .following: return "People you follow can reply"
+        default:         return "Only people you mention can reply"
+        }
+    }
+
+    /// Circular character counter (web: blue → yellow at 80% → red over the
+    /// limit, with the remaining count shown from 80%).
+    private var charRing: some View {
+        ZStack {
+            Circle()
+                .stroke(Color.lokipsMuted.opacity(0.2), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: min(charFraction, 1))
+                .stroke(ringColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if charFraction >= 0.8 {
+                Text("\(remainingChars)")
+                    .font(LokipsFont.sans(10, .semibold))
+                    .foregroundStyle(isOverLimit ? Color.lokipsError : Color.orange)
+            }
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityLabel("Characters remaining")
+        .accessibilityValue("\(remainingChars)")
+    }
+
+    private var ringColor: Color {
+        if charFraction >= 1 { return .lokipsError }
+        if charFraction >= 0.8 { return .yellow }
+        return .lokipsBlue
+    }
+
+    private var replyButton: some View {
+        Button {
+            submit()
+        } label: {
+            HStack(spacing: 6) {
+                if submitting || draft.uploading {
+                    ProgressView().tint(.white).scaleEffect(0.8)
+                }
+                Text(submitting ? "Replying..." : (draft.uploading ? "Uploading…" : "Reply"))
+                    .font(LokipsFont.sans(15, .bold))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 9)
+            .background(canReply ? Color.lokipsBlue : Color.lokipsBlueDisabled)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canReply)
+    }
+
+    // MARK: Submit
+
     private func submit() {
+        guard canReply else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !submitting else { return }
+        // Attachments ride inside `content` (web format — ReplyContent.build).
+        let content = draft.buildContent(text: trimmed)
+        guard !content.isEmpty else { return }
         submitting = true
         Task {
             let ok: Bool
             do {
-                _ = try await ReplyService().create(forPost: post.id, .init(content: trimmed))
+                _ = try await ReplyService().create(forPost: post.id, .init(content: content))
                 ok = true
             } catch {
                 ok = false

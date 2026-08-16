@@ -79,6 +79,9 @@ struct SearchResultsPane: View {
         var posts = res?.posts ?? []
         posts += res?.hashtagPosts ?? []
         if !posts.isEmpty { feedStore.cache(posts) }
+        // Pre-warm the profile cache with the People results so a result →
+        // profile tap paints instantly (issue 6).
+        ProfileCache.warm(res?.users ?? [])
         results = res
         resultsLoading = false
     }
@@ -317,6 +320,11 @@ struct SearchResultsScreen: View {
     @State private var activeQuery: String
     @State private var showVoiceSearch = false
 
+    /// Same smart keyboard contract as `SearchView` (issues 4+5): scrolling,
+    /// navigating away, submitting, or the drawer opening all dismiss; the
+    /// ✕-clear keeps focus for the retype.
+    @FocusState private var searchFocused: Bool
+
     init(query: String, path: Binding<NavigationPath>) {
         self.query = query
         self._path = path
@@ -331,6 +339,17 @@ struct SearchResultsScreen: View {
             SearchResultsPane(query: activeQuery, path: $path)
         }
         .background(Color.lokipsBackground.ignoresSafeArea())
+        // Starting to scroll any results list exits the keyboard immediately
+        // (issue 5) — covers all four tabs of the embedded pane.
+        .scrollDismissesKeyboard(.immediately)
+        // Pushing a result (post / profile / hashtag / tool / job) takes the
+        // keyboard down with it.
+        .onChange(of: path.count) { _, _ in searchFocused = false }
+        // Drawer sliding open (edge swipe from this pushed screen) — the
+        // keyboard must never sit on top of the panel (issue 4).
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
+            searchFocused = false
+        }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $showVoiceSearch) {
@@ -365,6 +384,7 @@ struct SearchResultsScreen: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .focused($searchFocused)
                 .onSubmit { runSearch() }
             if draft.isEmpty {
                 Button { showVoiceSearch = true } label: {
@@ -373,6 +393,7 @@ struct SearchResultsScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Voice search")
             } else {
+                // Clearing keeps focus — the user is about to retype (issue 5).
                 Button { draft = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
@@ -391,6 +412,10 @@ struct SearchResultsScreen: View {
     /// Re-run for whatever is in the field. `SearchResultsPane` refetches off
     /// its `.task(id: query)`, so swapping `activeQuery` is the whole job.
     private func runSearch() {
+        // Submitting means reading results, not typing (issue 5). Dropped
+        // before the no-op guard so re-submitting the same query still
+        // dismisses.
+        searchFocused = false
         let q = draft.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, q != activeQuery else { return }
         activeQuery = q

@@ -47,6 +47,12 @@ struct ConversationView: View {
 
     @State private var draft: String = ""
     @State private var isSending = false
+    /// Non-nil once the server rejected a send with 403 "Blocked" (they
+    /// blocked me — only discoverable on send). Holds the server's human copy;
+    /// shown as a persistent notice in the composer with sending disabled.
+    /// The same notice also shows whenever `isBlocked` (I blocked them —
+    /// known on open / after a menu block).
+    @State private var blockedNotice: String?
     @State private var replyingTo: Message?
     /// Message whose long-press action sheet is open (nil = closed).
     @State private var actionTarget: Message?
@@ -292,8 +298,32 @@ struct ConversationView: View {
 
     // MARK: - Composer
 
+    /// Messaging is severed by a block in either direction: I blocked them
+    /// (`isBlocked`) or a send bounced with the server's "Blocked" 403
+    /// (`blockedNotice`). Matches the backend's `isBlockedEitherWay` rule.
+    private var messagingBlocked: Bool { isBlocked || blockedNotice != nil }
+
+    /// Server copy for a blocked thread (messages.routes.ts 403 "Blocked") —
+    /// fallback when we know the state without having seen the 403 body.
+    private static let blockedSendCopy = "You can no longer message this account"
+
     private var composer: some View {
         VStack(spacing: 6) {
+            if messagingBlocked {
+                // Persistent notice — a block ends the thread. Not a toast:
+                // it stays until the block is lifted (Android/web parity).
+                HStack(spacing: 6) {
+                    Image(systemName: "nosign")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(blockedNotice ?? Self.blockedSendCopy)
+                        .font(LokipsFont.sans(13, .semibold))
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.lokipsMuted)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+            }
             if let image = attachedImage {
                 HStack {
                     ZStack(alignment: .topTrailing) {
@@ -326,6 +356,7 @@ struct ConversationView: View {
                         .foregroundStyle(.lokipsBlue)
                         .frame(width: 36, height: 36)
                 }
+                .disabled(messagingBlocked)
 
                 TextField("Message", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
@@ -334,19 +365,21 @@ struct ConversationView: View {
                     .padding(.vertical, 8)
                     .background(Color.lokipsHover)
                     .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .disabled(messagingBlocked)
 
                 Button { Task { await send() } } label: {
                     Image(systemName: "paperplane.fill")
                         .font(LokipsFont.sans(16))
                         .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(canSend ? Color.lokipsBlue : Color.lokipsBorder)
+                        .background(canSend && !messagingBlocked ? Color.lokipsBlue : Color.lokipsBorder)
                         .clipShape(Circle())
                 }
-                .disabled(!canSend || isSending)
+                .disabled(!canSend || isSending || messagingBlocked)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .opacity(messagingBlocked ? 0.5 : 1)
         }
         .background(.thinMaterial)
     }
@@ -495,7 +528,11 @@ struct ConversationView: View {
     private func toggleBlock() async {
         guard let otherId else { return }
         let handle = otherHandle.map { "@\($0)" } ?? "user"
+        let blocking = !isBlocked  // direction of this attempt
         do {
+            // Server first — `isBlocked` and AccountBlockStore only change
+            // after the server confirms, so a failed call can never leave a
+            // blocked state (or list entry) the server didn't record.
             let nowBlocked: Bool
             if isBlocked {
                 nowBlocked = try await blockService.unblock(otherId)
@@ -516,17 +553,22 @@ struct ConversationView: View {
             }
             await inboxStore.refresh()
             if nowBlocked {
+                // A fresh block severs the thread — composer notice (in case
+                // this view is ever re-entered) + pop back to the inbox, same
+                // as Android ("Blocked $handle" toast, then leave the screen).
+                blockedNotice = Self.blockedSendCopy
                 ToastCenter.shared.show("Blocked \(handle)")
                 dismiss()
             } else {
+                blockedNotice = nil
                 ToastCenter.shared.show("Unblocked \(handle)")
             }
-        } catch let err as APIError {
-            ToastCenter.shared.show(err.errorDescription ?? "Couldn't update block",
-                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {
-            ToastCenter.shared.show("Couldn't update block",
-                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+            // Never fail silently: the server rejected the change, and no
+            // local state was touched above, so the UI still shows the truth.
+            ToastCenter.shared.show(
+                "Couldn't \(blocking ? "block" : "unblock") \(handle) — try again.",
+                systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 
@@ -587,7 +629,7 @@ struct ConversationView: View {
     // MARK: - Sending
 
     private func send() async {
-        guard canSend, !isSending else { return }
+        guard canSend, !isSending, !messagingBlocked else { return }
         isSending = true
         defer { isSending = false }
 
@@ -624,14 +666,26 @@ struct ConversationView: View {
             }
             // Bump this thread in the inbox — a refresh re-sorts server-side.
             await inboxStore.refresh()
-        } catch {
+        } catch let err as APIError {
             // Keep the bubble, marked failed — red "!" instead of ticks
             // (e.g. the recipient blocked me). WhatsApp-style, no rollback.
             if let idx = messages.firstIndex(where: { $0.id == tempId }) {
                 messages[idx].sendFailed = true
             }
-            let message = (error as? APIError)?.errorDescription ?? "Send failed"
-            ToastCenter.shared.show(message, systemImage: "exclamationmark.triangle.fill", tint: .red)
+            if case .forbidden(let message, let code) = err, code == "Blocked" {
+                // A block (either direction) severed this thread. Persist the
+                // server's copy in the composer and disable sending — a
+                // transient toast alone isn't enough (Android/web parity).
+                blockedNotice = message.isEmpty ? Self.blockedSendCopy : message
+            } else {
+                ToastCenter.shared.show(err.errorDescription ?? "Send failed",
+                                        systemImage: "exclamationmark.triangle.fill", tint: .red)
+            }
+        } catch {
+            if let idx = messages.firstIndex(where: { $0.id == tempId }) {
+                messages[idx].sendFailed = true
+            }
+            ToastCenter.shared.show("Send failed", systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }
 

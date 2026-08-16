@@ -175,6 +175,8 @@ struct ProfileView: View {
         .onChange(of: authStore.user) { _, me in
             if let me, let current = profileUser, current.id == me.id {
                 profileUser = me
+                // Server-fresh self — keep the cache in lock-step too.
+                ProfileCache.store(me)
             }
         }
         // Pause inline video on app background, resume on return.
@@ -466,7 +468,10 @@ struct ProfileView: View {
         // profile — the label follows the LIVE state so a blocked user can
         // always be unblocked from the same menu, instantly.
         Menu {
-            ShareLink(item: URL(string: "https://lokips.com/@\(user.username)")!) {
+            // Canonical web route (`/profile/:username`) — the old
+            // `lokips.com/@user` shape has no web route, so the SPA catch-all
+            // dumped share recipients on the social feed (issue 7).
+            ShareLink(item: ShareLinks.profile(user.username)) {
                 Label("Share Profile", systemImage: "square.and.arrow.up")
             }
             if !isSelf {
@@ -849,7 +854,18 @@ struct ProfileView: View {
         loadedReposts = false
         loadedClubs = false
         loadedJobs = false
-        await loadProfile()
+        if !force, let entry = ProfileCache.cached(username) {
+            // Cache hit → paint the header IMMEDIATELY, no skeleton — opening
+            // a profile used to block ~1s on the network every single time
+            // (issue 6). A stale entry still paints instantly; the network
+            // copy then swaps in place from the background.
+            profileUser = entry.user
+            if Date().timeIntervalSince(entry.fetchedAt) >= ProfileCache.freshFor {
+                Task { await revalidateProfile() }
+            }
+        } else {
+            await loadProfile()
+        }
         guard let user = profileUser else { return }
         followState = (authStore.user?.followingList.contains(user.id) ?? false) ? .following : .notFollowing
         followersCount = user.followers
@@ -875,7 +891,11 @@ struct ProfileView: View {
         notFound = false
         loadError = nil
         do {
-            profileUser = try await userService.byUsername(username)
+            let fetched = try await userService.byUsername(username)
+            profileUser = fetched
+            // Every successful fetch re-warms the cache — the NEXT open of
+            // this profile paints instantly (issue 6).
+            ProfileCache.store(fetched)
         } catch let err as APIError {
             // A real 404 is "no such user"; anything else is a failure the
             // screen shows with a retry instead of lying about the account.
@@ -884,6 +904,16 @@ struct ProfileView: View {
         } catch {
             loadError = "Couldn't load this profile."
         }
+    }
+
+    /// Background refresh behind a cached paint: on success the fresh user
+    /// swaps in place (and re-warms the cache); on failure the cached copy
+    /// simply stays — a revalidation must never blank a rendered profile.
+    private func revalidateProfile() async {
+        guard let fresh = try? await userService.byUsername(username) else { return }
+        profileUser = fresh
+        followersCount = fresh.followers
+        ProfileCache.store(fresh)
     }
 
     private func loadInitialPosts(for userId: String) async {
@@ -966,6 +996,7 @@ struct ProfileView: View {
         do {
             let updated = try await userService.selfVerify()
             profileUser = updated
+            ProfileCache.store(updated)
             await authStore.refreshMe(silently: true)
             ToastCenter.shared.show("You're verified!", systemImage: "checkmark.seal.fill", tint: .lokipsBlue)
         } catch let err as APIError {
@@ -1055,14 +1086,21 @@ struct ProfileView: View {
         do {
             _ = try await blockService.block(user.id)
             AccountBlockStore.block(BlockedAccount(id: user.id, name: user.name, username: user.username, avatar: user.avatar))
+            // The cached copy still says "not blocked" — replace it with the
+            // server-confirmed state so re-opening this profile can't
+            // resurrect the pre-block render (issue 6).
+            ProfileCache.invalidate(user.username)
+            if let updated = profileUser { ProfileCache.store(updated) }
             ToastCenter.shared.show("Blocked @\(user.username)", systemImage: "hand.raised.fill", tint: .lokipsBlue)
         } catch let err as APIError {
+            // Server refused → revert the optimistic flip and SAY SO — the UI
+            // must never claim a block the server didn't record (issue 13).
             profileUser?.blockedByMe = false
-            ToastCenter.shared.show(err.errorDescription ?? "Couldn't block this account.",
+            ToastCenter.shared.show(err.errorDescription ?? "Couldn't block @\(user.username) — try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {
             profileUser?.blockedByMe = false
-            ToastCenter.shared.show("Couldn't block this account.",
+            ToastCenter.shared.show("Couldn't block @\(user.username) — try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }
@@ -1073,14 +1111,20 @@ struct ProfileView: View {
         do {
             _ = try await blockService.unblock(user.id)
             AccountBlockStore.unblock(user.id)
+            // Same cache handoff as blockUser: drop the stale entry, store the
+            // confirmed state (issue 6).
+            ProfileCache.invalidate(user.username)
+            if let updated = profileUser { ProfileCache.store(updated) }
             ToastCenter.shared.show("Unblocked @\(user.username)", systemImage: "hand.raised.slash.fill", tint: .lokipsBlue)
         } catch let err as APIError {
+            // Revert + surface — the UI must never claim an unblock the server
+            // didn't record (issue 13).
             profileUser?.blockedByMe = true
-            ToastCenter.shared.show(err.errorDescription ?? "Couldn't unblock this account.",
+            ToastCenter.shared.show(err.errorDescription ?? "Couldn't unblock @\(user.username) — try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {
             profileUser?.blockedByMe = true
-            ToastCenter.shared.show("Couldn't unblock this account.",
+            ToastCenter.shared.show("Couldn't unblock @\(user.username) — try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }

@@ -35,6 +35,15 @@ struct ToolsListView: View {
     /// search that had just been submitted. Android is immune because
     /// `onQueryChange` is only wired to the text field's own onValueChange.
     @State private var suppressQueryChange = false
+    /// Guards the `.task` initial load (issue 11): `.task` re-runs on EVERY
+    /// re-appearance — including popping back from a pushed tool detail
+    /// (NavigationStack sends the covered list onDisappear on push, onAppear
+    /// on pop). Without this, that re-fire refetched the submitted search —
+    /// spinner, AI insight and all — the moment the user hit back.
+    @State private var hasLoadedOnce = false
+    /// Cache key of the search currently on screen (issue 11) — lets a
+    /// deliberate re-submit of the same query be treated as a refresh.
+    @State private var displayedSearchKey = ""
     @FocusState private var searchFocused: Bool
 
     private let service = ToolService()
@@ -82,7 +91,16 @@ struct ToolsListView: View {
             content
         }
         .background(Color.lokipsBackground)
-        .task { load() }
+        .task {
+            // Load once per view lifetime. @State (tools/insight/query)
+            // survives a push-and-pop, so returning from a tool restores the
+            // exact results the user left — no reload (issue 11a).
+            guard !hasLoadedOnce else { return }
+            hasLoadedOnce = true
+            load()
+        }
+        // Pull-to-refresh deliberately bypasses the session cache: it calls
+        // loadAsync directly, refetches, and overwrites the cached entry.
         .refreshable { await loadAsync() }
         // Real speech recognition, same overlay the Search tab uses — Android
         // and web both run a live recognizer here (this used to be a
@@ -293,13 +311,7 @@ struct ToolsListView: View {
     @ViewBuilder
     private var searchContent: some View {
         if isLoading {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text("Generating AI insight and guidance…")
-                    .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
-            }
-            .padding(40).frame(maxWidth: .infinity)
-            Spacer(minLength: 0)
+            searchLoadingState
         } else if tools.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -319,6 +331,36 @@ struct ToolsListView: View {
         } else {
             searchResults
         }
+    }
+
+    /// Search loading surface (issue 10): iterative sparkles + the loading
+    /// line with the house shimmer, over three skeleton tool cards laid out
+    /// like the real results grid.
+    private var searchLoadingState: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                VStack(spacing: 10) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.lokipsBlue)
+                        .symbolEffect(.variableColor.iterative)
+                    Text("Loading best Tools & generating Guidance for you")
+                        .font(LokipsFont.sans(14, .semibold))
+                        .foregroundStyle(.lokipsMuted)
+                        .multilineTextAlignment(.center)
+                        .shimmer()
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 28)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                          alignment: .leading, spacing: 10) {
+                    ForEach(0..<3, id: \.self) { _ in ToolCardSkeleton() }
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+        }
+        .scrollDisabled(true)
     }
 
     /// One scrollable surface: count line + insight cards, then either
@@ -425,8 +467,28 @@ struct ToolsListView: View {
     private func submitSearch() {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
-        searchSubmitted = true
         suggestions = []
+        let key = ToolSearchSessionCache.key(query: q, category: category)
+        // Issue 11(b): a query searched earlier this session restores
+        // instantly from the static cache — no network, no loading UI.
+        // Deliberately RE-submitting the search already on screen is a
+        // refresh and bypasses the cache (as does pull-to-refresh).
+        let isResubmit = searchSubmitted && key == displayedSearchKey
+        if !isResubmit, let hit = ToolSearchSessionCache.shared.entry(for: key) {
+            loadTask?.cancel()
+            searchSubmitted = true
+            isLoading = false
+            isLoadingMore = false
+            tools = hit.tools
+            nextCursor = hit.nextCursor
+            insightTitle = hit.insightTitle
+            insightContent = hit.insightContent
+            aiInsight = hit.aiInsight
+            displayedSearchKey = key
+            allSuggestions = Self.buildSuggestions(from: hit.tools)
+            return
+        }
+        searchSubmitted = true
         insightTitle = nil
         insightContent = nil
         aiInsight = nil
@@ -499,6 +561,14 @@ struct ToolsListView: View {
                     insightContent = insight.1
                 }
                 aiInsight = result.searchMeta?.aiInsight
+                // Remember this search for the session so re-entering the
+                // same query later restores instantly (issue 11b). Also runs
+                // on pull-to-refresh, overwriting the stale entry.
+                if let q = queryParam, !q.isEmpty {
+                    let key = ToolSearchSessionCache.key(query: q, category: category)
+                    displayedSearchKey = key
+                    ToolSearchSessionCache.shared.store(currentSearchSnapshot(), for: key)
+                }
             }
             allSuggestions = Self.buildSuggestions(from: result.tools)
         } catch {
@@ -544,6 +614,17 @@ struct ToolsListView: View {
                 tools[i].likes += next ? -1 : 1
             }
         }
+        // Keep the cached copy of this search in step with the like state.
+        if searchSubmitted && !displayedSearchKey.isEmpty {
+            ToolSearchSessionCache.shared.store(currentSearchSnapshot(), for: displayedSearchKey)
+        }
+    }
+
+    /// Everything needed to restore the current search surface later.
+    private func currentSearchSnapshot() -> CachedToolSearch {
+        CachedToolSearch(tools: tools, nextCursor: nextCursor,
+                         insightTitle: insightTitle, insightContent: insightContent,
+                         aiInsight: aiInsight)
     }
 
     private func comingSoon(_ feature: String) {
@@ -808,6 +889,101 @@ struct ToolsListView: View {
     ]
 }
 
+// MARK: - Session search cache (issue 11)
+
+/// One remembered search: everything needed to restore the results surface
+/// (tools + cursor + AI insight/guidance) without a network call.
+struct CachedToolSearch {
+    let tools: [Tool]
+    let nextCursor: String?
+    let insightTitle: String?
+    let insightContent: String?
+    let aiInsight: AiInsightMeta?
+}
+
+/// Static, session-lived LRU of the last few searches. Survives the view
+/// being torn down entirely (unlike `@State`), so a searched state can always
+/// come back instantly — pop-back, tab switches, re-typed queries. Explicit
+/// refreshes (pull-to-refresh, re-submitting the on-screen query) bypass it
+/// and overwrite the entry with fresh data.
+@MainActor
+final class ToolSearchSessionCache {
+    static let shared = ToolSearchSessionCache()
+
+    /// Keep only the most recent searches — a session cache, not a store.
+    private let capacity = 8
+    private var entries: [String: CachedToolSearch] = [:]
+    /// LRU order, most recently used LAST.
+    private var order: [String] = []
+
+    /// Normalized key: lowercased, whitespace-collapsed query + category.
+    static func key(query: String, category: String) -> String {
+        let q = query.lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        return q + "|" + category.lowercased()
+    }
+
+    func entry(for key: String) -> CachedToolSearch? {
+        guard let e = entries[key] else { return nil }
+        touch(key)
+        return e
+    }
+
+    func store(_ entry: CachedToolSearch, for key: String) {
+        entries[key] = entry
+        touch(key)
+        while order.count > capacity, let oldest = order.first {
+            order.removeFirst()
+            entries.removeValue(forKey: oldest)
+        }
+    }
+
+    private func touch(_ key: String) {
+        order.removeAll { $0 == key }
+        order.append(key)
+    }
+}
+
+// MARK: - Search loading skeleton (issue 10)
+
+/// Skeleton placeholder matching `AIToolCard`'s blocks — header row, 16:9
+/// hero, name + tagline lines — in the same tone/shimmer as `PostCardSkeleton`.
+private struct ToolCardSkeleton: View {
+    private let base = Color.lokipsMuted.opacity(0.15)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Circle().fill(base).frame(width: 32, height: 32).shimmer()
+                VStack(alignment: .leading, spacing: 5) {
+                    Capsule().fill(base).frame(width: 74, height: 9).shimmer()
+                    Capsule().fill(base).frame(width: 48, height: 8).shimmer()
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
+
+            RoundedRectangle(cornerRadius: 10)
+                .fill(base)
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .shimmer()
+                .padding(.horizontal, 8).padding(.bottom, 8)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Capsule().fill(base).frame(width: 110, height: 11).shimmer()
+                Capsule().fill(base).frame(maxWidth: .infinity).frame(height: 9).shimmer()
+                Capsule().fill(base).frame(width: 90, height: 9).shimmer()
+            }
+            .padding(.horizontal, 10).padding(.bottom, 12)
+        }
+        .background(Color.lokipsBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 1))
+    }
+}
+
 // MARK: - AI insight cards
 
 /// Structured AI answer for a search — "AI Insight" card, "Guidance" card with
@@ -950,12 +1126,18 @@ struct AIToolCard: View {
                         .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
                     Text("@\(tool.publisherHandle ?? "")")
                         .font(LokipsFont.sans(10)).foregroundStyle(.lokipsMuted).lineLimit(1)
-                    if let cat = tool.category, !cat.isEmpty {
-                        Text(cat).font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsBlue)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(Color.lokipsBlue.opacity(0.1)).clipShape(Capsule())
-                            .padding(.top, 1)
-                    }
+                    // Always lay out the chip line (invisible when there is
+                    // no category) so header height never varies between
+                    // cards in the same grid row (issue 8).
+                    let cat = tool.category ?? ""
+                    Text(cat.isEmpty ? "Category" : cat)
+                        .font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsBlue)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.lokipsBlue.opacity(0.1)).clipShape(Capsule())
+                        .padding(.top, 1)
+                        .opacity(cat.isEmpty ? 0 : 1)
+                        .accessibilityHidden(cat.isEmpty)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "ellipsis").font(.system(size: 16)).foregroundStyle(.lokipsMuted)
@@ -965,11 +1147,15 @@ struct AIToolCard: View {
             // Media — aspect-video hero
             heroImage.padding(.horizontal, 8).padding(.bottom, 8)
 
-            // Content — name + 2-line tagline
+            // Content — name + 2-line tagline. Both RESERVE their line space
+            // so a short tagline can't shrink one card below its row
+            // neighbours (issue 8).
             VStack(alignment: .leading, spacing: 4) {
-                Text(tool.name).font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                Text(tool.name).font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
+                    .lineLimit(1, reservesSpace: true)
                 Text(tool.tagline.isEmpty ? tool.description : tool.tagline)
-                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(2)
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    .lineLimit(2, reservesSpace: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10).padding(.bottom, 8)
@@ -989,7 +1175,12 @@ struct AIToolCard: View {
                 // and views read zero everywhere because nothing recorded them.
                 footerStat("eye", tool.views)
                 Spacer(minLength: 0)
-                ShareLink(item: shareText) {
+                // Share the canonical web URL (issue 7) — recipients land on
+                // the tool's page. Backend `/tools/:idOrSlug` accepts either;
+                // the id is immutable, so prefer it.
+                ShareLink(item: ShareLinks.tool(tool.id),
+                          subject: Text("Check out \(tool.name) on Lokips"),
+                          message: Text("Check out \(tool.name) on Lokips")) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 15)).foregroundStyle(.lokipsMuted)
                         .padding(.vertical, 6).padding(.horizontal, 4)
                 }.buttonStyle(.plain)
@@ -1005,35 +1196,39 @@ struct AIToolCard: View {
         .onTapGesture { onOpen() }
     }
 
-    private var shareText: String {
-        if let site = tool.websiteUrl, !site.isEmpty { return "Check out \(tool.name) on Lokips — \(site)" }
-        return "Check out \(tool.name) on Lokips"
-    }
-
+    /// FIXED 16:9 hero (issue 8). The box is sized from the column width
+    /// alone — `Color.clear` has no intrinsic size, so `.aspectRatio(.fit)`
+    /// resolves to width × 9/16 every time. The old version hung
+    /// `.aspectRatio(…, .fill)` on a ZStack whose ideal size came from its
+    /// children: a user-uploaded banner's large intrinsic size grew the hero
+    /// (and the whole card) past 16:9, while crawled tools' small square
+    /// favicons stayed at 16:9 — hence the mismatched card sizes. Images now
+    /// render INSIDE the same fixed box regardless of source: logos fit
+    /// centred, banners fill and are cropped by `.clipped()`.
     private var heroImage: some View {
-        ZStack {
-            imagePlaceholder
-            if let img = tool.image, !img.isEmpty, let url = URL(string: img) {
-                // Curated tools carry a square favicon-service logo — fit +
-                // padding centres it; user-uploaded banners are real 16:9
-                // images and keep the fill crop.
-                let isLogo = img.contains("s2/favicons")
-                AsyncImage(url: url) { phase in
-                    if case .success(let i) = phase {
-                        if isLogo {
-                            i.resizable().scaledToFit().padding(28)
-                        } else {
-                            i.resizable().scaledToFill()
+        Color.clear
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .overlay { imagePlaceholder }
+            .overlay {
+                if let img = tool.image, !img.isEmpty, let url = URL(string: img) {
+                    // Curated tools carry a square favicon-service logo —
+                    // fit + padding centres it; user-uploaded banners fill.
+                    let isLogo = img.contains("s2/favicons")
+                    AsyncImage(url: url) { phase in
+                        if case .success(let i) = phase {
+                            if isLogo {
+                                i.resizable().scaledToFit().padding(28)
+                            } else {
+                                i.resizable().scaledToFill()
+                            }
                         }
                     }
                 }
             }
-        }
-        .aspectRatio(16.0 / 9.0, contentMode: .fill)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 0.5))
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 0.5))
     }
 
     private var imagePlaceholder: some View {
