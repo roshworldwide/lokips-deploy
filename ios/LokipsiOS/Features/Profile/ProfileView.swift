@@ -52,8 +52,6 @@ struct ProfileView: View {
     @State private var followState: FollowState = .notFollowing
     @State private var followersCount: Int = 0
     @State private var isFollowPending = false
-    /// Own-profile only: number of recent profile views (the tappable stat).
-    @State private var profileViewsCount: Int?
 
     @State private var showEdit = false
     @State private var showCompose = false
@@ -340,25 +338,16 @@ struct ProfileView: View {
             }
             .padding(.top, 8)
 
-            // Counts row — Followers / Following / (own only) Profile views.
-            // DIVERGENCE (deliberate): web and Android render only the two
-            // stats. Android deleted its "See who viewed your profile" row in
-            // 27f15e4 and put nothing in its place, so ProfileViewsScreen is
-            // unreachable there. iOS keeps the affordance as a third own-profile
-            // stat (the count itself is the tap target); the extra
-            // `userService.profileViews` call in loadAll() exists only to fill
-            // it. Propose the same stat to Android/web rather than dropping it.
+            // Counts row — Followers / Following only (Android/web parity).
+            // Profile viewers is a PAID feature: it lives on the dashboard
+            // (AnalyticsProView, behind the subscriber gate), never on the
+            // profile (client 2026-08-18, issue 6). Don't re-add a third stat.
             HStack(spacing: 16) {
                 countStat(followersCount, "Followers") {
                     path.append(ProfileRoute.followersFollowing(username: user.username, tab: .followers))
                 }
                 countStat(user.following, "Following") {
                     path.append(ProfileRoute.followersFollowing(username: user.username, tab: .following))
-                }
-                if isSelf {
-                    countStat(profileViewsCount ?? 0, "Profile views") {
-                        path.append(MoreRoute.profileViews(user.id))
-                    }
                 }
             }
             .padding(.top, 12)
@@ -872,10 +861,6 @@ struct ProfileView: View {
         // A withheld profile (they blocked us) has no content to fetch.
         guard !user.hasBlockedYou else { return }
         await loadInitialPosts(for: user.id)
-        if isSelf {
-            profileViewsCount = (try? await userService.profileViews(forUserId: user.id))?
-                .filter { $0.viewer != nil }.count
-        }
     }
 
     private func retry() async {

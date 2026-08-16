@@ -89,6 +89,25 @@ struct PostCardView: View {
                 .padding(.top, 12)
             }
 
+            // x.com "Show this thread" — shown only when the card ITSELF
+            // proves a thread exists: web-created heads carry their synthetic
+            // `thread-…` threadId. A mobile-created head's threadId is nil
+            // (indistinguishable from a plain post without a network call,
+            // which a feed card must not make), so those get no card
+            // affordance — their thread still renders on the detail page.
+            // Continuations (isThreadHead == false) never show it; they are
+            // filtered out of feeds anyway.
+            if post.threadId != nil && post.isThreadHead {
+                Button { onOpenDetail(post) } label: {
+                    Text("Show this thread")
+                        .font(LokipsFont.sans(15, .medium))
+                        .foregroundStyle(.lokipsBlue)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+            }
+
             // Web: CardContent pb (8) + CardFooter px-3 py-2 → 16 above, 8 below.
             PostActionsBar(post: post, onReplyTap: { showReplyComposer = true })
                 .padding(.horizontal, 12)

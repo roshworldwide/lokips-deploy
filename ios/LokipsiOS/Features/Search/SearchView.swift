@@ -761,6 +761,17 @@ enum SearchSessionCache {
         guard let fetchedAt else { return true }
         return Date().timeIntervalSince(fetchedAt) >= freshFor
     }
+
+    /// Wipe on account switch / sign-out: the cached news posts carry the
+    /// VIEWER's isLiked/isSaved flags, so they must not survive into another
+    /// account's session (client 2026-08-18, issue 1).
+    static func removeAll() {
+        topics = nil
+        topicsFetchedAt = nil
+        news = nil
+        newsCursor = nil
+        newsFetchedAt = nil
+    }
 }
 
 /// Recent search terms (UserDefaults). Most-recent first, capped at 10.

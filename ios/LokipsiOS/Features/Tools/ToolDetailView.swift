@@ -69,7 +69,12 @@ struct ToolDetailView: View {
                         showCollabSheet = false
                         // Flip to "pending" the moment the request sheet reports
                         // success, so the button locks without waiting for a refetch.
+                        // (A 200 `alreadyRequested: true` also lands here — a
+                        // pending duplicate IS a sent request, not an error.)
                         collaborationStatus = "pending"
+                        // Keep the model in lock-step so the next load() pass
+                        // can't re-derive a stale "none" from it.
+                        self.tool?.myCollaborationStatus = "pending"
                         ToastCenter.shared.show("Collaboration request sent",
                                               systemImage: "checkmark.circle.fill", tint: .green)
                     }
@@ -648,12 +653,22 @@ struct ToolDetailView: View {
         async let versionsTask = try? service.versionsPage(toolId: toolId)
         async let collaboratorsTask = (try? service.collaborators(toolId: toolId)) ?? []
         let (t, c, v, pc) = await (toolTask, commentsTask, versionsTask, collaboratorsTask)
-        if let t { tool = t }
+        if let t {
+            tool = t
+            // Derive the request state ONLY from a successful fetch. This used
+            // to run unconditionally (`t?.myCollaborationStatus ?? "none"`), and
+            // `.task` re-runs load() every time the view REAPPEARS (pop back
+            // from a related tool / the publisher profile) — so a transient
+            // refetch failure kept the stale tool rendered while resetting a
+            // "pending"/"accepted" status to "none", flipping "Collaboration
+            // Request Sent" back to "Request to Collaborate" (client
+            // 2026-08-18, issue 7).
+            collaborationStatus = t.myCollaborationStatus
+        }
         comments = c
         versions = v?.versions ?? []
         librariesLocked = v?.locked ?? false
         publicCollaborators = pc
-        collaborationStatus = t?.myCollaborationStatus ?? "none"
 
         guard let t else { return }
         // Count this visit (server dedups per viewer per hour, and skips the

@@ -49,6 +49,12 @@ struct ComposePostView: View {
     @State private var codeText = ""
     @State private var codeLang = "swift"
 
+    /// Issue 2 (client 2026-08-18): after a PhotosPicker round-trip the caption
+    /// editor has never been first responder, so nothing focused it. This lets
+    /// (a) a tap anywhere in the writing area and (b) a completed media pick
+    /// hand the keyboard to the caption.
+    @FocusState private var editorFocused: Bool
+
     // Schedule (sent as `scheduledAt` epoch-millis UTC) / location (client-only).
     @State private var scheduledAt: Int64?
     @State private var showSchedule = false
@@ -82,13 +88,36 @@ struct ComposePostView: View {
                             Text("What's going on?")
                                 .font(LokipsFont.sans(17))
                                 .foregroundStyle(.lokipsMuted)
+                                // Match the TextEditor's internal text insets
+                                // (8pt top, 5pt line-fragment padding).
+                                .padding(.top, 8)
+                                .padding(.leading, 5)
                                 .allowsHitTesting(false)
                         }
-                        TextField("", text: $text, axis: .vertical)
+                        // A UITextView-backed TextEditor, NOT TextField(axis:
+                        // .vertical): the vertical TextField re-measures the
+                        // WHOLE string on every keystroke and — once the draft
+                        // outgrows its 6-line window — fights the outer
+                        // ScrollView for drag gestures, which is what froze
+                        // the composer past ~1500 chars (issue 3). Scrolling
+                        // is disabled so the editor GROWS with its content and
+                        // the outer ScrollView stays the only scroll owner;
+                        // UITextView lays out only the changed line.
+                        TextEditor(text: $text)
                             .font(LokipsFont.sans(17))
                             .foregroundStyle(.lokipsInk)
-                            .lineLimit(6, reservesSpace: true)
+                            .scrollContentBackground(.hidden)
+                            .scrollDisabled(true)
+                            .focused($editorFocused)
+                            .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
                     }
+                    // The WHOLE writing area focuses the editor. A text
+                    // field's tappable area is only its actual text line(s) —
+                    // the reserved empty space never was — so after adding
+                    // media first, a tap on the mostly-empty area missed the
+                    // one-line target and the keyboard never came up (issue 2).
+                    .contentShape(Rectangle())
+                    .onTapGesture { editorFocused = true }
                 }
 
                 // Thread posts — chained "add another post" rows.
@@ -105,12 +134,19 @@ struct ComposePostView: View {
                                 Text("Post \(index + 2) of thread...")
                                     .font(LokipsFont.sans(17))
                                     .foregroundStyle(.lokipsMuted)
+                                    .padding(.top, 8)
+                                    .padding(.leading, 5)
                                     .allowsHitTesting(false)
                             }
-                            TextField("", text: threadPostBinding(threadPost.id), axis: .vertical)
+                            // Same growing TextEditor as the main editor
+                            // (issue 3) — its whole frame is tappable, so
+                            // these rows need no extra tap target.
+                            TextEditor(text: threadPostBinding(threadPost.id))
                                 .font(LokipsFont.sans(17))
                                 .foregroundStyle(.lokipsInk)
-                                .lineLimit(4, reservesSpace: true)
+                                .scrollContentBackground(.hidden)
+                                .scrollDisabled(true)
+                                .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
                         }
                         Button {
                             threadPosts.removeAll { $0.id == threadPost.id }
@@ -130,6 +166,9 @@ struct ComposePostView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(maxWidth: .infinity, maxHeight: 240)
+                            // scaledToFill can draw (and hit-test) outside its
+                            // frame — keep it off the editor area (issue 2).
+                            .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .overlay(
                                 Group {
@@ -178,6 +217,9 @@ struct ComposePostView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 240)
+                        // The scaledToFill poster can draw (and hit-test)
+                        // outside the 240pt frame — keep it off the editor.
+                        .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
                         Button {
@@ -439,6 +481,9 @@ struct ComposePostView: View {
             // A post carries one media kind; choosing an image clears any video
             // (Android ComposePostViewModel.kt:103).
             removeVideo()
+            // Mirror x.com: after attaching, focus returns to the composer so
+            // the keyboard is ready for a caption (issue 2).
+            if text.isEmpty { editorFocused = true }
             await uploadImage(img)
         }
     }
@@ -452,6 +497,9 @@ struct ComposePostView: View {
         uploadedVideoURL = nil
         attachedImage = nil
         uploadedImageURL = nil
+        // Mirror x.com: after attaching, focus returns to the composer so the
+        // keyboard is ready for a caption (issue 2).
+        if text.isEmpty { editorFocused = true }
         uploadingVideo = true
         defer { uploadingVideo = false }
         do {

@@ -86,7 +86,17 @@ struct RootView: View {
             // Settings → Account → Verify. Re-enable by restoring:
             //   } else if user.mustVerifyPhone {
             //       PhoneVerifyView()
+            //
+            // `.id(user.id)`: a DIFFERENT account gets a completely fresh view
+            // tree. Without it, MainTabView keeps its identity across an
+            // account switch, so every screen's local "already loaded" guard,
+            // scroll position and tab selection survive — and User B keeps
+            // rendering User A's feed even after the stores are reset
+            // (client 2026-08-18, issue 1). Remounting also re-runs every
+            // `.task`, so each screen re-fetches for the new account against
+            // the freshly-reset stores.
             MainTabView()
+                .id(user.id)
         }
     }
 

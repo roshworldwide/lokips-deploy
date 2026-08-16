@@ -943,6 +943,14 @@ final class ToolSearchSessionCache {
         order.removeAll { $0 == key }
         order.append(key)
     }
+
+    /// Wipe on account switch / sign-out: cached tools/people carry the
+    /// VIEWER's saved/follow state, so no entry may survive into another
+    /// account's session (client 2026-08-18, issue 1).
+    func removeAll() {
+        entries.removeAll()
+        order.removeAll()
+    }
 }
 
 // MARK: - Search loading skeleton (issue 10)

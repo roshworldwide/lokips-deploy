@@ -33,6 +33,11 @@ struct PostDetailView: View {
     @State private var fallbackPost: Post?  // Backup if not in feed cache
     @State private var notFound = false
     @State private var loadError: String?
+    /// Full-post view only: the post's FULL thread, head first (GET
+    /// /posts/:id/thread) — empty when the post isn't part of one. Client
+    /// 2026-08-18, issue 4: threads existed in the data but the post page
+    /// never rendered them.
+    @State private var threadPosts: [Post] = []
     // Replies (ONE level: children of `focusReplyId`, or the post's direct replies).
     @State private var replies: [Reply] = []
     @State private var focusedReply: Reply?
@@ -91,8 +96,20 @@ struct PostDetailView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if focusReplyId == nil {
-                        // Full-post view: the POST is the hero.
-                        postHeader(p)
+                        // Full-post view: the POST is the hero, with the rest
+                        // of its thread (if any) connected DIRECTLY under it,
+                        // x.com style; the stats row + actions — and then the
+                        // replies — follow the LAST thread segment.
+                        postHero(p)
+                        let continuations = threadContinuations
+                        ForEach(Array(continuations.enumerated()), id: \.element.id) { index, segment in
+                            threadSegmentRow(
+                                segment,
+                                isFirst: index == 0,
+                                isLast: index == continuations.count - 1
+                            )
+                        }
+                        postEngagement(p)
                     } else {
                         // REPLY-AS-POST view (X model): the focused REPLY is
                         // the hero, with the conversation that led to it above
@@ -168,7 +185,10 @@ struct PostDetailView: View {
 
     // MARK: - Header
 
-    private func postHeader(_ p: Post) -> some View {
+    /// The hero half of the post header: author row, content, media,
+    /// timestamp + views, reply-audience pill. Thread segments (when the post
+    /// has a thread) slot in right after this; `postEngagement` follows them.
+    private func postHero(_ p: Post) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 Button { path.append(FeedTabView.Route.profile(p.authorHandle)) } label: {
@@ -249,7 +269,16 @@ struct PostDetailView: View {
             .background(Color.lokipsSuccess.opacity(0.1))
             .clipShape(Capsule())
             .padding(.horizontal, 16)
+        }
+        // Preserves the old intra-header spacing at the hero/engagement seam
+        // (and breathes before the first thread segment when one follows).
+        .padding(.bottom, 10)
+    }
 
+    /// The engagement half of the post header: stats row + actions bar. Kept
+    /// separate from `postHero` so thread segments can render between them.
+    private func postEngagement(_ p: Post) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             Divider().overlay(Color.lokipsBorder).padding(.horizontal, 16).padding(.vertical, 4)
 
             // Engagement stats — order matches web: Reposts, Likes, Replies.
@@ -285,6 +314,93 @@ struct PostDetailView: View {
         HStack(spacing: 4) {
             Text(CompactNumber.format(value)).font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
             Text(label).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
+        }
+    }
+
+    // MARK: - Thread segments (full-post view)
+
+    /// The thread members rendered UNDER the hero: everything after the viewed
+    /// post in thread order. On the head's page that is every continuation;
+    /// opening a mid-thread member shows the remainder of the thread below it.
+    private var threadContinuations: [Post] {
+        guard let idx = threadPosts.firstIndex(where: { $0.id == postId }) else { return [] }
+        return Array(threadPosts.dropFirst(idx + 1))
+    }
+
+    /// One continuation of the post's thread — a connected x.com-style segment:
+    /// rail-linked avatar, author row (same author as the head), rich content
+    /// (code blocks via the shared renderer, media via the existing gallery),
+    /// timestamp. Tapping opens that post's own detail page.
+    private func threadSegmentRow(_ segment: Post, isFirst: Bool, isLast: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            UserAvatar(name: segment.authorName, imageURL: segment.authorAvatar, size: 40)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 4) {
+                    Text(segment.authorName)
+                        .font(LokipsFont.sans(15, .semibold))
+                        .foregroundStyle(.lokipsInk)
+                        .lineLimit(1)
+                    SubscriptionBadge(tier: segment.authorSubscriptionTier, size: 14)
+                    Text("@\(segment.authorHandle)")
+                        .font(LokipsFont.sans(14))
+                        .foregroundStyle(.lokipsMuted)
+                        .lineLimit(1)
+                    Text("·").foregroundStyle(.lokipsMuted)
+                    Text(RelativeTime.short(fromUnixMs: segment.createdAt))
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
+                    // Authors see their own still-scheduled continuations.
+                    if segment.isScheduled {
+                        Text("· scheduled")
+                            .font(LokipsFont.sans(12, .semibold))
+                            .foregroundStyle(.lokipsBlue)
+                    }
+                }
+                // Prose, hashtags/mentions and fenced ```code``` blocks through
+                // the same rich renderer the reply rows use.
+                ReplyRichContentView(
+                    content: segment.content,
+                    onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) },
+                    onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
+                    fontSize: 16
+                )
+                if !segment.media.isEmpty {
+                    // The gallery carries its own 16pt horizontal padding —
+                    // cancel it so media aligns with the segment's text column.
+                    PostMediaGallery(media: segment.media, isVideo: segment.mediaType == .video)
+                        .padding(.horizontal, -16)
+                }
+            }
+            .padding(.bottom, 12)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        // Rail down from this avatar toward the next segment's (same geometry
+        // as `ancestorRow`: avatar column centered at x = 16 + 20).
+        .background(alignment: .topLeading) {
+            if !isLast {
+                Rectangle()
+                    .fill(Color.lokipsBorder)
+                    .frame(width: 2)
+                    .padding(.leading, 35)
+                    .padding(.top, 6 + 40 + 4)
+            }
+        }
+        // Rail up to the previous segment's avatar, closing the row gap.
+        .background(alignment: .topLeading) {
+            if !isFirst {
+                Rectangle()
+                    .fill(Color.lokipsBorder)
+                    .frame(width: 2, height: 6)
+                    .padding(.leading, 35)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            // ReplyThreadRoute is registered by PostDetailView itself, so this
+            // works on every stack; an empty replyId opens the post itself.
+            path.append(ReplyThreadRoute(postId: segment.id, replyId: ""))
         }
     }
 
@@ -452,7 +568,21 @@ struct PostDetailView: View {
             }
         }
         startHeroVideoIfNeeded()
+        await loadThread()
         await loadReplies()
+    }
+
+    /// Full-post view only: fetch the post's thread (best-effort — a failure
+    /// just renders no thread, and the endpoint returns `[]` for a non-thread
+    /// post). Members are cached so tapping a segment opens instantly.
+    private func loadThread() async {
+        guard focusReplyId == nil else {
+            threadPosts = []
+            return
+        }
+        let fetched = (try? await postService.thread(of: postId)) ?? []
+        threadPosts = fetched
+        if !fetched.isEmpty { store.cache(fetched) }
     }
 
     private func startHeroVideoIfNeeded() {

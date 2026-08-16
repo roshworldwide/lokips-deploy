@@ -45,6 +45,9 @@ extension LokipsNotification {
         case .collaborationRequest:
             let tool = payload?.toolName ?? "your tool"
             return "\(actor) wants to collaborate on \(tool)"
+        case .collaborationAccepted:
+            let tool = payload?.toolName ?? "a tool"
+            return "\(actor) accepted your collaboration request on \(tool)"
         case .toolLike:         return "\(actor) liked your tool"
         case .unknown:          return "You have a new notification"
         }
@@ -59,6 +62,11 @@ extension LokipsNotification {
             return payload?.messagePreview
         case .collaborationRequest:
             return payload?.message
+        case .collaborationAccepted:
+            // The payload's `message` restates the summary verbatim
+            // ("accepted your collaboration request on <tool>") — showing it
+            // again as a preview would duplicate the line.
+            return nil
         case .follow, .followRequest, .followAccepted, .unknown:
             return nil
         }
@@ -74,6 +82,7 @@ extension LokipsNotification {
         case .reply:                   return "bubble.left.fill"
         case .message:                 return "envelope.fill"
         case .collaborationRequest:    return "person.2.fill"
+        case .collaborationAccepted:   return "checkmark.seal.fill"
         case .unknown:                 return "bell.fill"
         }
     }
@@ -85,7 +94,10 @@ struct NotificationListEnvelope: Decodable {
     let nextCursor: String?
 }
 
-/// Filter chip values mirror the backend `filter` query param.
+/// Filter chip values mirror the backend `filter` query param. Bucketing is
+/// server-side (`FILTER_TYPES` in notifications.routes.ts) — collaboration
+/// types (collaboration_request / collaboration_accepted) belong to no named
+/// bucket and surface under "All" only.
 enum NotificationFilter: String, CaseIterable, Sendable {
     case all
     case interactions   // like, repost, tool_like

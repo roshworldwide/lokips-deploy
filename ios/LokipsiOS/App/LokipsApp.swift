@@ -13,6 +13,13 @@ struct LokipsApp: App {
     @State private var inboxStore = InboxStore()
     @State private var pushTokenStore = PushTokenStore()
 
+    /// The account the shared stores currently hold data FOR. The stores live
+    /// for the app's lifetime, so when the signed-in user id changes to a
+    /// DIFFERENT account (switcher, or a new sign-in layered over a pending
+    /// signup) everything account-scoped must be wiped — otherwise User B
+    /// lands on User A's cached feed/inbox/badges (client 2026-08-18, issue 1).
+    @State private var activeUserId: String?
+
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -48,12 +55,25 @@ struct LokipsApp: App {
     // MARK: - Lifecycle wiring
 
     /// Drives the side-effects keyed off auth state:
-    ///   - Signed in: start notification polling, request APNs permission.
-    ///   - Signed out: stop polling, unregister APNs token from backend.
+    ///   - Signed in: reset stores if the ACCOUNT changed, then start
+    ///     notification polling, request APNs permission.
+    ///   - Signed out: stop polling, wipe every account-scoped store,
+    ///     unregister APNs token from backend.
     @MainActor
     private func handleAuthChange(_ phase: AuthStore.Phase) async {
         switch phase {
-        case .signedIn:
+        case .signedIn(let user):
+            // A DIFFERENT account is now active. Wipe the previous account's
+            // data BEFORE starting the new account's polling/refreshes so
+            // nothing stale is left for the fresh view tree (RootView remounts
+            // it via `.id(user.id)`) to pick up. Same-id transitions (profile
+            // edits republish `.signedIn`) must NOT reset. Sign-in after a
+            // clean sign-out has `activeUserId == nil` — the stores were
+            // already wiped by the `.signedOut` branch below.
+            if let previous = activeUserId, previous != user.id {
+                resetAccountScopedState()
+            }
+            activeUserId = user.id
             notificationStore.start()
             inboxStore.start()
             await notificationStore.refresh()
@@ -61,14 +81,29 @@ struct LokipsApp: App {
             await pushTokenStore.requestAuthorizationIfNeeded()
             await pushTokenStore.resyncIfPossible()
         case .signedOut:
+            activeUserId = nil
             await pushTokenStore.handleSignOut()
-            notificationStore.reset()
-            inboxStore.reset()
+            resetAccountScopedState()
         case .bootstrapping, .pendingEmailVerification:
-            // Pending signup: no account exists yet — nothing to start/stop,
-            // and the previous account's polling state is left as-is.
+            // Mid-switch (bootstrapping) or pending signup: keep everything —
+            // the previous account may come back (cancelled signup), and the
+            // reset happens on whichever `.signedIn`/`.signedOut` follows.
             break
         }
+    }
+
+    /// Everything that holds data belonging to ONE signed-in account: the
+    /// three shared stores plus the static session caches (profiles, search
+    /// browse tabs, tool searches — all of which carry viewer-specific
+    /// isLiked/isSaved/follow state).
+    @MainActor
+    private func resetAccountScopedState() {
+        feedStore.reset()
+        notificationStore.reset()
+        inboxStore.reset()
+        ProfileCache.removeAll()
+        SearchSessionCache.removeAll()
+        ToolSearchSessionCache.shared.removeAll()
     }
 
     /// Pause polling when the app backgrounds; resume on foreground.

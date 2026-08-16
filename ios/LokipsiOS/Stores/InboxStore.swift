@@ -21,6 +21,12 @@ final class InboxStore {
     private let service: MessageService
     private var pollTask: Task<Void, Never>?
 
+    /// Bumped by `reset()`. A refresh that was already awaiting the network
+    /// when the reset happened (account switch) captures the old value and
+    /// discards its response instead of painting the previous account's
+    /// conversations back into the cleared store.
+    private var generation = 0
+
     /// 10 s mirror of web's `useInbox` interval.
     var pollInterval: TimeInterval = 10
 
@@ -40,24 +46,35 @@ final class InboxStore {
         pollTask = nil
     }
 
+    /// Back to a cold-launch blank (also zeroes `totalUnread`, which is
+    /// derived from `conversations`). Stops polling; the next account's
+    /// sign-in calls `start()` again, so reset → start is a clean restart.
     func reset() {
         stop()
+        generation += 1
         conversations = []
+        isLoading = false
         lastError = nil
         lastSyncedAt = nil
     }
 
     /// One-shot refresh; safe to call from view appearance.
     func refresh() async {
+        let gen = generation
         isLoading = conversations.isEmpty  // shimmer only on first load
         do {
             let list = try await service.conversations()
+            // Store was reset (account switch) mid-request: this list belongs
+            // to the previous account. Drop it.
+            guard gen == generation else { return }
             conversations = list
             lastSyncedAt = .now
             lastError = nil
         } catch let err as APIError {
+            guard gen == generation else { return }
             lastError = err
         } catch {
+            guard gen == generation else { return }
             lastError = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
         }
         isLoading = false

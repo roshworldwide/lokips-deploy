@@ -27,6 +27,12 @@ final class FeedStore {
     /// double-count).
     private var loggedImpressions: Set<String> = []
 
+    /// Bumped by `reset()`. Async work captures it before awaiting the network
+    /// and discards its result if it changed — otherwise a request fired for
+    /// account A could complete AFTER an account switch and paint A's posts
+    /// (with A's isLiked/isSaved flags) into B's freshly-reset store.
+    private var generation = 0
+
     private let service: PostService
 
     init(service: PostService = PostService()) {
@@ -46,6 +52,21 @@ final class FeedStore {
 
     func post(for id: String) -> Post? { postsById[id] }
 
+    /// Wipe every piece of account-scoped state back to a cold-launch blank:
+    /// all three tab lists, the post cache (posts carry the VIEWER's
+    /// isLiked/isReposted/isSaved flags, so they must never survive an account
+    /// switch), and the impression-dedup set (the next account's views are new
+    /// impressions). Called on account switch and sign-out (client 2026-08-18,
+    /// issue 1: User B saw User A's cached feed).
+    func reset() {
+        generation += 1
+        forYou = TabState()
+        following = TabState()
+        trending = TabState()
+        postsById = [:]
+        loggedImpressions = []
+    }
+
     /// Returns the live array of posts for a tab in display order.
     func posts(_ kind: PostService.FeedKind) -> [Post] {
         state(kind).postIds.compactMap { postsById[$0] }
@@ -54,6 +75,7 @@ final class FeedStore {
     // MARK: - Fetching
 
     func refresh(_ kind: PostService.FeedKind) async {
+        let gen = generation
         var s = state(kind)
         s.isRefreshing = true
         s.error = nil
@@ -61,6 +83,9 @@ final class FeedStore {
 
         do {
             let (posts, cursor) = try await service.feed(kind, cursor: nil, limit: 20)
+            // The store was reset (account switch) while this request was in
+            // flight — the response belongs to the previous account. Drop it.
+            guard gen == generation else { return }
             mergePosts(posts)
             var newState = state(kind)
             newState.postIds = posts.map(\.id)
@@ -69,11 +94,13 @@ final class FeedStore {
             newState.isRefreshing = false
             setState(newState, for: kind)
         } catch let err as APIError {
+            guard gen == generation else { return }
             var newState = state(kind)
             newState.error = err
             newState.isRefreshing = false
             setState(newState, for: kind)
         } catch {
+            guard gen == generation else { return }
             var newState = state(kind)
             newState.error = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
             newState.isRefreshing = false
@@ -82,12 +109,14 @@ final class FeedStore {
     }
 
     func loadMore(_ kind: PostService.FeedKind) async {
+        let gen = generation
         var s = state(kind)
         guard s.hasMore, !s.isLoading, !s.isRefreshing, let cursor = s.nextCursor else { return }
         s.isLoading = true
         setState(s, for: kind)
         do {
             let (posts, nextCursor) = try await service.feed(kind, cursor: cursor, limit: 20)
+            guard gen == generation else { return }
             mergePosts(posts)
             // Prefetch this page's images so they're warm before they scroll in.
             ImagePrefetch.warm(posts.flatMap { post -> [URL] in
@@ -105,11 +134,13 @@ final class FeedStore {
             newState.isLoading = false
             setState(newState, for: kind)
         } catch let err as APIError {
+            guard gen == generation else { return }
             var newState = state(kind)
             newState.error = err
             newState.isLoading = false
             setState(newState, for: kind)
         } catch {
+            guard gen == generation else { return }
             var newState = state(kind)
             newState.isLoading = false
             setState(newState, for: kind)
@@ -120,6 +151,7 @@ final class FeedStore {
 
     func toggleLike(_ id: String) async {
         guard let current = postsById[id] else { return }
+        let gen = generation
         let next = !current.isLiked
         postsById[id] = current.adjustingLikes(by: next ? 1 : -1)
         if next { Haptics.lightTap() }
@@ -127,13 +159,17 @@ final class FeedStore {
             if next { try await service.like(id) }
             else { try await service.unlike(id) }
         } catch {
-            // Rollback on failure.
-            postsById[id] = current
+            // Rollback on failure — unless the store was reset mid-flight
+            // (account switch): re-inserting the OLD account's copy would let
+            // `mergePosts` later carry its engagement flags onto the new
+            // account's view of the same post.
+            if gen == generation { postsById[id] = current }
         }
     }
 
     func toggleRepost(_ id: String) async {
         guard let current = postsById[id] else { return }
+        let gen = generation
         let next = !current.isReposted
         postsById[id] = current.adjustingReposts(by: next ? 1 : -1)
         if next { Haptics.lightTap() }
@@ -141,19 +177,20 @@ final class FeedStore {
             if next { try await service.repost(id) }
             else { try await service.unrepost(id) }
         } catch {
-            postsById[id] = current
+            if gen == generation { postsById[id] = current }
         }
     }
 
     func toggleSave(_ id: String) async {
         guard let current = postsById[id] else { return }
+        let gen = generation
         let next = !current.isSaved
         postsById[id] = current.togglingSaved()
         do {
             if next { try await service.save(id) }
             else { try await service.unsave(id) }
         } catch {
-            postsById[id] = current
+            if gen == generation { postsById[id] = current }
         }
     }
 
@@ -179,7 +216,11 @@ final class FeedStore {
     /// tab. Used by the feed's background "new posts" poll — the caller buffers
     /// them behind a pill instead of yanking the list.
     func peekNewPosts(_ kind: PostService.FeedKind) async throws -> [Post] {
+        let gen = generation
         let (posts, _) = try await service.feed(kind, cursor: nil, limit: 20)
+        // Reset raced the poll (account switch) — don't merge the previous
+        // account's posts into the fresh store.
+        guard gen == generation else { return [] }
         mergePosts(posts)
         let known = Set(state(kind).postIds)
         return posts.filter { !known.contains($0.id) }

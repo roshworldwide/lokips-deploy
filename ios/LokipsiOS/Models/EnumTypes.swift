@@ -76,6 +76,7 @@ enum NotificationType: String, Codable, Sendable {
     case reply
     case message
     case collaborationRequest = "collaboration_request"
+    case collaborationAccepted = "collaboration_accepted"
     case toolLike = "tool_like"
     /// Any backend type the app doesn't model yet (e.g. `tool_version`). Decoding
     /// an unknown value falls back here instead of throwing — one unmodeled row

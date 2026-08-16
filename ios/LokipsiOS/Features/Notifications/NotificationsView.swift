@@ -332,6 +332,15 @@ struct NotificationsView: View {
         case .collaborationRequest:
             // Collaboration requests live in Manage Projects → Requests tab.
             path.append(MoreRoute.manageProjects)
+        case .collaborationAccepted:
+            // "X accepted your collaboration request on <tool>" → open the
+            // tool itself (its Libraries are unlocked now). Fall back to the
+            // accepter's profile if the tool id is ever missing.
+            if let toolId = note.toolId {
+                path.append(MoreRoute.tool(toolId))
+            } else if let handle = note.payload?.userHandle {
+                path.append(FeedTabView.Route.profile(handle))
+            }
         case .unknown:
             break
         }
@@ -377,6 +386,7 @@ struct NotificationsView: View {
         case .follow, .followAccepted: return .lokipsBlue
         case .followRequest:         return .lokipsBlue
         case .collaborationRequest:  return .lokipsSuccess
+        case .collaborationAccepted: return .lokipsSuccess
         case .unknown:               return .lokipsMuted
         }
     }

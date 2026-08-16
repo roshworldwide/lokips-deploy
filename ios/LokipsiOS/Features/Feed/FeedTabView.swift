@@ -168,10 +168,15 @@ struct FeedTabView: View {
 
     // MARK: - Feed list
 
-    /// Ordered, filtered (muted/blocked) posts for the tab.
+    /// Ordered, filtered (muted/blocked) posts for the tab. Thread
+    /// continuations never render as standalone feed rows — the server now
+    /// excludes them, and this also covers cached pages fetched before that
+    /// (client 2026-08-18, issue 4; web FeedList does the same).
     private var visiblePosts: [Post] {
         store.posts(feedKind).filter {
-            !MutedWords.isMuted($0.content) && !AccountBlockStore.isHidden(userId: $0.userId)
+            ($0.threadId == nil || $0.isThreadHead) &&
+            !MutedWords.isMuted($0.content) &&
+            !AccountBlockStore.isHidden(userId: $0.userId)
         }
     }
 

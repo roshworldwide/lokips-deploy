@@ -38,6 +38,53 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertNil(store.post(for: "p1"))
     }
 
+    // MARK: - reset() (account switch — client 2026-08-18, issue 1)
+
+    func test_resetRestoresPristineState() async {
+        let store = FeedStore()
+        let p1 = Self.makePost(id: "p1", likes: 3)
+        let p2 = Self.makePost(id: "p2", likes: 1)
+        // Seed every account-scoped surface: tab lists + the SSOT post cache.
+        store.prepend(p1, into: .forYou)
+        store.prepend(p2, into: .following)
+        store.prepend(p1, into: .trending)
+        store.cache([p2])
+        // Dirty every TabState field reset() must restore to its initial value.
+        store.forYou.nextCursor = "cursor-1"
+        store.forYou.hasMore = false
+        store.following.isLoading = true
+        store.following.error = .unauthorized
+        store.trending.isRefreshing = true
+
+        store.reset()
+
+        // Post cache is empty…
+        XCTAssertNil(store.post(for: "p1"))
+        XCTAssertNil(store.post(for: "p2"))
+        // …and every tab is back to a cold-launch TabState.
+        for tab in [store.forYou, store.following, store.trending] {
+            XCTAssertTrue(tab.postIds.isEmpty)
+            XCTAssertNil(tab.nextCursor)
+            XCTAssertFalse(tab.isLoading)
+            XCTAssertFalse(tab.isRefreshing)
+            XCTAssertNil(tab.error)
+            XCTAssertTrue(tab.hasMore)
+        }
+        for kind in [PostService.FeedKind.forYou, .following, .trending] {
+            XCTAssertTrue(store.posts(kind).isEmpty)
+        }
+    }
+
+    func test_resetLeavesStoreUsableForTheNextAccount() async {
+        let store = FeedStore()
+        store.prepend(Self.makePost(id: "old-account-post", likes: 5))
+        store.reset()
+        // The next account's loads land in a clean, working store.
+        store.prepend(Self.makePost(id: "new-account-post", likes: 0))
+        XCTAssertEqual(store.posts(.forYou).map(\.id), ["new-account-post"])
+        XCTAssertNil(store.post(for: "old-account-post"))
+    }
+
     func test_postAdjustingLikesIsPure() {
         let post = Self.makePost(id: "p1", likes: 4)
         let bumped = post.adjustingLikes(by: 1)

@@ -120,6 +120,18 @@ struct PostService {
         return env.post
     }
 
+    /// GET /posts/:id/thread — the FULL ordered thread the post belongs to,
+    /// head first ({posts: []} for a non-thread post; works from any member's
+    /// id). Auth is optional server-side, but the bearer token rides along
+    /// when present so authors also get their still-scheduled continuations.
+    func thread(of postId: String) async throws -> [Post] {
+        let env = try await client.request(
+            Endpoint(path: "/posts/\(postId)/thread", method: .GET),
+            as: PostListEnvelope.self
+        )
+        return env.posts
+    }
+
     func create(_ payload: CreatePostPayload) async throws -> Post {
         let env = try await client.request(
             Endpoint(path: "/posts", method: .POST, body: payload),

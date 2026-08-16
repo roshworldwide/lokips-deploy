@@ -271,7 +271,8 @@ struct MainTabView: View {
                 )
             }
         case .like, .repost, .reply, .toolLike,
-             .follow, .followRequest, .followAccepted, .collaborationRequest, .unknown:
+             .follow, .followRequest, .followAccepted, .collaborationRequest,
+             .collaborationAccepted, .unknown:
             selection = .activity
         }
     }
