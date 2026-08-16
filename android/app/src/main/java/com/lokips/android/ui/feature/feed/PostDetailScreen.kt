@@ -128,6 +128,8 @@ fun PostDetailScreen(
     onOpenReplyThread: ((String) -> Unit)? = null,
     /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
+    /** Opens another post's detail page (thread segments); null = not tappable. */
+    onOpenPost: ((String) -> Unit)? = null,
     viewModel: PostDetailViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(postId, focusReplyId) { viewModel.load(postId, focusReplyId) }
@@ -177,6 +179,7 @@ fun PostDetailScreen(
         focusReplyId = focusReplyId,
         onOpenReplyThread = onOpenReplyThread,
         onOpenVideo = onOpenVideo,
+        onOpenPost = onOpenPost,
         onRetry = viewModel::retry,
         onRetryReplies = viewModel::retryReplies,
         onLoadMoreReplies = viewModel::loadMoreReplies,
@@ -203,6 +206,7 @@ internal fun PostDetailContent(
     focusReplyId: String? = null,
     onOpenReplyThread: ((String) -> Unit)? = null,
     onOpenVideo: (String) -> Unit = {},
+    onOpenPost: ((String) -> Unit)? = null,
     onRetry: () -> Unit,
     onRetryReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit,
@@ -251,8 +255,19 @@ internal fun PostDetailContent(
                 // "Show/Hide replies", no nesting lines.
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     if (focusReplyId == null) {
-                        // Full-post view: the POST is the hero.
-                        item { PostHeader(p, onOpenProfile, onOpenHashtag, onOpenVideo = { onOpenVideo(p.id) }) }
+                        // Full-post view: the POST is the hero, followed by any
+                        // thread continuations (stats + replies come after the
+                        // last segment, inside PostHeader).
+                        item {
+                            PostHeader(
+                                p,
+                                onOpenProfile,
+                                onOpenHashtag,
+                                onOpenVideo = { onOpenVideo(p.id) },
+                                thread = ui.threadPosts,
+                                onOpenPost = onOpenPost,
+                            )
+                        }
                     } else {
                         // REPLY-AS-POST view (X model, client 2026-08-05): the
                         // focused REPLY is the hero, with the conversation that
@@ -430,6 +445,10 @@ private fun PostHeader(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenVideo: (() -> Unit)? = null,
+    /** Thread continuations below this post, in order (client 2026-08-18, issue 4). */
+    thread: List<Post> = emptyList(),
+    /** Opens a thread segment as its own post page; null = segments not tappable. */
+    onOpenPost: ((String) -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -499,6 +518,25 @@ private fun PostHeader(
             Text(replyAudienceLabel(post.replySettings.permission), style = LokipsType.sans(13, FontWeight.Medium), color = colors.success)
         }
 
+        if (thread.isNotEmpty()) {
+            // The rest of the thread (client 2026-08-18, issue 4) — continuations
+            // used to appear only as separate feed posts, never on the post page.
+            // X.com anatomy: connected segments directly under the head, with the
+            // stats row and replies following the LAST segment. No spacing
+            // between segments so each rail meets the next avatar.
+            Column(Modifier.padding(top = 2.dp)) {
+                thread.forEachIndexed { index, segment ->
+                    ThreadSegmentRow(
+                        post = segment,
+                        isLast = index == thread.lastIndex,
+                        onOpenProfile = onOpenProfile,
+                        onOpenHashtag = onOpenHashtag,
+                        onOpenPost = onOpenPost,
+                    )
+                }
+            }
+        }
+
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
         // Engagement stats — order matches web: Reposts, Likes, Replies.
@@ -516,6 +554,89 @@ private fun PostHeader(
         HorizontalDivider(color = colors.border)
         PostActionsBar(post, showImpressions = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         HorizontalDivider(color = colors.border)
+    }
+}
+
+/**
+ * One thread-continuation segment under the post header (client 2026-08-18,
+ * issue 4) — x.com anatomy: avatar column with a thin vertical rail running
+ * down to the next segment's avatar (same author all the way down), author +
+ * timestamp line, then the rich body — fenced code and embedded media URLs via
+ * [ReplyRichContent], plus the post's own media gallery. Tapping the row opens
+ * the segment as its own post page.
+ */
+@Composable
+private fun ThreadSegmentRow(
+    post: Post,
+    isLast: Boolean,
+    onOpenProfile: (String) -> Unit,
+    onOpenHashtag: (String) -> Unit,
+    onOpenPost: ((String) -> Unit)?,
+) {
+    val colors = LokipsTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .then(
+                if (onOpenPost != null) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onOpenPost(post.id) }
+                } else Modifier,
+            )
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxHeight(),
+        ) {
+            UserAvatar(post.authorName, post.authorAvatar, size = 40.dp)
+            if (!isLast) {
+                Box(
+                    Modifier
+                        .padding(top = 4.dp)
+                        .width(2.dp)
+                        .weight(1f)
+                        .heightIn(min = 12.dp)
+                        .background(colors.border),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f).padding(bottom = if (isLast) 0.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(post.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                SubscriptionBadge(post.authorSubscriptionTier, size = 14.dp)
+                Text(
+                    "@${post.authorHandle}",
+                    style = LokipsType.sans(13),
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("·", color = colors.muted)
+                Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted)
+            }
+            // Rich body: fenced code and embedded media URLs render as real
+            // blocks; plain prose passes through unchanged (parse is tolerant).
+            ReplyRichContent(
+                content = post.content,
+                onOpenHashtag = onOpenHashtag,
+                onOpenProfile = onOpenProfile,
+                fontSize = 15,
+            )
+            if (post.media.isNotEmpty()) {
+                PostMediaGallery(
+                    post.media,
+                    isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO,
+                )
+            }
+        }
     }
 }
 

@@ -248,6 +248,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
                     onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
+                    // Tap a thread segment → that post's own detail page.
+                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                 )
             }
             composable<HashtagRoute> { e ->
@@ -318,6 +320,7 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenMessages = { nav.navigate(MessagesRoute) },
+                    onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                 )
             }
             composable<SearchRoute> { e ->

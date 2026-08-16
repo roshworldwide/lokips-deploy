@@ -312,6 +312,12 @@ interface LokipsApi {
     @GET("posts/{id}")
     suspend fun fetchPost(@Path("id") id: String): PostEnvelope
 
+    // The FULL ordered thread containing this post (head first, ASC). Empty
+    // `posts` for a non-thread post. Callable with any member's id — the
+    // backend resolves the thread from whichever member you pass.
+    @GET("posts/{id}/thread")
+    suspend fun postThread(@Path("id") id: String): PostListEnvelope
+
     @POST("posts")
     suspend fun createPost(@Body body: CreatePostPayload): PostEnvelope
 

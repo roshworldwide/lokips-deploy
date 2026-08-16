@@ -43,6 +43,11 @@ class FeedViewModel @Inject constructor(
         combine(feedStore.postsById, feedStore.tab(kind)) { byId, tab ->
             tab.postIds.mapNotNull { byId[it] }
                 .filter { !mutedWords.isMuted(it.content) && !accountBlockStore.isHidden(it.userId) }
+                // Thread continuations belong on the thread's post page, not as
+                // standalone feed rows (client 2026-08-18, issue 4). The server
+                // now excludes them from feed reads, but cached pages fetched
+                // before that fix may still carry them — drop them here too.
+                .filter { it.threadId == null || it.isThreadHead }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val tabState: StateFlow<FeedStore.TabState> = feedStore.tab(kind)

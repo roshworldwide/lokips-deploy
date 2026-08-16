@@ -69,6 +69,14 @@ class PostDetailViewModel @Inject constructor(
          * itself is rendered separately from [post].
          */
         val ancestors: List<Reply> = emptyList(),
+        /**
+         * Thread continuations BELOW the viewed post, in thread order (client
+         * 2026-08-18, issue 4). For a thread head this is every continuation;
+         * for a mid-thread post it's the rest of the thread after it. Empty for
+         * non-thread posts and in the reply-as-post view. Rendered x.com-style
+         * between the post header and the stats row.
+         */
+        val threadPosts: List<Post> = emptyList(),
     )
 
     private val _postId = MutableStateFlow("")
@@ -97,7 +105,7 @@ class PostDetailViewModel @Inject constructor(
     private fun fetchAll() {
         val postId = _postId.value
         if (postId.isEmpty()) return
-        _ui.update { it.copy(loadError = null, notFound = false) }
+        _ui.update { it.copy(loadError = null, notFound = false, threadPosts = emptyList()) }
         viewModelScope.launch {
             if (feedStore.post(postId) == null) {
                 val result = runCatching { postRepository.fetch(postId) }
@@ -114,7 +122,30 @@ class PostDetailViewModel @Inject constructor(
                     return@launch
                 }
             }
+            if (parentReplyId == null) loadThread(postId)
             loadReplies()
+        }
+    }
+
+    /**
+     * Fetch the full thread containing [postId] (client 2026-08-18, issue 4)
+     * and keep the part BELOW the viewed post as [UiState.threadPosts].
+     * Best-effort in parallel with the replies load: a non-thread post comes
+     * back empty and a failure just renders the page without the thread.
+     */
+    private fun loadThread(postId: String) {
+        viewModelScope.launch {
+            val thread = runCatching { postRepository.postThread(postId) }.getOrDefault(emptyList())
+            if (thread.isEmpty() || _postId.value != postId) return@launch
+            // Warm the SSOT so tapping a segment opens instantly (cache only
+            // touches postsById, never the feed tabs' id lists).
+            feedStore.cache(thread)
+            val index = thread.indexOfFirst { it.id == postId }
+            // Viewing the head (the common case — feeds only surface heads) →
+            // every continuation. Viewing a mid-thread segment → the rest of
+            // the thread after it, x.com style.
+            val segments = if (index >= 0) thread.drop(index + 1) else thread.drop(1)
+            _ui.update { it.copy(threadPosts = segments) }
         }
     }
 

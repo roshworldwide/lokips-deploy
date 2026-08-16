@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
@@ -88,6 +89,8 @@ fun NotificationsScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenMessages: () -> Unit,
+    /** Opens a tool's detail page (collaboration notifications). */
+    onOpenTool: (String) -> Unit = {},
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -99,7 +102,7 @@ fun NotificationsScreen(
         onOpenDrawer = onOpenDrawer,
         onMarkAllRead = { viewModel.markAllRead() },
         onSelectFilter = { viewModel.selectFilter(it) },
-        onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages) },
+        onNotificationClick = { viewModel.handleTap(it, onOpenPost, onOpenProfile, onOpenMessages, onOpenTool) },
         onSeen = { viewModel.markSeen(it) },
         onOpenProfile = onOpenProfile,
         onAccept = { viewModel.respond(it, accept = true) },
@@ -411,6 +414,8 @@ private fun iconFor(type: NotificationType): ImageVector = when (type) {
     NotificationType.REPLY -> Icons.AutoMirrored.Filled.Reply
     NotificationType.MESSAGE -> Icons.Filled.Mail
     NotificationType.COLLABORATION_REQUEST -> Icons.Filled.Group
+    // Accepted request (iOS `person.fill.checkmark`) — person + check.
+    NotificationType.COLLABORATION_ACCEPTED -> Icons.Filled.HowToReg
     NotificationType.UNKNOWN -> Icons.Filled.Notifications
 }
 
@@ -421,7 +426,8 @@ private fun tintFor(type: NotificationType, colors: com.lokips.android.ui.theme.
     NotificationType.MESSAGE -> colors.blue
     NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> colors.blue
     NotificationType.FOLLOW_REQUEST -> colors.blue
-    NotificationType.COLLABORATION_REQUEST -> colors.success
+    NotificationType.COLLABORATION_REQUEST,
+    NotificationType.COLLABORATION_ACCEPTED -> colors.success
     NotificationType.UNKNOWN -> colors.muted
 }
 
@@ -517,6 +523,7 @@ class NotificationsViewModel @Inject constructor(
         onOpenPost: (String) -> Unit,
         onOpenProfile: (String) -> Unit,
         onOpenMessages: () -> Unit,
+        onOpenTool: (String) -> Unit = {},
     ) {
         if (!note.isRead) {
             _ui.update { state ->
@@ -530,6 +537,9 @@ class NotificationsViewModel @Inject constructor(
             NotificationType.FOLLOW, NotificationType.FOLLOW_REQUEST, NotificationType.FOLLOW_ACCEPTED ->
                 note.payload?.userHandle?.let(onOpenProfile)
             NotificationType.MESSAGE -> onOpenMessages()
+            // Accepted (client 2026-08-18, issue 7): straight to the tool the
+            // requester can now collaborate on.
+            NotificationType.COLLABORATION_ACCEPTED -> note.toolId?.let(onOpenTool)
             NotificationType.COLLABORATION_REQUEST -> Unit  // Tools (Phase 3)
             NotificationType.UNKNOWN -> Unit
         }

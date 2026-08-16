@@ -57,6 +57,10 @@ data class LokipsNotification(
                     val tool = payload?.toolName ?: "your tool"
                     "$actor wants to collaborate on $tool"
                 }
+                NotificationType.COLLABORATION_ACCEPTED -> {
+                    val tool = payload?.toolName ?: "a tool"
+                    "$actor accepted your collaboration request on $tool"
+                }
                 NotificationType.TOOL_LIKE -> "$actor liked your tool"
                 NotificationType.UNKNOWN -> "You have a new notification"
             }
@@ -74,6 +78,9 @@ data class LokipsNotification(
             NotificationType.FOLLOW,
             NotificationType.FOLLOW_REQUEST,
             NotificationType.FOLLOW_ACCEPTED,
+            // The accepted payload's `message` restates the summary line
+            // ("accepted your collaboration request on …") — no second line.
+            NotificationType.COLLABORATION_ACCEPTED,
             NotificationType.UNKNOWN -> null
         }
 
@@ -92,6 +99,7 @@ data class LokipsNotification(
             NotificationType.REPLY -> "bubble.left.fill"
             NotificationType.MESSAGE -> "envelope.fill"
             NotificationType.COLLABORATION_REQUEST -> "person.2.fill"
+            NotificationType.COLLABORATION_ACCEPTED -> "person.fill.checkmark"
             NotificationType.UNKNOWN -> "bell.fill"
         }
 }

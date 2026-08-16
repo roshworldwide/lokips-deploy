@@ -68,6 +68,13 @@ class PostRepository @Inject constructor(
     suspend fun fetch(id: String): Post =
         apiCall(json) { api.fetchPost(id).post }
 
+    /**
+     * The FULL ordered thread containing [postId] (`GET posts/:id/thread`) —
+     * head first, then continuations in ASC order. Empty for a non-thread post.
+     */
+    suspend fun postThread(postId: String): List<Post> =
+        apiCall(json) { api.postThread(postId).posts }
+
     suspend fun create(payload: CreatePostPayload): Post =
         apiCall(json) { api.createPost(payload).post }
 

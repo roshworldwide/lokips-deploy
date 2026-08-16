@@ -70,6 +70,7 @@ enum class NotificationType {
     @SerialName("reply") REPLY,
     @SerialName("message") MESSAGE,
     @SerialName("collaboration_request") COLLABORATION_REQUEST,
+    @SerialName("collaboration_accepted") COLLABORATION_ACCEPTED,
     @SerialName("tool_like") TOOL_LIKE,
     @SerialName("unknown") UNKNOWN,
 }
