@@ -151,7 +151,15 @@ targets:
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
+      # Nuke ships several library products; the app needs two of them:
+      # `Nuke` (ImagePipeline — cache configuration) and `NukeUI` (LazyImage,
+      # which backs Components/CachedImage.swift). A bare `package:` entry
+      # links only the package-named `Nuke` product, so NukeUI is listed
+      # explicitly.
       - package: Nuke
+        product: Nuke
+      - package: Nuke
+        product: NukeUI
       - package: KeychainAccess
       - package: Collections
         product: Collections

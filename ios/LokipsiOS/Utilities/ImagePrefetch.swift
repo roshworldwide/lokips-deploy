@@ -1,18 +1,25 @@
 import Foundation
+import Nuke
 
-/// Warms `URLCache.shared` for upcoming feed images so they render instantly
-/// when the user scrolls into them.
+/// Warms the shared Nuke pipeline for upcoming feed images so they render
+/// instantly when the user scrolls into them.
 ///
-/// The feed renders images via SwiftUI `AsyncImage`, which reads through
-/// `URLSession.shared` → `URLCache.shared`. Firing a background GET for the
-/// next page's images primes exactly that cache. (We deliberately warm
-/// URLCache rather than Nuke's own image cache, because the views use
-/// AsyncImage — Nuke's prefetcher would fill a cache nothing here reads.)
+/// The app renders images through `CachedImage` (NukeUI's `LazyImage` over
+/// `ImagePipeline.shared`, memory + disk cache) — so prefetching goes through
+/// Nuke's `ImagePrefetcher`, which fills exactly the cache the views read.
+/// (This used to warm `URLCache.shared` for `AsyncImage`; after the
+/// `CachedImage` migration nothing read that cache anymore.)
 enum ImagePrefetch {
-    /// Fire-and-forget GETs for any not-yet-cached image URLs.
+    private static let prefetcher: ImagePrefetcher = {
+        _ = LokipsImagePipeline.setup
+        let p = ImagePrefetcher(pipeline: .shared)
+        p.priority = .low
+        return p
+    }()
+
+    /// Fire-and-forget prefetch into the shared pipeline's caches.
     static func warm(_ urls: [URL]) {
-        for url in urls where URLCache.shared.cachedResponse(for: URLRequest(url: url)) == nil {
-            URLSession.shared.dataTask(with: url).resume()
-        }
+        guard !urls.isEmpty else { return }
+        prefetcher.startPrefetching(with: urls)
     }
 }

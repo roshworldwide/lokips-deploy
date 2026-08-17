@@ -189,7 +189,7 @@ struct EditProfileView: View {
                     if let image = bannerImage {
                         Image(uiImage: image).resizable().scaledToFill()
                     } else if let banner = bannerURL, !banner.isEmpty, let url = URL(string: banner) {
-                        AsyncImage(url: url) { phase in
+                        CachedImage(url: url) { phase in
                             if case .success(let img) = phase { img.resizable().scaledToFill() } else { bannerGradient }
                         }
                     } else { bannerGradient }

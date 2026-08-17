@@ -352,6 +352,7 @@ const routes: FastifyPluginAsync = async (app) => {
         ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, row.id)
         : null;
       if (!follows) {
+        const extras = await loadExtras(row.id);
         return {
           user: {
             id: row.id,
@@ -360,6 +361,13 @@ const routes: FastifyPluginAsync = async (app) => {
             avatar: row.avatar_url,
             isPrivate: true,
             isLocked: true,
+            // Real counts (client 2026-08-17, issue 1): going private never
+            // touches existing follows — but this trimmed payload used to omit
+            // the counts entirely, so every client rendered the tolerant-decode
+            // default of 0/0 ("it's making its followers and following zero")
+            // and optimistic unfollows then counted down into -1, -2.
+            followers: extras.followers,
+            following: extras.following,
           },
           isLocked: true,
         };

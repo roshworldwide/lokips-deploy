@@ -71,8 +71,11 @@ struct FollowersFollowingView: View {
                 Spacer()
             } else if let owner = profileUser {
                 Picker("Tab", selection: $selectedTab) {
-                    Text("\(owner.followers) Followers").tag(Tab.followers)
-                    Text("\(owner.following) Following").tag(Tab.following)
+                    // Clamped: counts must never render below zero (the
+                    // "-1/-2" report — stale payloads predating the backend's
+                    // locked-profile count fix could still carry negatives).
+                    Text("\(max(0, owner.followers)) Followers").tag(Tab.followers)
+                    Text("\(max(0, owner.following)) Following").tag(Tab.following)
                     if showRequests {
                         Text(pendingRequests.isEmpty ? "Requests" : "Requests · \(pendingRequests.count)")
                             .tag(Tab.requests)
@@ -331,32 +334,41 @@ struct FollowersFollowingView: View {
 
     // MARK: - Actions
 
-    /// Drop a follower from MY followers list (owner-only, optimistic).
+    /// Drop a follower from MY followers list (owner-only, optimistic). The
+    /// header count moves with the row — clamped at zero (never "-1", client
+    /// 2026-08-16) — and rolls back to the exact prior value on failure.
     private func removeFollower(_ target: User) {
         guard !busy.contains(target.id) else { return }
         busy.insert(target.id)
         followers.removeAll { $0.id == target.id }
+        let previousCount = profileUser?.followers
+        profileUser?.followers = max(0, (profileUser?.followers ?? 0) - 1)
         Task {
             do {
                 try await followService.removeFollower(target.id)
             } catch {
                 // Roll the row back if the server refused.
                 followers = (followers + [target]).sorted { $0.name < $1.name }
+                if let previousCount { profileUser?.followers = max(0, previousCount) }
             }
             busy.remove(target.id)
         }
     }
 
-    /// Stop following someone from MY following list (optimistic).
+    /// Stop following someone from MY following list (optimistic; same
+    /// clamped count adjustment + exact rollback as removeFollower).
     private func unfollow(_ target: User) {
         guard !busy.contains(target.id) else { return }
         busy.insert(target.id)
         following.removeAll { $0.id == target.id }
+        let previousCount = profileUser?.following
+        profileUser?.following = max(0, (profileUser?.following ?? 0) - 1)
         Task {
             do {
                 _ = try await followService.unfollow(target.id)
             } catch {
                 following = (following + [target]).sorted { $0.name < $1.name }
+                if let previousCount { profileUser?.following = max(0, previousCount) }
             }
             busy.remove(target.id)
         }
@@ -369,7 +381,9 @@ struct FollowersFollowingView: View {
             do {
                 try await followService.acceptRequest(requester.id)
                 pendingRequests.removeAll { $0.id == requester.id }
-                // The accepted user is now a follower — refresh that list.
+                // The accepted user is now a follower — count and list both
+                // move (the header count previously stayed frozen).
+                profileUser?.followers += 1
                 if let owner = profileUser,
                    let refreshed = try? await followService.followers(of: owner.id) {
                     followers = refreshed

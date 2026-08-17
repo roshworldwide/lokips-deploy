@@ -1223,7 +1223,7 @@ struct AIToolCard: View {
                     // Curated tools carry a square favicon-service logo —
                     // fit + padding centres it; user-uploaded banners fill.
                     let isLogo = img.contains("s2/favicons")
-                    AsyncImage(url: url) { phase in
+                    CachedImage(url: url) { phase in
                         if case .success(let i) = phase {
                             if isLogo {
                                 i.resizable().scaledToFit().padding(28)

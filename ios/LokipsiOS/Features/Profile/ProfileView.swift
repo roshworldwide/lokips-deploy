@@ -346,7 +346,7 @@ struct ProfileView: View {
                 countStat(followersCount, "Followers") {
                     path.append(ProfileRoute.followersFollowing(username: user.username, tab: .followers))
                 }
-                countStat(user.following, "Following") {
+                countStat(max(0, user.following), "Following") {
                     path.append(ProfileRoute.followersFollowing(username: user.username, tab: .following))
                 }
             }
@@ -415,7 +415,7 @@ struct ProfileView: View {
     @ViewBuilder
     private func bannerView(_ user: User) -> some View {
         if let banner = user.banner, !banner.isEmpty, let url = URL(string: banner) {
-            AsyncImage(url: url) { phase in
+            CachedImage(url: url) { phase in
                 switch phase {
                 case .success(let img): img.resizable().scaledToFill()
                 default: Color.lokipsHover
@@ -846,18 +846,24 @@ struct ProfileView: View {
         if !force, let entry = ProfileCache.cached(username) {
             // Cache hit → paint the header IMMEDIATELY, no skeleton — opening
             // a profile used to block ~1s on the network every single time
-            // (issue 6). A stale entry still paints instantly; the network
-            // copy then swaps in place from the background.
+            // (issue 6). TRUE stale-while-revalidate: ALWAYS refetch in the
+            // background, even for a "fresh" entry — the cached paint can be
+            // seconds-to-minutes stale (counts, bio, avatar), and skipping the
+            // refetch left the client staring at old info until a manual
+            // pull-to-refresh (client 2026-08-16). The network copy swaps in
+            // silently when it lands; the cache's only job is the instant
+            // paint.
             profileUser = entry.user
-            if Date().timeIntervalSince(entry.fetchedAt) >= ProfileCache.freshFor {
-                Task { await revalidateProfile() }
-            }
+            Task { await revalidateProfile() }
         } else {
             await loadProfile()
         }
         guard let user = profileUser else { return }
         followState = (authStore.user?.followingList.contains(user.id) ?? false) ? .following : .notFollowing
-        followersCount = user.followers
+        // Clamped: a stale cached payload from before the backend fixed locked
+        // profiles' counts could still carry a negative (the "-1 followers"
+        // report) — never render below zero.
+        followersCount = max(0, user.followers)
         // A withheld profile (they blocked us) has no content to fetch.
         guard !user.hasBlockedYou else { return }
         await loadInitialPosts(for: user.id)
@@ -897,7 +903,7 @@ struct ProfileView: View {
     private func revalidateProfile() async {
         guard let fresh = try? await userService.byUsername(username) else { return }
         profileUser = fresh
-        followersCount = fresh.followers
+        followersCount = max(0, fresh.followers)
         ProfileCache.store(fresh)
     }
 
@@ -1044,17 +1050,20 @@ struct ProfileView: View {
                     didIncrement = true
                 } else if !isNowFollowing && didIncrement {
                     followState = .requested
-                    followersCount -= 1
+                    followersCount = max(0, followersCount - 1)
                     didIncrement = false
                 }
             } catch {
                 followState = previous
-                if didIncrement { followersCount -= 1 }
+                if didIncrement { followersCount = max(0, followersCount - 1) }
             }
         } else {
             // Unfollow (or cancel a pending request) — optimistic + rollback.
+            // Every decrement is clamped at zero: the server once returned
+            // understated counts for locked profiles, and an optimistic -1 on
+            // top of a 0 rendered "-1 followers" (client 2026-08-16).
             followState = .notFollowing
-            if previous == .following { followersCount -= 1 }
+            if previous == .following { followersCount = max(0, followersCount - 1) }
             do {
                 _ = try await followService.unfollow(user.id)
             } catch {

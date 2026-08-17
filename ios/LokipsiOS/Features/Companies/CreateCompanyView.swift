@@ -282,7 +282,7 @@ struct CreateCompanyView: View {
                 PhotosPicker(selection: $bannerPicker, matching: .images) {
                     ZStack {
                         if let bannerURL, !bannerURL.isEmpty, let url = URL(string: bannerURL) {
-                            AsyncImage(url: url) { phase in
+                            CachedImage(url: url) { phase in
                                 if case .success(let img) = phase { img.resizable().scaledToFill() }
                                 else { bannerPlaceholder }
                             }

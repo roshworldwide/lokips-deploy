@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Avatar view used everywhere a user image is shown. Renders the AsyncImage
-/// in production; falls back to a colored initial-letter circle when the URL
-/// is nil or fails to load.
+/// Avatar view used everywhere a user image is shown. Renders the image via
+/// `CachedImage` (Nuke-backed, memory + disk cached — avatars must NOT
+/// re-download on every page switch); falls back to a colored initial-letter
+/// circle when the URL is nil or fails to load.
 ///
 /// When `ringColor` is non-nil, an inset colored ring is drawn on top of the
 /// avatar (image or initials) — the "open to work / hiring" outline that
@@ -19,7 +20,7 @@ struct UserAvatar: View {
     var body: some View {
         Group {
             if let url = imageURL.flatMap(URL.init(string:)) {
-                AsyncImage(url: url) { phase in
+                CachedImage(url: url) { phase in
                     switch phase {
                     case .empty, .failure:
                         fallback

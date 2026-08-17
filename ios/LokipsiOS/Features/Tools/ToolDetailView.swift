@@ -335,7 +335,7 @@ struct ToolDetailView: View {
     private func banner(_ tool: Tool) -> some View {
         Group {
             if let image = tool.image, !image.isEmpty, let url = URL(string: image) {
-                AsyncImage(url: url) { phase in
+                CachedImage(url: url) { phase in
                     if case .success(let img) = phase { img.resizable().scaledToFill() }
                     else { bannerPlaceholder(tool) }
                 }

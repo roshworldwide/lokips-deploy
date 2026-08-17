@@ -667,7 +667,7 @@ private struct PostReplyComposerSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .accessibilityLabel("Post video")
         } else {
-            AsyncImage(url: URL(string: urlString)) { phase in
+            CachedImage(url: URL(string: urlString)) { phase in
                 switch phase {
                 case .success(let img): img.resizable().scaledToFill()
                 default: Color.lokipsHover

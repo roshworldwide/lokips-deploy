@@ -1318,7 +1318,7 @@ private struct ReplyRichContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 ForEach(parsed.images, id: \.self) { urlString in
-                    AsyncImage(url: URL(string: urlString)) { phase in
+                    CachedImage(url: URL(string: urlString)) { phase in
                         // `scaledToFit` = Android's ContentScale.FillWidth:
                         // scaled to the row width with its natural height, only
                         // CAPPED at 280 — not cropped to it.
@@ -1511,7 +1511,7 @@ struct ReplyDraftPreviews: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let imageURL = draft.imageURL {
                     ZStack(alignment: .topTrailing) {
-                        AsyncImage(url: URL(string: imageURL)) { phase in
+                        CachedImage(url: URL(string: imageURL)) { phase in
                             switch phase {
                             case .success(let img): img.resizable().scaledToFill()
                             default: Color.lokipsHover

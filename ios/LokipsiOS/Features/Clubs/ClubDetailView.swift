@@ -107,7 +107,7 @@ struct ClubDetailView: View {
         ZStack(alignment: .bottomLeading) {
             Group {
                 if let banner = club.banner, !banner.isEmpty, let url = URL(string: banner) {
-                    AsyncImage(url: url) { phase in
+                    CachedImage(url: url) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFill() }
                         else { Color.lokipsHover }
                     }

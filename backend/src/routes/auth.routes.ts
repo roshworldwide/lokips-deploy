@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import { hashPassword, verifyPassword } from '../auth/hash.js';
 import { currentUserId, currentSessionId, requireUser } from '../auth/middleware.js';
-import { Conflict, Unauthorized, BadRequest } from '../lib/errors.js';
+import { Conflict, Unauthorized, BadRequest, NotFound } from '../lib/errors.js';
 import { parseBody, parseQuery } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { publicUser, safeParse, type UserRow } from '../lib/serializers.js';
@@ -240,6 +240,33 @@ const routes: FastifyPluginAsync = async (app) => {
     return { user: publicUser(row, await loadUserExtras(userId)) };
   });
 
+  /**
+   * In-place password change for a signed-in user (client 2026-08-17,
+   * issue 4): current password verified, new one set — no OTP round trip.
+   * The Settings "Change password" page uses this; the OTP reset flow stays
+   * for users who FORGOT the current password.
+   */
+  app.post('/change-password', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const body = parseBody(
+      req,
+      z.object({
+        currentPassword: z.string().min(1).max(200),
+        newPassword: z.string().min(8).max(200),
+      }).strict(),
+    );
+    const db = getDb();
+    const row = (await db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId)) as
+      | { password_hash: string }
+      | undefined;
+    if (!row) throw NotFound('user not found');
+    const ok = await verifyPassword(body.currentPassword, row.password_hash);
+    if (!ok) throw BadRequest('Current password is incorrect.');
+    const hash = await hashPassword(body.newPassword);
+    await db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, Date.now(), userId);
+    return { ok: true };
+  });
+
   app.post('/password-reset/request', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req) => {
     const body = parseBody(req, PasswordResetRequestBody);
     const db = getDb();
@@ -253,8 +280,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     await db.prepare('INSERT INTO password_resets (token, user_id, code, expires_at) VALUES (?, ?, ?, ?)')
       .run(token, row.id, code, Date.now() + 1000 * 60 * 30); // 30 min
-    const link = `${env.APP_BASE_URL.replace(/\/$/, '')}/#/reset-password?token=${encodeURIComponent(token)}`;
-    const msg = passwordResetEmail(link, code);
+    const msg = passwordResetEmail(code);
     msg.to = row.email;
     try {
       await emailProvider().send(msg);

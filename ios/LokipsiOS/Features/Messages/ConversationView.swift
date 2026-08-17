@@ -777,7 +777,7 @@ private struct MessageBubbleView: View {
             }
 
             if !message.deletedForEveryone, let mediaUrl = message.mediaUrl, let url = URL(string: mediaUrl) {
-                AsyncImage(url: url) { phase in
+                CachedImage(url: url) { phase in
                     switch phase {
                     case .empty: Color.lokipsHover
                     case .success(let img): img.resizable().scaledToFit()

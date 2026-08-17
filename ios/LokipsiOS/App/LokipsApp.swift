@@ -33,6 +33,20 @@ struct LokipsApp: App {
                 .environment(\.pushTokenStore, pushTokenStore)
                 .environment(\.subscriptionStore, subscriptionStore)
                 .task {
+                    // Wire the account-switch reset FIRST, before any auth
+                    // activity: AuthStore calls this hook SYNCHRONOUSLY before
+                    // publishing a different account's `.signedIn`, so the
+                    // wipe always beats the remounted views' first fetch.
+                    // (The old post-publish reset in handleAuthChange raced
+                    // the new feed's refresh — its generation bump landed
+                    // AFTER the refresh started and the good response was
+                    // discarded: "No posts yet" on every switch, issue 2.)
+                    // Clearing `activeUserId` records that the wipe already
+                    // ran, keeping handleAuthChange's reset a pure backstop.
+                    authStore.onAccountScopedReset = {
+                        resetAccountScopedState()
+                        activeUserId = nil
+                    }
                     // App-lifetime StoreKit 2 transaction listener — renewals,
                     // Ask-to-Buy approvals, and redemptions that didn't finish
                     // in a previous session (Apple requires it to start early
@@ -70,13 +84,19 @@ struct LokipsApp: App {
     private func handleAuthChange(_ phase: AuthStore.Phase) async {
         switch phase {
         case .signedIn(let user):
-            // A DIFFERENT account is now active. Wipe the previous account's
-            // data BEFORE starting the new account's polling/refreshes so
-            // nothing stale is left for the fresh view tree (RootView remounts
-            // it via `.id(user.id)`) to pick up. Same-id transitions (profile
-            // edits republish `.signedIn`) must NOT reset. Sign-in after a
-            // clean sign-out has `activeUserId == nil` — the stores were
-            // already wiped by the `.signedOut` branch below.
+            // BACKSTOP only. The account-scoped wipe normally already ran
+            // SYNCHRONOUSLY inside AuthStore, before this phase published
+            // (onAccountScopedReset — which also nils activeUserId, so this
+            // branch sees nil and skips). Running the reset here, AFTER the
+            // phase flip, is too late as a primary mechanism: the fresh view
+            // tree's first refresh is already in flight and the late
+            // generation bump discards its response (issue 2). It stays as
+            // defense in depth: if some future path publishes a different
+            // account without the hook, wipe now rather than leak User A's
+            // data into User B's session. Same-id transitions (profile edits
+            // republish `.signedIn`) must NOT reset. Sign-in after a clean
+            // sign-out has `activeUserId == nil` — the stores were already
+            // wiped by the `.signedOut` branch below.
             if let previous = activeUserId, previous != user.id {
                 resetAccountScopedState()
             }

@@ -106,7 +106,7 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { hydrate() }
         .sheet(isPresented: $showPhoneVerify) { PhoneVerifyView() }
-        .sheet(isPresented: $showChangePassword) { NavigationStack { ForgotPasswordView() } }
+        .sheet(isPresented: $showChangePassword) { NavigationStack { ChangePasswordView() } }
         .alert("Delete your account?", isPresented: $showDeleteConfirm) {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             Button("Cancel", role: .cancel) {}

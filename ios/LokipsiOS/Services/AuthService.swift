@@ -100,6 +100,21 @@ struct AuthService {
         )
     }
 
+    // MARK: - Change password (in place, authed)
+
+    /// POST /auth/change-password. Bearer-authed; the server verifies
+    /// `currentPassword` before accepting the new one and answers 400
+    /// "Current password is incorrect." when it doesn't match.
+    func changePassword(current: String, new: String) async throws {
+        try await client.request(
+            Endpoint(
+                path: "/auth/change-password",
+                method: .POST,
+                body: ChangePasswordPayload(currentPassword: current, newPassword: new)
+            )
+        )
+    }
+
     // MARK: - Email verify
 
     func requestEmailVerification(email: String) async throws {
@@ -202,6 +217,11 @@ struct SignInPayload: Encodable {
     /// Backend accepts either email or username on the same field.
     let identifier: String
     let password: String
+}
+
+struct ChangePasswordPayload: Encodable {
+    let currentPassword: String
+    let newPassword: String
 }
 
 struct AuthResponse: Decodable {

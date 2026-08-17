@@ -56,7 +56,7 @@ struct CompanyProfileView: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 if let banner = company.banner, let url = URL(string: banner) {
-                    AsyncImage(url: url) { phase in
+                    CachedImage(url: url) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFill() }
                         else { Color.lokipsHover }
                     }

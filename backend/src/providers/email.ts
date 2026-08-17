@@ -108,21 +108,19 @@ Team Lokips`,
   };
 }
 
-export function passwordResetEmail(link: string, code?: string): EmailMessage & { to: string } {
-  const codeBlock = code
-    ? `<p style="font-size:14px;color:#536471;margin:20px 0 4px">Or enter this code in the app:</p>
-       <p style="font-size:28px;font-weight:800;letter-spacing:6px;color:#1d9bf0;margin:0">${code}</p>`
-    : '';
+export function passwordResetEmail(code: string): EmailMessage & { to: string } {
+  // OTP only (client 2026-08-17, issue 5): the old "Reset password" button
+  // linked to a hash route the web app no longer serves, so it 404'd for
+  // every recipient. The code is the entire flow now.
   return {
     to: '',
     subject: 'Reset your Lokips password',
     html: shell(
       'Reset your password',
-      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Click the button to choose a new password. This link expires in 30 minutes.</p>
-       <a href="${link}" style="display:inline-block;background:#1d9bf0;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 20px;border-radius:9999px">Reset password</a>
-       <p style="font-size:12px;color:#8a94a6;margin:16px 0 0;word-break:break-all">${link}</p>
-       ${codeBlock}`,
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Enter this code in the app to choose a new password. It expires in 30 minutes.</p>
+       <p style="font-size:28px;font-weight:800;letter-spacing:6px;color:#1d9bf0;margin:0">${code}</p>
+       <p style="font-size:12px;color:#8a94a6;margin:16px 0 0">If you didn't request this, you can ignore this email.</p>`,
     ),
-    text: `Reset your Lokips password: ${link}${code ? ` (or use code ${code})` : ''} — expires in 30 minutes.`,
+    text: `Your Lokips password reset code is ${code} — it expires in 30 minutes.`,
   };
 }

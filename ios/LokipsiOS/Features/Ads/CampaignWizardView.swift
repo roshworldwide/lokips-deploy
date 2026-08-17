@@ -401,7 +401,7 @@ struct CampaignWizardView: View {
                         HStack(spacing: 12) {
                             radioDot(isSelected)
                             if let thumb = item.thumb, let url = URL(string: thumb) {
-                                AsyncImage(url: url) { phase in
+                                CachedImage(url: url) { phase in
                                     if case .success(let image) = phase {
                                         image.resizable().scaledToFill()
                                     } else {

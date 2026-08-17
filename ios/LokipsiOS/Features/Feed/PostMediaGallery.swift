@@ -57,7 +57,7 @@ struct PostMediaGallery: View {
     }
 
     private func imageCell(_ s: String) -> some View {
-        AsyncImage(url: URL(string: s)) { phase in
+        CachedImage(url: URL(string: s)) { phase in
             switch phase {
             case .success(let img): img.resizable().scaledToFill()
             default: Color.lokipsHover
