@@ -38,10 +38,11 @@ struct FeedTabView: View {
     /// the feed is back on screen — otherwise a like from the Reels screen
     /// could restart feed audio UNDER the reels (client issue 1).
     @State private var isFeedVisible = true
-    /// Epoch of the last FULL feed refresh — drives the visible refresh on
-    /// re-foregrounding (client 2026-08-20: "when I open the app, it should
-    /// again refresh", not silently paint the cached feed).
-    @State private var lastFullRefreshAt = Date.distantPast
+    /// Keeps the "Refreshing your feed…" banner visible for a beat after the
+    /// 20-post checkpoint fires — a localhost-fast refresh would otherwise
+    /// flash it for a single frame (it is the user-visible proof the
+    /// checkpoint ran, and the UI test's oracle).
+    @State private var checkpointBannerVisible = false
     /// Head post id the 20-post auto-refresh checkpoint last fired for. One
     /// checkpoint per distinct feed head: if a refresh brings nothing new the
     /// checkpoint stays disarmed and normal infinite scroll continues, so the
@@ -219,7 +220,7 @@ struct FeedTabView: View {
                         // refresh runs over existing content (open, foreground
                         // return, 20-post checkpoint, pull), say so instead of
                         // silently swapping posts underneath the reader.
-                        if state.isRefreshing && !posts.isEmpty {
+                        if (state.isRefreshing || checkpointBannerVisible) && !posts.isEmpty {
                             HStack(spacing: 8) {
                                 ProgressView().tint(.lokipsBlue)
                                 Text("Refreshing your feed…")
@@ -229,6 +230,8 @@ struct FeedTabView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(Color.lokipsHover)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("feed-refresh-banner")
                             .transition(.move(edge: .top).combined(with: .opacity))
                         }
                         if state.isRefreshing && posts.isEmpty {
@@ -314,11 +317,14 @@ struct FeedTabView: View {
             }
         }
         .task {
-            // Opening the feed ALWAYS refreshes (client 2026-08-20) — cached
-            // posts stay visible under the "Refreshing your feed…" banner
-            // rather than being presented as if they were current.
-            await refreshFeed()
-            lastFullRefreshAt = Date()
+            // Opening the APP refreshes (client 2026-08-20) — but returning to
+            // Social from another tab or page must NOT (client 2026-08-17).
+            // The store-level timestamp survives view recreation, so only a
+            // cold start (empty store) or genuine staleness refreshes here.
+            if store.posts(feedKind).isEmpty
+                || Date().timeIntervalSince(store.lastFullRefreshAt) > 120 {
+                await refreshFeed()
+            }
         }
         // Poll page 1 every ~45s, but ONLY while the app is foregrounded.
         // Re-entering .active restarts the task, which polls immediately —
@@ -328,9 +334,8 @@ struct FeedTabView: View {
             // Coming back to a stale foreground = "opening the app": run the
             // full visible refresh. A quick app-switch keeps the gentler
             // new-posts pill flow instead of yanking anything.
-            if Date().timeIntervalSince(lastFullRefreshAt) > 120, isFeedVisible {
+            if Date().timeIntervalSince(store.lastFullRefreshAt) > 120, isFeedVisible {
                 await refreshFeed()
-                lastFullRefreshAt = Date()
             }
             while !Task.isCancelled {
                 await pollForNewPosts()
@@ -430,12 +435,14 @@ struct FeedTabView: View {
         // Immediately + again after the refresh settles: the first move can
         // lose to in-flight swipe deceleration; the second is authoritative.
         withAnimation(.easeInOut(duration: 0.3)) { scrollAnchor = head }
+        checkpointBannerVisible = true
         Task {
             await refreshFeed()
-            lastFullRefreshAt = Date()
             try? await Task.sleep(nanoseconds: 450_000_000)
             let newHead = store.posts(feedKind).first?.id ?? head
             withAnimation(.easeInOut(duration: 0.3)) { scrollAnchor = newHead }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            withAnimation { checkpointBannerVisible = false }
         }
     }
 

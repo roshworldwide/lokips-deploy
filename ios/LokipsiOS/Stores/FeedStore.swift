@@ -59,6 +59,7 @@ final class FeedStore {
     /// impressions). Called on account switch and sign-out (client 2026-08-18,
     /// issue 1: User B saw User A's cached feed).
     func reset() {
+        lastFullRefreshAt = .distantPast
         generation += 1
         forYou = TabState()
         following = TabState()
@@ -74,6 +75,12 @@ final class FeedStore {
 
     // MARK: - Fetching
 
+    /// When the last FULL refresh ran (any tab) — app-level, so view
+    /// recreation (tab switches, back-navigation) can tell a genuinely stale
+    /// feed from one that was just refreshed (client 2026-08-17: returning to
+    /// Social must NOT refresh).
+    private(set) var lastFullRefreshAt = Date.distantPast
+
     func refresh(_ kind: PostService.FeedKind) async {
         let gen = generation
         var s = state(kind)
@@ -82,7 +89,12 @@ final class FeedStore {
         setState(s, for: kind)
 
         do {
-            let (posts, cursor) = try await service.feed(kind, cursor: nil, limit: 20)
+            // Fresh seed per refresh → a different random sample every time
+            // ("random shuffling"); the cursor carries the seed so load-more
+            // continues THIS shuffle.
+            let (posts, cursor) = try await service.feed(
+                kind, cursor: nil, limit: 20, seed: UUID().uuidString
+            )
             // The store was reset (account switch) while this request was in
             // flight — the response belongs to the previous account. Drop it.
             guard gen == generation else { return }
@@ -93,6 +105,7 @@ final class FeedStore {
             newState.hasMore = cursor != nil
             newState.isRefreshing = false
             setState(newState, for: kind)
+            lastFullRefreshAt = Date()
         } catch let err as APIError {
             guard gen == generation else { return }
             var newState = state(kind)

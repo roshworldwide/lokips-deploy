@@ -29,11 +29,19 @@ struct PostService {
     /// personalized feed server-side while keeping its priority ranking
     /// (followed → interest-matched → recent). The Videos screen passes "video".
     /// (Ignored by `/feed/trending`.)
-    func feed(_ kind: FeedKind, cursor: String? = nil, limit: Int = 20, contentType: String? = nil) async throws -> (posts: [Post], nextCursor: String?) {
+    /// `seed`: a fresh random string per REFRESH makes /feed return a seeded
+    /// random sample instead of the same newest-first page ("show different
+    /// posts, like random shuffling" — client 2026-08-17). Only the main /feed
+    /// endpoint accepts it; the seed rides inside the returned cursor so
+    /// load-more continues the same shuffle.
+    func feed(_ kind: FeedKind, cursor: String? = nil, limit: Int = 20, contentType: String? = nil, seed: String? = nil) async throws -> (posts: [Post], nextCursor: String?) {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
         if let contentType, kind != .trending {
             query.append(.init(name: "contentType", value: contentType))
+        }
+        if let seed, kind == .forYou {
+            query.append(.init(name: "seed", value: seed))
         }
         let env = try await client.request(
             Endpoint(path: kind.path, method: .GET, query: query,

@@ -78,8 +78,18 @@ const NewsQuery = z
   .strict();
 const ByUserParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
-/** `social` = everything that is not a video post; `video` = the video feed. */
-const FeedQuery = Cursor.extend({ contentType: z.enum(['social', 'video']).optional() }).strict();
+/**
+ * `social` = everything that is not a video post; `video` = the video feed.
+ * `seed` (client 2026-08-17): a fresh random string per REFRESH makes page 1 a
+ * seeded random sample of each tier instead of the same newest-first window —
+ * "show different posts, like random shuffling". The seed rides inside the
+ * returned cursor so load-more pages continue the SAME shuffle without dups.
+ * No seed = the legacy newest-first ordering (Android/web unchanged).
+ */
+const FeedQuery = Cursor.extend({
+  contentType: z.enum(['social', 'video']).optional(),
+  seed: z.string().min(1).max(64).optional(),
+}).strict();
 
 const ReportPostBody = z
   .object({
@@ -116,7 +126,8 @@ const THREAD_HEAD_SQL = "(p.thread_id IS NULL OR p.is_thread_head = 1)";
  * interleaved page is not one sortable stream. Encoded `v2|<json>` base64url;
  * anything that doesn't decode to that shape is a legacy cursor.
  */
-type InterleaveCursor = Record<number, { createdAt: number; id: string } | undefined>;
+type InterleavePos = { createdAt?: number; h?: string; id: string };
+type InterleaveCursor = Record<string, InterleavePos | string | undefined> & { s?: string };
 
 function encodeInterleaveCursor(pos: InterleaveCursor): string {
   return Buffer.from(`v2|${JSON.stringify(pos)}`, 'utf8').toString('base64url');
@@ -550,33 +561,48 @@ const routes: FastifyPluginAsync = async (app) => {
 
     // ── interleaved path ──────────────────────────────────────────────────
     const cursorPos = decodeInterleaveCursor(q.cursor) ?? {};
+    // A refresh sends a fresh `seed`; load-more finds it inside the cursor.
+    // With a seed, every tier is ordered by md5(seed || id) — a stable random
+    // permutation of the WHOLE tier pool, so each refresh surfaces different
+    // posts while pagination within one shuffle stays gap- and dup-free.
+    const seed = q.seed ?? (typeof cursorPos.s === 'string' ? cursorPos.s : undefined);
     const db = getDb();
     const tiers = viewer ? [0, 1, 2, 3] : [2, 3];
 
+    type FeedRow = PostRow & { feed_tier: number; shuffle_key?: string };
     // Fetch up to `limit` candidates per tier (worst case one tier fills the
     // whole page). Each tier is its own keyset stream.
-    const pools = new Map<number, (PostRow & { feed_tier: number })[]>();
+    const pools = new Map<number, FeedRow[]>();
     await Promise.all(
       tiers.map(async (t) => {
-        const params: unknown[] = [...tierParams, ...muteParams, t];
+        const shuffleSelect = seed ? 'md5(? || p.id) AS shuffle_key, ' : '';
+        const params: unknown[] = seed
+          ? [seed, ...tierParams, ...muteParams, t]
+          : [...tierParams, ...muteParams, t];
         let keyset = 'TRUE';
-        const pos = cursorPos[t];
-        if (pos) {
+        const pos = cursorPos[t] as InterleavePos | undefined;
+        if (pos && seed && pos.h) {
+          keyset = '(ranked.shuffle_key > ? OR (ranked.shuffle_key = ? AND ranked.id > ?))';
+          params.push(pos.h, pos.h, pos.id);
+        } else if (pos && !seed && pos.createdAt !== undefined) {
           keyset = '(ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))';
           params.push(pos.createdAt, pos.createdAt, pos.id);
         }
+        const order = seed
+          ? 'ranked.shuffle_key ASC, ranked.id ASC'
+          : 'ranked.created_at DESC, ranked.id DESC';
         const rows = (await db
           .prepare(
             `SELECT * FROM (
-                 SELECT p.*, ${tierSql} AS feed_tier
+                 SELECT ${shuffleSelect}p.*, ${tierSql} AS feed_tier
                    FROM posts p
                   WHERE ${base.join(' AND ')}
                ) ranked
               WHERE ranked.feed_tier = ? AND ${keyset}
-              ORDER BY ranked.created_at DESC, ranked.id DESC
+              ORDER BY ${order}
               LIMIT ?`,
           )
-          .all(...params, q.limit)) as (PostRow & { feed_tier: number })[];
+          .all(...params, q.limit)) as FeedRow[];
         pools.set(t, rows);
       }),
     );
@@ -585,7 +611,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // exhausted ones, until the page is full or nothing is left.
     const BLOCK = 3;
     const idx = new Map<number, number>(tiers.map((t) => [t, 0]));
-    const page: (PostRow & { feed_tier: number })[] = [];
+    const page: FeedRow[] = [];
     while (page.length < q.limit) {
       let progressed = false;
       for (const t of tiers) {
@@ -607,13 +633,16 @@ const routes: FastifyPluginAsync = async (app) => {
     // Per-tier next positions: last consumed row per tier, else carry the
     // incoming position (an untouched tier keeps its place).
     const nextPos: InterleaveCursor = {};
+    if (seed) nextPos.s = seed;
     let anyRemaining = false;
     for (const t of tiers) {
       const pool = pools.get(t)!;
       const consumed = idx.get(t)!;
       if (consumed > 0) {
         const lastRow = pool[consumed - 1];
-        nextPos[t] = { createdAt: lastRow.created_at, id: lastRow.id };
+        nextPos[t] = seed
+          ? { h: lastRow.shuffle_key, id: lastRow.id }
+          : { createdAt: lastRow.created_at, id: lastRow.id };
       } else if (cursorPos[t]) {
         nextPos[t] = cursorPos[t];
       }
