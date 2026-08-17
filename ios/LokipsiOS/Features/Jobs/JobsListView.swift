@@ -161,8 +161,12 @@ struct JobsListView: View {
     @ViewBuilder
     private var content: some View {
         let list = visibleJobs
+        // Both non-list branches must be greedy (fill the leftover height):
+        // otherwise the whole page column shrinks to fit and SwiftUI centers
+        // it — search bar and chips float mid-screen over a huge blank gap.
         if isLoading && jobs.isEmpty {
-            ProgressView().padding(40).frame(maxWidth: .infinity)
+            ProgressView().padding(40)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if list.isEmpty {
             EmptyStateView(
                 systemImage: "briefcase",
@@ -172,6 +176,7 @@ struct JobsListView: View {
                 // beats re-tapping every chip by hand.
                 action: ("Clear filters", { modeFilter = nil; typeFilter = nil; hotOnly = false })
             )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
