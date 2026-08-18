@@ -44,8 +44,13 @@ struct PostService {
             query.append(.init(name: "seed", value: seed))
         }
         let env = try await client.request(
-            Endpoint(path: kind.path, method: .GET, query: query,
-                     requiresAuth: kind == .following),
+            // All feed kinds send the token when one exists: /feed is
+            // `optionalUser` server-side, and the viewer identity drives the
+            // personalization tiers AND the block/mute filtering. Fetching it
+            // anonymously silently degraded For You to the guest feed (and
+            // showed blocked users' posts). Guests still browse fine — the
+            // header is only attached when a token is present.
+            Endpoint(path: kind.path, method: .GET, query: query),
             as: PostListEnvelope.self
         )
         return (env.posts, env.nextCursor)
