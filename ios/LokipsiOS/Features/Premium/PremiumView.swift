@@ -143,6 +143,12 @@ struct PremiumView: View {
                 }
                 .frame(maxWidth: .infinity)
 
+                // Auto-renewable subscription disclosure + the Terms of Use and
+                // Privacy Policy links Apple requires on any paywall
+                // (Guideline 3.1.2 / Schedule 2). Their absence is a routine
+                // first-round rejection, and neither was present before.
+                subscriptionLegalFooter
+
                 if subscriptionType == "group" && !BuildConfig.purchasesEnabled {
                     Text("Company subscriptions are managed on the web. Plans you already have stay active here.")
                         .font(LokipsFont.sans(13))
@@ -554,6 +560,35 @@ struct PremiumView: View {
     }
 
     // MARK: - Comparison table (web COMPARE_ROWS)
+
+    /// Apple's required auto-renewal terms, stated in plain language, with
+    /// tappable Terms of Use and Privacy Policy links. Kept deliberately quiet
+    /// visually — it is legal copy, not a selling point.
+    private var subscriptionLegalFooter: some View {
+        VStack(spacing: 10) {
+            Text("Payment is charged to your Apple Account at confirmation of purchase. "
+                 + "The subscription renews automatically for the same price and period "
+                 + "unless it is cancelled at least 24 hours before the end of the current "
+                 + "period. Your account is charged for renewal within 24 hours before the "
+                 + "period ends. You can manage or cancel your subscription in your App "
+                 + "Store account settings.")
+                .font(LokipsFont.sans(11))
+                .foregroundStyle(.lokipsMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 18) {
+                Button("Terms of Use") { openURL(URL(string: LegalLinks.terms)!) }
+                    .buttonStyle(.plain)
+                Button("Privacy Policy") { openURL(URL(string: LegalLinks.privacy)!) }
+                    .buttonStyle(.plain)
+            }
+            .font(LokipsFont.sans(12, .semibold))
+            .foregroundStyle(Color.lokipsBlue)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4)
+    }
 
     private struct CompareRow {
         let feature, free, portfolio, bureaucrat: String
