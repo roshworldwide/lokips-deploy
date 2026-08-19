@@ -330,8 +330,8 @@ struct PremiumView: View {
                     Text("Yearly")
                         .font(LokipsFont.sans(13, yearly ? .semibold : .regular))
                         .foregroundStyle(.lokipsInk)
-                    if subscriptionType == "individual" {
-                        Text("Save ₹500")
+                    if subscriptionType == "individual", Self.maxSavings(subscriptionType) > 0 {
+                        Text("Save up to ₹\(Self.maxSavings(subscriptionType))")
                             .font(LokipsFont.sans(11, .semibold))
                             .foregroundStyle(green600)
                     }
@@ -705,6 +705,14 @@ struct PremiumView: View {
         return table[type] ?? table["individual"]!
     }
 
+    /// Largest yearly saving on offer, for the tier-agnostic billing toggle.
+    /// This used to read a hardcoded "Save ₹500", which matched neither tier —
+    /// Portfolio actually saves ₹489 and Bureaucrat ₹989 — so the toggle
+    /// contradicted the figure on the card right beneath it.
+    private static func maxSavings(_ type: String) -> Int {
+        max(savings(.portfolio, type), savings(.bureaucrat, type))
+    }
+
     private static func price(_ tier: SubscriptionTier, _ type: String, yearly: Bool) -> Int {
         let p = pricingFor(tier, type)
         return yearly ? Int((Double(p.yearly) / 12.0).rounded()) : p.monthly
@@ -743,7 +751,7 @@ struct PremiumView: View {
            let product = subscriptionStore.product(for: tier, yearly: true) {
             return "Billed \(product.displayPrice) annually"
         }
-        return "Billed ₹\(Self.yearlyTotal(tier, subscriptionType)) annually"
+        return "Billed ₹\(Self.yearlyTotal(tier, subscriptionType).formatted(.number.grouping(.automatic))) annually"
     }
 
     // MARK: - Helpers

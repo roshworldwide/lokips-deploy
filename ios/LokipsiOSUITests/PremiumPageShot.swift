@@ -39,6 +39,34 @@ final class PremiumPageShot: XCTestCase {
         sleep(2)
         shot("2-legal-footer")
 
+        // Yearly billing. The toggle's label is composed ("Yearly" + "Save
+        // \u{20B9}500"), so an exact-string query silently misses it — match on a
+        // substring and ASSERT, rather than skipping when not found.
+        for _ in 0..<12 { if app.staticTexts["Monthly"].isHittable { break }; app.swipeDown() }
+        let yearlyToggle = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Yearly")
+        ).firstMatch
+        XCTAssertTrue(yearlyToggle.waitForExistence(timeout: 5), "billing toggle must offer Yearly")
+        yearlyToggle.tap()
+        sleep(2)
+        shot("3-yearly")
+        // Headline must be the per-month equivalent (5499/12 = 458), and the
+        // yearly total belongs only in the "Billed ... annually" caption.
+        XCTAssertTrue(app.staticTexts["\u{20B9}458"].exists,
+                      "yearly Portfolio card should headline the per-month equivalent \u{20B9}458")
+        // The toggle hint must agree with the per-card figures (489 / 989), not
+        // the old hardcoded \u{20B9}500 that matched neither tier.
+        XCTAssertTrue(app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Save up to \u{20B9}989")).firstMatch.exists,
+            "billing toggle must quote a real saving")
+
+        // Company plans render from the same screen.
+        let company = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Company")
+        ).firstMatch
+        if company.exists { company.tap(); sleep(2); shot("4-company") }
+
+        for _ in 0..<12 { if app.buttons["Terms of Use"].isHittable { break }; app.swipeUp() }
         XCTAssertTrue(app.buttons["Terms of Use"].exists, "paywall must link Terms of Use")
         XCTAssertTrue(app.buttons["Privacy Policy"].exists, "paywall must link Privacy Policy")
         XCTAssertTrue(app.buttons["Restore Purchases"].exists, "paywall must offer Restore")
