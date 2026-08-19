@@ -11,3 +11,13 @@ dist/
 build-archive/
 *.apk
 *.log
+
+# Sibling projects and local scratch that the Vite build never reads. The
+# "About Lokips.com" folder is a separate site (with its own node_modules,
+# ~584MB) and was silently being uploaded, which stalled the CLI deploy.
+About Lokips.com*
+PREVIEW/
+qa/
+uploaded_files/
+examples/
+node_modules/
