@@ -37,17 +37,25 @@ final class CorporateViewShot: XCTestCase {
         shot("1-header")
 
         // The seeded document must actually be on screen — not an empty shell.
-        XCTAssertTrue(app.staticTexts["Corporate View"].exists || app.navigationBars["Corporate View"].exists,
-                      "should land on Corporate View")
+        // Web-parity chrome: the branded bar, the Jaggu panel and the tab strip.
+        XCTAssertTrue(app.staticTexts["corporateview.lokips"].exists, "branded top bar should render")
+        XCTAssertTrue(app.staticTexts["Jaggu AI"].exists, "Jaggu AI panel should render")
+        for t in ["Experience", "Education", "Certifications", "Skills"] {
+            XCTAssertTrue(app.buttons[t].exists, "tab strip should offer \(t)")
+        }
         XCTAssertTrue(app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "Founder & iOS Engineer")).firstMatch.exists,
             "current role should render")
 
-        for _ in 0..<4 { app.swipeUp() }
-        sleep(1)
-        shot("2-experience")
-        for _ in 0..<5 { app.swipeUp() }
-        sleep(1)
-        shot("3-skills-and-links")
+        app.swipeUp(); app.swipeUp()
+        sleep(2)
+        shot("2-jaggu-and-tabs")
+        app.swipeUp(); app.swipeUp()
+        sleep(2)
+        shot("3-experience-cards")
+
+        // QR panel from the branded bar (web parity: the showQR dropdown).
+        let qr = app.navigationBars.buttons.element(boundBy: 1)
+        if qr.exists { qr.tap(); sleep(2); shot("4-qr") }
     }
 }

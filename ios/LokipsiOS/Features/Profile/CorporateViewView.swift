@@ -1,394 +1,398 @@
 import SwiftUI
 
 /// **Corporate View** — a person's structured professional profile, rendered
-/// natively.
+/// natively to match the standalone web app (`corporateview.lokips.com`)
+/// rather than reinterpreting it in the Lokips app's own visual language.
 ///
-/// The web build ships this as a separate React app on
-/// `corporateview.lokips.com/@{username}`, and `Profile.tsx` merely links out
-/// to it (`ProfessionalDetailsDropdown`). Sending an iOS user to Safari for
-/// their own CV is a poor trade, so this screen renders the same document in
-/// the app and keeps the public link as a share affordance instead.
+/// Layout, spacing and colour are ported from `corporateview/src/App.tsx`:
+/// a centred header card, the Jaggu AI ask panel, then a tab strip
+/// (Experience · Education · Certifications · Skills · Projects · Others)
+/// over card content, with experience cards drilling into a detail page.
+/// Tokens live in `CV` — deliberately fixed hexes, because that page is
+/// single-theme on the web.
 ///
-/// It composes exactly the two calls the web app makes — `GET /users/:username`
-/// for identity and `GET /professional/:username` for the structured document
-/// — and applies the same visibility rule: a locked profile or a blocking
-/// owner yields "not available" rather than a half-populated page.
+/// Data comes from the same two calls the web app makes: `GET /users/:username`
+/// for identity and `GET /professional/:username` for the document. A locked
+/// profile or a blocking owner yields "not available" rather than a
+/// half-populated page.
 struct CorporateViewView: View {
     let username: String
 
     @Environment(\.openURL) private var openURL
     @State private var user: User?
-    @State private var professional: ProfessionalData?
+    @State private var pro: ProfessionalData?
     @State private var isLoading = true
     @State private var failed = false
-    @State private var copied = false
+    @State private var tab: CVTab = .experience
+    @State private var selectedExperience: CVExperience?
+    @State private var showQR = false
 
     private let users = UserService()
     private let service = ProfessionalService()
 
-    /// Public URL of this profile — the same address the web app serves.
-    private var shareURL: URL? {
-        URL(string: "https://corporateview.lokips.com/@\(username)")
-    }
+    private var shareURL: URL? { URL(string: "https://corporateview.lokips.com/@\(username)") }
 
     var body: some View {
-        Group {
+        ZStack {
+            CV.page.ignoresSafeArea()
             if isLoading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView()
             } else if failed || user == nil {
-                EmptyStateView(
-                    systemImage: "person.crop.square",
-                    title: "Profile not available",
-                    message: "This Corporate View is private, or the account can't be reached.",
-                    action: ("Try again", { Task { await load(force: true) } })
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                unavailable
             } else if let user {
-                content(user: user, pro: professional ?? ProfessionalData())
+                scroll(user: user, pro: pro ?? ProfessionalData())
             }
         }
-        .background(Color.lokipsBackground)
-        .navigationTitle("Corporate View")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // Mirrors the web header: brand on the left, share on the right.
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 6) {
+                    Image("LokipsLogo")
+                        .resizable().scaledToFill()
+                        .frame(width: 18, height: 18)
+                        .clipShape(Circle())
+                    Text("corporateview.lokips")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(CV.ink)
+                }
+            }
             if let shareURL {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: shareURL) { Image(systemName: "square.and.arrow.up") }
+                    Button { showQR = true } label: {
+                        Image(systemName: "qrcode").foregroundStyle(CV.ink)
+                    }
+                    .popover(isPresented: $showQR) {
+                        CVQRPanel(name: user?.name ?? username,
+                                  handle: "@\(username)",
+                                  url: shareURL)
+                            .presentationCompactAdaptation(.popover)
+                    }
                 }
             }
         }
+        .toolbarBackground(CV.card, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .task { await load() }
+    }
+
+    // MARK: - Shell
+
+    private var unavailable: some View {
+        VStack(spacing: 10) {
+            Text("Profile not available")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(CV.ink)
+            Text("This Corporate View is private, or the account can't be reached.")
+                .font(.system(size: 13))
+                .foregroundStyle(CV.subtle)
+                .multilineTextAlignment(.center)
+            Button("Try again") { Task { await load(force: true) } }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(CV.blue)
+                .padding(.top, 4)
+        }
+        .padding(32)
+    }
+
+    @ViewBuilder
+    private func scroll(user: User, pro: ProfessionalData) -> some View {
+        let model = CVProfile(user: user, pro: pro)
+        ScrollView {
+            if let exp = selectedExperience {
+                CVExperienceDetail(exp: exp, isCurrent: exp.id == model.experience.first?.id) {
+                    withAnimation(.easeOut(duration: 0.2)) { selectedExperience = nil }
+                }
+                .padding(16)
+            } else {
+                VStack(spacing: 0) {
+                    header(model)
+                    CVJagguPanel(profile: model)
+                        .padding(.top, 8)
+                    tabStrip
+                        .padding(.top, 32)
+                    tabContent(model)
+                        .padding(.top, 24)
+                }
+                .padding(16)
+            }
+        }
         .refreshable { await load(force: true) }
     }
 
-    // MARK: - Content
+    // MARK: - Header card
 
-    private func content(user: User, pro: ProfessionalData) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header(user: user, pro: pro)
-
-                // Summary falls back to the profile bio, mirroring the web
-                // app's "about" resolution, so the section is never an empty
-                // card when only one of the two is filled in.
-                let about = pro.summary.isEmpty ? user.bio : pro.summary
-                if !about.isEmpty {
-                    section("About") {
-                        Text(about)
-                            .font(LokipsFont.sans(15))
-                            .foregroundStyle(.lokipsInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                if !pro.experiences.isEmpty {
-                    section("Experience") {
-                        VStack(alignment: .leading, spacing: 16) {
-                            ForEach(Array(pro.experiences.enumerated()), id: \.offset) { _, exp in
-                                experienceRow(exp)
-                            }
+    private func header(_ p: CVProfile) -> some View {
+        VStack(spacing: 0) {
+            // Avatar (+ status ring), status pill, name, handle, location
+            ZStack {
+                Circle().fill(CV.avatarBg)
+                if let url = p.avatarURL {
+                    CachedImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Text(p.initial)
+                                .font(.system(size: 34, weight: .heavy))
+                                .foregroundStyle(.white)
                         }
                     }
-                }
-
-                if !pro.education.isEmpty {
-                    section("Education") {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ForEach(Array(pro.education.enumerated()), id: \.offset) { _, ed in
-                                educationRow(ed)
-                            }
-                        }
-                    }
-                }
-
-                let skills = pro.skills.isEmpty ? user.skills : pro.skills
-                if !skills.isEmpty {
-                    section("Skills") {
-                        FlowLayout(spacing: 8) { ForEach(skills, id: \.self) { chip($0) } }
-                    }
-                }
-
-                if !pro.certifications.isEmpty {
-                    section("Certifications") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(Array(pro.certifications.enumerated()), id: \.offset) { _, c in
-                                certificationRow(c)
-                            }
-                        }
-                    }
-                }
-
-                if !pro.achievements.isEmpty {
-                    section("Awards & Achievements") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(pro.achievements, id: \.self) { bullet($0) }
-                        }
-                    }
-                }
-
-                let links = professionalLinks(user: user, pro: pro)
-                if !links.isEmpty {
-                    section("Links") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(links, id: \.label) { linkRow($0) }
-                        }
-                    }
-                }
-
-                shareCard
-            }
-            .padding(20)
-        }
-    }
-
-    // MARK: - Header
-
-    private func header(user: User, pro: ProfessionalData) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 14) {
-                CachedImage(url: URL(string: user.avatar ?? "")) { phase in
-                    switch phase {
-                    case .success(let image): image.resizable().scaledToFill()
-                    default: avatarPlaceholder(user.name)
-                    }
-                }
-                .frame(width: 76, height: 76)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 1))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(user.name)
-                            .font(LokipsFont.sans(22, .bold))
-                            .foregroundStyle(.lokipsInk)
-                        if user.isVerified {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Color.lokipsBlue)
-                        }
-                    }
-                    Text("@\(user.username)")
-                        .font(LokipsFont.sans(14))
-                        .foregroundStyle(.lokipsMuted)
-
-                    if user.openToWork || user.isHiring {
-                        HStack(spacing: 6) {
-                            if user.openToWork { pill("Open to Work", .lokipsSuccess) }
-                            if user.isHiring { pill("Hiring", Color.purple) }
-                        }
-                        .padding(.top, 2)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-
-            // Role line: the professional document wins over the thinner
-            // profile fields, matching what the web page prints.
-            let role = pro.currentRole.isEmpty ? (user.currentRole ?? "") : pro.currentRole
-            let company = pro.currentCompany.isEmpty ? (user.professionalCompany ?? "") : pro.currentCompany
-            if !role.isEmpty || !company.isEmpty {
-                Text([role, company].filter { !$0.isEmpty }.joined(separator: " at "))
-                    .font(LokipsFont.sans(16, .semibold))
-                    .foregroundStyle(.lokipsInk)
-            }
-
-            FlowLayout(spacing: 10) {
-                let industry = pro.industry.isEmpty ? (user.industry ?? "") : pro.industry
-                if !industry.isEmpty { meta("🏢 " + industry) }
-                if !pro.yearsOfExperience.isEmpty { meta("⏳ \(pro.yearsOfExperience)") }
-                if let location = user.location, !location.isEmpty { meta("📍 " + location) }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.lokipsSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
-    }
-
-    // MARK: - Rows
-
-    private func experienceRow(_ exp: ProfessionalExperience) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(exp.title.isEmpty ? "Role" : exp.title)
-                .font(LokipsFont.sans(16, .semibold))
-                .foregroundStyle(.lokipsInk)
-            Text(exp.company).font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)
-            let period = [exp.startDate, exp.endDate.isEmpty ? "Present" : exp.endDate]
-                .filter { !$0.isEmpty }.joined(separator: " – ")
-            let sub = [period, exp.location].filter { !$0.isEmpty }.joined(separator: " · ")
-            if !sub.isEmpty {
-                Text(sub).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-            }
-            if !exp.description.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(exp.description, id: \.self) { bullet($0) }
-                }
-                .padding(.top, 4)
-            }
-            if !exp.achievements.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(exp.achievements, id: \.self) { bullet($0) }
-                }
-                .padding(.top, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func educationRow(_ ed: ProfessionalEducation) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(ed.institution.isEmpty ? "Institution" : ed.institution)
-                .font(LokipsFont.sans(16, .semibold))
-                .foregroundStyle(.lokipsInk)
-            let degree = [ed.degree, ed.fieldOfStudy].filter { !$0.isEmpty }.joined(separator: ", ")
-            if !degree.isEmpty {
-                Text(degree).font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)
-            }
-            let years = [ed.startYear, ed.endYear].filter { !$0.isEmpty }.joined(separator: " – ")
-            let sub = [years, ed.location, ed.grade.isEmpty ? "" : "Grade: \(ed.grade)"]
-                .filter { !$0.isEmpty }.joined(separator: " · ")
-            if !sub.isEmpty {
-                Text(sub).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func certificationRow(_ c: ProfessionalCertification) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(c.name.isEmpty ? "Certification" : c.name)
-                .font(LokipsFont.sans(15, .semibold))
-                .foregroundStyle(.lokipsInk)
-            let sub = [c.issuer, c.year].filter { !$0.isEmpty }.joined(separator: " · ")
-            if !sub.isEmpty {
-                Text(sub).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private struct ProLink { let label: String; let url: String; let icon: String }
-
-    private func professionalLinks(user: User, pro: ProfessionalData) -> [ProLink] {
-        var out: [ProLink] = []
-        let website = pro.portfolioUrl.isEmpty ? (user.website ?? "") : pro.portfolioUrl
-        if !website.isEmpty { out.append(.init(label: "Personal Website", url: website, icon: "globe")) }
-        if !pro.linkedinUrl.isEmpty { out.append(.init(label: "LinkedIn", url: pro.linkedinUrl, icon: "link")) }
-        if !pro.githubUrl.isEmpty { out.append(.init(label: "GitHub", url: pro.githubUrl, icon: "chevron.left.forwardslash.chevron.right")) }
-        return out
-    }
-
-    private func linkRow(_ link: ProLink) -> some View {
-        Button {
-            // Bare domains ("acme.com") are not valid URLs until schemed.
-            let raw = link.url.hasPrefix("http") ? link.url : "https://\(link.url)"
-            if let url = URL(string: raw) { openURL(url) }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: link.icon).font(.system(size: 13))
-                Text(link.label).font(LokipsFont.sans(15, .medium))
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right").font(.system(size: 12))
-            }
-            .foregroundStyle(Color.lokipsBlue)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Share
-
-    private var shareCard: some View {
-        VStack(spacing: 10) {
-            Text("Share this Corporate View")
-                .font(LokipsFont.sans(14, .semibold))
-                .foregroundStyle(.lokipsInk)
-            if let shareURL {
-                Text(shareURL.absoluteString)
-                    .font(LokipsFont.sans(12))
-                    .foregroundStyle(.lokipsMuted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Button {
-                    UIPasteboard.general.string = shareURL.absoluteString
-                    copied = true
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 1_600_000_000)
-                        copied = false
-                    }
-                } label: {
-                    Text(copied ? "Link copied" : "Copy link")
-                        .font(LokipsFont.sans(14, .semibold))
+                } else {
+                    Text(p.initial)
+                        .font(.system(size: 34, weight: .heavy))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 18).padding(.vertical, 9)
-                        .background(copied ? Color.lokipsSuccess : Color.lokipsBlue)
-                        .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+            }
+            .frame(width: 88, height: 88)
+            .clipShape(Circle())
+            .overlay {
+                if let ring = p.ringColor {
+                    Circle().stroke(ring, lineWidth: 3).padding(-3)
+                }
+            }
+            .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+
+            if let status = p.statusLabel {
+                Text(status)
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(0.3)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 4)
+                    .background(p.statusBg)
+                    .clipShape(Capsule())
+                    .padding(.top, 10)
+            }
+
+            HStack(spacing: 6) {
+                Text(p.name)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(CV.ink)
+                if p.isVerified {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(CV.verified)
+                }
+            }
+            .padding(.top, 14)
+
+            Text(p.handle)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(CV.subtle)
+                .padding(.top, 2)
+
+            if !p.location.isEmpty {
+                Text(p.location)
+                    .font(.system(size: 12))
+                    .foregroundStyle(CV.faint)
+                    .padding(.top, 2)
+            }
+
+            // Current Status / Industry — stacked with a hairline between, the
+            // web's mobile breakpoint (the desktop layout puts them side by side).
+            VStack(spacing: 16) {
+                VStack(spacing: 0) {
+                    CV.statLabel("Current Status")
+                    Text(p.statusHeadline)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(CV.ink)
+                        .padding(.top, 6)
+                    if !p.roleLine.isEmpty {
+                        Text(p.roleLine)
+                            .font(.system(size: 12))
+                            .foregroundStyle(CV.muted)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 4)
+                    }
+                }
+                if !p.industry.isEmpty {
+                    Rectangle().fill(CV.cardBorder).frame(width: 48, height: 1)
+                    VStack(spacing: 0) {
+                        CV.statLabel("Industry")
+                        Text(p.industry)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(CV.ink)
+                            .padding(.top, 6)
+                    }
+                }
+            }
+            .padding(.top, 20)
+
+            // Followers / Following
+            HStack(spacing: 0) {
+                stat(p.followers, "Followers")
+                Rectangle().fill(CV.statBorder).frame(width: 1)
+                stat(p.following, "Following")
+            }
+            .fixedSize(horizontal: true, vertical: true)
+            .background(CV.statBg)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(CV.statBorder, lineWidth: 1))
+            .padding(.top, 24)
+
+            if !p.topSkills.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(p.topSkills, id: \.self) { skill in
+                        Text(skill)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(CV.body)
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(CV.card)
+                            .clipShape(Capsule())
+                            .overlay(Capsule().stroke(CV.chipBorder, lineWidth: 1))
+                    }
+                }
+                .padding(.top, 14)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(16)
-        .background(Color.lokipsSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 24).padding(.bottom, 28)
+        .background(CV.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(CV.cardBorder, lineWidth: 1))
     }
 
-    // MARK: - Building blocks
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(LokipsFont.sans(17, .bold))
-                .foregroundStyle(.lokipsInk)
-            content()
+    private func stat(_ value: Int, _ label: String) -> some View {
+        VStack(spacing: 3) {
+            Text("\(value)")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(CV.ink)
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(CV.faint)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(Color.lokipsSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
+        .padding(.horizontal, 28).padding(.vertical, 10)
     }
 
-    private func bullet(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text("•").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
-            Text(text)
-                .font(LokipsFont.sans(14))
-                .foregroundStyle(.lokipsInk)
-                .fixedSize(horizontal: false, vertical: true)
+    // MARK: - Tabs
+
+    private var tabStrip: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(CVTab.allCases, id: \.self) { t in
+                        Button { withAnimation(.easeOut(duration: 0.2)) { tab = t } } label: {
+                            Text(t.title)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(tab == t ? CV.ink : CV.faint)
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                                .overlay(alignment: .bottom) {
+                                    Rectangle()
+                                        .fill(tab == t ? CV.ink : .clear)
+                                        .frame(height: 2)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            Rectangle().fill(CV.divider).frame(height: 1)
         }
     }
 
-    private func chip(_ text: String) -> some View {
+    @ViewBuilder
+    private func tabContent(_ p: CVProfile) -> some View {
+        switch tab {
+        case .experience:
+            if p.experience.isEmpty { empty("No experience added yet.") } else {
+                VStack(spacing: 16) {
+                    ForEach(Array(p.experience.enumerated()), id: \.element.id) { i, e in
+                        CVExperienceCard(exp: e, isCurrent: i == 0) {
+                            withAnimation(.easeOut(duration: 0.2)) { selectedExperience = e }
+                        }
+                    }
+                }
+            }
+        case .education:
+            if p.education.isEmpty { empty("No education added yet.") } else {
+                VStack(spacing: 16) { ForEach(p.education) { CVEducationCard(item: $0) } }
+            }
+        case .certifications:
+            if p.certifications.isEmpty { empty("No certifications added yet.") } else {
+                VStack(spacing: 16) { ForEach(p.certifications) { CVCertificationCard(item: $0) } }
+            }
+        case .skills:
+            if p.skills.isEmpty { empty("No skills added yet.") } else {
+                cvCard {
+                    FlowLayout(spacing: 8) {
+                        ForEach(p.skills, id: \.self) { s in
+                            Text(s)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(CV.body)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(CV.statBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(CV.chipBorder, lineWidth: 1))
+                        }
+                    }
+                }
+            }
+        case .projects:
+            // The web reads `professional.projects`, a key this API has never
+            // returned — the tab is empty there too. Kept for parity.
+            empty("No projects added yet.")
+        case .others:
+            othersTab(p)
+        }
+    }
+
+    @ViewBuilder
+    private func othersTab(_ p: CVProfile) -> some View {
+        if p.website.isEmpty && p.awards.isEmpty && p.linkedin.isEmpty && p.github.isEmpty {
+            empty("Nothing else added yet.")
+        } else {
+            VStack(spacing: 16) {
+                if !p.website.isEmpty || !p.linkedin.isEmpty || !p.github.isEmpty {
+                    cvCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Personal Website")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(CV.ink)
+                            ForEach(p.links, id: \.label) { link in
+                                Button {
+                                    let raw = link.url.hasPrefix("http") ? link.url : "https://\(link.url)"
+                                    if let u = URL(string: raw) { openURL(u) }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text(link.label).font(.system(size: 14, weight: .medium))
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "arrow.up.right").font(.system(size: 11))
+                                    }
+                                    .foregroundStyle(CV.blue)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                if !p.awards.isEmpty {
+                    cvCard {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Awards & Achievements")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(CV.ink)
+                            ForEach(p.awards, id: \.self) { a in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text("•").foregroundStyle(CV.faint)
+                                    Text(a)
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(CV.body)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func empty(_ text: String) -> some View {
         Text(text)
-            .font(LokipsFont.sans(13, .medium))
-            .foregroundStyle(.lokipsInk)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color.lokipsHover)
-            .clipShape(Capsule())
-    }
-
-    private func pill(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(LokipsFont.sans(11, .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(color.opacity(0.14))
-            .clipShape(Capsule())
-    }
-
-    private func meta(_ text: String) -> some View {
-        Text(text).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-    }
-
-    private func avatarPlaceholder(_ name: String) -> some View {
-        ZStack {
-            Color.lokipsHover
-            Text(String(name.prefix(1)).uppercased())
-                .font(LokipsFont.sans(28, .bold))
-                .foregroundStyle(.lokipsMuted)
-        }
+            .font(.system(size: 13))
+            .foregroundStyle(CV.faint)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
     }
 
     // MARK: - Loading
@@ -398,20 +402,27 @@ struct CorporateViewView: View {
         isLoading = user == nil
         failed = false
         defer { isLoading = false }
-
-        // Identity is required; the professional document is optional — a user
-        // who has not filled it in still gets a valid, if sparse, page.
         do {
             let fetched = try await users.byUsername(username)
-            guard !fetched.isLocked, !fetched.hasBlockedYou else {
-                failed = true
-                return
-            }
+            guard !fetched.isLocked, !fetched.hasBlockedYou else { failed = true; return }
             user = fetched
         } catch {
             failed = true
             return
         }
-        professional = try? await service.byUsername(username).data
+        pro = try? await service.byUsername(username).data
     }
+}
+
+/// Shared container for the tab content cards — white, 24pt radius, the web's
+/// 1.5px border and soft double shadow.
+@ViewBuilder
+func cvCard<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    content()
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CV.card)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(CV.tileBorder, lineWidth: 1.5))
+        .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
 }
