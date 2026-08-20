@@ -8,6 +8,9 @@ import SwiftUI
 /// parity — without touching the shells' route enums.
 enum ProfileRoute: Hashable {
     case followersFollowing(username: String, tab: FollowersFollowingView.Tab)
+    /// Corporate View — the structured professional profile. Web links out to
+    /// corporateview.lokips.com; iOS renders it in-app.
+    case corporateView(username: String)
 }
 
 /// User profile — port of Android `ProfileScreen` / web `Profile.tsx`.
@@ -163,6 +166,8 @@ struct ProfileView: View {
                     initialTab: tab,
                     path: $path
                 )
+            case .corporateView(let username):
+                CorporateViewView(username: username)
             }
         }
         .refreshable { await loadAll(force: true) }
@@ -321,6 +326,8 @@ struct ProfileView: View {
 
             if user.type == .company {
                 CompanyInformationCard(user: user)
+            } else {
+                corporateViewRow(user: user)
             }
 
             // Metadata: role · location · website · joined (Android emoji labels).
@@ -376,6 +383,34 @@ struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .disabled(isVerifying)
+    }
+
+    /// "Professional Details → Corporate View" — the same entry point web puts
+    /// under the bio (`ProfessionalDetailsDropdown`). Web opens the standalone
+    /// corporateview.lokips.com page in a new tab; here it pushes the native
+    /// screen, which carries the public link as a share action.
+    @ViewBuilder
+    private func corporateViewRow(user: User) -> some View {
+        Button {
+            path.append(ProfileRoute.corporateView(username: user.username))
+        } label: {
+            HStack(spacing: 8) {
+                Text("Professional Details")
+                    .font(LokipsFont.sans(15, .bold))
+                    .foregroundStyle(.lokipsInk)
+                Spacer(minLength: 0)
+                Text("Corporate View")
+                    .font(LokipsFont.sans(14, .medium))
+                Image(systemName: "chevron.right").font(.system(size: 12))
+            }
+            .foregroundStyle(Color.lokipsBlue)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(Color.lokipsSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 10)
     }
 
     private func statusBadge(_ text: String, color: Color) -> some View {
