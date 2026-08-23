@@ -209,7 +209,7 @@ struct PremiumView: View {
                     .foregroundStyle(.lokipsInk)
                     .multilineTextAlignment(.center)
                 Text("Your \(tierLabel(tier)) subscription is now active. Your "
-                     + (tier == .portfolio ? "gold crown" : "red crown")
+                     + (tier == .portfolio ? "cobalt seal" : "crimson seal")
                      + " is now visible across the platform.")
                     .font(LokipsFont.sans(14))
                     .foregroundStyle(.lokipsMuted)

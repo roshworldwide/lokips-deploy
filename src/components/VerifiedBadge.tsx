@@ -30,48 +30,72 @@ export function invalidateVerifiedCache() {
   verifiedUsersCache = null;
 }
 
-// ─── SubscriptionBadge (Crown Icons) ───────────────────────────────────────────
-// Portfolio tier → gold outline crown
-// Bureaucrat tier → red outline crown
-export function SubscriptionBadge({ tier, size = 14 }: { tier: 'portfolio' | 'bureaucrat'; size?: number }) {
-  if (tier === 'portfolio') {
-    // Gold outline crown for Portfolio
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 20 20"
-        fill="none"
-        style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
-      >
-        <path
-          d="M3 14h14l1.5-7L14 10l-4-5-4 5L2.5 7 3 14z"
-          stroke="#F5A623"
-          strokeWidth="1.5"
-          strokeLinejoin="round"
-          fill="none"
-        />
-        <line x1="3" y1="16" x2="17" y2="16" stroke="#F5A623" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  // Red outline crown for Bureaucrat
+// ─── SubscriptionBadge (tier insignia) ────────────────────────────────────────
+// One seal, two metals (design "lokips-tier-badges-v3", Aug 2026): an identical
+// hexagon + crown on both tiers, distinguished only by colourway —
+// crimson for Bureaucrat, cobalt for Portfolio. Replaces the old outline crown
+// (gold/red), which shared its silhouette with nothing else in the product and
+// dissolved into noise at feed size.
+//
+// Drawn rather than served as a file so it stays crisp at any size and needs no
+// extra network request per row.
+
+/** Vertical 3-stop gradient per tier, plus the matching rim/edge inks. */
+const TIER_INK = {
+  bureaucrat: {
+    stops: ['#FF9C86', '#DC2F2A', '#8A1014'],
+    edge: '#64090D',
+    glyph: '#45080A',
+    rim: '#FFD9CD',
+  },
+  portfolio: {
+    stops: ['#8FD1FF', '#2E7FF0', '#0F4EA8'],
+    edge: '#073C82',
+    glyph: '#052A5C',
+    rim: '#D9EEFF',
+  },
+} as const;
+
+/** Outer hexagon, the crown glyph + its base bar, and the inset rim. */
+const HEX = 'M12 1 L21.5 6.5 L21.5 17.5 L12 23 L2.5 17.5 L2.5 6.5 Z';
+const CROWN =
+  'M7.3 15.2 L7.3 8 L10.15 10.9 L12 6.8 L13.85 10.9 L16.7 8 L16.7 15.2 Z ' +
+  'M7.3 16.4 h9.4 v1.7 h-9.4 z';
+const RIM = 'M12 1.8 L20.83 6.9 L20.83 17.1 L12 22.2 L3.17 17.1 L3.17 6.9 Z';
+
+export function SubscriptionBadge({
+  tier,
+  size = 14,
+}: {
+  tier: 'portfolio' | 'bureaucrat';
+  size?: number;
+}) {
+  // Gradients are referenced by id, so every badge on the page needs its own —
+  // otherwise the first one rendered wins and later badges inherit its metal.
+  const uid = React.useId().replace(/:/g, '');
+  const ink = TIER_INK[tier];
+  const gradientId = `lokips-tier-${uid}`;
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 20 20"
+      viewBox="0 0 24 24"
       fill="none"
+      role="img"
+      aria-label={tier === 'bureaucrat' ? 'Bureaucrat tier' : 'Portfolio tier'}
       style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
     >
-      <path
-        d="M3 14h14l1.5-7L14 10l-4-5-4 5L2.5 7 3 14z"
-        stroke="#E53935"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-        fill="none"
-      />
-      <line x1="3" y1="16" x2="17" y2="16" stroke="#E53935" strokeWidth="1.5" strokeLinecap="round" />
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={ink.stops[0]} />
+          <stop offset="0.5" stopColor={ink.stops[1]} />
+          <stop offset="1" stopColor={ink.stops[2]} />
+        </linearGradient>
+      </defs>
+      <path d={HEX} fill={`url(#${gradientId})`} stroke={ink.edge} strokeWidth="0.7" strokeLinejoin="round" />
+      <path d={CROWN} fill={ink.glyph} />
+      <path d={RIM} fill="none" stroke={ink.rim} strokeWidth="0.7" opacity="0.18" strokeLinejoin="round" />
     </svg>
   );
 }

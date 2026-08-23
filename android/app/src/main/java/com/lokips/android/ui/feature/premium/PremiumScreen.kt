@@ -525,7 +525,7 @@ private fun DisabledButton(text: String) {
 private fun SubscriptionSuccessDialog(tier: SubscriptionTier, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
     val isPortfolio = tier == SubscriptionTier.PORTFOLIO
-    val crown = if (isPortfolio) "gold crown" else "red crown"
+    val crown = if (isPortfolio) "cobalt seal" else "crimson seal"
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

@@ -43,8 +43,8 @@ function SubscriptionSuccessPopup({ tier, onClose }: { tier: 'portfolio' | 'bure
         <p style={{ fontSize: 14, color: '#536471', margin: '0 0 20px', lineHeight: 1.5 }}>
           Your <strong>{isPortfolio ? 'Portfolio' : 'Bureaucrat'}</strong> subscription is now active.
           {isPortfolio
-            ? ' Your gold crown is now visible across the platform.'
-            : ' Your red crown is now visible across the platform.'}
+            ? ' Your cobalt seal is now visible across the platform.'
+            : ' Your crimson seal is now visible across the platform.'}
         </p>
         <button
           onClick={onClose}
