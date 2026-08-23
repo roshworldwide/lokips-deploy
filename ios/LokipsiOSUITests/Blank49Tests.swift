@@ -60,7 +60,7 @@ final class Blank49Tests: XCTestCase {
         let editor = app.textViews.firstMatch
         guard editor.waitForExistence(timeout: 6) else { throw XCTSkip("composer editor not found") }
         editor.tap()
-        editor.typeText("Helllo world")
+        editor.typeText("Helllo world")   // deliberate typo to correct
         sleep(1)
 
         // 3) Tapping mid-text must place the caret there. If a gesture is
@@ -77,7 +77,6 @@ final class Blank49Tests: XCTestCase {
         sleep(1)
         shot("2-composer-caret")
         let value = (editor.value as? String) ?? ""
-        print("CARET-DIAGNOSTIC value=\(value)")
         XCTAssertTrue(value.contains("world"), "text should survive the edit, got: \(value)")
         XCTAssertFalse(value.hasSuffix("X"),
                        "tapping mid-text must move the caret so typing lands there, got: \(value)")
