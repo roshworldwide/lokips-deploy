@@ -54,6 +54,10 @@ struct ComposePostView: View {
     /// (a) a tap anywhere in the writing area and (b) a completed media pick
     /// hand the keyboard to the caption.
     @FocusState private var editorFocused: Bool
+    /// Poll options while composing. Empty = no poll on this post; the button
+    /// seeds two blank rows (client 2026-08-21, issue 5 — it used to raise a
+    /// "coming soon" toast, which read as an unresponsive button).
+    @State private var pollOptions: [String] = []
 
     // Schedule (sent as `scheduledAt` epoch-millis UTC) / location (client-only).
     @State private var scheduledAt: Int64?
@@ -111,13 +115,15 @@ struct ComposePostView: View {
                             .focused($editorFocused)
                             .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
                     }
-                    // The WHOLE writing area focuses the editor. A text
-                    // field's tappable area is only its actual text line(s) —
-                    // the reserved empty space never was — so after adding
-                    // media first, a tap on the mostly-empty area missed the
-                    // one-line target and the keyboard never came up (issue 2).
-                    .contentShape(Rectangle())
-                    .onTapGesture { editorFocused = true }
+                    // NO tap gesture here. One used to sit over this area to
+                    // force focus, left over from when the input was a
+                    // TextField(axis: .vertical) whose tappable area was only
+                    // its text line(s). The editor is now a TextEditor filling
+                    // the whole 140pt frame, so it takes taps natively — and
+                    // the gesture was SWALLOWING them: tapping mid-text never
+                    // moved the caret (users had to backspace all the way back
+                    // to a typo) and the tap that raises Paste never landed
+                    // (client 2026-08-21, issue 3).
                 }
 
                 // Thread posts — chained "add another post" rows.
@@ -258,9 +264,16 @@ struct ComposePostView: View {
                                 .font(.system(size: 18)).foregroundStyle(.lokipsBlue)
                         }
                     }
-                    toolbarIcon("chart.bar.xaxis") { comingSoon("Polls") }
-                    toolbarIcon("plus") { addThreadPost() }
-                    toolbarIcon("face.smiling") { showEmoji = true }
+                    toolbarIcon(pollOptions.isEmpty ? "chart.bar.xaxis" : "chart.bar.xaxis.ascending",
+                                label: "Poll") {
+                        if pollOptions.isEmpty {
+                            pollOptions = ["", ""]
+                        } else {
+                            pollOptions = []
+                        }
+                    }
+                    toolbarIcon("plus", label: "Add another post") { addThreadPost() }
+                    toolbarIcon("face.smiling", label: "Emoji") { showEmoji = true }
                         .popover(isPresented: $showEmoji) {
                             LokipsEmojiGrid { e in text += e }
                                 .presentationCompactAdaptation(.popover)
@@ -271,8 +284,56 @@ struct ComposePostView: View {
                         locationDraft = location ?? ""
                         showLocationAlert = true
                     }
-                    toolbarIcon("chevron.left.forwardslash.chevron.right") { showCodeEditor = true }
+                    toolbarIcon("chevron.left.forwardslash.chevron.right", label: "Code block") { showCodeEditor = true }
                     Spacer()
+                }
+
+                // Poll editor — 2-4 options, matching the backend's bounds.
+                if !pollOptions.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(pollOptions.indices, id: \.self) { i in
+                            HStack(spacing: 8) {
+                                TextField("Option \(i + 1)", text: Binding(
+                                    get: { i < pollOptions.count ? pollOptions[i] : "" },
+                                    set: { if i < pollOptions.count { pollOptions[i] = $0 } }
+                                ))
+                                .font(LokipsFont.sans(15))
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                                .background(Color.lokipsHover)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                // Below the floor of 2 the poll is invalid, so
+                                // removal is only offered above it.
+                                if pollOptions.count > 2 {
+                                    Button {
+                                        pollOptions.remove(at: i)
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
+                                            .foregroundStyle(.lokipsMuted)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Remove option \(i + 1)")
+                                }
+                            }
+                        }
+                        HStack {
+                            if pollOptions.count < 4 {
+                                Button { pollOptions.append("") } label: {
+                                    Label("Add option", systemImage: "plus")
+                                        .font(LokipsFont.sans(13, .semibold))
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.lokipsBlue)
+                            }
+                            Spacer()
+                            Button("Remove poll") { pollOptions = [] }
+                                .font(LokipsFont.sans(13))
+                                .foregroundStyle(.lokipsMuted)
+                        }
+                    }
+                    .padding(12)
+                    .background(Color.lokipsSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
                 }
 
                 // Scheduled / location chips.
@@ -409,10 +470,14 @@ struct ComposePostView: View {
         )
     }
 
-    private func toolbarIcon(_ name: String, action: @escaping () -> Void) -> some View {
+    /// `label` is the VoiceOver name; without it these read as raw SF Symbol
+    /// names ("chart.bar.xaxis"), which is both unusable with VoiceOver and
+    /// untestable.
+    private func toolbarIcon(_ name: String, label: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.system(size: 18)).foregroundStyle(.lokipsBlue)
         }
+        .accessibilityLabel(label ?? name)
     }
 
     private func comingSoon(_ feature: String) {
@@ -595,6 +660,15 @@ struct ComposePostView: View {
         let threadContents = threadPosts
             .map { $0.content.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        // Blank rows are dropped; fewer than two real options means the user
+        // opened the poll editor and left it empty, which is not a poll.
+        let filledPollOptions = pollOptions
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !pollOptions.isEmpty && filledPollOptions.count < 2 {
+            error = "A poll needs at least two options."
+            return
+        }
         let payload = CreatePostPayload(
             content: trimmed,
             media: media,
@@ -602,7 +676,8 @@ struct ComposePostView: View {
             clubId: clubId,
             isThreadHead: threadContents.isEmpty ? nil : true,
             replyPermission: replyPermission,
-            scheduledAt: scheduledAt
+            scheduledAt: scheduledAt,
+            poll: filledPollOptions.count >= 2 ? filledPollOptions : nil
         )
 
         do {

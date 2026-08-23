@@ -5,7 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, decodeFeedCursor, encodeCursor, encodeFeedCursor, makeId } from '../lib/paginate.js';
-import { extractHashtags, publicPost, type PostRow } from '../lib/serializers.js';
+import { extractHashtags, publicPost, safeParse, type PostRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
@@ -27,6 +27,11 @@ const CreatePostBody = z
     content: z.string().max(5000).default(''),
     media: z.array(z.string().url()).max(8).default([]),
     mediaType: z.enum(['image', 'video']).optional(),
+    // 2-4 non-empty option labels. Every client has shipped a poll button
+    // since launch; this schema is what finally accepts it (client
+    // 2026-08-21, issue 5). Anything outside 2-4 is a client bug, so it is
+    // rejected rather than silently trimmed.
+    poll: z.array(z.string().trim().min(1).max(80)).min(2).max(4).optional(),
     clubId: z.string().min(1).max(128).optional(),
     threadId: z.string().min(1).max(128).optional(),
     parentId: z.string().min(1).max(128).optional(),
@@ -51,6 +56,8 @@ const UpdatePostBody = z
   .strict();
 
 const HashtagParam = z.object({ tag: z.string().min(1).max(60) }).strict();
+
+const PollVoteBody = z.object({ optionIndex: z.number().int().min(0).max(3) }).strict();
 
 /**
  * Hashtags that mark a post as "news" for `GET /posts/news`. Lowercased, i.e.
@@ -267,6 +274,51 @@ async function loadViewerState(viewerId: string | null, postIds: string[]) {
   return out;
 }
 
+/**
+ * Poll tallies for a page of posts: the per-option vote counts plus the
+ * viewer's own choice (null when they have not voted, or are logged out).
+ * Two queries for the whole page, never one per post.
+ */
+async function loadPolls(
+  rows: PostRow[],
+  viewerId: string | null,
+): Promise<Map<string, { options: string[]; votes: number[]; totalVotes: number; myVote: number | null }>> {
+  const out = new Map<string, { options: string[]; votes: number[]; totalVotes: number; myVote: number | null }>();
+  const pollRows = rows.filter((r) => r.poll_json);
+  if (pollRows.length === 0) return out;
+
+  for (const r of pollRows) {
+    const options = safeParse<string[]>(r.poll_json ?? null);
+    if (!options || options.length < 2) continue;
+    out.set(r.id, { options, votes: options.map(() => 0), totalVotes: 0, myVote: null });
+  }
+  const ids = [...out.keys()];
+  if (ids.length === 0) return out;
+  const ph = ids.map(() => '?').join(',');
+  const db = getDb();
+
+  const tallies = (await db
+    .prepare(`SELECT post_id, option_index, COUNT(*)::int AS n FROM post_poll_votes WHERE post_id IN (${ph}) GROUP BY post_id, option_index`)
+    .all(...ids)) as { post_id: string; option_index: number; n: number }[];
+  for (const t of tallies) {
+    const poll = out.get(t.post_id);
+    if (!poll || t.option_index < 0 || t.option_index >= poll.votes.length) continue;
+    poll.votes[t.option_index] = t.n;
+    poll.totalVotes += t.n;
+  }
+
+  if (viewerId) {
+    const mine = (await db
+      .prepare(`SELECT post_id, option_index FROM post_poll_votes WHERE user_id = ? AND post_id IN (${ph})`)
+      .all(viewerId, ...ids)) as { post_id: string; option_index: number }[];
+    for (const m of mine) {
+      const poll = out.get(m.post_id);
+      if (poll) poll.myVote = m.option_index;
+    }
+  }
+  return out;
+}
+
 export async function decoratePosts(rows: PostRow[], viewerId: string | null) {
   // Single choke point for every post read path (feed, trending, by-user,
   // by-hashtag, saved), so a block hides content everywhere consistently.
@@ -276,12 +328,14 @@ export async function decoratePosts(rows: PostRow[], viewerId: string | null) {
   const counts = await loadCounts(ids);
   const authors = await loadAuthors([...new Set(rows.map((r) => r.user_id))]);
   const state = await loadViewerState(viewerId, ids);
+  const polls = await loadPolls(rows, viewerId);
   return rows.map((r) =>
     publicPost(
       r,
       authors.get(r.user_id) ?? null,
       counts.get(r.id) ?? { likes: 0, reposts: 0, comments: 0, shares: 0, impressions: 0 },
       state.get(r.id) ?? { isLiked: false, isReposted: false, isSaved: false },
+      polls.get(r.id) ?? null,
     ),
   );
 }
@@ -305,8 +359,8 @@ const routes: FastifyPluginAsync = async (app) => {
 
     await db.transaction(async () => {
       await db.prepare(
-        `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at, scheduled_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at, scheduled_at, poll_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         userId,
@@ -325,6 +379,7 @@ const routes: FastifyPluginAsync = async (app) => {
         // and the live-gate both key off these columns and stay consistent.
         scheduledAt ?? now,
         scheduledAt,
+        body.poll ? JSON.stringify(body.poll) : null,
       );
       const insTag = db.prepare('INSERT INTO post_hashtags (post_id, tag) VALUES (?, ?) ON CONFLICT DO NOTHING');
       for (const t of hashtags) await insTag.run(id, t);
@@ -787,6 +842,50 @@ const routes: FastifyPluginAsync = async (app) => {
    * previous pin. Only the post's author may pin it. `users.pinned_post_id`
    * holds the pin; the profile feed lifts that post to the top.
    */
+  /**
+   * Cast (or change) this account's vote on a post's poll. One row per
+   * (post, user) — the composite primary key makes a second vote an UPDATE,
+   * so a user can switch their choice but never stuff the ballot.
+   * Returns the fresh tally so the client renders results without a refetch.
+   */
+  app.post('/posts/:id/poll/vote', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const { optionIndex } = parseBody(req, PollVoteBody);
+    const db = getDb();
+
+    const row = (await db.prepare('SELECT id, user_id, poll_json FROM posts WHERE id = ?').get(id)) as
+      | { id: string; user_id: string; poll_json: string | null }
+      | undefined;
+    if (!row) throw NotFound('post not found');
+    if (await isBlockedEitherWay(userId, row.user_id)) throw NotFound('post not found');
+
+    const options = safeParse<string[]>(row.poll_json);
+    if (!options || options.length < 2) throw NotFound('post has no poll');
+    if (optionIndex >= options.length) throw Forbidden('option out of range');
+
+    await db
+      .prepare(
+        `INSERT INTO post_poll_votes (post_id, user_id, option_index, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (post_id, user_id) DO UPDATE SET option_index = EXCLUDED.option_index, created_at = EXCLUDED.created_at`,
+      )
+      .run(id, userId, optionIndex, Date.now());
+
+    const tallies = (await db
+      .prepare('SELECT option_index, COUNT(*)::int AS n FROM post_poll_votes WHERE post_id = ? GROUP BY option_index')
+      .all(id)) as { option_index: number; n: number }[];
+    const votes = options.map(() => 0);
+    let totalVotes = 0;
+    for (const t of tallies) {
+      if (t.option_index >= 0 && t.option_index < votes.length) {
+        votes[t.option_index] = t.n;
+        totalVotes += t.n;
+      }
+    }
+    return { poll: { options, votes, totalVotes, myVote: optionIndex } };
+  });
+
   app.post('/posts/:id/pin', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);

@@ -8,6 +8,17 @@ extension Notification.Name {
     /// positioned at that post. `userInfo["postId"]` carries the post id.
     // PARITY-TODO(2H): VideosView consumes .lokipsOpenVideos startPostId
     static let lokipsOpenVideos = Notification.Name("LokipsOpenVideos")
+
+    /// Pause any inline video that is currently sounding. Posted whenever
+    /// something covers the feed WITHOUT unmounting it — a sheet presentation
+    /// does not fire `onDisappear` on its presenter, so the composer used to
+    /// slide up over a still-playing, still-audible clip (client 2026-08-21).
+    static let lokipsPauseVideos = Notification.Name("LokipsPauseVideos")
+
+    /// Hard stop: pause AND drop the item. Posted when the feed is being torn
+    /// down for reasons `onDisappear` may not cover in time — chiefly an auth
+    /// phase change swapping the root out for Login/Signup.
+    static let lokipsStopVideos = Notification.Name("LokipsStopVideos")
 }
 
 // MARK: - Visibility tracking
@@ -60,10 +71,32 @@ final class FeedVideoPlayerController {
     }
 
     private var loopObserver: NSObjectProtocol?
+    // nonisolated so `deinit` (a nonisolated context) can unregister them.
+    // They are only ever assigned once, in init.
+    private nonisolated(unsafe) var pauseObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var stopObserver: NSObjectProtocol?
 
     init() {
         player.volume = 1
         player.actionAtItemEnd = .none
+        // Global overlays (composer sheet) and root swaps (sign-out) announce
+        // themselves here rather than every presenter reaching for a player.
+        pauseObserver = NotificationCenter.default.addObserver(
+            forName: .lokipsPauseVideos, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pause() }
+        }
+        stopObserver = NotificationCenter.default.addObserver(
+            forName: .lokipsStopVideos, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.release() }
+        }
+    }
+
+    deinit {
+        for observer in [pauseObserver, stopObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     func setActive(url: URL?) {

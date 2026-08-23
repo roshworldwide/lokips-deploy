@@ -153,6 +153,18 @@ struct PostService {
         return env.post
     }
 
+    /// POST /posts/:id/poll/vote — cast or change this account's vote.
+    /// Returns the fresh tally, so the caller renders results without refetching.
+    func votePoll(_ id: String, optionIndex: Int) async throws -> PostPoll {
+        struct Body: Encodable { let optionIndex: Int }
+        struct Envelope: Decodable { let poll: PostPoll }
+        let env = try await client.request(
+            Endpoint(path: "/posts/\(id)/poll/vote", method: .POST, body: Body(optionIndex: optionIndex)),
+            as: Envelope.self
+        )
+        return env.poll
+    }
+
     func update(_ id: String, _ payload: UpdatePostPayload) async throws -> Post {
         let env = try await client.request(
             Endpoint(path: "/posts/\(id)", method: .PATCH, body: payload),

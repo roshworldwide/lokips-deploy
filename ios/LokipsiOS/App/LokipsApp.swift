@@ -82,6 +82,13 @@ struct LokipsApp: App {
     ///     unregister APNs token from backend.
     @MainActor
     private func handleAuthChange(_ phase: AuthStore.Phase) async {
+        // Any move off .signedIn swaps the root out for Login/Signup. Stop
+        // inline video FIRST: the feed's own onDisappear is not guaranteed to
+        // land before the swap, which left a clip audible under the auth
+        // screens (client 2026-08-21).
+        if case .signedIn = phase {} else {
+            NotificationCenter.default.post(name: .lokipsStopVideos, object: nil)
+        }
         switch phase {
         case .signedIn(let user):
             // BACKSTOP only. The account-scoped wipe normally already ran

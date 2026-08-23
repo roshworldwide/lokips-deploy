@@ -47,6 +47,10 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
 
     /// Epoch-millis UTC publish time for a queued post; nil once live.
     var scheduledAt: Int64?
+    /// Poll attached to this post, or nil for a normal post. Options with a
+    /// parallel tally plus the viewer's own choice, so the card can render
+    /// results rather than buttons once they have voted.
+    var poll: PostPoll?
     /// True while the post is queued (hidden from feeds until due).
     var isScheduled: Bool = false
 
@@ -58,7 +62,7 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
         case replySettings, timestamp, createdAt
         case likes, reposts, comments, shares, impressions
         case isLiked, isReposted, isSaved
-        case scheduledAt, isScheduled
+        case scheduledAt, isScheduled, poll
     }
 }
 
@@ -85,6 +89,7 @@ extension Post {
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
         isThreadHead = try c.decodeIfPresent(Bool.self, forKey: .isThreadHead) ?? false
         replySettings = try c.decode(ReplySettings.self, forKey: .replySettings)
+        poll = try c.decodeIfPresent(PostPoll.self, forKey: .poll)
         timestamp = try c.decode(String.self, forKey: .timestamp)
         createdAt = try c.decode(Int64.self, forKey: .createdAt)
         likes = try c.decode(Int.self, forKey: .likes)
@@ -162,6 +167,9 @@ struct CreatePostPayload: Encodable {
     var replyPermission: ReplyPermission?
     /// Epoch-millis UTC — queue the post instead of publishing immediately.
     var scheduledAt: Int64?
+    /// 2-4 poll option labels. Omitted entirely for a normal post — the
+    /// backend body is `.strict()`, so sending an empty array would 400.
+    var poll: [String]?
 }
 
 /// Body for `PATCH /posts/:id`. `scheduledAt` re-schedules a queued post;
@@ -190,5 +198,40 @@ struct UpdatePostPayload: Encodable {
         } else {
             try c.encodeIfPresent(scheduledAt, forKey: .scheduledAt)
         }
+    }
+}
+
+/// A poll on a post: the option labels, a parallel vote tally, and the
+/// viewer's own choice (nil until they vote). Mirrors the backend's
+/// `publicPost().poll` shape.
+struct PostPoll: Codable, Hashable, Sendable {
+    var options: [String] = []
+    var votes: [Int] = []
+    var totalVotes: Int = 0
+    /// Index the viewer picked, or nil if they have not voted.
+    var myVote: Int?
+
+    enum CodingKeys: String, CodingKey { case options, votes, totalVotes, myVote }
+
+    init(options: [String], votes: [Int], totalVotes: Int, myVote: Int?) {
+        self.options = options
+        self.votes = votes
+        self.totalVotes = totalVotes
+        self.myVote = myVote
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
+        votes = try c.decodeIfPresent([Int].self, forKey: .votes) ?? []
+        totalVotes = try c.decodeIfPresent(Int.self, forKey: .totalVotes) ?? 0
+        myVote = try c.decodeIfPresent(Int.self, forKey: .myVote)
+    }
+
+    /// Share of the vote for one option, 0...1. Zero when nobody has voted, so
+    /// the bars start empty rather than dividing by zero.
+    func share(_ index: Int) -> Double {
+        guard totalVotes > 0, index < votes.count else { return 0 }
+        return Double(votes[index]) / Double(totalVotes)
     }
 }

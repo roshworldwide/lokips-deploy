@@ -23,6 +23,9 @@ struct PostCardView: View {
     @Environment(\.feedStore) private var store
     @Environment(\.authStore) private var authStore
     @State private var didLogImpression: Bool = false
+    /// Locally-applied poll tally, so a vote updates this card immediately
+    /// instead of waiting for the next feed fetch. nil = use the post's own.
+    @State private var votedPoll: PostPoll?
     @State private var showFullText: Bool = false
 
     // Meatball-menu state.
@@ -86,6 +89,14 @@ struct PostCardView: View {
                     onVideoTap: isVideo ? { onOpenVideo?(post) } : nil,
                     inlinePlayer: isVideo ? inlinePlayer : nil
                 )
+                .padding(.top, 12)
+            }
+
+            if let poll = livePoll(post), poll.options.count >= 2 {
+                PostPollView(poll: poll) { index in
+                    Task { await vote(index, on: post) }
+                }
+                .padding(.horizontal, 12)
                 .padding(.top, 12)
             }
 
@@ -279,6 +290,31 @@ struct PostCardView: View {
                 }
                 ToastCenter.shared.show("Replies set to: \(label)", systemImage: "bubble.left")
             }
+        }
+    }
+
+    /// The tally to draw: the freshly-voted one when this session voted,
+    /// otherwise whatever the post arrived with. `post` is looked up from the
+    /// store inside `body`, so it is threaded through rather than stored.
+    private func livePoll(_ post: Post) -> PostPoll? { votedPoll ?? post.poll }
+
+    private func vote(_ index: Int, on post: Post) async {
+        guard let poll = livePoll(post), poll.myVote != index else { return }
+        // Optimistic: move the vote locally, then reconcile with the server's
+        // authoritative tally (which also corrects for other people's votes).
+        var optimistic = poll
+        if let previous = optimistic.myVote, previous < optimistic.votes.count {
+            optimistic.votes[previous] = max(0, optimistic.votes[previous] - 1)
+            optimistic.totalVotes = max(0, optimistic.totalVotes - 1)
+        }
+        if index < optimistic.votes.count {
+            optimistic.votes[index] += 1
+            optimistic.totalVotes += 1
+        }
+        optimistic.myVote = index
+        votedPoll = optimistic
+        if let fresh = try? await postService.votePoll(post.id, optionIndex: index) {
+            votedPoll = fresh
         }
     }
 
@@ -823,6 +859,64 @@ private struct PostReplyComposerSheet: View {
             )
             onDone(ok)
             if ok { dismiss() }
+        }
+    }
+}
+
+/// Poll on a feed card. Before voting: tappable option rows. After voting (or
+/// on your own poll): each row becomes a filled bar showing its share, with the
+/// viewer's pick ticked. Mirrors x.com's behaviour of revealing results only
+/// once the viewer has committed a vote.
+struct PostPollView: View {
+    let poll: PostPoll
+    let onVote: (Int) -> Void
+
+    private var hasVoted: Bool { poll.myVote != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(poll.options.indices, id: \.self) { i in
+                Button {
+                    if !hasVoted { onVote(i) }
+                } label: {
+                    ZStack(alignment: .leading) {
+                        // Result fill — width proportional to this option's share.
+                        GeometryReader { geo in
+                            RoundedRectangle(cornerRadius: 10)
+                                .fill(poll.myVote == i ? Color.lokipsBlue.opacity(0.22) : Color.lokipsHover)
+                                .frame(width: hasVoted ? max(8, geo.size.width * poll.share(i)) : geo.size.width)
+                        }
+                        HStack(spacing: 8) {
+                            Text(poll.options[i])
+                                .font(LokipsFont.sans(14, poll.myVote == i ? .semibold : .regular))
+                                .foregroundStyle(.lokipsInk)
+                            if poll.myVote == i {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color.lokipsBlue)
+                            }
+                            Spacer(minLength: 8)
+                            if hasVoted {
+                                Text("\(Int((poll.share(i) * 100).rounded()))%")
+                                    .font(LokipsFont.sans(13, .semibold))
+                                    .foregroundStyle(.lokipsMuted)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                    .frame(height: 40)
+                    .background(Color.lokipsHover.opacity(hasVoted ? 0.45 : 0))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(hasVoted)
+            }
+
+            Text(poll.totalVotes == 1 ? "1 vote" : "\(poll.totalVotes) votes")
+                .font(LokipsFont.sans(12))
+                .foregroundStyle(.lokipsMuted)
         }
     }
 }

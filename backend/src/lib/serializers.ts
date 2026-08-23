@@ -119,6 +119,8 @@ export type PostRow = {
   created_at: number;
   /** Epoch millis (UTC) the post becomes visible. NULL = already published. */
   scheduled_at?: number | null;
+  /** JSON array of 2-4 poll option labels, or NULL for a normal post. */
+  poll_json?: string | null;
 };
 
 export function publicPost(
@@ -130,6 +132,7 @@ export function publicPost(
     isReposted: false,
     isSaved: false,
   },
+  poll?: { options: string[]; votes: number[]; totalVotes: number; myVote: number | null } | null,
 ): Record<string, unknown> {
   return {
     id: row.id,
@@ -164,7 +167,20 @@ export function publicPost(
     isLiked: state.isLiked,
     isReposted: state.isReposted,
     isSaved: state.isSaved,
+    // Poll shape: option labels with a parallel tally, plus the viewer's own
+    // choice so clients can render results instead of buttons. Null (not an
+    // empty object) on posts that carry no poll, so `poll == null` is the
+    // single check every client makes.
+    poll: poll ?? pollFromRow(row),
   };
+}
+
+/// Poll with a zeroed tally, for call sites that have not counted votes (the
+/// options still render; the counts fill in once a tally is supplied).
+function pollFromRow(row: PostRow): Record<string, unknown> | null {
+  const options = safeParse<string[]>(row.poll_json ?? null);
+  if (!options || options.length < 2) return null;
+  return { options, votes: options.map(() => 0), totalVotes: 0, myVote: null };
 }
 
 export function safeParse<T>(json: string | null): T | null {

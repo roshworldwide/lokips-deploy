@@ -102,8 +102,11 @@ struct PremiumView: View {
                     }
                 }
 
-                // Money-back guarantee
-                Text("Cancel anytime. 30-day money-back guarantee.")
+                // "Cancel anytime" only — the 30-day money-back guarantee was
+                // removed (client 2026-08-21): Apple issues every in-app
+                // purchase refund, so it could not be honoured through
+                // StoreKit, and it contradicted the renewal terms below.
+                Text("Cancel anytime.")
                     .font(LokipsFont.sans(13))
                     .foregroundStyle(.lokipsMuted)
                     .frame(maxWidth: .infinity)
@@ -147,8 +150,6 @@ struct PremiumView: View {
                 // Privacy Policy links Apple requires on any paywall
                 // (Guideline 3.1.2 / Schedule 2). Their absence is a routine
                 // first-round rejection, and neither was present before.
-                subscriptionLegalFooter
-
                 if subscriptionType == "group" && !BuildConfig.purchasesEnabled {
                     Text("Company subscriptions are managed on the web. Plans you already have stay active here.")
                         .font(LokipsFont.sans(13))
@@ -157,6 +158,10 @@ struct PremiumView: View {
 
                 // Comparison table
                 comparisonTable
+
+                // Renewal terms + Terms of Service / Privacy Policy, at the
+                // very bottom of the page (client 2026-08-21).
+                subscriptionLegalFooter
             }
             .padding(20)
         }
@@ -578,7 +583,7 @@ struct PremiumView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 18) {
-                Button("Terms of Use") { openURL(URL(string: LegalLinks.terms)!) }
+                Button("Terms of Service") { openURL(URL(string: LegalLinks.terms)!) }
                     .buttonStyle(.plain)
                 Button("Privacy Policy") { openURL(URL(string: LegalLinks.privacy)!) }
                     .buttonStyle(.plain)

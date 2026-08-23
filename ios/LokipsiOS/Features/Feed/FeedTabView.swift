@@ -128,6 +128,16 @@ struct FeedTabView: View {
             .sheet(isPresented: $showCompose) {
                 NavigationStack { ComposePostView() }
             }
+            // A sheet does NOT fire onDisappear on its presenter, so without
+            // this the composer slid up over a still-playing, still-audible
+            // clip (client 2026-08-21).
+            .onChange(of: showCompose) { _, presented in
+                if presented {
+                    videoController.pause()
+                } else if isFeedVisible {
+                    videoController.resume()
+                }
+            }
         }
     }
 
@@ -187,6 +197,7 @@ struct FeedTabView: View {
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
         }
+        .accessibilityLabel("Compose post")
         .padding(.trailing, 18)
         .padding(.bottom, 18)
     }
