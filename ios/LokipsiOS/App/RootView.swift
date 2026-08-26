@@ -67,9 +67,24 @@ struct RootView: View {
 
     @ViewBuilder
     private func signedInRoot(user: User) -> some View {
-        // Gates in web order: verify email (at signup) → finish the company
-        // registration → onboarding → app.
-        if !user.emailVerified {
+        // Gates in web order: reactivation → verify email (at signup) → finish
+        // the company registration → onboarding → app.
+        //
+        // Reactivation comes FIRST: a deactivated or pending-deletion account
+        // signs in successfully (that is what lets them restore it), so without
+        // this gate they would land in an app where their own content is
+        // hidden from everyone (client spec 2026-08-24, Flow 3).
+        if user.status != "active" {
+            ReactivationGateView(
+                status: AccountService.Status(
+                    status: user.status,
+                    deactivatedAt: user.deactivatedAt,
+                    deletionScheduledAt: user.deletionScheduledAt
+                ),
+                onRestored: { Task { await authStore.refreshMe() } },
+                onLogOut: { Task { await authStore.signOut() } }
+            )
+        } else if !user.emailVerified {
             EmailVerificationView()
         } else if user.type == .company, companySetupBlocks {
             // Email verification is what REGISTERS the account, so a company

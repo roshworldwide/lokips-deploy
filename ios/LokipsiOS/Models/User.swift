@@ -50,6 +50,15 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     var website: String?
     var location: String?
 
+    /// Account lifecycle (client spec 2026-08-24). `status` drives the
+    /// reactivation gate after login and the "account not available" state.
+    var status: String = "active"
+    var deactivatedAt: Int64?
+    var deletionScheduledAt: Int64?
+    /// True when the server collapsed this profile to the anonymous
+    /// placeholder because the owner deactivated or scheduled deletion.
+    var isUnavailable: Bool = false
+
     var openToWork: Bool = false
     var isHiring: Bool = false
 
@@ -94,6 +103,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case openToWork, isHiring
         case pinnedPostId, birthday, skills, isPrivate, whoCanMessage
         case hasBlockedYou, blockedByMe, isLocked
+        case status, deactivatedAt, deletionScheduledAt, isUnavailable
         case subscriptionTier, subscriptionStartedAt
         case followers, following, interests, followingList
         case suggestionReason
@@ -143,6 +153,10 @@ extension User {
         hasBlockedYou = try c.decodeIfPresent(Bool.self, forKey: .hasBlockedYou) ?? false
         blockedByMe = try c.decodeIfPresent(Bool.self, forKey: .blockedByMe) ?? false
         isLocked = try c.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "active"
+        deactivatedAt = try c.decodeIfPresent(Int64.self, forKey: .deactivatedAt)
+        deletionScheduledAt = try c.decodeIfPresent(Int64.self, forKey: .deletionScheduledAt)
+        isUnavailable = try c.decodeIfPresent(Bool.self, forKey: .isUnavailable) ?? false
         subscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .subscriptionTier) ?? .free
         subscriptionStartedAt = try c.decodeIfPresent(Int64.self, forKey: .subscriptionStartedAt)
         followers = try c.decodeIfPresent(Int.self, forKey: .followers) ?? 0

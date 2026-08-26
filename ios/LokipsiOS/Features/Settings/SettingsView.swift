@@ -43,6 +43,8 @@ struct SettingsView: View {
     @State private var nameDraft = ""
     @State private var showPhoneVerify = false
     @State private var showChangePassword = false
+    @State private var showDeactivateSheet = false
+    @State private var showDeleteSheet = false
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
 
@@ -107,6 +109,23 @@ struct SettingsView: View {
         .task { hydrate() }
         .sheet(isPresented: $showPhoneVerify) { PhoneVerifyView() }
         .sheet(isPresented: $showChangePassword) { NavigationStack { ChangePasswordView() } }
+        .sheet(isPresented: $showDeactivateSheet) {
+            DeactivateAccountSheet {
+                showDeactivateSheet = false
+                ToastCenter.shared.show("Account deactivated. Log in anytime to restore.",
+                                        systemImage: "moon.zzz.fill", tint: .lokipsBlue)
+                Task { await authStore.signOut() }
+            }
+        }
+        .sheet(isPresented: $showDeleteSheet) { 
+            DeleteAccountSheet { scheduledAt in
+                showDeleteSheet = false
+                let when = scheduledAt.map { AccountDateFormat.long(fromUnixMs: $0) } ?? "in 31 days"
+                ToastCenter.shared.show("Account scheduled for deletion on \(when). Log in before then to cancel.",
+                                        systemImage: "clock.fill", tint: .red)
+                Task { await authStore.signOut() }
+            }
+        }
         .alert("Delete your account?", isPresented: $showDeleteConfirm) {
             Button("Delete account", role: .destructive) { Task { await deleteAccount() } }
             Button("Cancel", role: .cancel) {}
@@ -210,17 +229,49 @@ struct SettingsView: View {
             .padding(.vertical, 14)
             settingsDivider
 
-            // Deactivate
-            Button { showDeleteConfirm = true } label: {
-                HStack(spacing: 6) {
-                    if isDeleting { ProgressView() }
-                    Text("Deactivate your account")
+            // Danger zone (client spec 2026-08-24). This was ONE button
+            // labelled "Deactivate your account" that actually called
+            // DELETE /me — an irreversible anonymise with no confirmation,
+            // no reason and no password. It is now the two real actions, in
+            // the same place and the same pill styling as before.
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Danger Zone")
+                    .font(LokipsFont.sans(12, .bold))
+                    .tracking(1.5)
+                    .foregroundStyle(.lokipsError)
+
+                Button { showDeactivateSheet = true } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Deactivate Account")
+                            .font(LokipsFont.sans(14, .semibold))
+                        Text("Temporarily hide your account. Reactivate anytime.")
+                            .font(LokipsFont.sans(11))
+                            .opacity(0.7)
+                    }
+                    .foregroundStyle(Color.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(minHeight: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.4), lineWidth: 1))
                 }
-                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsError)
-                .padding(.horizontal, 20).padding(.vertical, 10)
-                .overlay(Capsule().stroke(Color.lokipsError, lineWidth: 1))
+                .buttonStyle(.plain)
+
+                Button { showDeleteSheet = true } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Delete Account")
+                            .font(LokipsFont.sans(14, .semibold))
+                        Text("Permanently delete after 31-day grace period.")
+                            .font(LokipsFont.sans(11))
+                            .opacity(0.7)
+                    }
+                    .foregroundStyle(Color.lokipsError)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .frame(minHeight: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsError.opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain).disabled(isDeleting)
             .padding(.top, 28)
         }
     }
