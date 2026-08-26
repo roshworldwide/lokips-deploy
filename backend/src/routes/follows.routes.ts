@@ -152,7 +152,9 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureListVisible(userId, tryCurrentUserId(req));
     const rows = (await getDb()
       .prepare(
-        `SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followed_id = ? ORDER BY f.created_at DESC LIMIT 200`,
+        `SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id
+           WHERE f.followed_id = ? AND COALESCE(u.status, 'active') = 'active'
+           ORDER BY f.created_at DESC LIMIT 200`,
       )
       .all(userId)) as UserRow[];
     return { users: await Promise.all(rows.map(async (r) => publicUser(r, await userExtras(r.id)))) };
@@ -163,7 +165,9 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureListVisible(userId, tryCurrentUserId(req));
     const rows = (await getDb()
       .prepare(
-        `SELECT u.* FROM follows f JOIN users u ON u.id = f.followed_id WHERE f.follower_id = ? ORDER BY f.created_at DESC LIMIT 200`,
+        `SELECT u.* FROM follows f JOIN users u ON u.id = f.followed_id
+           WHERE f.follower_id = ? AND COALESCE(u.status, 'active') = 'active'
+           ORDER BY f.created_at DESC LIMIT 200`,
       )
       .all(userId)) as UserRow[];
     return { users: await Promise.all(rows.map(async (r) => publicUser(r, await userExtras(r.id)))) };

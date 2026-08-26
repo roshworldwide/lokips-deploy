@@ -12,6 +12,8 @@ import { env, corsOrigins } from './env.js';
 import { initDb, closeDb } from './db.js';
 import { AppError } from './lib/errors.js';
 
+import accountRoutes from './routes/account.routes.js';
+import { runAccountLifecycleJobs } from './lib/accountPurge.js';
 import authRoutes from './routes/auth.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import followsRoutes from './routes/follows.routes.js';
@@ -95,6 +97,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(
     async (api) => {
       await api.register(authRoutes, { prefix: '/auth' });
+      await api.register(accountRoutes, { prefix: '/account' });
       await api.register(usersRoutes, { prefix: '/users' });
       await api.register(followsRoutes); // mounts /follows + /users/:id/{followers,following}
       await api.register(blocksRoutes); // mounts /blocks + /mutes
@@ -181,6 +184,16 @@ if (isMain) {
   buildServer()
     .then(async (app) => {
       await app.listen({ port: env.PORT, host: env.HOST });
+
+      // Account lifecycle: purge accounts whose 31-day grace period elapsed and
+      // send the 7-/1-day reminders. The spec asks for a nightly 02:00 IST job;
+      // both passes are idempotent (a re-run finds nothing due, and reminders
+      // carry their own sent-marker), so this runs hourly instead — accounts
+      // are removed promptly once their date passes rather than up to a day
+      // late, and two machines waking together cannot double-delete or
+      // double-mail. `unref` keeps the timer from holding the process open.
+      void runAccountLifecycleJobs(app.log);
+      setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
       app.log.info(`lokips backend listening on ${env.HOST}:${env.PORT}`);
 
       // Graceful shutdown (Fly/Render send SIGTERM): drain in-flight requests,

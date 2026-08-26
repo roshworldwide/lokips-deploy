@@ -124,3 +124,123 @@ export function passwordResetEmail(code: string): EmailMessage & { to: string } 
     text: `Your Lokips password reset code is ${code} — it expires in 30 minutes.`,
   };
 }
+
+// ─── Account lifecycle (deactivate / delete, client spec 2026-08-24) ────────
+
+/** Formats an epoch-ms instant as "24 September 2026" for email copy. */
+function longDate(epochMs: number): string {
+  return new Date(epochMs).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata',
+  });
+}
+
+export function accountDeactivatedEmail(name: string): EmailMessage & { to: string } {
+  return {
+    to: '',
+    subject: 'Your Lokips account has been deactivated',
+    html: shell(
+      'Account deactivated',
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${name},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Your Lokips account is now deactivated. Your profile and content are hidden.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">To reactivate, simply log in anytime with your username and password.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Thank you,<br/>Team Lokips</p>`,
+    ),
+    text: `Hi ${name},
+
+Your Lokips account is now deactivated. Your profile and content are hidden.
+
+To reactivate, simply log in anytime with your username and password.
+
+Thank you,
+Team Lokips`,
+  };
+}
+
+export function deletionScheduledEmail(name: string, scheduledAt: number, days: number): EmailMessage & { to: string } {
+  const when = longDate(scheduledAt);
+  return {
+    to: '',
+    subject: 'Your Lokips account is scheduled for deletion',
+    html: shell(
+      'Deletion scheduled',
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${name},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Your Lokips account is scheduled for permanent deletion on <strong>${when}</strong> (${days} days from now).</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">If you change your mind, log in before then to cancel.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">After ${when}, all your data will be permanently removed and cannot be recovered.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Thank you,<br/>Team Lokips</p>`,
+    ),
+    text: `Hi ${name},
+
+Your Lokips account is scheduled for permanent deletion on ${when} (${days} days from now).
+
+If you change your mind, log in before then to cancel.
+
+After ${when}, all your data will be permanently removed and cannot be recovered.
+
+Thank you,
+Team Lokips`,
+  };
+}
+
+export function deletionReminderEmail(name: string, scheduledAt: number, days: number): EmailMessage & { to: string } {
+  const when = longDate(scheduledAt);
+  return {
+    to: '',
+    subject: `${days} ${days === 1 ? 'day' : 'days'} until your Lokips account is deleted`,
+    html: shell(
+      'Deletion reminder',
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${name},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">This is a reminder that your account will be permanently deleted in ${days} ${days === 1 ? 'day' : 'days'}, on <strong>${when}</strong>.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">If you want to keep your account, log in before then.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Thank you,<br/>Team Lokips</p>`,
+    ),
+    text: `Hi ${name},
+
+This is a reminder that your account will be permanently deleted in ${days} ${days === 1 ? 'day' : 'days'}, on ${when}.
+
+If you want to keep your account, log in before then.
+
+Thank you,
+Team Lokips`,
+  };
+}
+
+export function accountReactivatedEmail(name: string): EmailMessage & { to: string } {
+  return {
+    to: '',
+    subject: 'Welcome back to Lokips!',
+    html: shell(
+      'Welcome back',
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${name},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Your account has been fully restored. Your profile, posts, and connections are all back.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Have a great time on Lokips,<br/>Team Lokips</p>`,
+    ),
+    text: `Hi ${name},
+
+Your account has been fully restored. Your profile, posts, and connections are all back.
+
+Have a great time on Lokips,
+Team Lokips`,
+  };
+}
+
+export function accountDeletedEmail(name: string): EmailMessage & { to: string } {
+  return {
+    to: '',
+    subject: 'Your Lokips account has been deleted',
+    html: shell(
+      'Account deleted',
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Hi ${name},</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Your Lokips account has been permanently deleted as requested. All your data has been removed from our platform.</p>
+       <p style="font-size:14px;color:#536471;margin:0 0 16px">Thank you for being part of Lokips. If you'd like to return in the future, you're welcome to create a new account with a different username.</p>
+       <p style="font-size:14px;color:#536471;margin:0">Team Lokips</p>`,
+    ),
+    text: `Hi ${name},
+
+Your Lokips account has been permanently deleted as requested. All your data has been removed from our platform.
+
+Thank you for being part of Lokips. If you'd like to return in the future, you're welcome to create a new account with a different username.
+
+Team Lokips`,
+  };
+}

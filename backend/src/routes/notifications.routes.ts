@@ -55,7 +55,17 @@ const routes: FastifyPluginAsync = async (app) => {
       where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const sql = `SELECT * FROM notifications WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`;
+    // Notifications FROM a deactivated / pending-deletion account disappear
+    // from everyone else's feed (client spec 2026-08-24, rule 7) — e.g. their
+    // like on your post stops showing while they are hidden.
+    const sql =
+      `SELECT * FROM notifications
+        WHERE ${where}
+          AND (actor_id IS NULL OR EXISTS (
+                SELECT 1 FROM users au
+                 WHERE au.id = notifications.actor_id
+                   AND COALESCE(au.status, 'active') = 'active'))
+        ORDER BY created_at DESC, id DESC LIMIT ?`;
     params.push(q.limit);
     const rows = (await db.prepare(sql).all(...params)) as NotifRow[];
     const nextCursor =

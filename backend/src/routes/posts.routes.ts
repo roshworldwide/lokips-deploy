@@ -7,6 +7,7 @@ import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/vali
 import { decodeCursor, decodeFeedCursor, encodeCursor, encodeFeedCursor, makeId } from '../lib/paginate.js';
 import { extractHashtags, publicPost, safeParse, type PostRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
+import { hiddenAccountIds } from '../lib/accountStatus.js';
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -324,6 +325,11 @@ export async function decoratePosts(rows: PostRow[], viewerId: string | null) {
   // by-hashtag, saved), so a block hides content everywhere consistently.
   const hidden = await hiddenUserIds(viewerId);
   if (hidden.size > 0) rows = rows.filter((r) => !hidden.has(r.user_id));
+  // Deactivated / pending-deletion authors vanish from EVERY post surface —
+  // feed, profile, hashtag, trending, search, saved — because they all funnel
+  // through here (client spec 2026-08-24, rules 3 and 8).
+  const inactive = await hiddenAccountIds(rows.map((r) => r.user_id));
+  if (inactive.size > 0) rows = rows.filter((r) => !inactive.has(r.user_id));
   const ids = rows.map((r) => r.id);
   const counts = await loadCounts(ids);
   const authors = await loadAuthors([...new Set(rows.map((r) => r.user_id))]);

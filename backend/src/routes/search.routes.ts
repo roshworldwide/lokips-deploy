@@ -32,7 +32,7 @@ const routes: FastifyPluginAsync = async (app) => {
       const rows = (await db
         .prepare(
           `SELECT * FROM users u
-           WHERE u.deleted_at IS NULL AND (
+           WHERE u.deleted_at IS NULL AND COALESCE(u.status, 'active') = 'active' AND (
              u.username ILIKE ? OR u.name ILIKE ?
              OR EXISTS (
                SELECT 1 FROM posts p

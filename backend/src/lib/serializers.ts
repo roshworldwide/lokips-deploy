@@ -5,6 +5,11 @@
  */
 
 export type UserRow = {
+  /** Account lifecycle (client spec 2026-08-24). Optional because rows read
+   *  through older SELECTs may predate migration 028; undefined = 'active'. */
+  status?: string | null;
+  deactivated_at?: number | null;
+  deletion_scheduled_at?: number | null;
   id: string;
   name: string;
   username: string;
@@ -57,6 +62,12 @@ export function publicUser(
   extra: { followers?: number; following?: number; interests?: string[]; followingList?: string[] } = {},
 ): Record<string, unknown> {
   return {
+    // Account lifecycle (client spec 2026-08-24). Present on every user
+    // payload so the clients can raise the reactivation modal straight from
+    // the login response, without a second round trip.
+    status: row.status ?? 'active',
+    deactivatedAt: row.deactivated_at ?? null,
+    deletionScheduledAt: row.deletion_scheduled_at ?? null,
     id: row.id,
     name: row.name,
     username: row.username,

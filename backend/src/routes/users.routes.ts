@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, type UserRow } from '../lib/serializers.js';
+import { isHiddenStatus } from '../lib/accountStatus.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import { revokeAllSessions } from '../lib/sessions.js';
 
@@ -76,8 +77,21 @@ const COL_MAP: Record<string, string> = {
 async function loadExtras(userId: string) {
   const db = getDb();
   return {
-    followers: ((await db.prepare('SELECT COUNT(*) AS c FROM follows WHERE followed_id = ?').get(userId)) as { c: number }).c,
-    following: ((await db.prepare('SELECT COUNT(*) AS c FROM follows WHERE follower_id = ?').get(userId)) as { c: number }).c,
+    // Counts exclude non-active accounts, so a deactivated follower stops
+    // being counted on everyone else's profile (client spec 2026-08-24,
+    // rule 5) and the number matches the list rendered beneath it.
+    followers: ((await db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.follower_id
+          WHERE f.followed_id = ? AND COALESCE(u.status, 'active') = 'active'`,
+      )
+      .get(userId)) as { c: number }).c,
+    following: ((await db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.followed_id
+          WHERE f.follower_id = ? AND COALESCE(u.status, 'active') = 'active'`,
+      )
+      .get(userId)) as { c: number }).c,
     interests: ((await db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as { interest: string }[]).map(
       (r) => r.interest,
     ),
@@ -163,7 +177,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const internal = (await db
       .prepare(
         `SELECT * FROM users
-         WHERE lower(username) = ANY(?::text[]) AND deleted_at IS NULL`,
+         WHERE lower(username) = ANY(?::text[]) AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'`,
       )
       .all(INTERNAL_ACCOUNT_HANDLES)) as UserRow[];
     const byHandle = new Map(internal.map((u) => [u.username.toLowerCase(), u]));
@@ -188,7 +202,7 @@ const routes: FastifyPluginAsync = async (app) => {
                   (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS followers
              FROM users u
              JOIN user_interests ui ON ui.user_id = u.id
-            WHERE ui.interest = ANY(?::text[]) AND u.deleted_at IS NULL AND u.is_private = 0
+            WHERE ui.interest = ANY(?::text[]) AND u.deleted_at IS NULL AND COALESCE(u.status, 'active') = 'active' AND u.is_private = 0
             GROUP BY u.id
             ORDER BY shared DESC, followers DESC, random()
             LIMIT ?`,
@@ -205,7 +219,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(
           `SELECT u.*, (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS followers
              FROM users u
-            WHERE u.deleted_at IS NULL AND u.is_private = 0
+            WHERE u.deleted_at IS NULL AND COALESCE(u.status, 'active') = 'active' AND u.is_private = 0
             ORDER BY followers DESC, random()
             LIMIT ?`,
         )
@@ -229,7 +243,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(
         `SELECT * FROM users
-         WHERE username ILIKE ? OR name ILIKE ?
+         WHERE (username ILIKE ? OR name ILIKE ?)
+           AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'
          ORDER BY is_verified DESC, name ASC
          LIMIT ?`,
       )
@@ -336,6 +351,28 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!row) throw NotFound('user not found');
 
     const viewer = tryCurrentUserId(req);
+
+    // Deactivated / pending deletion: the profile collapses to an anonymous
+    // placeholder — no real name, handle, avatar, banner, bio or counts
+    // (client spec 2026-08-24, rule 1). The OWNER still sees their own profile,
+    // so someone inside the deletion grace period can look around before
+    // deciding to cancel.
+    if (isHiddenStatus(row.status) && viewer !== row.id) {
+      return {
+        user: {
+          id: row.id,
+          username: 'lokipsuser',
+          name: 'Lokips User',
+          avatar: null,
+          banner: null,
+          bio: '',
+          followers: 0,
+          following: 0,
+          isUnavailable: true,
+        },
+        isUnavailable: true,
+      };
+    }
 
     // Blocked: the profile collapses to a stub so the client can render the
     // "@username has blocked you" screen and nothing else.

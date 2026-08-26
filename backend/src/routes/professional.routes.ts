@@ -210,7 +210,7 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/:username', { preHandler: optionalUser }, async (req) => {
     const { username } = parseParams(req, UsernameParam);
     const owner = (await getDb()
-      .prepare('SELECT id FROM users WHERE username = ? AND deleted_at IS NULL')
+      .prepare("SELECT id FROM users WHERE username = ? AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'")
       .get(username.replace(/^@/, ''))) as { id: string } | undefined;
     if (!owner) throw NotFound('user');
     if (await hasBlockedViewer(owner.id, tryCurrentUserId(req))) throw NotFound('user');
