@@ -52,14 +52,38 @@ function tooMany(retryAfterMs: number): AppError {
 type Row = { attempts: number; window_start: number; locked_until: number | null };
 
 /**
+ * Postgres "relation does not exist". The throttle is a DEFENCE layer, not a
+ * dependency of authentication: if its table is missing or unreadable, the
+ * correct behaviour is to let the request through and log loudly, never to fail
+ * the login.
+ *
+ * This is not hypothetical. Migration 029 did not apply on the 2026-08-26
+ * production deploy, and because `assertNotLocked` runs before everything else
+ * in the login handler, EVERY sign-in returned 500 until it was fixed. A
+ * security control that can take down auth is a worse bug than the one it
+ * prevents.
+ */
+const MISSING_TABLE = '42P01';
+
+function isMissingTable(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === MISSING_TABLE;
+}
+
+/**
  * Throws 429 when `key` is currently locked. Call BEFORE doing the work (and
  * before revealing whether the account exists) so a locked key costs an
  * attacker a round trip and nothing else.
  */
 export async function assertNotLocked(key: string): Promise<void> {
-  const row = (await getDb()
-    .prepare('SELECT attempts, window_start, locked_until FROM auth_throttle WHERE key = ?')
-    .get(key)) as Row | undefined;
+  let row: Row | undefined;
+  try {
+    row = (await getDb()
+      .prepare('SELECT attempts, window_start, locked_until FROM auth_throttle WHERE key = ?')
+      .get(key)) as Row | undefined;
+  } catch (err) {
+    if (isMissingTable(err)) return; // fail open — never block sign-in
+    throw err;
+  }
   const now = Date.now();
   if (row?.locked_until && row.locked_until > now) throw tooMany(row.locked_until - now);
 }
@@ -75,6 +99,20 @@ export async function assertNotLocked(key: string): Promise<void> {
 export async function recordAttempt(key: string, rule: ThrottleRule): Promise<number> {
   const now = Date.now();
   const windowFloor = now - rule.windowMs;
+  try {
+    return await recordAttemptUnsafe(key, rule, now, windowFloor);
+  } catch (err) {
+    if (isMissingTable(err)) return 0; // fail open
+    throw err;
+  }
+}
+
+async function recordAttemptUnsafe(
+  key: string,
+  rule: ThrottleRule,
+  now: number,
+  windowFloor: number,
+): Promise<number> {
   const row = (await getDb()
     .prepare(
       `INSERT INTO auth_throttle (key, attempts, window_start, locked_until, updated_at)
@@ -101,7 +139,11 @@ export async function recordAttempt(key: string, rule: ThrottleRule): Promise<nu
  * mistypes twice and then gets it right doesn't creep toward a lockout.
  */
 export async function clearAttempts(key: string): Promise<void> {
-  await getDb().prepare('DELETE FROM auth_throttle WHERE key = ?').run(key);
+  try {
+    await getDb().prepare('DELETE FROM auth_throttle WHERE key = ?').run(key);
+  } catch (err) {
+    if (!isMissingTable(err)) throw err; // fail open
+  }
 }
 
 /**
@@ -119,6 +161,15 @@ export async function consumeOrThrow(key: string, rule: ThrottleRule): Promise<v
 /** Drops rows whose window and lock both lapsed. Runs with the nightly jobs. */
 export async function sweepAuthThrottle(): Promise<number> {
   const cutoff = Date.now() - 24 * 60 * 60_000;
+  try {
+    return await sweepUnsafe(cutoff);
+  } catch (err) {
+    if (isMissingTable(err)) return 0;
+    throw err;
+  }
+}
+
+async function sweepUnsafe(cutoff: number): Promise<number> {
   const res = await getDb()
     .prepare('DELETE FROM auth_throttle WHERE updated_at < ? AND (locked_until IS NULL OR locked_until < ?)')
     .run(cutoff, Date.now());

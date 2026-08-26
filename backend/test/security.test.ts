@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, uniqueSuffix, type TestUser } from './helpers.js';
+import { getDb } from '../src/db.js';
 
 const BASE = '/api/v1';
 
@@ -79,6 +80,37 @@ describe('security checklist', () => {
       after.push(r.statusCode);
     }
     expect(after).not.toContain(429);
+  });
+
+  // ── Regression: the throttle must never take down sign-in ────────────────
+  it('still authenticates when the auth_throttle table is missing', async () => {
+    const u = await signup(app);
+    // Reproduces the 2026-08-26 production incident exactly: migration 029 had
+    // not applied, and because assertNotLocked runs before the user lookup,
+    // EVERY login returned 500 instead of authenticating.
+    await getDb().exec('DROP TABLE IF EXISTS auth_throttle');
+    try {
+      const good = await app.inject({
+        method: 'POST',
+        url: `${BASE}/auth/login`,
+        payload: { identifier: u.user.email, password: 'Lokips#Test7' },
+      });
+      expect(good.statusCode, good.body).toBe(200);
+
+      const bad = await app.inject({
+        method: 'POST',
+        url: `${BASE}/auth/login`,
+        payload: { identifier: u.user.email, password: 'definitely-wrong-1' },
+      });
+      // 401, not 500 — the throttle fails open rather than failing the request.
+      expect(bad.statusCode, bad.body).toBe(401);
+    } finally {
+      await getDb().exec(`
+        CREATE TABLE IF NOT EXISTS auth_throttle (
+          key text PRIMARY KEY, attempts integer NOT NULL DEFAULT 0,
+          window_start bigint NOT NULL, locked_until bigint, updated_at bigint NOT NULL
+        )`);
+    }
   });
 
   // ── 1.4 Password policy ──────────────────────────────────────────────────

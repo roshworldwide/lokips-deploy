@@ -931,6 +931,22 @@ INSERT INTO schema_version (version, applied_at) VALUES
   (9,0),(10,0),(11,0),(12,0),(13,0),(14,0),(15,0),(16,0)
 ON CONFLICT DO NOTHING;
 
+-- ─── AUTH THROTTLE (brute-force lockout, security audit 2026-08-24) ──────────
+-- Lives in the BASELINE rather than only in migration 029. `initDb()` executes
+-- this file unconditionally on every boot, whereas the migration runner skips
+-- anything with `version <= MAX(schema_version)` — on 2026-08-26 that gate meant
+-- 029 never ran in production and, because assertNotLocked precedes everything
+-- else in the login handler, every sign-in returned 500. Declaring the table
+-- here makes its existence independent of the version bookkeeping.
+CREATE TABLE IF NOT EXISTS auth_throttle (
+  key          text PRIMARY KEY,
+  attempts     integer NOT NULL DEFAULT 0,
+  window_start bigint  NOT NULL,
+  locked_until bigint,
+  updated_at   bigint  NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_throttle_updated ON auth_throttle(updated_at);
+
 -- ─── ROW LEVEL SECURITY (Supabase hardening) ─────────────────────────────────
 -- Supabase auto-exposes the `public` schema through PostgREST, and the anon key
 -- is public/embeddable. Enabling RLS with NO policies makes the auto-API expose
