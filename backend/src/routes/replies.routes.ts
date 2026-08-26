@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
+import { isHiddenStatus } from '../lib/accountStatus.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Forbidden, NotFound } from '../lib/errors.js';
@@ -47,12 +48,24 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   const userIds = [...new Set(rows.map((r) => r.user_id))];
   const db = getDb();
 
-  const authors = new Map<string, { name: string; username: string; avatar: string | null }>();
+  // Comments by a deactivated / pending-deletion author STAY VISIBLE but are
+  // anonymised (client spec 2026-08-24, rule 6): the thread would otherwise
+  // develop holes, but the name must not leak and must not link anywhere.
+  // `isAuthorUnavailable` tells clients to render the name unclickable.
+  const authors = new Map<string, { name: string; username: string; avatar: string | null; unavailable: boolean }>();
   if (userIds.length) {
     const ph = userIds.map(() => '?').join(',');
-    for (const a of (await db.prepare(`SELECT id, name, username, avatar_url FROM users WHERE id IN (${ph})`).all(...userIds)) as
-      | { id: string; name: string; username: string; avatar_url: string | null }[]) {
-      authors.set(a.id, { name: a.name, username: a.username, avatar: a.avatar_url });
+    for (const a of (await db
+      .prepare(`SELECT id, name, username, avatar_url, status FROM users WHERE id IN (${ph})`)
+      .all(...userIds)) as
+      | { id: string; name: string; username: string; avatar_url: string | null; status: string | null }[]) {
+      const hidden = isHiddenStatus(a.status);
+      authors.set(a.id, {
+        name: hidden ? 'Deactivated User' : a.name,
+        username: hidden ? '' : a.username,
+        avatar: hidden ? null : a.avatar_url,
+        unavailable: hidden,
+      });
     }
   }
 
@@ -109,6 +122,8 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       authorName: author?.name ?? 'Unknown',
       authorHandle: author?.username ?? 'unknown',
       authorAvatar: author?.avatar ?? null,
+      // Clients must not linkify this name — there is no profile to open.
+      isAuthorUnavailable: author?.unavailable ?? false,
       content: r.content,
       mentionedUsers: JSON.parse(r.mentioned_users_json) as string[],
       isHidden: !!r.is_hidden,

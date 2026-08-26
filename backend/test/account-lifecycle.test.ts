@@ -86,6 +86,54 @@ describe('account lifecycle', () => {
     expect((await profileOf(watcher.user.username)).user.following).toBe(0);
   });
 
+  it('keeps comments visible but anonymises their author', async () => {
+    const leaver = await signup(app);
+    const host = await signup(app);
+    const post = (await app.inject({
+      method: 'POST', url: '/api/v1/posts', headers: host.auth,
+      payload: { content: 'host post' },
+    })).json().post;
+    await app.inject({
+      method: 'POST', url: `/api/v1/posts/${post.id}/replies`, headers: leaver.auth,
+      payload: { content: 'this comment must survive' },
+    });
+
+    await app.inject({
+      method: 'POST', url: '/api/v1/account/deactivate', headers: leaver.auth,
+      payload: { password: PASSWORD, reason: 'privacy' },
+    });
+
+    const replies = (await app.inject({ method: 'GET', url: `/api/v1/posts/${post.id}/replies` })).json().replies;
+    const mine = replies.find((r: { content: string }) => r.content.includes('must survive'));
+    // Rule 6: the comment STAYS (the thread would otherwise develop holes)…
+    expect(mine).toBeTruthy();
+    // …but carries no identity, and nothing for a client to linkify.
+    expect(mine.authorName).toBe('Deactivated User');
+    expect(mine.authorHandle).toBe('');
+    expect(mine.authorAvatar).toBeNull();
+    expect(mine.isAuthorUnavailable).toBe(true);
+  });
+
+  it("hides a deactivated owner's tools from the Web Network", async () => {
+    const leaver = await signup(app);
+    const name = `Widget${Date.now().toString(36)}`;
+    await app.inject({
+      method: 'POST', url: '/api/v1/tools', headers: leaver.auth,
+      payload: { name, description: 'a published tool', category: 'AI', isPublished: true },
+    });
+    const listed = () => app.inject({ method: 'GET', url: '/api/v1/tools?limit=80' })
+      .then((r) => (r.json().tools ?? []).some((t: { name: string }) => t.name === name));
+
+    // Baseline first — asserting absence is meaningless if it was never there.
+    expect(await listed()).toBe(true);
+
+    await app.inject({
+      method: 'POST', url: '/api/v1/account/deactivate', headers: leaver.auth,
+      payload: { password: PASSWORD, reason: 'privacy' },
+    });
+    expect(await listed()).toBe(false);
+  });
+
   it('login still works while deactivated and reports the status', async () => {
     const user = await signup(app);
     await app.inject({

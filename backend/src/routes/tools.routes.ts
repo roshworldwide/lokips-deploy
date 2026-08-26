@@ -385,6 +385,19 @@ async function searchTools(
   return { rows, corrections: corrections.filter((c) => typed.has(c.tok)) };
 }
 
+
+/**
+ * Owners whose account is no longer active. The tool listing filters by an id
+ * SET rather than a join, so this materialises the set; it stays small because
+ * it only covers accounts that have actually left.
+ */
+async function inactiveOwnerIds(): Promise<Set<string>> {
+  const rows = (await getDb()
+    .prepare("SELECT id FROM users WHERE COALESCE(status, 'active') <> 'active'")
+    .all()) as { id: string }[];
+  return new Set(rows.map((r) => r.id));
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.post('/', { preHandler: requireUser }, async (req, reply) => {
     const userId = currentUserId(req);
@@ -425,6 +438,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const q = parseQuery(req, ListQuery);
     const viewer = tryCurrentUserId(req);
     const hidden = await hiddenUserIds(viewer);
+    // Tools owned by a deactivated / pending-deletion account leave the
+    // directory, category listings and search (client spec 2026-08-24, rule 4).
+    // Folded into the same `hidden` set the block filter already applies, so
+    // every branch of this handler enforces it without further edits.
+    for (const id of await inactiveOwnerIds()) hidden.add(id);
 
     // ── Relevance-ranked search path ─────────────────────────────────────────
     if (q.q?.trim()) {
