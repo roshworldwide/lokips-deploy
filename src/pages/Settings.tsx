@@ -13,6 +13,11 @@ import { useAuth } from '@/hooks/useAuth';
 import { useBlocks } from '@/contexts/BlocksContext';
 import { useToast } from '@/hooks/use-toast';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
+import {
+  DeactivateAccountModal,
+  DeleteAccountModal,
+  formatLifecycleDate,
+} from '@/components/AccountLifecycleModals';
 import { PhoneVerifyModal } from '@/components/PhoneVerifyModal';
 import { 
   Settings as SettingsIcon, 
@@ -234,6 +239,8 @@ export default function Settings() {
   // Phone verification and password modals
   const [showPhoneVerify, setShowPhoneVerify] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showDeactivateModal, setShowDeactivateModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   // Load user data
   useEffect(() => {
@@ -329,17 +336,14 @@ export default function Settings() {
     toast({ title: 'Updated successfully' });
   }
 
-  async function handleDeactivate() {
-    if (!confirm('Delete your account? This permanently deletes your Lokips account and logs you out everywhere. This cannot be undone.')) return;
-    try {
-      await apiDelete('/users/me');
-    } catch (e) {
-      console.warn('[settings] account deletion failed', e);
-    }
+  /** Shared exit after either danger-zone action: the server has already
+   *  revoked every session, so the client just clears local state. */
+  function finishAccountAction(message: string) {
+    toast({ title: message });
     logout();
     localStorage.removeItem('lokips_current_user');
     sessionStorage.clear();
-    navigate('/auth');
+    navigate('/');
   }
 
   function handleLogout() {
@@ -613,22 +617,48 @@ export default function Settings() {
                 </div>
               </div>
 
-              {/* Deactivate */}
-              <div style={{ marginTop: 32 }}>
+              {/* Danger Zone (client spec 2026-08-24). This was ONE button
+                  labelled "Deactivate your account" that actually called
+                  DELETE /users/me behind a browser confirm() — irreversible,
+                  with no reason and no password. Same position, real actions. */}
+              <div style={{
+                marginTop: 40, padding: 20, borderRadius: 12,
+                border: '1px solid rgba(239, 68, 68, 0.2)',
+                background: 'rgba(239, 68, 68, 0.02)',
+              }}>
+                <p style={{
+                  fontSize: 12, fontWeight: 700, textTransform: 'uppercase',
+                  letterSpacing: 1.5, color: '#EF4444', marginBottom: 12,
+                }}>Danger Zone</p>
+
                 <button
-                  onClick={handleDeactivate}
+                  onClick={() => setShowDeactivateModal(true)}
                   style={{
-                    padding: '10px 20px',
-                    borderRadius: 9999,
-                    border: '1px solid #F4212E',
-                    color: '#F4212E',
-                    background: '#FFFFFF',
-                    fontSize: 14,
-                    fontWeight: 600,
-                    cursor: 'pointer',
+                    width: '100%', padding: '12px 16px', minHeight: 44, borderRadius: 10,
+                    background: 'transparent', border: '1px solid rgba(255, 165, 0, 0.4)',
+                    color: '#FFA500', fontSize: 14, fontWeight: 600,
+                    cursor: 'pointer', marginBottom: 10, textAlign: 'left',
                   }}
                 >
-                  Deactivate your account
+                  Deactivate Account
+                  <p style={{ fontSize: 11, opacity: 0.7, margin: '4px 0 0', fontWeight: 400 }}>
+                    Temporarily hide your account. Reactivate anytime.
+                  </p>
+                </button>
+
+                <button
+                  onClick={() => setShowDeleteModal(true)}
+                  style={{
+                    width: '100%', padding: '12px 16px', minHeight: 44, borderRadius: 10,
+                    background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.4)',
+                    color: '#EF4444', fontSize: 14, fontWeight: 600,
+                    cursor: 'pointer', textAlign: 'left',
+                  }}
+                >
+                  Delete Account
+                  <p style={{ fontSize: 11, opacity: 0.7, margin: '4px 0 0', fontWeight: 400 }}>
+                    Permanently delete after 31-day grace period.
+                  </p>
                 </button>
               </div>
             </div>
@@ -1035,6 +1065,28 @@ export default function Settings() {
     
     {/* Change Password Modal */}
     {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
+    {showDeactivateModal && (
+      <DeactivateAccountModal
+        onClose={() => setShowDeactivateModal(false)}
+        onDone={() => {
+          setShowDeactivateModal(false);
+          finishAccountAction('Account deactivated. Log in anytime to restore.');
+        }}
+      />
+    )}
+    {showDeleteModal && (
+      <DeleteAccountModal
+        onClose={() => setShowDeleteModal(false)}
+        onDone={(scheduledAt) => {
+          setShowDeleteModal(false);
+          finishAccountAction(
+            scheduledAt
+              ? `Account scheduled for deletion on ${formatLifecycleDate(scheduledAt)}. Log in before then to cancel.`
+              : 'Account scheduled for deletion. Log in before then to cancel.',
+          );
+        }}
+      />
+    )}
   </>
   );
 }

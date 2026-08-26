@@ -7,6 +7,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from "react-router-dom";
+import { ReactivationModal } from "@/components/AccountLifecycleModals";
 import { ROUTE_PATHS } from "@/lib/index";
 import { XLayout } from "@/components/XLayout";
 import { ScrollToTop } from "@/components/ScrollToTop";
@@ -152,10 +153,27 @@ const CompanySetupGuard = (): null => {
 };
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, logout } = useAuth();
   if (isLoading) return <PageFallback />; // avoid a flash-redirect during hydration
   if (!user) {
     return <Navigate to="/auth" replace />;
+  }
+  // Reactivation gate (client spec 2026-08-24, Flow 3). A deactivated or
+  // pending-deletion account signs in SUCCESSFULLY — that is what lets them
+  // restore it — so every protected page is covered until they choose. This
+  // is the single choke point, so no page can be reached around it.
+  const status = (user as { status?: string }).status;
+  if (status === 'deactivated' || status === 'pending_deletion') {
+    const u = user as { deactivatedAt?: number | null; deletionScheduledAt?: number | null };
+    return (
+      <ReactivationModal
+        status={status}
+        deactivatedAt={u.deactivatedAt}
+        deletionScheduledAt={u.deletionScheduledAt}
+        onRestored={() => window.location.reload()}
+        onLogout={() => { void logout(); }}
+      />
+    );
   }
   return <>{children}</>;
 };
