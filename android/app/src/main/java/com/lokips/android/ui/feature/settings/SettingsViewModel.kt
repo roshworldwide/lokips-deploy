@@ -3,6 +3,7 @@ package com.lokips.android.ui.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.MutedWords
+import com.lokips.android.data.model.AccountActionRequest
 import com.lokips.android.data.model.UpdateProfilePayload
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.UserRepository
@@ -35,6 +36,7 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val sessionManager: SessionManager,
+    private val api: com.lokips.android.data.remote.LokipsApi,
     private val userRepository: UserRepository,
     private val blockRepository: com.lokips.android.data.repository.BlockRepository,
     val localSettings: LocalSettingsStore,
@@ -132,6 +134,52 @@ class SettingsViewModel @Inject constructor(
             val ok = runCatching { userRepository.deleteAccount() }.isSuccess
             _ui.update { it.copy(isDeleting = false) }
             if (ok) onDeleted() else onError()
+        }
+    }
+
+    /**
+     * Account lifecycle (client spec 2026-08-24). Both calls re-confirm the
+     * password server-side and revoke every session, so the caller signs out.
+     * The failure message is surfaced verbatim — a wrong password must read as
+     * "incorrect password", not a generic retry.
+     */
+    fun deactivateAccount(
+        reason: String,
+        otherText: String?,
+        password: String,
+        onDone: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(isDeleting = true) }
+            val result = runCatching {
+                api.deactivateAccount(AccountActionRequest(password, reason, otherText))
+            }
+            _ui.update { it.copy(isDeleting = false) }
+            result.fold(
+                onSuccess = { onDone() },
+                onFailure = { onError(it.message ?: "Couldn't deactivate. Please try again.") },
+            )
+        }
+    }
+
+    fun scheduleAccountDeletion(
+        reason: String,
+        otherText: String?,
+        password: String,
+        onDone: (Long?) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(isDeleting = true) }
+            val result = runCatching {
+                api.scheduleAccountDeletion(AccountActionRequest(password, reason, otherText))
+            }
+            _ui.update { it.copy(isDeleting = false) }
+            result.fold(
+                onSuccess = { onDone(it.deletionScheduledAt) },
+                onFailure = { onError(it.message ?: "Couldn't schedule deletion. Please try again.") },
+            )
         }
     }
 

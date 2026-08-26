@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -111,6 +113,8 @@ fun SettingsScreen(
     var showPhoneVerify by remember { mutableStateOf(false) }
     var showChangePassword by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showDeactivateDialog by remember { mutableStateOf(false) }
+    var dangerError by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
@@ -155,7 +159,8 @@ fun SettingsScreen(
                     onSaveName = { vm.saveName(nameDraft); editingName = false },
                     onVerifyPhone = { showPhoneVerify = true },
                     onChangePassword = { onChangePassword(); showChangePassword = true },
-                    onDeleteAccount = { showDeleteConfirm = true },
+                    onDeleteAccount = { dangerError = null; showDeleteConfirm = true },
+                    onDeactivateAccount = { dangerError = null; showDeactivateDialog = true },
                 )
 
                 SettingsCategory.PRIVACY -> PrivacyTab(
@@ -226,32 +231,67 @@ fun SettingsScreen(
         }
     }
 
-    // MARK: - Delete confirmation → deleteAccount() → onSignOut().
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete your account?", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-            text = {
-                Text(
-                    "This permanently deletes your Lokips account and signs you out everywhere. This can't be undone.",
-                    style = LokipsType.sans(15),
-                    color = colors.muted,
+    // MARK: - Danger zone (client spec 2026-08-24).
+    if (showDeactivateDialog) {
+        DeactivateAccountDialog(
+            busy = ui.isDeleting,
+            error = dangerError,
+            onDismiss = { showDeactivateDialog = false; dangerError = null },
+            onConfirm = { reason, otherText, password ->
+                vm.deactivateAccount(
+                    reason = reason, otherText = otherText, password = password,
+                    onDone = {
+                        showDeactivateDialog = false
+                        toast.show("Account deactivated. Log in anytime to restore.")
+                        onSignOut()
+                    },
+                    onError = { dangerError = it },
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDeleteConfirm = false
-                    vm.deleteAccount(
-                        onDeleted = onSignOut,
-                        onError = { toast.show("Couldn't delete account. Try again.") },
-                    )
-                }) { Text("Delete account", color = colors.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel", color = colors.muted) }
-            },
-            containerColor = colors.surface,
         )
+    }
+
+    if (showDeleteConfirm) {
+        DeleteAccountDialog(
+            busy = ui.isDeleting,
+            error = dangerError,
+            onDismiss = { showDeleteConfirm = false; dangerError = null },
+            onConfirm = { reason, otherText, password ->
+                vm.scheduleAccountDeletion(
+                    reason = reason, otherText = otherText, password = password,
+                    onDone = {
+                        showDeleteConfirm = false
+                        toast.show("Account scheduled for deletion. Log in before then to cancel.")
+                        onSignOut()
+                    },
+                    onError = { dangerError = it },
+                )
+            },
+        )
+    }
+}
+
+/** One danger-zone action: title, explanatory subtitle, tinted outline. */
+@Composable
+private fun DangerZoneButton(
+    title: String,
+    subtitle: String,
+    tint: Color,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+            .clickable(enabled = !busy) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(title, style = LokipsType.sans(14, FontWeight.SemiBold), color = tint)
+        Text(subtitle, style = LokipsType.sans(11), color = tint.copy(alpha = 0.7f))
     }
 }
 
@@ -282,6 +322,7 @@ internal fun SettingsAccountContent(
     onVerifyPhone: () -> Unit,
     onChangePassword: () -> Unit,
     onDeleteAccount: () -> Unit,
+    onDeactivateAccount: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = LokipsTheme.colors
@@ -358,21 +399,33 @@ internal fun SettingsAccountContent(
         }
         SettingsDivider()
 
-        // Deactivate (destructive)
-        Row(
-            modifier = Modifier
-                .padding(top = 28.dp)
-                .clip(LokipsShapes.pill)
-                .androidBorder(colors.error)
-                .clickable(enabled = !isDeleting) { onDeleteAccount() }
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // Danger zone (client spec 2026-08-24). This was ONE pill labelled
+        // "Deactivate your account" that actually called DELETE /users/me —
+        // irreversible, behind a single confirm, with no reason and no
+        // password. Same position, now the two real actions.
+        Column(
+            modifier = Modifier.padding(top = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (isDeleting) {
-                CircularProgressIndicator(color = colors.error, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-            }
-            Text("Deactivate your account", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.error)
+            Text(
+                "DANGER ZONE",
+                style = LokipsType.sans(12, FontWeight.Bold),
+                color = colors.error,
+            )
+            DangerZoneButton(
+                title = "Deactivate Account",
+                subtitle = "Temporarily hide your account. Reactivate anytime.",
+                tint = Color(0xFFFFA500),
+                busy = isDeleting,
+                onClick = onDeactivateAccount,
+            )
+            DangerZoneButton(
+                title = "Delete Account",
+                subtitle = "Permanently delete after 31-day grace period.",
+                tint = colors.error,
+                busy = isDeleting,
+                onClick = onDeleteAccount,
+            )
         }
     }
 }

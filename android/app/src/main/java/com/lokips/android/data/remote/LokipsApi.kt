@@ -1,5 +1,8 @@
 package com.lokips.android.data.remote
 
+import com.lokips.android.data.model.AccountActionRequest
+import com.lokips.android.data.model.AccountActionResponse
+import com.lokips.android.data.model.AccountStatusResponse
 import com.lokips.android.data.model.OkResponse
 import com.lokips.android.data.model.AdCampaignEnvelope
 import com.lokips.android.data.model.AdCampaignListEnvelope
@@ -202,6 +205,27 @@ interface LokipsApi {
 
     @DELETE("users/me")
     suspend fun deleteAccount(): Response<Unit>
+
+    // ----------------------------------------------------------------------
+    // Account lifecycle (client spec 2026-08-24) — deactivate / delete with a
+    // 31-day grace period / restore. Both destructive calls re-confirm the
+    // password server-side.
+    // ----------------------------------------------------------------------
+
+    @GET("account/status")
+    suspend fun accountStatus(): AccountStatusResponse
+
+    @POST("account/deactivate")
+    suspend fun deactivateAccount(@Body body: AccountActionRequest): AccountActionResponse
+
+    @POST("account/delete")
+    suspend fun scheduleAccountDeletion(@Body body: AccountActionRequest): AccountActionResponse
+
+    @POST("account/reactivate")
+    suspend fun reactivateAccount(): AccountActionResponse
+
+    @POST("account/cancel-deletion")
+    suspend fun cancelAccountDeletion(): AccountActionResponse
 
     @GET("users/{userId}/profile-views")
     suspend fun profileViews(@Path("userId") userId: String): ProfileViewsResponse
