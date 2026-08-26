@@ -43,6 +43,28 @@ const MAX_BYTES_BY_EXT: Record<string, number> = {
 const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
+ * Extensions that may keep a renderable content type. Everything else is stored
+ * as application/octet-stream so it downloads instead of executing.
+ *
+ * The static-file hardening in server.ts only covers the LOCAL disk path.
+ * Production stores uploads in Supabase Storage, which serves them from its own
+ * origin using the content type we hand it at upload time — so without this,
+ * an uploaded .html was still served as text/html in production, just on the
+ * Supabase origin rather than api.lokips.com. Same class of bug (checklist
+ * 4.1), lower blast radius, and it has to be fixed here rather than there.
+ */
+const INLINE_SAFE_EXT = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp',
+  '.mp4', '.webm', '.mov',
+  '.pdf',
+]);
+
+/** The content type actually persisted, ignoring what the client claimed. */
+function safeContentType(ext: string, claimed: string): string {
+  return INLINE_SAFE_EXT.has(ext) ? claimed || 'application/octet-stream' : 'application/octet-stream';
+}
+
+/**
  * Magic-byte prefixes for the formats we claim to accept as images/video.
  * An extension is a claim by the uploader; this checks the bytes actually
  * match, so `payload.php` renamed to `.png` is rejected rather than stored.
@@ -78,9 +100,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
     // Supabase Storage when configured (absolute URL), else local disk (/uploads/<id>).
     const id = `${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;
-    const url = await putObject(id, body, file.mimetype);
+    const storedType = safeContentType(ext, file.mimetype);
+    const url = await putObject(id, body, storedType);
 
-    return { url, filename: safeName, mimeType: file.mimetype };
+    return { url, filename: safeName, mimeType: storedType };
   });
 };
 

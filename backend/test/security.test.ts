@@ -206,6 +206,39 @@ describe('security checklist', () => {
     expect(fetched.headers['content-type']).toBe('application/octet-stream');
     expect(fetched.headers['content-disposition']).toBe('attachment');
     expect(String(fetched.headers['content-security-policy'])).toContain("default-src 'none'");
+    // The type is neutralised at the STORAGE boundary too, not just when this
+    // process serves the file. Production uses Supabase Storage, which serves
+    // from its own origin with the type we hand it — the header work in
+    // server.ts never runs there.
+    expect(up.json().mimeType).toBe('application/octet-stream');
+  });
+
+  it('keeps a real image renderable', async () => {
+    const boundary = '----lokipsTest4';
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from('imagebytes'),
+    ]);
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\n` +
+          'Content-Disposition: form-data; name="file"; filename="photo.png"\r\n' +
+          'Content-Type: image/png\r\n\r\n',
+      ),
+      png,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({
+      method: 'POST',
+      url: `${BASE}/uploads`,
+      headers: { ...alice.auth, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload,
+    });
+    expect(up.statusCode).toBe(200);
+    // Hardening must not turn legitimate images into downloads.
+    expect(up.json().mimeType).toBe('image/png');
+    const fetched = await app.inject({ method: 'GET', url: up.json().url });
+    expect(fetched.headers['content-disposition']).toBeUndefined();
   });
 
   it('rejects a file whose bytes do not match its extension', async () => {
