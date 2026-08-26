@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.lokips.android.core.auth.PasswordPolicy
 
 /** Reset flow steps — port of iOS `ForgotPasswordView.Step`. */
 enum class ResetStep { FIND, CODE, NEWPASS, DONE }
@@ -87,8 +88,8 @@ class ForgotPasswordViewModel @Inject constructor(
 
     fun reset(identifier: String, code: String, newPassword: String, confirmPassword: String) {
         when {
-            newPassword.length < 8 -> {
-                _state.value = _state.value.copy(error = "Password must be at least 8 characters"); return
+            PasswordPolicy.validate(newPassword) != null -> {
+                _state.value = _state.value.copy(error = PasswordPolicy.validate(newPassword)); return
             }
             newPassword != confirmPassword -> {
                 _state.value = _state.value.copy(error = "Passwords do not match"); return

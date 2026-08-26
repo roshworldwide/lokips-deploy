@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { validatePassword, PASSWORD_HINT } from '@/lib/passwordPolicy';
 import { requestPasswordReset, confirmPasswordResetCode } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
 
@@ -52,8 +53,9 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
 
   // Step 3: Set the new password using identifier + code.
   async function resetPassword() {
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters');
+    const policyError = validatePassword(newPassword);
+    if (policyError) {
+      setError(policyError);
       return;
     }
     if (newPassword !== confirmPassword) {

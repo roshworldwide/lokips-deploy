@@ -4,7 +4,7 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
-import { publicUser, type UserRow } from '../lib/serializers.js';
+import { publicUser, selfUser, type UserRow } from '../lib/serializers.js';
 import { isHiddenStatus } from '../lib/accountStatus.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import { revokeAllSessions } from '../lib/sessions.js';
@@ -237,7 +237,7 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.get('/search', async (req) => {
+  app.get('/search', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const q = parseQuery(req, SearchQuery);
     const like = `%${q.q.replace(/[%_]/g, '')}%`;
     const rows = (await getDb()
@@ -284,7 +284,7 @@ const routes: FastifyPluginAsync = async (app) => {
       }
     })();
     const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
-    return { user: publicUser(row, await loadExtras(userId)) };
+    return { user: selfUser(row, await loadExtras(userId)) };
   });
 
   // DELETE /users/me — account deletion (Apple Guideline 5.1.1(v)).
@@ -321,7 +321,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const now = Date.now();
     await db.prepare('UPDATE users SET is_verified = 1, verified_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
     const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
-    return { user: publicUser(row, await loadExtras(userId)) };
+    return { user: selfUser(row, await loadExtras(userId)) };
   });
 
   app.get('/:id/profile-views', { preHandler: requireUser }, async (req) => {
@@ -428,7 +428,18 @@ const routes: FastifyPluginAsync = async (app) => {
     const blockedByMe = viewer
       ? !!(await db.prepare('SELECT 1 AS ok FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(viewer, row.id))
       : false;
-    return { user: { ...publicUser(row, await loadExtras(row.id)), blockedByMe } };
+    // A COMPANY account may publish a contact address. That is the company's
+    // own `contact_email`, deliberately entered for the public to use — not the
+    // login email, which `publicUser` no longer exposes for anyone (checklist
+    // 2.3). The profile page previously rendered the login email here.
+    let contactEmail: string | null = null;
+    if (row.type === 'company') {
+      const company = (await db
+        .prepare('SELECT contact_email FROM companies WHERE owner_id = ? ORDER BY created_at LIMIT 1')
+        .get(row.id)) as { contact_email: string | null } | undefined;
+      contactEmail = company?.contact_email ?? null;
+    }
+    return { user: { ...publicUser(row, await loadExtras(row.id)), blockedByMe, contactEmail } };
   });
 };
 

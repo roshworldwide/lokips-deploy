@@ -209,11 +209,26 @@ const routes: FastifyPluginAsync = async (app) => {
   /** Public read for Corporate View. Respects blocks. */
   app.get('/:username', { preHandler: optionalUser }, async (req) => {
     const { username } = parseParams(req, UsernameParam);
-    const owner = (await getDb()
-      .prepare("SELECT id FROM users WHERE username = ? AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'")
-      .get(username.replace(/^@/, ''))) as { id: string } | undefined;
+    const db = getDb();
+    const owner = (await db
+      .prepare(
+        "SELECT id, is_private FROM users WHERE username = ? AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'",
+      )
+      .get(username.replace(/^@/, ''))) as { id: string; is_private?: number } | undefined;
     if (!owner) throw NotFound('user');
-    if (await hasBlockedViewer(owner.id, tryCurrentUserId(req))) throw NotFound('user');
+    const viewer = tryCurrentUserId(req);
+    if (await hasBlockedViewer(owner.id, viewer)) throw NotFound('user');
+    // Checklist 5.4 (Corporate View Privacy). This endpoint honoured blocks and
+    // account status but ignored `is_private`, so a locked account's whole
+    // professional record — employer, role, salary expectations, education —
+    // was readable by any outsider, and anonymously. Mirrors the gate that
+    // GET /users/:username already applies.
+    if (owner.is_private && viewer !== owner.id) {
+      const follows = viewer
+        ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, owner.id)
+        : null;
+      if (!follows) return { data: EMPTY_PROFESSIONAL, updatedAt: null, isLocked: true };
+    }
     const row = await loadRow(owner.id);
     return { data: readData(row), updatedAt: row?.updated_at ?? null };
   });

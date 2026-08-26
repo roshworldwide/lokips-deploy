@@ -242,7 +242,7 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.post('/conversations/:id/messages', { preHandler: requireUser }, async (req, reply) => {
+  app.post('/conversations/:id/messages', { preHandler: requireUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
     const me = currentUserId(req);
     const { id: conversationId } = parseParams(req, IdParam);
     await ensureParticipant(conversationId, me);

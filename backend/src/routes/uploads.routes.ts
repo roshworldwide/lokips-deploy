@@ -21,8 +21,43 @@ const ALLOWED_EXT = new Set([
 // the larger cap; images are far smaller.
 const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 
+/**
+ * Per-type size ceilings (checklist 4.2). The multipart plugin enforces one
+ * blanket 50 MB cap, which is the video budget — it let a 50 MB "avatar"
+ * through. These are applied after the buffer is read, against the real byte
+ * length, so a lying Content-Length changes nothing.
+ */
+const MAX_BYTES_BY_EXT: Record<string, number> = {
+  '.png': 10 * 1024 * 1024,
+  '.jpg': 10 * 1024 * 1024,
+  '.jpeg': 10 * 1024 * 1024,
+  '.gif': 10 * 1024 * 1024,
+  '.webp': 10 * 1024 * 1024,
+  '.svg': 2 * 1024 * 1024,
+  '.mp4': 50 * 1024 * 1024,
+  '.webm': 50 * 1024 * 1024,
+  '.mov': 50 * 1024 * 1024,
+  '.pdf': 20 * 1024 * 1024,
+};
+/** Documents, source files and archives — generous, but not video-sized. */
+const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Magic-byte prefixes for the formats we claim to accept as images/video.
+ * An extension is a claim by the uploader; this checks the bytes actually
+ * match, so `payload.php` renamed to `.png` is rejected rather than stored.
+ */
+const MAGIC: Record<string, (b: Buffer) => boolean> = {
+  '.png': (b) => b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  '.jpg': (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  '.jpeg': (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  '.gif': (b) => b.length > 6 && b.subarray(0, 6).toString('latin1').startsWith('GIF8'),
+  '.webp': (b) => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  '.pdf': (b) => b.length > 5 && b.subarray(0, 5).toString('latin1') === '%PDF-',
+};
+
 const routes: FastifyPluginAsync = async (app) => {
-  app.post('/', { preHandler: requireUser }, async (req) => {
+  app.post('/', { preHandler: requireUser, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
     if (!req.isMultipart()) throw BadRequest('multipart/form-data expected');
     const file = await req.file();
     if (!file) throw BadRequest('no file uploaded');
@@ -33,6 +68,13 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const body = await file.toBuffer();
     if (file.file.truncated) throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
+
+    const maxBytes = MAX_BYTES_BY_EXT[ext] ?? DEFAULT_MAX_BYTES;
+    if (body.length > maxBytes) {
+      throw BadRequest(`${ext} files are limited to ${Math.round(maxBytes / (1024 * 1024))} MB`);
+    }
+    const check = MAGIC[ext];
+    if (check && !check(body)) throw BadRequest(`file content does not match its ${ext} extension`);
 
     // Supabase Storage when configured (absolute URL), else local disk (/uploads/<id>).
     const id = `${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;

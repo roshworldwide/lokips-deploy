@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { validatePassword, PASSWORD_HINT } from '@/lib/passwordPolicy';
 import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
 import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck, Loader2 } from 'lucide-react';
@@ -387,8 +388,9 @@ export default function CreateCompany() {
       showToast('Passwords do not match. Please make sure both passwords are identical.', 'error');
       return;
     }
-    if (formData.password.length < 8) {
-      showToast('Password must be at least 8 characters long', 'error');
+    const policyError = validatePassword(formData.password);
+    if (policyError) {
+      showToast(policyError, 'error');
       return;
     }
     if (isSendingCode) return;

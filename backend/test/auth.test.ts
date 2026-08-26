@@ -20,7 +20,7 @@ describe('auth + sessions', () => {
     const res = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/signup`,
-      payload: { name: 'Pending', username, email, password: 'password123', interests: ['Technology'] },
+      payload: { name: 'Pending', username, email, password: 'Lokips#Test7', interests: ['Technology'] },
     });
     expect(res.statusCode).toBe(201);
     const pending = res.json();
@@ -29,7 +29,7 @@ describe('auth + sessions', () => {
     expect(pending.user).toBeUndefined();
 
     // The account does not exist yet, so the credentials cannot log in.
-    const early = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'password123' } });
+    const early = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'Lokips#Test7' } });
     expect(early.statusCode).toBe(401);
 
     // Confirming the OTP creates the user and returns the token.
@@ -44,7 +44,7 @@ describe('auth + sessions', () => {
     expect(ok.json().user.username).toBe(username);
     expect(ok.json().user.interests).toContain('Technology');
 
-    const login = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'password123' } });
+    const login = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'Lokips#Test7' } });
     expect(login.statusCode).toBe(200);
   });
 
@@ -56,7 +56,7 @@ describe('auth + sessions', () => {
     const a = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/signup`,
-      payload: { name: 'A', username, email: first, password: 'password123' },
+      payload: { name: 'A', username, email: first, password: 'Lokips#Test7' },
     });
     expect(a.statusCode).toBe(201);
 
@@ -64,7 +64,7 @@ describe('auth + sessions', () => {
     const b = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/signup`,
-      payload: { name: 'B', username, email: second, password: 'password123' },
+      payload: { name: 'B', username, email: second, password: 'Lokips#Test7' },
     });
     expect(b.statusCode).toBe(409);
 
@@ -73,7 +73,7 @@ describe('auth + sessions', () => {
     const c = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/signup`,
-      payload: { name: 'B', username, email: second, password: 'password123' },
+      payload: { name: 'B', username, email: second, password: 'Lokips#Test7' },
     });
     expect(c.statusCode).toBe(201);
     const verified = await app.inject({
@@ -90,7 +90,7 @@ describe('auth + sessions', () => {
     const dup = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/signup`,
-      payload: { name: 'X', username: u.user.username, email: `dup_${Date.now()}@x.com`, password: 'password123' },
+      payload: { name: 'X', username: u.user.username, email: `dup_${Date.now()}@x.com`, password: 'Lokips#Test7' },
     });
     expect(dup.statusCode).toBe(409);
   });
@@ -100,7 +100,7 @@ describe('auth + sessions', () => {
     const login = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/login`,
-      payload: { identifier: u.user.email, password: 'password123' },
+      payload: { identifier: u.user.email, password: 'Lokips#Test7' },
     });
     expect(login.statusCode).toBe(200);
     const me = await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: { authorization: `Bearer ${login.json().token}` } });
@@ -126,7 +126,7 @@ describe('auth + sessions', () => {
   it('logout-all revokes every session for the user', async () => {
     const u = await signup(app);
     // a second session for the same account
-    const login2 = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: u.user.email, password: 'password123' } });
+    const login2 = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: u.user.email, password: 'Lokips#Test7' } });
     const auth2 = { authorization: `Bearer ${login2.json().token}` };
     await app.inject({ method: 'POST', url: `${BASE}/auth/logout-all`, headers: u.auth });
     expect((await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: u.auth })).statusCode).toBe(401);
@@ -176,7 +176,7 @@ describe('auth + sessions', () => {
     const login = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/login`,
-      payload: { identifier: email, password: 'password123' },
+      payload: { identifier: email, password: 'Lokips#Test7' },
     });
     expect(login.statusCode).toBe(401);
   });

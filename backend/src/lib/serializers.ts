@@ -57,6 +57,16 @@ function safeJsonArray(json: string | null | undefined): string[] {
   }
 }
 
+/**
+ * The user shape safe to hand to ANYONE — profiles, search, follower lists.
+ *
+ * Contact details (email, phone, postal address) and verification state are
+ * deliberately absent: the security audit (checklist 2.3 Excessive Data
+ * Exposure) found `GET /users/:username` returning every account's email
+ * address to unauthenticated callers, which turns the public directory into a
+ * scrapeable mailing list. Use `selfUser()` on endpoints that serve a user
+ * their OWN record.
+ */
 export function publicUser(
   row: UserRow,
   extra: { followers?: number; following?: number; interests?: string[]; followingList?: string[] } = {},
@@ -71,7 +81,6 @@ export function publicUser(
     id: row.id,
     name: row.name,
     username: row.username,
-    email: row.email,
     bio: row.bio,
     avatar: row.avatar_url,
     banner: row.banner_url,
@@ -80,10 +89,6 @@ export function publicUser(
     verifiedAt: row.verified_at,
     isOnboarded: !!row.is_onboarded,
     allowMessages: !!row.allow_messages,
-    emailVerified: !!row.email_verified,
-    emailVerifiedAt: row.email_verified_at,
-    phone: row.phone,
-    phoneVerified: !!row.phone_verified,
     joinedDate: row.joined_date,
     createdAt: row.created_at,
     tagline: row.tagline,
@@ -91,7 +96,6 @@ export function publicUser(
     companySize: row.company_size,
     country: row.country,
     city: row.city,
-    address: row.address,
     description: row.description,
     currentRole: row.current_role,
     professionalCompany: row.professional_company,
@@ -112,6 +116,26 @@ export function publicUser(
     following: extra.following ?? 0,
     interests: extra.interests ?? [],
     followingList: extra.followingList ?? [],
+  };
+}
+
+/**
+ * The user's own record — `publicUser` plus the contact/verification fields
+ * they are entitled to see about themselves. Only for endpoints already gated
+ * to the account holder (`/auth/me`, login, the verification flows, settings).
+ */
+export function selfUser(
+  row: UserRow,
+  extra: { followers?: number; following?: number; interests?: string[]; followingList?: string[] } = {},
+): Record<string, unknown> {
+  return {
+    ...publicUser(row, extra),
+    email: row.email,
+    emailVerified: !!row.email_verified,
+    emailVerifiedAt: row.email_verified_at,
+    phone: row.phone,
+    phoneVerified: !!row.phone_verified,
+    address: row.address,
   };
 }
 

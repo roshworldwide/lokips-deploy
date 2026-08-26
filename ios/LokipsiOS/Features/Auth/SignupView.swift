@@ -166,7 +166,7 @@ struct SignupView: View {
 
     private var step3: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Make sure it's 8 characters or more.").font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
+            Text(PasswordPolicy.hint).font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
 
             LokipsFloatingField(label: "Password", text: $password, isSecure: !showPassword,
                 trailing: AnyView(
@@ -224,7 +224,7 @@ struct SignupView: View {
 
     private func createAccount() async {
         stepError = nil
-        guard password.count >= 8 else { stepError = "Password must be at least 8 characters"; return }
+        if let policyError = PasswordPolicy.validate(password) { stepError = policyError; return }
         isLoading = true
         let submitted = email.lowercased()
         await authStore.signUp(name: name, username: username.lowercased(), email: submitted,

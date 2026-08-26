@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { validatePassword, PASSWORD_HINT } from '@/lib/passwordPolicy';
 import { openLegal } from '@/lib/legalLinks';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
@@ -455,8 +456,9 @@ export default function Auth() {
    * step with the server's own wording.
    */
   const handleSignUp = async () => {
-    if (password.length < 8) {
-      setPasswordError('Password must be at least 8 characters');
+    const policyError = validatePassword(password);
+    if (policyError) {
+      setPasswordError(policyError);
       return;
     }
     if (isCreatingAccount) return;
@@ -1056,6 +1058,10 @@ export default function Auth() {
                 <FloatingInput label="Password" type={showPassword ? "text" : "password"} value={password} onChange={(e: any) => setPassword(e.target.value)} error={passwordError} rightElement={<button type="button" onClick={() => setShowPassword(!showPassword)} className="text-[#536471] hover:text-[#0F1419]">
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>} />
+                {/* State the rule up front rather than only on rejection. */}
+                {!passwordError && (
+                  <p className="mt-2 text-[13px] text-[#536471]">{PASSWORD_HINT}</p>
+                )}
                 
                 <div className="mt-auto pt-4">
                   <button onClick={handleSignUp} disabled={isCreatingAccount} style={{

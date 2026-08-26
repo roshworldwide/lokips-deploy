@@ -149,7 +149,7 @@ struct ForgotPasswordView: View {
 
     private func reset() async {
         error = nil
-        guard newPassword.count >= 8 else { error = "Password must be at least 8 characters"; return }
+        if let policyError = PasswordPolicy.validate(newPassword) { error = policyError; return }
         guard newPassword == confirmPassword else { error = "Passwords do not match"; return }
         isLoading = true
         defer { isLoading = false }

@@ -594,12 +594,14 @@ export default function Profile() {
                 <LinkIcon className="w-4 h-4" /> {((profileUser.website || (profileUser as any).website) || '').replace(/(https?:\/\/)/, '')}
               </a>
             )}
-            {(profileUser as any).email && profileUser.type === 'company' && (
+            {/* The company's PUBLISHED contact address, not the account login
+                email — the API stopped exposing that on public profiles. */}
+            {(profileUser as any).contactEmail && profileUser.type === 'company' && (
               <a 
-                href={`mailto:${(profileUser as any).email}`}
+                href={`mailto:${(profileUser as any).contactEmail}`}
                 className="flex items-center gap-1.5 text-primary hover:underline"
               >
-                <Mail className="w-4 h-4" /> {(profileUser as any).email}
+                <Mail className="w-4 h-4" /> {(profileUser as any).contactEmail}
               </a>
             )}
             <span className="flex items-center gap-1.5">

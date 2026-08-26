@@ -142,7 +142,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  app.post('/posts/:id/replies', { preHandler: requireUser }, async (req, reply) => {
+  app.post('/posts/:id/replies', { preHandler: requireUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
     const userId = currentUserId(req);
     const { id: postId } = parseParams(req, IdParam);
     const body = parseBody(req, CreateReplyBody);

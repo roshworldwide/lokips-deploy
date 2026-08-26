@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import javax.inject.Inject
+import com.lokips.android.core.auth.PasswordPolicy
 
 /** Username availability — port of iOS `SignupView.UsernameStatus`. */
 enum class UsernameStatus { IDLE, CHECKING, AVAILABLE, TAKEN, INVALID }
@@ -235,8 +236,9 @@ fun SignupScreen(
         onTogglePassword = { showPassword = !showPassword },
         onCreate = {
             stepError = null
-            if (password.length < 8) {
-                stepError = "Password must be at least 8 characters"
+            val policyError = PasswordPolicy.validate(password)
+            if (policyError != null) {
+                stepError = policyError
             } else {
                 viewModel.createAccount(name, username, email, password)
             }
@@ -369,7 +371,7 @@ internal fun SignupContent(
                     }
 
                     else -> {
-                        Text("Make sure it's 8 characters or more.", style = LokipsType.sans(15), color = colors.muted)
+                        Text(PasswordPolicy.HINT, style = LokipsType.sans(15), color = colors.muted)
 
                         LokipsFloatingField(
                             label = "Password",

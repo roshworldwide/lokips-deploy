@@ -46,8 +46,35 @@ export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+      // Checklist 6.1 — never let a credential reach the log sink. Fastify's
+      // default serializers don't print bodies, but an `req.log.error({ err })`
+      // on a request object, or any future structured log, easily could.
+      redact: {
+        paths: [
+          'req.headers.authorization',
+          'req.headers.cookie',
+          'req.headers["x-api-key"]',
+          'res.headers["set-cookie"]',
+          'req.body.password',
+          'req.body.newPassword',
+          'req.body.currentPassword',
+          'req.body.token',
+          'req.body.code',
+          'password',
+          'newPassword',
+          'currentPassword',
+          'token',
+          'otp',
+          'code',
+        ],
+        censor: '[redacted]',
+      },
     },
-    trustProxy: true,
+    // Trust exactly ONE proxy hop (Fly's edge), not "any X-Forwarded-For I am
+    // handed". With `true`, a client could put an arbitrary address at the head
+    // of the chain and become that IP for rate-limiting purposes — the audit
+    // confirmed 30 failed logins with zero 429s by rotating the header.
+    trustProxy: env.NODE_ENV === 'production' ? 1 : true,
     bodyLimit: 12 * 1024 * 1024, // 12 MB
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
   });
@@ -75,6 +102,19 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
+    // `Fly-Client-IP` is stamped by Fly's edge and cannot be forged by the
+    // caller (any client-supplied copy is overwritten), so it is a sounder
+    // bucket key than req.ip, which derives from X-Forwarded-For. Falls back to
+    // req.ip off-Fly. The per-account throttles in lib/authThrottle.ts are the
+    // real brute-force defence; this layer just bounds a single noisy host.
+    keyGenerator: (req) => {
+      const flyIp = req.headers['fly-client-ip'];
+      if (typeof flyIp === 'string' && flyIp) return flyIp;
+      return req.ip;
+    },
+    // Loopback is exempt so the local dev server and the in-process test
+    // harness aren't throttled. In production nothing reaches the API from
+    // 127.0.0.1 (Fly's proxy forwards with the real client address).
     allowList: ['127.0.0.1'],
   });
   await app.register(jwt, {
@@ -86,10 +126,38 @@ export async function buildServer(): Promise<FastifyInstance> {
     // UPLOAD_MAX_BYTES in uploads.routes.ts (the truncation-reject message).
     limits: { fileSize: 50 * 1024 * 1024, files: 4 },
   });
+  // Only these render INLINE. Everything else the upload allowlist accepts —
+  // .html, .svg, .js, source files, archives — is forced to download instead.
+  //
+  // Checklist 4.1: the audit uploaded an .html file and fetched it back with
+  // `Content-Type: text/html` from the API origin, i.e. stored XSS on
+  // api.lokips.com. `X-Content-Type-Options: nosniff` does not help there,
+  // because the type is genuinely text/html. SVG is excluded from the inline
+  // set for the same reason — it is a script-bearing document, not just a
+  // picture.
+  const INLINE_SAFE = new Set([
+    '.png', '.jpg', '.jpeg', '.gif', '.webp',
+    '.mp4', '.webm', '.mov',
+    '.pdf',
+  ]);
+
   await app.register(staticPlugin, {
     root: resolve(process.cwd(), env.UPLOAD_DIR),
     prefix: '/uploads/',
     decorateReply: false,
+    setHeaders: (res, path) => {
+      const dot = path.lastIndexOf('.');
+      const ext = dot === -1 ? '' : path.slice(dot).toLowerCase();
+      // A sandboxed, script-free context even for the inline types, so a file
+      // that slips past the extension check still can't execute or reach back
+      // out to the network.
+      res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; sandbox");
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (!INLINE_SAFE.has(ext)) {
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', 'attachment');
+      }
+    },
   });
 
   app.get('/health', async () => ({ ok: true, version: '1.0.0', ts: Date.now() }));

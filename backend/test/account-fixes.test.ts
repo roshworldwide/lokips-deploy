@@ -52,14 +52,14 @@ describe('private profiles keep their counts; change-password; OTP-only reset', 
 
     const ok = await app.inject({
       method: 'POST', url: '/api/v1/auth/change-password', headers: u.auth,
-      payload: { currentPassword: 'password123', newPassword: 'brand-new-pass-1' },
+      payload: { currentPassword: 'Lokips#Test7', newPassword: 'brand-new-pass-1' },
     });
     expect(ok.statusCode).toBe(200);
 
     // Old password dead, new password lives.
     const oldLogin = await app.inject({
       method: 'POST', url: '/api/v1/auth/login',
-      payload: { identifier: u.user.username, password: 'password123' },
+      payload: { identifier: u.user.username, password: 'Lokips#Test7' },
     });
     expect(oldLogin.statusCode).toBe(401);
     const newLogin = await app.inject({

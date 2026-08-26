@@ -6,13 +6,63 @@ import { currentUserId, currentSessionId, requireUser } from '../auth/middleware
 import { Conflict, Unauthorized, BadRequest, NotFound } from '../lib/errors.js';
 import { parseBody, parseQuery } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
-import { publicUser, safeParse, type UserRow } from '../lib/serializers.js';
+import { publicUser, selfUser, safeParse, type UserRow } from '../lib/serializers.js';
+import {
+  assertNotLocked,
+  recordAttempt,
+  clearAttempts,
+  consumeOrThrow,
+  throttleKey,
+  LOGIN_RULE,
+  OTP_RULE,
+  OTP_CONFIRM_RULE,
+  RESET_RULE,
+} from '../lib/authThrottle.js';
 import { createSession, revokeSession, revokeAllSessions } from '../lib/sessions.js';
 import { emailProvider, verificationEmail, passwordResetEmail } from '../providers/email.js';
 import { smsProvider } from '../providers/sms.js';
 import { env } from '../env.js';
 
 const usernameRegex = /^[a-z][a-z0-9_]{2,19}$/;
+
+/**
+ * Password policy — checklist 1.4. The old rule was `min(8)` and nothing else,
+ * so "password" was accepted. Complexity is deliberately modest (a letter plus
+ * a digit-or-symbol, and not a well-known password): enough to kill the
+ * dictionary hits that dominate credential-stuffing, without the
+ * forced-symbol-and-uppercase rules that push people toward "Passw0rd!".
+ *
+ * Applied to signup, password reset and password change — never to LOGIN,
+ * which must keep accepting whatever existing users already have.
+ */
+const WORST_PASSWORDS = new Set([
+  'password', 'password1', 'password123', '12345678', '123456789', '1234567890',
+  'qwerty123', 'qwertyui', 'iloveyou', 'admin123', 'welcome1', 'welcome123',
+  'letmein1', 'abc12345', 'football', 'baseball', 'sunshine', 'princess',
+  'trustno1', 'passw0rd', 'lokips123', 'monkey123', '11111111', '00000000',
+]);
+
+/**
+ * Throws a BadRequest naming the rule that failed.
+ *
+ * Enforced here rather than as a Zod refinement because the shared
+ * `parse()` helper collapses every schema failure to the message
+ * "validation failed" — accurate, but it leaves a user staring at a rejected
+ * password with no idea which rule they broke.
+ */
+function assertPasswordPolicy(password: string): void {
+  if (password.length < 8) throw BadRequest('Password must be at least 8 characters.');
+  if (!/[A-Za-z]/.test(password)) throw BadRequest('Password must contain at least one letter.');
+  if (!/[0-9]/.test(password) && !/[^A-Za-z0-9]/.test(password)) {
+    throw BadRequest('Password must contain a number or a symbol.');
+  }
+  if (WORST_PASSWORDS.has(password.toLowerCase())) {
+    throw BadRequest('That password is too common — pick something less guessable.');
+  }
+}
+
+/** Length/shape only; `assertPasswordPolicy` reports the specific rule. */
+const passwordField = z.string().min(1).max(200);
 
 /**
  * How long an unverified signup holds its username/email before the row is
@@ -62,7 +112,7 @@ const SignupBody = z
     name: z.string().trim().min(1).max(120),
     username: z.string().trim().toLowerCase().regex(usernameRegex, 'invalid username'),
     email: z.string().trim().toLowerCase().email().max(254),
-    password: z.string().min(8).max(200),
+    password: passwordField,
     type: z.enum(['individual', 'company', 'club']).default('individual'),
     interests: z.array(z.string().min(1).max(60)).max(50).default([]),
   })
@@ -79,13 +129,13 @@ const ExistsQuery = z.object({ identifier: z.string().trim().min(1).max(254) }).
 
 const PasswordResetRequestBody = z.object({ identifier: z.string().min(1).max(254) }).strict();
 const PasswordResetConfirmBody = z
-  .object({ token: z.string().min(8).max(200), password: z.string().min(8).max(200) })
+  .object({ token: z.string().min(8).max(200), password: passwordField })
   .strict();
 const PasswordResetConfirmCodeBody = z
   .object({
     identifier: z.string().min(1).max(254),
     code: z.string().min(4).max(8),
-    password: z.string().min(8).max(200),
+    password: passwordField,
   })
   .strict();
 
@@ -136,6 +186,7 @@ const routes: FastifyPluginAsync = async (app) => {
    */
   app.post('/signup', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = parseBody(req, SignupBody);
+    assertPasswordPolicy(body.password);
     const db = getDb();
 
     // Free up any abandoned reservations before testing availability, so a
@@ -210,15 +261,30 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, LoginBody);
     const db = getDb();
     const ident = body.identifier.trim().toLowerCase();
+    // Account lockout (checklist 1.3). Keyed on the identifier being attacked,
+    // not on req.ip — the per-IP limiter above is bypassable by rotating
+    // X-Forwarded-For, this is not. Checked before the user lookup so a locked
+    // account gives the same answer whether or not it exists.
+    const lockKey = throttleKey('login', ident);
+    await assertNotLocked(lockKey);
     const row = (await db
       .prepare('SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1')
       .get(ident, ident)) as (UserRow & { password_hash: string }) | undefined;
-    if (!row) throw Unauthorized('invalid credentials');
-    if ((row as UserRow & { deleted_at?: number }).deleted_at) throw Unauthorized('invalid credentials');
+    // Every failure path below records an attempt, including "no such user" —
+    // otherwise username enumeration is free (valid names lock out, invalid
+    // ones never do).
+    if (!row || (row as UserRow & { deleted_at?: number }).deleted_at) {
+      await recordAttempt(lockKey, LOGIN_RULE);
+      throw Unauthorized('invalid credentials');
+    }
     const ok = await verifyPassword(body.password, row.password_hash);
-    if (!ok) throw Unauthorized('invalid credentials');
+    if (!ok) {
+      await recordAttempt(lockKey, LOGIN_RULE);
+      throw Unauthorized('invalid credentials');
+    }
+    await clearAttempts(lockKey); // a good password wipes the streak
     const token = await issueToken(app, req, row);
-    return { token, user: publicUser(row, await loadUserExtras(row.id)) };
+    return { token, user: selfUser(row, await loadUserExtras(row.id)) };
   });
 
   app.post('/logout', { preHandler: requireUser }, async (req) => {
@@ -237,7 +303,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const db = getDb();
     const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow | undefined;
     if (!row) throw Unauthorized('account no longer exists');
-    return { user: publicUser(row, await loadUserExtras(userId)) };
+    return { user: selfUser(row, await loadUserExtras(userId)) };
   });
 
   /**
@@ -252,9 +318,10 @@ const routes: FastifyPluginAsync = async (app) => {
       req,
       z.object({
         currentPassword: z.string().min(1).max(200),
-        newPassword: z.string().min(8).max(200),
+        newPassword: passwordField,
       }).strict(),
     );
+    assertPasswordPolicy(body.newPassword);
     const db = getDb();
     const row = (await db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId)) as
       | { password_hash: string }
@@ -271,6 +338,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, PasswordResetRequestBody);
     const db = getDb();
     const ident = body.identifier.trim().toLowerCase();
+    // Per-identifier cap (checklist 1.6 / 1.2): bounds reset-mail bombing of a
+    // single account regardless of source IP. Consumed before the existence
+    // check so the throttle can't be used to probe which accounts are real.
+    await consumeOrThrow(throttleKey('pwreset', ident), RESET_RULE);
     const row = (await db.prepare('SELECT id, email FROM users WHERE email = ? OR username = ?').get(ident, ident)) as
       | { id: string; email: string }
       | undefined;
@@ -294,12 +365,20 @@ const routes: FastifyPluginAsync = async (app) => {
   // Reset using the 6-digit code from the email (in-app flow).
   app.post('/password-reset/confirm-code', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     const body = parseBody(req, PasswordResetConfirmCodeBody);
+    assertPasswordPolicy(body.password);
     const db = getDb();
     const ident = body.identifier.trim().toLowerCase();
+    // Guessing the 6-digit reset code is throttled per identifier, so an
+    // attacker can't walk the keyspace by rotating source IPs (checklist 1.6).
+    const codeKey = throttleKey('resetconfirm', ident);
+    await assertNotLocked(codeKey);
     const user = (await db.prepare('SELECT id FROM users WHERE email = ? OR username = ?').get(ident, ident)) as
       | { id: string }
       | undefined;
-    if (!user) throw BadRequest('invalid or expired code');
+    if (!user) {
+      await recordAttempt(codeKey, OTP_CONFIRM_RULE);
+      throw BadRequest('invalid or expired code');
+    }
     const row = (await db
       .prepare(
         `SELECT token FROM password_resets
@@ -307,7 +386,11 @@ const routes: FastifyPluginAsync = async (app) => {
           ORDER BY expires_at DESC LIMIT 1`,
       )
       .get(user.id, body.code, Date.now())) as { token: string } | undefined;
-    if (!row) throw BadRequest('invalid or expired code');
+    if (!row) {
+      await recordAttempt(codeKey, OTP_CONFIRM_RULE);
+      throw BadRequest('invalid or expired code');
+    }
+    await clearAttempts(codeKey);
     const hash = await hashPassword(body.password);
     await db.transaction(async () => {
       await db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, Date.now(), user.id);
@@ -319,6 +402,7 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.post('/password-reset/confirm', async (req) => {
     const body = parseBody(req, PasswordResetConfirmBody);
+    assertPasswordPolicy(body.password);
     const db = getDb();
     const row = (await db.prepare('SELECT user_id, expires_at, used FROM password_resets WHERE token = ?').get(body.token)) as
       | { user_id: string; expires_at: number; used: number }
@@ -339,6 +423,10 @@ const routes: FastifyPluginAsync = async (app) => {
   app.post('/email-verify/request', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req) => {
     const body = parseBody(req, EmailVerifyRequestBody);
     const email = body.email.toLowerCase();
+    // Per-address cap (checklist 1.2). The per-IP limit above is bypassable by
+    // rotating X-Forwarded-For; this one bounds how much mail a single inbox can
+    // be made to receive no matter how many source IPs an attacker uses.
+    await consumeOrThrow(throttleKey('otp', email), OTP_RULE);
     const { code } = await issueEmailOtp(req, email);
     if (env.NODE_ENV !== 'production') return { ok: true, devCode: code };
     return { ok: true };
@@ -355,16 +443,24 @@ const routes: FastifyPluginAsync = async (app) => {
    *
    * Clients drive the whole signup off (a): read `token`/`user` from this call.
    */
-  app.post('/email-verify/confirm', async (req) => {
+  app.post('/email-verify/confirm', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     const body = parseBody(req, EmailVerifyConfirmBody);
     const email = body.email.toLowerCase();
+    // This endpoint had no throttle whatsoever, so a 6-digit code could be
+    // walked exhaustively. Wrong guesses now lock the address (checklist 1.2).
+    const otpKey = throttleKey('otpconfirm', email);
+    await assertNotLocked(otpKey);
     const db = getDb();
     const row = (await db.prepare('SELECT code, expires_at FROM email_verifications WHERE email = ?').get(email)) as
       | { code: string; expires_at: number }
       | undefined;
     if (!devBypass(body.code)) {
-      if (!row || row.code !== body.code || row.expires_at < Date.now()) throw BadRequest('invalid or expired code');
+      if (!row || row.code !== body.code || row.expires_at < Date.now()) {
+        await recordAttempt(otpKey, OTP_CONFIRM_RULE);
+        throw BadRequest('invalid or expired code');
+      }
     }
+    await clearAttempts(otpKey);
 
     await sweepExpiredPendingSignups();
     const pending = (await db
@@ -405,7 +501,7 @@ const routes: FastifyPluginAsync = async (app) => {
       }
       const userRow = (await db.prepare('SELECT * FROM users WHERE id = ?').get(id)) as UserRow;
       const token = await issueToken(app, req, userRow);
-      return { ok: true, token, user: publicUser(userRow, await loadUserExtras(id)) };
+      return { ok: true, token, user: selfUser(userRow, await loadUserExtras(id)) };
     }
 
     await db.prepare('UPDATE users SET email_verified = 1, email_verified_at = ?, updated_at = ? WHERE email = ?')
@@ -474,7 +570,7 @@ const routes: FastifyPluginAsync = async (app) => {
         throw Conflict('that phone number is already in use');
       }
       const userRow = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
-      return { ok: true, user: publicUser(userRow, await loadUserExtras(userId)) };
+      return { ok: true, user: selfUser(userRow, await loadUserExtras(userId)) };
     },
   );
 
@@ -496,7 +592,7 @@ const routes: FastifyPluginAsync = async (app) => {
       await db.prepare('UPDATE users SET is_onboarded = 1, updated_at = ? WHERE id = ?').run(now, userId);
     })();
     const row = (await db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
-    return { user: publicUser(row, await loadUserExtras(userId)) };
+    return { user: selfUser(row, await loadUserExtras(userId)) };
   });
 };
 

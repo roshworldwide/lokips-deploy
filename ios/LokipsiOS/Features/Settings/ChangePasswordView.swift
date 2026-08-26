@@ -25,11 +25,15 @@ struct ChangePasswordView: View {
 
     // MARK: - Validation
 
-    /// Backend enforces `newPassword` ≥ 8 chars; mirror it client-side.
-    private var newTooShort: Bool { !newPassword.isEmpty && newPassword.count < 8 }
+    /// Mirrors the server policy in `assertPasswordPolicy` (checklist 1.4),
+    /// so the rule is visible before the request rather than after it.
+    private var policyError: String? {
+        newPassword.isEmpty ? nil : PasswordPolicy.validate(newPassword)
+    }
+    private var newTooShort: Bool { policyError != nil }
     private var mismatch: Bool { !confirmPassword.isEmpty && confirmPassword != newPassword }
     private var canSubmit: Bool {
-        !currentPassword.isEmpty && newPassword.count >= 8 && confirmPassword == newPassword
+        !currentPassword.isEmpty && PasswordPolicy.isAcceptable(newPassword) && confirmPassword == newPassword
     }
 
     var body: some View {
@@ -42,11 +46,11 @@ struct ChangePasswordView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     passwordField("New password", text: $newPassword, reveal: $showNew,
-                                  error: newTooShort ? "8 characters or more" : nil)
+                                  error: policyError)
                     // The rule stays visible as a muted hint until it's
                     // violated, at which point the field shows it in red.
-                    if !newTooShort {
-                        Text("8 characters or more")
+                    if policyError == nil {
+                        Text(PasswordPolicy.hint)
                             .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                     }
                 }

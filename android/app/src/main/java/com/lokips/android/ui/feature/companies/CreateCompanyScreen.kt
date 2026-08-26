@@ -103,6 +103,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import com.lokips.android.core.auth.PasswordPolicy
 
 /** Industry catalog — mirrors the web/iOS `CreateCompany` flow. */
 private val INDUSTRIES = listOf(
@@ -597,7 +598,7 @@ private fun Step4(
                 onToggle = onToggleShowPassword,
                 placeholder = "Enter password",
             )
-            Text("Minimum 8 characters", style = LokipsType.sans(12), color = colors.muted)
+            Text(PasswordPolicy.HINT, style = LokipsType.sans(12), color = colors.muted)
         }
 
         LabeledField("Confirm Password *") {
@@ -1259,9 +1260,7 @@ class CreateCompanyViewModel @Inject constructor(
         if (s.password != s.confirmPassword) {
             err("Passwords do not match. Please make sure both passwords are identical."); return
         }
-        if (s.password.length < 8) {
-            err("Password must be at least 8 characters long"); return
-        }
+        PasswordPolicy.validate(s.password)?.let { err(it); return }
         if (s.isSubmitting) return
         val target = s.adminEmail.ifBlank { s.email }
         _ui.update { it.copy(isSubmitting = true, error = null) }

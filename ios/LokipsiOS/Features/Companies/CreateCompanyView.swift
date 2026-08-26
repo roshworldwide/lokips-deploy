@@ -750,7 +750,7 @@ struct CreateCompanyView: View {
                     error = "Please fill in all required fields"; return }
                 guard password == confirmPassword else {
                     error = "Passwords do not match. Please make sure both passwords are identical."; return }
-                guard password.count >= 8 else { error = "Password must be at least 8 characters long"; return }
+                if let policyError = PasswordPolicy.validate(password) { error = policyError; return }
             }
             Task { await sendVerification() }
         default:

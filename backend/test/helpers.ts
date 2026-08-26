@@ -32,7 +32,7 @@ export async function signup(app: FastifyInstance, over: Record<string, unknown>
     name: 'Test User',
     username: `u${s}`.replace(/[^a-z0-9_]/g, '').slice(0, 18),
     email: `e${s}@example.com`,
-    password: 'password123',
+    password: 'Lokips#Test7',
     interests: [] as string[],
     ...over,
   };

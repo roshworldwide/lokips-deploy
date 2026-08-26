@@ -14,7 +14,7 @@ import { processPendingDeletions, sendDeletionReminders } from '../src/lib/accou
 describe('account lifecycle', () => {
   let app: FastifyInstance;
 
-  const PASSWORD = 'password123';
+  const PASSWORD = 'Lokips#Test7';
   const login = async (username: string) =>
     (await app.inject({
       method: 'POST', url: '/api/v1/auth/login',

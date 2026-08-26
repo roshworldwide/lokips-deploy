@@ -347,7 +347,7 @@ export async function decoratePosts(rows: PostRow[], viewerId: string | null) {
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  app.post('/posts', { preHandler: requireUser }, async (req, reply) => {
+  app.post('/posts', { preHandler: requireUser, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const userId = currentUserId(req);
     const body = parseBody(req, CreatePostBody);
     const id = makeId('pst');

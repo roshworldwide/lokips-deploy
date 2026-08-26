@@ -16,7 +16,7 @@ const SearchQuery = z
   .strict();
 
 const routes: FastifyPluginAsync = async (app) => {
-  app.get('/', { preHandler: optionalUser }, async (req) => {
+  app.get('/', { preHandler: optionalUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
     const q = parseQuery(req, SearchQuery);
     const term = q.q.replace(/[%_]/g, '');
     const like = `%${term}%`;

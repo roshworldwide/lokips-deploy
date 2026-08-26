@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify';
+import { sweepAuthThrottle } from './authThrottle.js';
 import { getDb } from '../db.js';
 import { daysRemaining, recordStatusChange } from './accountStatus.js';
 import { accountDeletedEmail, deletionReminderEmail, emailProvider } from '../providers/email.js';
@@ -180,7 +181,10 @@ export async function runAccountLifecycleJobs(log?: FastifyBaseLogger): Promise<
   try {
     const purged = await processPendingDeletions(log);
     const reminded = await sendDeletionReminders(log);
-    if (purged || reminded) log?.info({ purged, reminded }, 'account lifecycle jobs ran');
+    // Lapsed brute-force counters (lib/authThrottle.ts) are swept on the same
+    // nightly tick so the table doesn't accumulate one row per attacked handle.
+    const throttles = await sweepAuthThrottle();
+    if (purged || reminded || throttles) log?.info({ purged, reminded, throttles }, 'account lifecycle jobs ran');
   } catch (err) {
     log?.error({ err }, 'account lifecycle jobs failed');
   }
