@@ -386,18 +386,34 @@ struct EditProfileView: View {
                 tint: Self.hiringPurple
             )
 
-            // Full structured editor (resume upload + experiences/education/
-            // skills — web `ProfessionalDetailsSection`).
+            // Full structured editor: resume upload → auto-fill, then
+            // experiences / education / skills / certifications / projects /
+            // languages / awards / links (Android `CorporateViewSections`,
+            // web `ProfessionalDetailsSection`).
+            //
+            // Called out as its own row rather than a quiet link: uploading a
+            // resume is the fastest way to complete this whole form, and a
+            // one-line blue link is not where anyone looks for it.
             NavigationLink {
                 ProfessionalDetailsView()
             } label: {
-                HStack {
-                    Text("Edit detailed professional profile")
-                        .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
-                    Spacer()
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 18)).foregroundStyle(.lokipsBlue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Professional Details")
+                            .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                        Text("Upload a resume to auto-fill experience, education, skills and more.")
+                            .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                 }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
             }
             .buttonStyle(.plain)
         }

@@ -1,7 +1,15 @@
 import XCTest
 
-/// Live check of the native Corporate View: reach it from the profile's
-/// "Professional Details" row and confirm the document actually renders.
+/// The profile's Corporate View banner.
+///
+/// This used to drive the native in-app Corporate View screen. The banner now
+/// links out to `corporateview.lokips.com/@{username}` — the same destination
+/// web and Android send people to — so what there is to check here is the
+/// banner itself: that it renders on an individual's profile, with the copy
+/// Android uses, and that tapping it hands off to the browser rather than
+/// pushing a screen. (The native `CorporateViewView` still exists and still
+/// renders; nothing on the profile routes to it.)
+///
 /// Skips cleanly without the seeded harness session.
 final class CorporateViewShot: XCTestCase {
     private func shot(_ name: String) {
@@ -10,7 +18,7 @@ final class CorporateViewShot: XCTestCase {
             to: URL(fileURLWithPath: "/tmp/corpview/\(name).png"))
     }
 
-    func test_corporateViewRendersFromProfile() throws {
+    func test_profileOffersCorporateViewBanner() throws {
         let app = XCUIApplication()
         app.launch()
         let anyPost = app.staticTexts.matching(
@@ -26,36 +34,27 @@ final class CorporateViewShot: XCTestCase {
         profile.tap()
         sleep(3)
 
-        // The entry point web renders as ProfessionalDetailsDropdown.
-        let entry = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@", "Professional Details")
+        let banner = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "Corporate View")
         ).firstMatch
-        for _ in 0..<8 { if entry.exists && entry.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "profile must offer the Corporate View entry point")
-        entry.tap()
-        sleep(4)
-        shot("1-header")
+        for _ in 0..<8 { if banner.exists && banner.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(banner.waitForExistence(timeout: 5), "profile must offer the Corporate View banner")
 
-        // The seeded document must actually be on screen — not an empty shell.
-        // Web-parity chrome: the branded bar, the Jaggu panel and the tab strip.
-        XCTAssertTrue(app.staticTexts["corporateview.lokips"].exists, "branded top bar should render")
-        XCTAssertTrue(app.staticTexts["Jaggu AI"].exists, "Jaggu AI panel should render")
-        for t in ["Experience", "Education", "Certifications", "Skills"] {
-            XCTAssertTrue(app.buttons[t].exists, "tab strip should offer \(t)")
-        }
-        XCTAssertTrue(app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS %@", "Founder & iOS Engineer")).firstMatch.exists,
-            "current role should render")
+        // Android's subtitle, verbatim — the banner is a port of that card.
+        XCTAssertTrue(
+            banner.label.contains("The full professional record"),
+            "banner should carry the Android subtitle, got: \(banner.label)"
+        )
+        shot("1-banner")
 
-        app.swipeUp(); app.swipeUp()
-        sleep(2)
-        shot("2-jaggu-and-tabs")
-        app.swipeUp(); app.swipeUp()
-        sleep(2)
-        shot("3-experience-cards")
-
-        // QR panel from the branded bar (web parity: the showQR dropdown).
-        let qr = app.navigationBars.buttons.element(boundBy: 1)
-        if qr.exists { qr.tap(); sleep(2); shot("4-qr") }
+        // Tapping hands off to Safari: the app stays where it was, and no
+        // Corporate View screen is pushed on top of the profile.
+        banner.tap()
+        sleep(3)
+        shot("2-after-tap")
+        XCTAssertFalse(
+            app.staticTexts["Jaggu AI"].exists,
+            "the banner must link out, not push the native Corporate View screen"
+        )
     }
 }

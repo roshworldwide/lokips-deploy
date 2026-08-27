@@ -1,25 +1,81 @@
 import SwiftUI
+import ImageIO
 import UniformTypeIdentifiers
 
 /// Structured "Professional Details" editor — port of the web
-/// `ProfessionalDetailsSection.tsx`, backed by `/professional/*`.
+/// `ProfessionalDetailsSection.tsx` and Android's `ProfessionalSections.kt`,
+/// backed by `/professional/*`.
 ///
-/// Resume-first: upload a PDF once and the backend AI-parses it into
-/// structured data (experience, education, skills, certifications…), which is
-/// returned for REVIEW — the parsed data pre-fills the form but is never
-/// auto-saved; the user must press Save (PUT replaces the whole document).
+/// Resume-first: upload the resume once and the backend extracts and AI-parses
+/// it into structured data (experience, education, skills, certifications,
+/// projects, languages, awards…), which is returned for REVIEW — the parsed
+/// data pre-fills the form but is never auto-saved; the user must press Save
+/// (PUT replaces the whole document).
 struct ProfessionalDetailsView: View {
     @Environment(\.authStore) private var authStore
 
     private static let maxResumeMB = 10
 
+    /// What the server can actually read (`resumeFileType` in
+    /// `backend/src/lib/resumeExtract.ts`), keyed by extension → the MIME type
+    /// we label the multipart part with. Anything else is rejected here with a
+    /// sentence saying why, rather than being sent up for a 400.
+    private static let resumeTypes: [String: String] = [
+        "pdf": "application/pdf",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "txt": "text/plain",
+        "md": "text/markdown",
+        "rtf": "application/rtf",
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "webp": "image/webp",
+        // The default capture format on every modern iPhone. Without these a
+        // photo of a resume — the flow the empty state actively invites — fell
+        // through to "that file can't be read". Transcoded to JPEG before
+        // upload, because the vision model does not accept HEIC.
+        "heic": "image/heic",
+        "heif": "image/heif",
+    ]
+
+    /// Deliberately wider than `resumeTypes` — the same call Android makes with
+    /// its `application/octet-stream` entry. Plenty of providers (Drive
+    /// exports, files copied off a PC) report a perfectly good PDF or DOCX as a
+    /// generic binary, and a strict filter greys those rows out with no
+    /// explanation. `handleFile` re-checks the extension before anything is
+    /// uploaded, so a wrong pick gets a message instead of an un-tappable row.
+    private static var resumeContentTypes: [UTType] {
+        var types: [UTType] = [.pdf, .plainText, .rtf, .png, .jpeg, .image, .text]
+        if let docx = UTType("org.openxmlformats.wordprocessingml.document") {
+            types.append(docx)
+        }
+        if let webp = UTType("org.webmproject.webp") {
+            types.append(webp)
+        }
+        types.append(.data)
+        return types
+    }
+
     @State private var data = ProfessionalData()
     @State private var resumeName: String?
+    /// When the stored resume was last parsed. Null with a `resumeName` set
+    /// means the file uploaded but nothing could be read out of it.
+    @State private var parsedAt: Int64?
     @State private var parsingAvailable = true
     @State private var loading = true
+    /// Set when `GET /professional/me` failed outright.
+    ///
+    /// The endpoint is behind `requireUser` and always returns a document for a
+    /// signed-in user — an empty one for a first-time user — so an error here is
+    /// never "nothing saved yet", it is a real failure. Treating the two the
+    /// same rendered a BLANK form over a populated profile, and the next Save
+    /// would PUT that emptiness over the real document.
+    @State private var loadFailed = false
     @State private var parsing = false
     @State private var saving = false
     @State private var notice: String?
+    /// Whether `notice` describes a failed import rather than a successful one.
+    @State private var noticeIsWarning = false
     @State private var showFileImporter = false
 
     // Open to Work / Hiring live on the user row (web: the parent owns them),
@@ -34,16 +90,29 @@ struct ProfessionalDetailsView: View {
             if loading {
                 ProgressView().padding(40).frame(maxWidth: .infinity)
             } else {
+                // Grouped in threes: a ViewBuilder takes ten children and this
+                // form has more than that.
                 VStack(alignment: .leading, spacing: 24) {
-                    resumeSection
-                    togglesSection
-                    headlineSection
-                    experiencesSection
-                    educationSection
-                    skillsSection
-                    certificationsSection
-                    achievementsSection
-                    linksSection
+                    Group {
+                        resumeSection
+                        togglesSection
+                        headlineSection
+                    }
+                    Group {
+                        experiencesSection
+                        educationSection
+                        skillsSection
+                    }
+                    Group {
+                        certificationsSection
+                        projectsSection
+                        languagesSection
+                    }
+                    Group {
+                        awardsSection
+                        achievementsSection
+                        linksSection
+                    }
                     saveButton
                 }
                 .padding(20)
@@ -53,7 +122,7 @@ struct ProfessionalDetailsView: View {
         .navigationTitle("Professional Details")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: Self.resumeContentTypes) { result in
             if case .success(let url) = result {
                 Task { await handleFile(url) }
             }
@@ -68,22 +137,31 @@ struct ProfessionalDetailsView: View {
                 Image(systemName: "sparkles").font(.system(size: 15)).foregroundStyle(.lokipsBlue)
                 Text("Upload Resume").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
             }
-            Text("Upload a PDF and we'll fill in everything below automatically. You can edit any field afterwards.")
+            Text("We read the file and fill in any section you've left blank — anything you've already written is kept exactly as it is. Nothing is saved until you tap Save.")
                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
 
             if let resumeName {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
                         Image(systemName: "doc.text").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
-                        Text(resumeName)
-                            .font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk)
-                            .lineLimit(1).truncationMode(.middle)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(resumeName)
+                                .font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk)
+                                .lineLimit(1).truncationMode(.middle)
+                            // parsedAt is null when the file uploaded but
+                            // couldn't be read — say so rather than leaving a
+                            // blank second line (Android parity).
+                            Text(parsedAt.map { "Imported \(RelativeTime.short(fromUnixMs: $0))" }
+                                 ?? "Uploaded · nothing could be read from it")
+                                .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                        }
                     }
                     HStack(spacing: 8) {
-                        outlineButton("Re-upload") { showFileImporter = true }
-                        if parsingAvailable {
-                            outlineButton(parsing ? "Parsing…" : "Parse again") { Task { await reparse() } }
-                        }
+                        // No "Parse again" button: the server does keep the
+                        // file, but re-parsing it would only overwrite fields
+                        // the user has since reviewed and edited. "Replace"
+                        // makes that choice explicit.
+                        outlineButton("Replace") { showFileImporter = true }
                         Button { Task { await removeResume() } } label: {
                             Text("Remove")
                                 .font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsError)
@@ -103,8 +181,12 @@ struct ProfessionalDetailsView: View {
                         .font(.system(size: 28)).foregroundStyle(.lokipsMuted)
                     Text("Upload your resume")
                         .font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
-                    Text("PDF only, up to \(Self.maxResumeMB) MB")
+                    // Images are listed on purpose: a resume exported by an AI
+                    // or design tool has no text layer, and the server reads
+                    // those visually instead of failing on them.
+                    Text("PDF, Word (.docx), text or a photo · up to \(Self.maxResumeMB) MB")
                         .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
+                        .multilineTextAlignment(.center)
                     Button { showFileImporter = true } label: {
                         HStack(spacing: 8) {
                             if parsing { ProgressView().tint(.white).scaleEffect(0.8) }
@@ -135,14 +217,29 @@ struct ProfessionalDetailsView: View {
                 }
                 .padding(.top, 4)
             }
+            if !parsingAvailable && !parsing {
+                Text("Auto-fill is unavailable right now — you can still upload the file and fill the sections in yourself.")
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                    .padding(.top, 2)
+            }
             if let notice, !parsing {
-                Text(notice)
-                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsBlue)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.lokipsBlue.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .padding(.top, 4)
+                // A resume that couldn't be read is a normal outcome, not an
+                // error — but it needs to read differently from a successful
+                // import, or "we filled nothing in" looks like success.
+                let accent: Color = noticeIsWarning ? .lokipsError : .lokipsBlue
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: noticeIsWarning ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 14)).foregroundStyle(accent)
+                    Text(notice)
+                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(accent.opacity(0.08))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.25), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(.top, 4)
             }
         }
     }
@@ -213,6 +310,39 @@ struct ProfessionalDetailsView: View {
         }
     }
 
+    /// A binding to one field of the row with `id`, resolved by IDENTITY on
+    /// every access.
+    ///
+    /// SwiftUI evaluates a removed row's bindings during the update pass that
+    /// follows the removal. An index-based binding traps there — verified on
+    /// device as `Fatal error: Index out of range` inside
+    /// `Binding.subscript.getter`, triggered by adding a single Work Experience
+    /// row and tapping its trash icon. Iterating `ForEach($array)` does NOT fix
+    /// it, because that still projects bindings by position; only resolving the
+    /// row by id does. A binding whose row is gone reads `fallback` and writes
+    /// nowhere.
+    private func rowField<Element: Identifiable, Value>(
+        _ list: Binding<[Element]>,
+        _ id: Element.ID,
+        _ keyPath: WritableKeyPath<Element, Value>,
+        _ fallback: Value
+    ) -> Binding<Value> {
+        Binding(
+            get: { list.wrappedValue.first { $0.id == id }?[keyPath: keyPath] ?? fallback },
+            set: { newValue in
+                guard let i = list.wrappedValue.firstIndex(where: { $0.id == id }) else { return }
+                list.wrappedValue[i][keyPath: keyPath] = newValue
+            }
+        )
+    }
+
+    /// 1-based position of a row, for the "Experience 2" style placeholder
+    /// title. Looked up by id rather than taken from the loop, because the
+    /// editor iterates bindings by identity now, not by index.
+    private func ordinal<T: Identifiable>(of id: T.ID, in list: [T]) -> Int {
+        (list.firstIndex { $0.id == id } ?? 0) + 1
+    }
+
     // MARK: - Experience
 
     private var experiencesSection: some View {
@@ -220,26 +350,53 @@ struct ProfessionalDetailsView: View {
             sectionHeader("Work Experience") {
                 data.experiences.append(ProfessionalExperience())
             }
-            ForEach(data.experiences.indices, id: \.self) { i in
+            // Iterating the BINDINGS keyed on each row's own id — an
+            // index-keyed ForEach left deleted rows' bindings pointing at
+            // a vanished index and hard-crashed the editor.
+            ForEach(data.experiences) { row in
                 EntryCard(
-                    title: cardTitle([data.experiences[i].title, data.experiences[i].company], fallback: "Experience \(i + 1)"),
-                    onRemove: { data.experiences.remove(at: i) }
+                    title: cardTitle([row.title, row.company], fallback: "Experience \(ordinal(of: row.id, in: data.experiences))"),
+                    onRemove: { data.experiences.removeAll { $0.id == row.id } }
                 ) {
-                    TextField("Job title", text: $data.experiences[i].title)
+                    TextField("Job title", text: rowField($data.experiences, row.id, \.title, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Company", text: $data.experiences[i].company)
+                    TextField("Company", text: rowField($data.experiences, row.id, \.company, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Start (e.g. Jan 2022)", text: $data.experiences[i].startDate)
+                    TextField("Employment type (e.g. Full-time)", text: rowField($data.experiences, row.id, \.employmentType, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("End (or Present)", text: $data.experiences[i].endDate)
+                    TextField("Start (e.g. Jan 2022)", text: rowField($data.experiences, row.id, \.startDate, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Location (optional)", text: $data.experiences[i].location)
+                    TextField("End (or Present)", text: rowField($data.experiences, row.id, \.endDate, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Responsibilities — one per line", text: linesBinding($data.experiences[i].description), axis: .vertical)
+                        .disabled(row.current)
+                        .opacity(row.current ? 0.5 : 1)
+                    Toggle(isOn: Binding(
+                        get: { data.experiences.first { $0.id == row.id }?.current ?? false },
+                        set: { v in
+                            // Resolved by id, like every other binding on this
+                            // row: the Toggle's getter is what SwiftUI evaluates
+                            // for an already-removed row, and an index-based
+                            // read there is exactly what crashed the editor.
+                            guard let i = data.experiences.firstIndex(where: { $0.id == row.id }) else { return }
+                            data.experiences[i].current = v
+                            // "Present" is what every renderer of this document
+                            // shows for a current role — keep the two in step
+                            // so the toggle can't disagree with the end date.
+                            if v { data.experiences[i].endDate = "" }
+                        }
+                    )) {
+                        Text("I currently work here").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                    }
+                    .tint(.lokipsBlue)
+                    TextField("Location (optional)", text: rowField($data.experiences, row.id, \.location, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Responsibilities — one per line", text: linesBinding(rowField($data.experiences, row.id, \.description, [])), axis: .vertical)
                         .lineLimit(3...8)
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Key achievements / impact — one per line", text: linesBinding($data.experiences[i].achievements), axis: .vertical)
+                    TextField("Key achievements / impact — one per line", text: linesBinding(rowField($data.experiences, row.id, \.achievements, [])), axis: .vertical)
                         .lineLimit(2...6)
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Technologies — comma separated", text: commaBinding(rowField($data.experiences, row.id, \.technologies, [])))
                         .textFieldStyle(LokipsTextFieldStyle())
                 }
             }
@@ -253,22 +410,30 @@ struct ProfessionalDetailsView: View {
             sectionHeader("Education") {
                 data.education.append(ProfessionalEducation())
             }
-            ForEach(data.education.indices, id: \.self) { i in
+            // Iterating the BINDINGS keyed on each row's own id — an
+            // index-keyed ForEach left deleted rows' bindings pointing at
+            // a vanished index and hard-crashed the editor.
+            ForEach(data.education) { row in
                 EntryCard(
-                    title: cardTitle([data.education[i].institution], fallback: "Education \(i + 1)"),
-                    onRemove: { data.education.remove(at: i) }
+                    title: cardTitle([row.institution], fallback: "Education \(ordinal(of: row.id, in: data.education))"),
+                    onRemove: { data.education.removeAll { $0.id == row.id } }
                 ) {
-                    TextField("School / University", text: $data.education[i].institution)
+                    TextField("School / University", text: rowField($data.education, row.id, \.institution, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Degree", text: $data.education[i].degree)
+                    TextField("Degree", text: rowField($data.education, row.id, \.degree, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Field of study", text: $data.education[i].fieldOfStudy)
+                    TextField("Field of study", text: rowField($data.education, row.id, \.fieldOfStudy, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("CGPA / % (optional)", text: $data.education[i].grade)
+                    TextField("CGPA / % (optional)", text: rowField($data.education, row.id, \.grade, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Start year", text: $data.education[i].startYear)
+                    TextField("Start year", text: rowField($data.education, row.id, \.startYear, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("End year", text: $data.education[i].endYear)
+                    TextField("End year", text: rowField($data.education, row.id, \.endYear, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Location (optional)", text: rowField($data.education, row.id, \.location, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Notes (optional)", text: rowField($data.education, row.id, \.description, ""), axis: .vertical)
+                        .lineLimit(2...5)
                         .textFieldStyle(LokipsTextFieldStyle())
                 }
             }
@@ -291,16 +456,136 @@ struct ProfessionalDetailsView: View {
             sectionHeader("Certifications") {
                 data.certifications.append(ProfessionalCertification())
             }
-            ForEach(data.certifications.indices, id: \.self) { i in
+            // Iterating the BINDINGS keyed on each row's own id — an
+            // index-keyed ForEach left deleted rows' bindings pointing at
+            // a vanished index and hard-crashed the editor.
+            ForEach(data.certifications) { row in
                 EntryCard(
-                    title: cardTitle([data.certifications[i].name], fallback: "Certification \(i + 1)"),
-                    onRemove: { data.certifications.remove(at: i) }
+                    title: cardTitle([row.name], fallback: "Certification \(ordinal(of: row.id, in: data.certifications))"),
+                    onRemove: { data.certifications.removeAll { $0.id == row.id } }
                 ) {
-                    TextField("Name", text: $data.certifications[i].name)
+                    TextField("Name", text: rowField($data.certifications, row.id, \.name, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Issuer", text: $data.certifications[i].issuer)
+                    TextField("Issuer", text: rowField($data.certifications, row.id, \.issuer, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    TextField("Year", text: $data.certifications[i].year)
+                    TextField("Year", text: rowField($data.certifications, row.id, \.year, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Credential ID (optional)", text: rowField($data.certifications, row.id, \.credentialId, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Credential URL (optional)", text: rowField($data.certifications, row.id, \.credentialUrl, ""))
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    Toggle(isOn: Binding(
+                        get: { data.certifications.first { $0.id == row.id }?.noExpiry ?? true },
+                        set: { v in
+                            guard let i = data.certifications.firstIndex(where: { $0.id == row.id }) else { return }
+                            data.certifications[i].noExpiry = v
+                            if v { data.certifications[i].expiryDate = "" }
+                        }
+                    )) {
+                        Text("Doesn't expire").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                    }
+                    .tint(.lokipsBlue)
+                    if !row.noExpiry {
+                        TextField("Expires (e.g. Mar 2027)", text: rowField($data.certifications, row.id, \.expiryDate, ""))
+                            .textFieldStyle(LokipsTextFieldStyle())
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Projects
+
+    private var projectsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Projects") {
+                data.projects.append(ProfessionalProject())
+            }
+            // Iterating the BINDINGS keyed on each row's own id — an
+            // index-keyed ForEach left deleted rows' bindings pointing at
+            // a vanished index and hard-crashed the editor.
+            ForEach(data.projects) { row in
+                EntryCard(
+                    title: cardTitle([row.title], fallback: "Project \(ordinal(of: row.id, in: data.projects))"),
+                    onRemove: { data.projects.removeAll { $0.id == row.id } }
+                ) {
+                    TextField("Title", text: rowField($data.projects, row.id, \.title, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("What it does", text: rowField($data.projects, row.id, \.description, ""), axis: .vertical)
+                        .lineLimit(2...6)
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Technologies — comma separated", text: commaBinding(rowField($data.projects, row.id, \.technologies, [])))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("GitHub URL (optional)", text: rowField($data.projects, row.id, \.githubUrl, ""))
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Live URL (optional)", text: rowField($data.projects, row.id, \.liveUrl, ""))
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    Toggle(isOn: rowField($data.projects, row.id, \.featured, false)) {
+                        Text("Feature this project").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                    }
+                    .tint(.lokipsBlue)
+                }
+            }
+        }
+    }
+
+    // MARK: - Languages
+
+    private var languagesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Languages") {
+                data.languages.append(ProfessionalLanguage())
+            }
+            // Iterating the BINDINGS keyed on each row's own id — an
+            // index-keyed ForEach left deleted rows' bindings pointing at
+            // a vanished index and hard-crashed the editor.
+            ForEach(data.languages) { row in
+                EntryCard(
+                    title: cardTitle([row.language], fallback: "Language \(ordinal(of: row.id, in: data.languages))"),
+                    onRemove: { data.languages.removeAll { $0.id == row.id } }
+                ) {
+                    TextField("Language", text: rowField($data.languages, row.id, \.language, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    // A Picker, not a text field: the backend only accepts
+                    // these five values and rejects the save otherwise.
+                    Picker("Proficiency", selection: rowField($data.languages, row.id, \.proficiency, "")) {
+                        ForEach(ProfessionalLanguage.proficiencies, id: \.self) { level in
+                            Text(level).tag(level)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(.lokipsBlue)
+                }
+            }
+        }
+    }
+
+    // MARK: - Awards
+
+    private var awardsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Awards & honours") {
+                data.awards.append(ProfessionalAward())
+            }
+            // Iterating the BINDINGS keyed on each row's own id — an
+            // index-keyed ForEach left deleted rows' bindings pointing at
+            // a vanished index and hard-crashed the editor.
+            ForEach(data.awards) { row in
+                EntryCard(
+                    title: cardTitle([row.title], fallback: "Award \(ordinal(of: row.id, in: data.awards))"),
+                    onRemove: { data.awards.removeAll { $0.id == row.id } }
+                ) {
+                    TextField("Title", text: rowField($data.awards, row.id, \.title, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Awarded by", text: rowField($data.awards, row.id, \.organization, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Year", text: rowField($data.awards, row.id, \.year, ""))
+                        .textFieldStyle(LokipsTextFieldStyle())
+                    TextField("Details (optional)", text: rowField($data.awards, row.id, \.description, ""), axis: .vertical)
+                        .lineLimit(2...5)
                         .textFieldStyle(LokipsTextFieldStyle())
                 }
             }
@@ -317,23 +602,35 @@ struct ProfessionalDetailsView: View {
         }
     }
 
+    /// Every link the Corporate View document carries (Android "Professional
+    /// links"). The full set matters beyond display: a save sends the whole
+    /// document, so a field with no editor here is a field the user can never
+    /// correct — and one the resume parser can fill with something wrong.
     private var linksSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            labeled("Portfolio / Website") {
-                TextField("https://", text: $data.portfolioUrl)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .textFieldStyle(LokipsTextFieldStyle())
+            Text("Professional links").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
+            Group {
+                linkField("Portfolio / personal website", placeholder: "https://yourname.dev", text: $data.portfolioUrl)
+                linkField("LinkedIn", placeholder: "https://linkedin.com/in/you", text: $data.linkedinUrl)
+                linkField("GitHub", placeholder: "https://github.com/you", text: $data.githubUrl)
+                linkField("Website", placeholder: "https://example.com", text: $data.websiteUrl)
+                linkField("Twitter / X", placeholder: "https://x.com/you", text: $data.twitterUrl)
             }
-            labeled("LinkedIn") {
-                TextField("https://linkedin.com/in/…", text: $data.linkedinUrl)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .textFieldStyle(LokipsTextFieldStyle())
+            Group {
+                linkField("LeetCode", placeholder: "https://leetcode.com/you", text: $data.leetcodeUrl)
+                linkField("Codeforces", placeholder: "https://codeforces.com/profile/you", text: $data.codeforcesUrl)
+                linkField("HackerRank", placeholder: "https://hackerrank.com/you", text: $data.hackerrankUrl)
+                linkField("Behance", placeholder: "https://behance.net/you", text: $data.behanceUrl)
+                linkField("Dribbble", placeholder: "https://dribbble.com/you", text: $data.dribbbleUrl)
             }
-            labeled("GitHub") {
-                TextField("https://github.com/…", text: $data.githubUrl)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .textFieldStyle(LokipsTextFieldStyle())
-            }
+        }
+    }
+
+    private func linkField(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+        labeled(label) {
+            TextField(placeholder, text: text)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textFieldStyle(LokipsTextFieldStyle())
         }
     }
 
@@ -351,7 +648,11 @@ struct ProfessionalDetailsView: View {
                 .background(Color.lokipsBlue).clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(saving)
+            // Also blocked while a resume is parsing (the parse result would
+            // land after the PUT and be silently discarded), and after a failed
+            // load (the form is empty because the GET failed, not because the
+            // user has nothing).
+            .disabled(saving || parsing || loadFailed)
         }
         .padding(.top, 8)
     }
@@ -393,6 +694,28 @@ struct ProfessionalDetailsView: View {
         )
     }
 
+    /// Comma-separated list field <-> array, for the short tag-ish lists
+    /// (technologies). Same lenient treatment as `linesBinding`: the raw text
+    /// is kept while typing and normalized in `save()`.
+    /// Edit a `[String]` as one comma-separated field.
+    ///
+    /// The getter joins with ", " while the setter splits on "," alone, so the
+    /// round-trip has to preserve the user's spacing or the binding is not
+    /// idempotent: typing "Swift, K" stored [" K"], the getter handed back
+    /// "Swift,  K", SwiftUI wrote that into the field, and every subsequent
+    /// keystroke added another space while the caret jumped to the end.
+    /// Trimming on the way in makes get(set(x)) == x.
+    private func commaBinding(_ array: Binding<[String]>) -> Binding<String> {
+        Binding(
+            get: { array.wrappedValue.joined(separator: ", ") },
+            set: { text in
+                array.wrappedValue = text
+                    .components(separatedBy: ",")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+        )
+    }
+
     private static func splitLines(_ lines: [String]) -> [String] {
         lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
@@ -405,25 +728,72 @@ struct ProfessionalDetailsView: View {
             let r = try await service.me()
             data = r.data
             resumeName = r.resumeName
+            parsedAt = r.parsedAt
             parsingAvailable = r.parsingAvailable
+            loadFailed = false
         } catch {
-            // first-time users simply have nothing yet
+            // NOT "first-time user with nothing yet" — see `loadFailed`.
+            loadFailed = true
+            notice = "We couldn't load your professional details. Pull to retry — saving is disabled so nothing gets overwritten."
+            noticeIsWarning = true
         }
         openToWork = authStore.user?.openToWork ?? false
         isHiring = authStore.user?.isHiring ?? false
         loading = false
     }
 
+    /// Pick → upload → AI-parse → fill the form for review. Nothing here is
+    /// saved: the user still has to tap Save.
+    ///
+    /// The picker is deliberately permissive (see `resumeContentTypes`), so
+    /// this is where a file is actually accepted or turned away — and every
+    /// refusal says which step broke and what to do next. "Something went
+    /// wrong" tells someone whose resume just failed to import nothing at all.
+    /// Re-encode any image (HEIC/HEIF included) as JPEG.
+    ///
+    /// `nonisolated` so it can run off the main actor — see `handleFile`.
+    nonisolated private static func jpegData(from data: Data) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            out, UTType.jpeg.identifier as CFString, 1, nil
+        ) else { return nil }
+        CGImageDestinationAddImageFromSource(
+            dest, src, 0, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary
+        )
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
+    }
+
     private func handleFile(_ url: URL) async {
         let secured = url.startAccessingSecurityScopedResource()
         defer { if secured { url.stopAccessingSecurityScopedResource() } }
-        guard url.pathExtension.lowercased() == "pdf" else {
-            ToastCenter.shared.show("Please upload your resume as a PDF.",
+
+        let ext = url.pathExtension.lowercased()
+        guard let mime = Self.resumeTypes[ext] else {
+            let name = ext.isEmpty ? "That file" : ".\(ext) files"
+            ToastCenter.shared.show("\(name) can't be read — upload a PDF, a Word .docx, or a photo of your resume.",
                                     systemImage: "doc.text", tint: .red)
             return
         }
-        guard let fileData = try? Data(contentsOf: url) else {
-            ToastCenter.shared.show("Couldn't read that file.",
+        // Check the size before reading: the picker accepts almost anything,
+        // and pulling a multi-gigabyte file into memory to then reject it is
+        // how a resume upload turns into a crash.
+        let declared = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        guard declared <= Self.maxResumeMB * 1024 * 1024 else {
+            ToastCenter.shared.show("Resumes must be under \(Self.maxResumeMB) MB.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+            return
+        }
+        // Read OFF the main actor. `View` is @MainActor-isolated, so this whole
+        // function runs on it, and a file vended by a File Provider (iCloud
+        // Drive, Google Drive, Dropbox) is downloaded synchronously inside
+        // `Data(contentsOf:)` — on the main thread that freezes the UI for the
+        // length of the download and can be watchdog-killed.
+        guard var fileData = await Task.detached(priority: .userInitiated) { () -> Data? in
+            try? Data(contentsOf: url)
+        }.value else {
+            ToastCenter.shared.show("Couldn't read that file. Try saving it to Files first, then upload it.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
             return
         }
@@ -432,17 +802,45 @@ struct ProfessionalDetailsView: View {
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
             return
         }
+        // HEIC/HEIF can't be read by the vision model, so normalise any image to
+        // JPEG here rather than shipping a file the server can only reject.
+        var mimeToSend = mime
+        var nameToSend = url.lastPathComponent
+        if mime.hasPrefix("image/"), mime != "image/jpeg", mime != "image/png", mime != "image/webp" {
+            if let jpeg = await Task.detached(priority: .userInitiated) { [fileData] in
+                Self.jpegData(from: fileData)
+            }.value {
+                fileData = jpeg
+                mimeToSend = "image/jpeg"
+                nameToSend = (nameToSend as NSString).deletingPathExtension + ".jpg"
+            } else {
+                ToastCenter.shared.show("Couldn't read that photo. Try a PNG or JPEG.",
+                                        systemImage: "exclamationmark.triangle.fill", tint: .red)
+                return
+            }
+        }
         parsing = true
         notice = nil
         defer { parsing = false }
         do {
-            let res = try await service.uploadResume(pdfData: fileData, filename: url.lastPathComponent)
-            resumeName = res.resumeName ?? url.lastPathComponent
+            let res = try await service.uploadResume(
+                fileData: fileData,
+                filename: nameToSend,
+                mime: mimeToSend
+            )
+            resumeName = res.resumeName ?? nameToSend
             if res.parsed, let parsed = res.data {
                 // Merge: never blank out something the user already typed.
                 // Shown for REVIEW only — nothing is saved until Save.
                 data = Self.mergeParsed(prev: data, parsed: parsed)
+                parsedAt = Int64(Date().timeIntervalSince1970 * 1000)
+            } else {
+                // The file is on file but nothing came out of it — the row
+                // below says so rather than claiming an import that didn't
+                // happen.
+                parsedAt = nil
             }
+            noticeIsWarning = !res.parsed
             notice = res.message
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Resume upload failed",
@@ -453,30 +851,13 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    private func reparse() async {
-        parsing = true
-        notice = nil
-        defer { parsing = false }
-        do {
-            let res = try await service.reparseResume()
-            if res.parsed, let parsed = res.data {
-                data = Self.mergeParsed(prev: data, parsed: parsed)
-            }
-            notice = res.message
-        } catch let err as APIError {
-            ToastCenter.shared.show(err.errorDescription ?? "Could not re-parse",
-                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
-        } catch {
-            ToastCenter.shared.show("Could not re-parse",
-                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
-        }
-    }
-
     private func removeResume() async {
         do {
             try await service.deleteResume()
             resumeName = nil
+            parsedAt = nil
             notice = nil
+            noticeIsWarning = false
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't remove the resume.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
@@ -489,14 +870,27 @@ struct ProfessionalDetailsView: View {
     private func save() async {
         saving = true
         defer { saving = false }
-        // Normalize the line-based arrays before the PUT (web `splitLines`).
+        // Normalize the line- and comma-based arrays before the PUT (web
+        // `splitLines`), and drop the entries the schema rejects outright: a
+        // blank skill is a 400 for the whole document, which would read as
+        // "saving is broken" rather than "row 3 is empty".
         var payload = data
         payload.achievements = Self.splitLines(payload.achievements)
+        payload.skills = Self.splitLines(payload.skills)
+        payload.skillLevels = payload.skillLevels.filter {
+            !$0.skill.trimmingCharacters(in: .whitespaces).isEmpty
+        }
         payload.experiences = payload.experiences.map { exp in
             var e = exp
             e.description = Self.splitLines(e.description)
             e.achievements = Self.splitLines(e.achievements)
+            e.technologies = Self.splitLines(e.technologies)
             return e
+        }
+        payload.projects = payload.projects.map { project in
+            var p = project
+            p.technologies = Self.splitLines(p.technologies)
+            return p
         }
         do {
             let saved = try await service.save(payload)
@@ -527,11 +921,22 @@ struct ProfessionalDetailsView: View {
         out.experiences = prev.experiences.isEmpty ? parsed.experiences : prev.experiences
         out.education = prev.education.isEmpty ? parsed.education : prev.education
         out.skills = prev.skills.isEmpty ? parsed.skills : prev.skills
+        out.skillLevels = prev.skillLevels.isEmpty ? parsed.skillLevels : prev.skillLevels
         out.certifications = prev.certifications.isEmpty ? parsed.certifications : prev.certifications
+        out.projects = prev.projects.isEmpty ? parsed.projects : prev.projects
+        out.languages = prev.languages.isEmpty ? parsed.languages : prev.languages
+        out.awards = prev.awards.isEmpty ? parsed.awards : prev.awards
         out.achievements = prev.achievements.isEmpty ? parsed.achievements : prev.achievements
         out.portfolioUrl = pick(prev.portfolioUrl, parsed.portfolioUrl)
         out.linkedinUrl = pick(prev.linkedinUrl, parsed.linkedinUrl)
         out.githubUrl = pick(prev.githubUrl, parsed.githubUrl)
+        out.websiteUrl = pick(prev.websiteUrl, parsed.websiteUrl)
+        out.twitterUrl = pick(prev.twitterUrl, parsed.twitterUrl)
+        out.leetcodeUrl = pick(prev.leetcodeUrl, parsed.leetcodeUrl)
+        out.codeforcesUrl = pick(prev.codeforcesUrl, parsed.codeforcesUrl)
+        out.hackerrankUrl = pick(prev.hackerrankUrl, parsed.hackerrankUrl)
+        out.behanceUrl = pick(prev.behanceUrl, parsed.behanceUrl)
+        out.dribbbleUrl = pick(prev.dribbbleUrl, parsed.dribbbleUrl)
         return out
     }
 }
@@ -607,9 +1012,18 @@ private struct ProfessionalSkillsInput: View {
                 .textFieldStyle(LokipsTextFieldStyle())
                 .onSubmit { add(draft) }
                 .onChange(of: draft) { _, v in
-                    if v.contains(",") {
-                        add(v.replacingOccurrences(of: ",", with: ""))
-                    }
+                    // Split ON the commas rather than stripping them. The old
+                    // form deleted every comma and added the remainder as ONE
+                    // skill, so pasting "Swift, Kotlin, TypeScript" — the
+                    // obvious way to fill this field — produced a single
+                    // "Swift Kotlin TypeScript" chip.
+                    guard v.contains(",") else { return }
+                    let parts = v.components(separatedBy: ",")
+                    // A trailing comma means the last token is still being
+                    // typed; keep it in the draft.
+                    let complete = v.hasSuffix(",") ? parts : parts.dropLast()
+                    for part in complete { add(part) }
+                    draft = v.hasSuffix(",") ? "" : (parts.last ?? "")
                 }
             // Web floats these in an absolutely-positioned dropdown; inside a
             // scrolling form an inline list is the right iOS treatment.
@@ -656,96 +1070,149 @@ struct ProfessionalDetailsReadOnlyContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !data.yearsOfExperience.isEmpty {
-                labeledValue("Years of Experience", data.yearsOfExperience)
-            }
-            if !data.summary.isEmpty {
-                labeledValue("Summary", data.summary)
-            }
-            if !data.experiences.isEmpty {
-                group("Work Experience") {
-                    ForEach(data.experiences.indices, id: \.self) { i in
-                        let exp = data.experiences[i]
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text([exp.title, exp.company].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
-                            let dates = [exp.startDate, exp.endDate].filter { !$0.isEmpty }.joined(separator: " – ")
-                            let line = [dates, exp.location].filter { !$0.isEmpty }.joined(separator: " · ")
-                            if !line.isEmpty {
-                                Text(line).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                            }
-                            ForEach(exp.description.filter { !$0.isEmpty }, id: \.self) { line in
-                                Text("• \(line)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
-                            }
-                        }
-                    }
+            // Two groups only because a ViewBuilder takes ten children.
+            Group {
+                if !data.yearsOfExperience.isEmpty {
+                    labeledValue("Years of Experience", data.yearsOfExperience)
                 }
-            }
-            if !data.education.isEmpty {
-                group("Education") {
-                    ForEach(data.education.indices, id: \.self) { i in
-                        let ed = data.education[i]
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ed.institution)
-                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
-                            let line = [
-                                [ed.degree, ed.fieldOfStudy].filter { !$0.isEmpty }.joined(separator: ", "),
-                                [ed.startYear, ed.endYear].filter { !$0.isEmpty }.joined(separator: " – "),
-                                ed.grade,
-                            ].filter { !$0.isEmpty }.joined(separator: " · ")
-                            if !line.isEmpty {
-                                Text(line).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                if !data.summary.isEmpty {
+                    labeledValue("Summary", data.summary)
+                }
+                if !data.experiences.isEmpty {
+                    group("Work Experience") {
+                        ForEach(data.experiences.indices, id: \.self) { i in
+                            let exp = data.experiences[i]
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text([exp.title, exp.company].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+                                let dates = [exp.startDate, exp.endDate].filter { !$0.isEmpty }.joined(separator: " – ")
+                                let line = [dates, exp.location].filter { !$0.isEmpty }.joined(separator: " · ")
+                                if !line.isEmpty {
+                                    Text(line).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                                }
+                                ForEach(exp.description.filter { !$0.isEmpty }, id: \.self) { line in
+                                    Text("• \(line)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                                }
                             }
                         }
                     }
                 }
-            }
-            if !data.skills.isEmpty {
-                group("Skills") {
-                    FlowLayout(spacing: 6) {
-                        ForEach(data.skills, id: \.self) { skill in
-                            Text(skill)
-                                .font(LokipsFont.sans(12, .medium)).foregroundStyle(.lokipsInk)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Color.lokipsHover).clipShape(Capsule())
+                if !data.education.isEmpty {
+                    group("Education") {
+                        ForEach(data.education.indices, id: \.self) { i in
+                            let ed = data.education[i]
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ed.institution)
+                                    .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+                                let line = [
+                                    [ed.degree, ed.fieldOfStudy].filter { !$0.isEmpty }.joined(separator: ", "),
+                                    [ed.startYear, ed.endYear].filter { !$0.isEmpty }.joined(separator: " – "),
+                                    ed.grade,
+                                ].filter { !$0.isEmpty }.joined(separator: " · ")
+                                if !line.isEmpty {
+                                    Text(line).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                                }
+                            }
                         }
                     }
                 }
-            }
-            if !data.certifications.isEmpty {
-                group("Certifications") {
-                    ForEach(data.certifications.indices, id: \.self) { i in
-                        let c = data.certifications[i]
-                        Text([c.name, c.issuer, c.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
-                    }
-                }
-            }
-            let achievements = data.achievements.filter { !$0.isEmpty }
-            if !achievements.isEmpty {
-                group("Achievements") {
-                    ForEach(achievements, id: \.self) { line in
-                        Text("• \(line)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
-                    }
-                }
-            }
-            let links: [(String, String)] = [
-                ("Portfolio", data.portfolioUrl),
-                ("LinkedIn", data.linkedinUrl),
-                ("GitHub", data.githubUrl),
-            ].filter { !$0.1.isEmpty }
-            if !links.isEmpty {
-                group("Links") {
-                    ForEach(links, id: \.0) { link in
-                        if let url = URL(string: link.1.hasPrefix("http") ? link.1 : "https://\(link.1)") {
-                            Link(destination: url) {
-                                Text("\(link.0): \(link.1)")
-                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsBlue)
-                                    .lineLimit(1).truncationMode(.middle)
+                if !data.skills.isEmpty {
+                    group("Skills") {
+                        FlowLayout(spacing: 6) {
+                            ForEach(data.skills, id: \.self) { skill in
+                                Text(skill)
+                                    .font(LokipsFont.sans(12, .medium)).foregroundStyle(.lokipsInk)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(Color.lokipsHover).clipShape(Capsule())
                             }
-                        } else {
-                            Text("\(link.0): \(link.1)")
+                        }
+                    }
+                }
+                if !data.certifications.isEmpty {
+                    group("Certifications") {
+                        ForEach(data.certifications.indices, id: \.self) { i in
+                            let c = data.certifications[i]
+                            Text([c.name, c.issuer, c.year].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                        }
+                    }
+                }
+            }
+            Group {
+                if !data.projects.isEmpty {
+                    group("Projects") {
+                        ForEach(data.projects.indices, id: \.self) { i in
+                            let p = data.projects[i]
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.title)
+                                    .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+                                if !p.description.isEmpty {
+                                    Text(p.description).font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                                }
+                                let tech = p.technologies.filter { !$0.isEmpty }.joined(separator: " · ")
+                                if !tech.isEmpty {
+                                    Text(tech).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !data.languages.isEmpty {
+                    group("Languages") {
+                        ForEach(data.languages.indices, id: \.self) { i in
+                            let l = data.languages[i]
+                            Text([l.language, l.proficiency].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                        }
+                    }
+                }
+                if !data.awards.isEmpty {
+                    group("Awards & honours") {
+                        ForEach(data.awards.indices, id: \.self) { i in
+                            let a = data.awards[i]
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text([a.title, a.organization, a.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsInk)
+                                if !a.description.isEmpty {
+                                    Text(a.description).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+                let achievements = data.achievements.filter { !$0.isEmpty }
+                if !achievements.isEmpty {
+                    group("Achievements") {
+                        ForEach(achievements, id: \.self) { line in
+                            Text("• \(line)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                        }
+                    }
+                }
+                let links: [(String, String)] = [
+                    ("Portfolio", data.portfolioUrl),
+                    ("LinkedIn", data.linkedinUrl),
+                    ("GitHub", data.githubUrl),
+                    ("Website", data.websiteUrl),
+                    ("Twitter / X", data.twitterUrl),
+                    ("LeetCode", data.leetcodeUrl),
+                    ("Codeforces", data.codeforcesUrl),
+                    ("HackerRank", data.hackerrankUrl),
+                    ("Behance", data.behanceUrl),
+                    ("Dribbble", data.dribbbleUrl),
+                ].filter { !$0.1.isEmpty }
+                if !links.isEmpty {
+                    group("Links") {
+                        ForEach(links, id: \.0) { link in
+                            if let url = URL(string: link.1.hasPrefix("http") ? link.1 : "https://\(link.1)") {
+                                Link(destination: url) {
+                                    Text("\(link.0): \(link.1)")
+                                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsBlue)
+                                        .lineLimit(1).truncationMode(.middle)
+                                }
+                            } else {
+                                Text("\(link.0): \(link.1)")
+                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                            }
                         }
                     }
                 }

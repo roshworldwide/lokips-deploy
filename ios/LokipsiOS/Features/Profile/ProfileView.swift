@@ -8,8 +8,12 @@ import SwiftUI
 /// parity — without touching the shells' route enums.
 enum ProfileRoute: Hashable {
     case followersFollowing(username: String, tab: FollowersFollowingView.Tab)
-    /// Corporate View — the structured professional profile. Web links out to
-    /// corporateview.lokips.com; iOS renders it in-app.
+    /// Corporate View rendered natively, in-app.
+    ///
+    /// The profile's banner no longer pushes this: it opens
+    /// corporateview.lokips.com/@{username} in the browser, the way web and
+    /// Android both do. The native screen stays here as the destination for
+    /// anything that wants the document without leaving the app.
     case corporateView(username: String)
 }
 
@@ -25,6 +29,11 @@ struct ProfileView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.feedStore) private var feedStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+
+    /// Public Corporate View page — `corporateview.lokips.com/@{username}`.
+    /// Same constant, same shape as Android's `CORPORATE_VIEW_BASE`.
+    private static let corporateViewBase = "https://corporateview.lokips.com"
 
     enum ProfileTab: String, CaseIterable {
         case posts, projects, reposts, clubs, work, about
@@ -385,32 +394,47 @@ struct ProfileView: View {
         .disabled(isVerifying)
     }
 
-    /// "Professional Details → Corporate View" — the same entry point web puts
-    /// under the bio (`ProfessionalDetailsDropdown`). Web opens the standalone
-    /// corporateview.lokips.com page in a new tab; here it pushes the native
-    /// screen, which carries the public link as a share action.
+    /// The profile's route to the public Corporate View page — Android
+    /// `CorporateViewRow`, same card, same copy, same destination.
+    ///
+    /// It opens `corporateview.lokips.com/@{username}` in the browser rather
+    /// than pushing the native screen: that is the one page every platform
+    /// points at, so a link shared off the profile and a tap inside the app
+    /// land on the same thing.
     @ViewBuilder
     private func corporateViewRow(user: User) -> some View {
         Button {
-            path.append(ProfileRoute.corporateView(username: user.username))
+            if let url = URL(string: "\(Self.corporateViewBase)/@\(user.username)") {
+                openURL(url)
+            }
         } label: {
             HStack(spacing: 8) {
-                Text("Professional Details")
-                    .font(LokipsFont.sans(15, .bold))
-                    .foregroundStyle(.lokipsInk)
-                Spacer(minLength: 0)
-                Text("Corporate View")
-                    .font(LokipsFont.sans(14, .medium))
-                Image(systemName: "chevron.right").font(.system(size: 12))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Corporate View")
+                        .font(LokipsFont.sans(16, .bold))
+                        .foregroundStyle(.lokipsInk)
+                        .lineLimit(1)
+                    Text("The full professional record — experience, education, projects.")
+                        .font(LokipsFont.sans(13))
+                        .foregroundStyle(.lokipsMuted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "arrow.up.forward.square")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.lokipsBlue)
             }
-            .foregroundStyle(Color.lokipsBlue)
-            .padding(.horizontal, 14).padding(.vertical, 12)
+            .padding(.leading, 16).padding(.trailing, 8)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.lokipsSurface)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .padding(.top, 10)
+        .accessibilityHint("Opens the public Corporate View page in your browser")
     }
 
     private func statusBadge(_ text: String, color: Color) -> some View {
@@ -1257,7 +1281,11 @@ private struct ProfileProfessionalDetailsSection: View {
         guard let p = professional else { return false }
         return !p.summary.isEmpty || !p.experiences.isEmpty || !p.education.isEmpty
             || !p.skills.isEmpty || !p.certifications.isEmpty || !p.achievements.isEmpty
+            || !p.projects.isEmpty || !p.languages.isEmpty || !p.awards.isEmpty
             || !p.portfolioUrl.isEmpty || !p.linkedinUrl.isEmpty || !p.githubUrl.isEmpty
+            || !p.websiteUrl.isEmpty || !p.twitterUrl.isEmpty || !p.leetcodeUrl.isEmpty
+            || !p.codeforcesUrl.isEmpty || !p.hackerrankUrl.isEmpty
+            || !p.behanceUrl.isEmpty || !p.dribbbleUrl.isEmpty
     }
 
     var body: some View {

@@ -6,7 +6,7 @@ import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { BadRequest, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams } from '../lib/validate.js';
-import { putObject } from '../lib/storage.js';
+import { putObject, deleteObject } from '../lib/storage.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import {
   EMPTY_PROFESSIONAL,
@@ -216,11 +216,24 @@ const routes: FastifyPluginAsync = async (app) => {
     // Mirror the headline fields onto `users` so existing profile surfaces
     // (and the post serializer) keep working without a second fetch.
     await getDb()
-      .prepare('UPDATE users SET "current_role" = ?, professional_company = ?, skills_json = ?, updated_at = ? WHERE id = ?')
+      .prepare(
+        `UPDATE users SET
+           "current_role"       = COALESCE(?, "current_role"),
+           professional_company = COALESCE(?, professional_company),
+           skills_json          = COALESCE(?, skills_json),
+           updated_at           = ?
+         WHERE id = ?`,
+      )
       .run(
+        // Only MIRROR a value the professional document actually carries.
+        // Edit Profile writes these same three columns via PATCH /users/me, so
+        // overwriting them unconditionally meant saving a professional profile
+        // with an empty headline wiped the role, company and skills the user
+        // had set over there. Clearing them stays the job of Edit Profile,
+        // which is the authoritative surface for these columns.
         (data.currentRole as string) || null,
         (data.currentCompany as string) || null,
-        JSON.stringify(data.skills ?? []),
+        Array.isArray(data.skills) && data.skills.length ? JSON.stringify(data.skills) : null,
         Date.now(),
         me,
       );
@@ -233,8 +246,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const file = await req.file();
     if (!file) throw BadRequest('no file uploaded');
 
-    const safeName = basename(file.filename || 'resume.pdf').replace(/[^\w.\-]/g, '_').slice(0, 80);
-    const ext = extname(safeName).toLowerCase();
+    // Truncate the STEM, not the whole name: slicing the full string to 80
+    // characters cut the extension off a long filename, and the type check
+    // below then rejected a perfectly good PDF as an unsupported format.
+    const cleaned = basename(file.filename || 'resume.pdf').replace(/[^\w.\-]/g, '_');
+    const ext = extname(cleaned).toLowerCase();
+    const stem = ext ? cleaned.slice(0, -ext.length) : cleaned;
+    const safeName = `${stem.slice(0, 80 - ext.length)}${ext}`;
     // PDF, Word, RTF, plain text and photos are all accepted: a resume exported
     // by a design tool, and every scan or phone photo, has no text layer, so the
     // file itself is what has to be read (see parseResumeFile).
@@ -297,6 +315,11 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete('/me/resume', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
+    // Remove the FILE too, not just the reference. A resume is a pile of
+    // personal data in a public bucket; clearing the row while leaving the
+    // object fetchable at its original URL is not what "Remove" means.
+    const row = await loadRow(me);
+    if (row?.resume_url) await deleteObject(row.resume_url);
     await save(me, { resume_url: null, resume_name: null, parsed_at: null });
     return { ok: true };
   });

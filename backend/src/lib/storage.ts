@@ -52,3 +52,44 @@ export async function putObject(id: string, body: Buffer, contentType: string): 
   await writeFile(resolve(dir, id), body);
   return `/uploads/${id}`;
 }
+
+/**
+ * Delete a previously stored object, given the URL `putObject` returned.
+ *
+ * Resumes are full of personal data and the bucket is public, so "Remove
+ * resume" has to remove the FILE, not just the row that points at it — until
+ * this existed, a deleted resume stayed fetchable at its original URL forever.
+ *
+ * Best-effort by design: a storage hiccup must not fail the user's delete, and
+ * an object that is already gone is a success.
+ */
+export async function deleteObject(url: string): Promise<boolean> {
+  try {
+    if (storageConfigured() && url.startsWith('http')) {
+      const base = env.SUPABASE_URL!.replace(/\/+$/, '');
+      const bucket = env.SUPABASE_STORAGE_BUCKET;
+      const marker = `/storage/v1/object/public/${bucket}/`;
+      const at = url.indexOf(marker);
+      if (at < 0) return false;
+      const path = url.slice(at + marker.length);
+      const res = await fetch(`${base}/storage/v1/object/${bucket}/${path}`, {
+        method: 'DELETE',
+        headers: {
+          apikey: env.SUPABASE_SERVICE_ROLE_KEY!,
+          Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY!}`,
+        },
+      });
+      return res.ok;
+    }
+    // Local disk fallback (`/uploads/<id>`).
+    if (url.startsWith('/uploads/')) {
+      const { unlink } = await import('node:fs/promises');
+      const { resolve, basename } = await import('node:path');
+      await unlink(resolve(process.cwd(), env.UPLOAD_DIR, basename(url)));
+      return true;
+    }
+  } catch {
+    // Already gone, or storage is unreachable — the caller still proceeds.
+  }
+  return false;
+}

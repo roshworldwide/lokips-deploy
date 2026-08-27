@@ -181,6 +181,32 @@ describe('professional: extended fields', () => {
     expect(d.languages).toHaveLength(2);
   });
 
+  it('does not wipe the Edit Profile headline when the professional form is blank', async () => {
+    const u = await signup(app);
+    // Set the headline through Edit Profile, which owns these columns.
+    const patch = await app.inject({
+      method: 'PATCH',
+      url: `${BASE}/users/me`,
+      headers: u.auth,
+      payload: { currentRole: 'Head of Design', professionalCompany: 'Acme', skills: ['Figma'] },
+    });
+    expect(patch.statusCode, patch.body).toBe(200);
+
+    // Now save a professional document that says nothing about them.
+    const put = await app.inject({
+      method: 'PUT',
+      url: `${BASE}/professional/me`,
+      headers: u.auth,
+      payload: { summary: 'Just a summary.', currentRole: '', currentCompany: '', skills: [] },
+    });
+    expect(put.statusCode, put.body).toBe(200);
+
+    const me = (await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: u.auth })).json().user;
+    expect(me.currentRole).toBe('Head of Design');
+    expect(me.professionalCompany).toBe('Acme');
+    expect(me.skills).toEqual(['Figma']);
+  });
+
   it('rejects an out-of-range proficiency and a blank skill entry', async () => {
     const bad = await app.inject({
       method: 'PUT',

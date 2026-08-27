@@ -84,7 +84,17 @@ actor HTTPClient {
 
         var body = Data()
         body.append("--\(boundary)\r\n")
-        body.append(#"Content-Disposition: form-data; name="file"; filename="\#(filename)"\#r\#n"#)
+        // Quote-escape the filename. APFS allows `"`, CR and LF in a name, and
+        // interpolating one straight into the header terminates the quoted
+        // string early — at best a corrupted part name, at worst an injected
+        // header line. RFC 2183 says escape the quote and drop the control
+        // characters.
+        let safeFilename = filename
+            .replacingOccurrences(of: "\\", with: "")
+            .replacingOccurrences(of: "\"", with: "'")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+        body.append(#"Content-Disposition: form-data; name="file"; filename="\#(safeFilename)"\#r\#n"#)
         body.append("Content-Type: \(mime)\r\n\r\n")
         body.append(fileData)
         body.append("\r\n--\(boundary)--\r\n")

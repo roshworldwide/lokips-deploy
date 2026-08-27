@@ -27,25 +27,29 @@ struct ProfessionalService {
         ).data
     }
 
-    /// POST /professional/me/resume — upload a PDF resume (≤ 10 MB, part name
-    /// `file`), AI-parse it, and get the parsed data back FOR REVIEW (the
-    /// server does not save it; an explicit `save` commits the edited form).
-    func uploadResume(pdfData: Data, filename: String) async throws -> ResumeUploadResponse {
+    /// POST /professional/me/resume — upload the resume file itself (≤ 10 MB,
+    /// part name `file`), let the server extract and AI-parse it, and get the
+    /// parsed data back FOR REVIEW (the server does not save it; an explicit
+    /// `save` commits the edited form).
+    ///
+    /// PDF, DOCX, plain text and images are all accepted: a resume exported by
+    /// an AI or design tool — and every scan or photo — has no text layer at
+    /// all, and the server hands those straight to the model to read visually.
+    /// That is the whole reason this endpoint exists instead of the clients
+    /// posting text they extracted themselves.
+    ///
+    /// The uploaded file IS stored (the server keeps it so "Parse again" has
+    /// something to re-read), alongside the filename label and a parsed-at
+    /// timestamp. `deleteResume()` removes the stored file as well as the
+    /// reference — it is a document full of personal data, so "Remove" has to
+    /// mean removed.
+    func uploadResume(fileData: Data, filename: String, mime: String) async throws -> ResumeUploadResponse {
         try await client.uploadMultipart(
             path: "professional/me/resume",
-            fileData: pdfData,
+            fileData: fileData,
             filename: filename,
-            mime: "application/pdf",
+            mime: mime,
             as: ResumeUploadResponse.self
-        )
-    }
-
-    /// POST /professional/me/resume/reparse — re-run parsing on the already-
-    /// uploaded resume ("Parse Resume Again").
-    func reparseResume() async throws -> ResumeReparseResponse {
-        try await client.request(
-            Endpoint(path: "/professional/me/resume/reparse", method: .POST),
-            as: ResumeReparseResponse.self
         )
     }
 
