@@ -8,7 +8,13 @@ import { BadRequest, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams } from '../lib/validate.js';
 import { putObject } from '../lib/storage.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
-import { EMPTY_PROFESSIONAL, parseResume, resumeParsingEnabled, type ProfessionalData } from '../lib/resumeParse.js';
+import {
+  EMPTY_PROFESSIONAL,
+  parseResumeFile,
+  resumeKindForExtension,
+  resumeParsingEnabled,
+  type ProfessionalData,
+} from '../lib/resumeParse.js';
 
 /** Resumes are documents, not media — 10 MB is plenty and bounds parse cost. */
 const RESUME_MAX_BYTES = 10 * 1024 * 1024;
@@ -16,11 +22,14 @@ const RESUME_MAX_BYTES = 10 * 1024 * 1024;
 const ExperienceSchema = z.object({
   company: z.string().max(160).default(''),
   title: z.string().max(160).default(''),
+  employmentType: z.string().max(60).default(''),
   startDate: z.string().max(40).default(''),
   endDate: z.string().max(40).default(''),
+  current: z.boolean().default(false),
   location: z.string().max(120).default(''),
   description: z.array(z.string().max(600)).max(30).default([]),
   achievements: z.array(z.string().max(600)).max(30).default([]),
+  technologies: z.array(z.string().max(60)).max(40).default([]),
 });
 
 const EducationSchema = z.object({
@@ -31,12 +40,47 @@ const EducationSchema = z.object({
   endYear: z.string().max(20).default(''),
   grade: z.string().max(40).default(''),
   location: z.string().max(120).default(''),
+  description: z.string().max(2000).default(''),
 });
 
 const CertificationSchema = z.object({
   name: z.string().max(200).default(''),
   issuer: z.string().max(200).default(''),
   year: z.string().max(20).default(''),
+  credentialId: z.string().max(200).default(''),
+  credentialUrl: z.string().max(2048).default(''),
+  expiryDate: z.string().max(40).default(''),
+  noExpiry: z.boolean().default(true),
+});
+
+/** A skill with a proficiency, written by the resume parser and the iOS form. */
+const SkillLevelSchema = z.object({
+  skill: z.string().min(1).max(60),
+  proficiency: z.enum(['Beginner', 'Intermediate', 'Advanced', 'Expert']).default('Intermediate'),
+});
+
+const ProjectSchema = z.object({
+  title: z.string().max(200).default(''),
+  description: z.string().max(2000).default(''),
+  technologies: z.array(z.string().max(60)).max(40).default([]),
+  githubUrl: z.string().max(2048).default(''),
+  liveUrl: z.string().max(2048).default(''),
+  imageUrl: z.string().max(2048).default(''),
+  featured: z.boolean().default(false),
+});
+
+const LanguageSchema = z.object({
+  language: z.string().min(1).max(80),
+  proficiency: z
+    .enum(['Native', 'Fluent', 'Professional', 'Intermediate', 'Beginner'])
+    .default('Professional'),
+});
+
+const AwardSchema = z.object({
+  title: z.string().max(200).default(''),
+  organization: z.string().max(200).default(''),
+  year: z.string().max(20).default(''),
+  description: z.string().max(2000).default(''),
 });
 
 const ProfessionalSchema = z
@@ -49,11 +93,22 @@ const ProfessionalSchema = z
     experiences: z.array(ExperienceSchema).max(25).default([]),
     education: z.array(EducationSchema).max(15).default([]),
     skills: z.array(z.string().min(1).max(60)).max(80).default([]),
+    skillLevels: z.array(SkillLevelSchema).max(80).default([]),
     certifications: z.array(CertificationSchema).max(30).default([]),
+    projects: z.array(ProjectSchema).max(30).default([]),
+    languages: z.array(LanguageSchema).max(30).default([]),
+    awards: z.array(AwardSchema).max(30).default([]),
     achievements: z.array(z.string().max(600)).max(30).default([]),
     portfolioUrl: z.string().max(2048).default(''),
     linkedinUrl: z.string().max(2048).default(''),
     githubUrl: z.string().max(2048).default(''),
+    websiteUrl: z.string().max(2048).default(''),
+    twitterUrl: z.string().max(2048).default(''),
+    leetcodeUrl: z.string().max(2048).default(''),
+    codeforcesUrl: z.string().max(2048).default(''),
+    hackerrankUrl: z.string().max(2048).default(''),
+    behanceUrl: z.string().max(2048).default(''),
+    dribbbleUrl: z.string().max(2048).default(''),
   })
   .strict();
 
@@ -138,13 +193,37 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.put('/me', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    const data = parseBody(req, ProfessionalSchema);
+    const parsed = parseBody(req, ProfessionalSchema);
+
+    // PUT replaces the document, but every field carries a Zod `.default()`, so
+    // a client that simply doesn't KNOW about a field would send nothing and
+    // have the default written over the user's real data. The web and Android
+    // forms still post only the original 13 keys, so without this an edit on
+    // web would silently erase the projects, languages, awards, skill levels
+    // and extra links entered on iOS.
+    //
+    // Only keys actually present in the request body are applied; anything the
+    // client omitted keeps its stored value. Clearing still works, because
+    // clearing sends the key explicitly (`projects: []`).
+    const sent = (req.body ?? {}) as Record<string, unknown>;
+    const stored = readData(await loadRow(me));
+    const data = { ...stored } as Record<string, unknown>;
+    for (const key of Object.keys(parsed) as (keyof typeof parsed)[]) {
+      if (Object.prototype.hasOwnProperty.call(sent, key)) data[key] = parsed[key];
+    }
+
     await save(me, { data_json: JSON.stringify(data) });
     // Mirror the headline fields onto `users` so existing profile surfaces
     // (and the post serializer) keep working without a second fetch.
     await getDb()
       .prepare('UPDATE users SET "current_role" = ?, professional_company = ?, skills_json = ?, updated_at = ? WHERE id = ?')
-      .run(data.currentRole || null, data.currentCompany || null, JSON.stringify(data.skills), Date.now(), me);
+      .run(
+        (data.currentRole as string) || null,
+        (data.currentCompany as string) || null,
+        JSON.stringify(data.skills ?? []),
+        Date.now(),
+        me,
+      );
     return { ok: true, data };
   });
 
@@ -155,15 +234,22 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!file) throw BadRequest('no file uploaded');
 
     const safeName = basename(file.filename || 'resume.pdf').replace(/[^\w.\-]/g, '_').slice(0, 80);
-    if (extname(safeName).toLowerCase() !== '.pdf') throw BadRequest('resume must be a PDF');
+    const ext = extname(safeName).toLowerCase();
+    // PDF, Word, RTF, plain text and photos are all accepted: a resume exported
+    // by a design tool, and every scan or phone photo, has no text layer, so the
+    // file itself is what has to be read (see parseResumeFile).
+    const kind = resumeKindForExtension(ext);
+    if (!kind) throw BadRequest('resume must be a PDF, Word document, RTF, text file or image');
 
     const buf = await file.toBuffer();
     if (file.file.truncated || buf.length > RESUME_MAX_BYTES) throw BadRequest('resume exceeds the 10 MB limit');
 
-    const id = `resume_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}.pdf`;
-    const url = await putObject(id, buf, 'application/pdf');
+    const id = `resume_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;
+    // Stored with a neutral type: the bucket is public, and a resume is never
+    // something to render inline (mirrors the uploads route hardening).
+    const url = await putObject(id, buf, 'application/octet-stream');
 
-    const outcome = await parseResume(buf);
+    const outcome = await parseResumeFile(buf, kind, file.mimetype);
     await save(me, { resume_url: url, resume_name: safeName, parsed_at: outcome.ok ? Date.now() : null });
 
     // The parsed data is RETURNED for review, not saved — the user edits it in
@@ -188,7 +274,16 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!row?.resume_url) throw NotFound('resume');
     const res = await fetch(row.resume_url);
     if (!res.ok) throw BadRequest('stored resume could not be read');
-    const outcome = await parseResume(Buffer.from(await res.arrayBuffer()));
+    // Re-read the stored file with the same dispatch as the original upload —
+    // the reparse path used to assume PDF, which now would be wrong for every
+    // Word document, text file and photo the upload route accepts.
+    const storedExt = extname(new URL(row.resume_url).pathname).toLowerCase();
+    const storedKind = resumeKindForExtension(storedExt) ?? 'pdf';
+    const outcome = await parseResumeFile(
+      Buffer.from(await res.arrayBuffer()),
+      storedKind,
+      res.headers.get('content-type') ?? '',
+    );
     if (outcome.ok) await save(me, { parsed_at: Date.now() });
     return {
       ok: true,
