@@ -66,11 +66,13 @@ const routes: FastifyPluginAsync = async (app) => {
     const out = await Promise.all(convos.map(async (c) => {
       const participants = (await db
         .prepare(
-          `SELECT u.id, u.name, u.username, u.avatar_url
+          // subscription_tier rides along so the inbox and chat header can show
+          // the tier insignia next to a name, like every other surface does.
+          `SELECT u.id, u.name, u.username, u.avatar_url, u.subscription_tier
            FROM conversation_participants cp JOIN users u ON u.id = cp.user_id
            WHERE cp.conversation_id = ?`,
         )
-        .all(c.id)) as { id: string; name: string; username: string; avatar_url: string | null }[];
+        .all(c.id)) as { id: string; name: string; username: string; avatar_url: string | null; subscription_tier: string | null }[];
       const lastMsg = (await db
         .prepare('SELECT body, sender_id, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1')
         .get(c.id)) as { body: string; sender_id: string; created_at: number } | undefined;
@@ -84,6 +86,7 @@ const routes: FastifyPluginAsync = async (app) => {
           name: p.name,
           username: p.username,
           avatar: p.avatar_url,
+          subscriptionTier: p.subscription_tier ?? null,
         })),
         lastMessage: lastMsg
           ? { body: lastMsg.body, senderId: lastMsg.sender_id, createdAt: lastMsg.created_at }
@@ -200,12 +203,13 @@ const routes: FastifyPluginAsync = async (app) => {
     // waiting for the inbox list to be primed (which showed "Conversation" + "?").
     const participants = (await getDb()
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, cp.last_delivered_at
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.subscription_tier, cp.last_delivered_at
          FROM conversation_participants cp JOIN users u ON u.id = cp.user_id
          WHERE cp.conversation_id = ?`,
       )
       .all(id)) as {
-      id: string; name: string; username: string; avatar_url: string | null; last_delivered_at: number | null;
+      id: string; name: string; username: string; avatar_url: string | null;
+      subscription_tier: string | null; last_delivered_at: number | null;
     }[];
     return {
       participants: participants.map((p) => ({
@@ -213,6 +217,7 @@ const routes: FastifyPluginAsync = async (app) => {
         name: p.name,
         username: p.username,
         avatar: p.avatar_url,
+        subscriptionTier: p.subscription_tier ?? null,
         // Lets the sender derive per-message ticks: read (readAt set) →
         // delivered (createdAt <= other's lastDeliveredAt) → sent.
         lastDeliveredAt: p.last_delivered_at ?? 0,

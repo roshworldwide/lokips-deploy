@@ -1,23 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  User, 
-  Bookmark, 
-  Settings, 
-  HelpCircle, 
-  Users,
-  X,
-  MessageSquare,
+import {
+  BarChart3,
   Bell,
-  Sparkles,
-  User as UserIcon,
-  UserPlus,
+  Bookmark,
+  ExternalLink,
   Globe,
-  Wallet,
+  HelpCircle,
+  IndianRupee,
+  Megaphone,
+  MessageSquare,
   MoreHorizontal,
   Plus,
-  ExternalLink
-} from 'lucide-react';
+  Settings,
+  Sparkles,
+  User,
+  User as UserIcon,
+  UserPlus,
+  Users,
+  Wallet,
+  Wrench,
+  X,
+} from "lucide-react";
 import { useNavigate } from 'react-router-dom';
 import { useAuth, beginAddAccount } from '@/hooks/useAuth';
 import { ROUTE_PATHS } from '@/lib/index';
@@ -241,12 +245,13 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                               className="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-xl shadow-2xl overflow-hidden z-50"
                             >
                               {[
-                                { label: 'Clubs', path: '/clubs' },
-                                { label: 'Ads Office', path: '/ads-office' },
-                                // { label: 'Innovation', path: '/innovation' }, // temporarily hidden
-                                { label: 'Dashboard', path: '/dashboard' },
-                                { label: 'Help Centre', path: '/help' },
-                                { label: 'Services', path: null },
+                                { label: 'Clubs', path: '/clubs', icon: Users },
+                                { label: 'Ads Office', path: '/ads-office', icon: Megaphone },
+                                // { label: 'Innovation', path: '/innovation', icon: Lightbulb }, // temporarily hidden
+                                { label: 'Dashboard', path: '/dashboard', icon: BarChart3 },
+                                { label: 'Revenue Analytics', path: '/revenue-analytics', icon: IndianRupee },
+                                { label: 'Help Centre', path: '/help', icon: HelpCircle },
+                                { label: 'Services', path: null, icon: Wrench },
                               ].map((subItem) => (
                                 <button
                                   key={subItem.label}
@@ -258,6 +263,7 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                                   }}
                                   className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                                 >
+                                  <subItem.icon className="w-5 h-5" />
                                   <span className="text-xl">{subItem.label}</span>
                                 </button>
                               ))}

@@ -20,6 +20,7 @@ import {
 } from '@/lib/api/blocks';
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import { apiErrorMessage } from '@/lib/apiClient';
+import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -306,6 +307,17 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                     }}
                   >{other.name}</span>
+                  {(() => {
+                    const t = normalizeTier(other.subscriptionTier) ?? getUserSubscriptionTier(other.id);
+                    // alignSelf overrides the row's baseline alignment (an SVG
+                    // baselines on its bottom edge and would sit low); the auto
+                    // margin absorbs the free space so the timestamp stays right.
+                    return t ? (
+                      <span style={{ display: 'inline-flex', alignSelf: 'center', marginLeft: 4, marginRight: 'auto' }}>
+                        <SubscriptionBadge tier={t} size={13} />
+                      </span>
+                    ) : null;
+                  })()}
                   <span style={{ fontSize: 13, color: '#536471', flexShrink: 0, marginLeft: 8 }}>
                     {fmtTime(conv.lastMessage?.createdAt ?? conv.lastMessageAt)}
                   </span>
@@ -664,7 +676,13 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
             }
           </div>
           <div>
-            <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>{other.name}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>{other.name}</div>
+              {(() => {
+                const t = normalizeTier(other.subscriptionTier) ?? getUserSubscriptionTier(other.id || '');
+                return t ? <SubscriptionBadge tier={t} size={15} /> : null;
+              })()}
+            </div>
             <div style={{ fontSize: 13, color: '#536471' }}>@{other.username}</div>
           </div>
         </button>

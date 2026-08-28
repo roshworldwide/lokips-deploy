@@ -43,7 +43,7 @@ struct NavDrawer: View {
             ("bookmark",                 "Saved",             .more(.saved)),
             ("bell",                     "Notifications",     .section(.activity)),
             ("briefcase",                "Work",              .more(.jobs)),
-            ("wallet.pass",              "Executive Room",    .more(.premium)),
+            (GemIcon.sentinel,           "Executive Room",    .more(.premium)),
             ("wrench.and.screwdriver",   "Services",          .more(.services)),
         ]
     }
@@ -55,8 +55,8 @@ struct NavDrawer: View {
             ("person.3",            "Clubs",       .more(.clubs)),
             ("megaphone",           "Ads Office",  .more(.ads)),
             // ("lightbulb", "Innovation", .more(.innovation)), // temporarily hidden
-            ("briefcase",           "Dashboard",   .more(.analyticsPro)),
-            ("chart.bar",           "Revenue",     .more(.revenueAnalytics)),
+            ("chart.bar",           "Dashboard",   .more(.analyticsPro)),
+            ("indianrupeesign.square", "Revenue",  .more(.revenueAnalytics)),
             ("questionmark.circle", "Help Centre", .more(.helpCentre)),
         ]
     }
@@ -195,10 +195,18 @@ struct NavDrawer: View {
     private func row(icon: String, label: String, labelSize: CGFloat = 20, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Image(systemName: icon)
-                    .font(.system(size: 22))
-                    .foregroundStyle(.lokipsInk)
-                    .frame(width: 26, alignment: .center)
+                // `GemIcon.sentinel` is the one glyph with no SF Symbol
+                // equivalent — see GemIcon.swift.
+                Group {
+                    if icon == GemIcon.sentinel {
+                        GemIcon(size: 22)
+                    } else {
+                        Image(systemName: icon)
+                            .font(.system(size: 22))
+                            .foregroundStyle(.lokipsInk)
+                    }
+                }
+                .frame(width: 26, alignment: .center)
                 Text(label)
                     .font(LokipsFont.sans(labelSize, .medium))
                     .foregroundStyle(.lokipsInk)

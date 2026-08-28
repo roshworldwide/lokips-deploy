@@ -350,7 +350,9 @@ struct ProfileView: View {
                 if let website = user.website, !website.isEmpty {
                     websiteLink(website)
                 }
-                metaLabel("📅 Joined \(RelativeTime.short(fromUnixMs: user.createdAt))")
+                // Month + year, no calendar glyph: "Joined 2d" told you nothing a
+            // month later, and the emoji read as clutter next to the other meta.
+            metaLabel("Joined \(RelativeTime.monthYear(fromUnixMs: user.createdAt))")
             }
             .padding(.top, 8)
 

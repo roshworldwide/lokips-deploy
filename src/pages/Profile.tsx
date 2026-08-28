@@ -6,7 +6,6 @@ import { useProfileData } from '@/hooks/useProfileData';
 import {
   MapPin,
   Link as LinkIcon,
-  Calendar,
   CheckCircle2,
   Edit3,
   Mail,
@@ -36,8 +35,7 @@ import {
   Post, 
   formatCompactNumber, 
   getRelativeTime,
-  ROUTE_PATHS 
-} from '@/lib/index';
+  ROUTE_PATHS, formatJoinedDate} from '@/lib/index';
 import { demoUsers, demoAITools, demoPosts } from '@/data/index';
 import { fetchTools, adaptApiTool } from '@/lib/api/tools';
 import { AIToolCard, PostCard } from '@/components/Cards';
@@ -605,7 +603,7 @@ export default function Profile() {
               </a>
             )}
             <span className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4" /> Joined {getRelativeTime(profileUser.joinedDate || (profileUser as any).createdAt)}
+              Joined {formatJoinedDate(profileUser.joinedDate || (profileUser as any).createdAt)}
             </span>
           </div>
 

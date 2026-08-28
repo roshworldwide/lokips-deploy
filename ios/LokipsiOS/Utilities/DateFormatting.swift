@@ -43,6 +43,21 @@ enum RelativeTime {
         return f.string(from: date)
     }
 
+    /// `1778600000000` → "Aug 26" — three-letter month plus a two-digit YEAR.
+    ///
+    /// For "joined" on a profile, which is a milestone rather than a recency:
+    /// the meta row used to read "Joined 2d ago", which tells you nothing a
+    /// month later. The two digits are the year (26 = 2026), not the day.
+    /// Locale-fixed so it never renders as a localised month abbreviation the
+    /// design was not built for.
+    static func monthYear(fromUnixMs ms: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM yy"
+        return f.string(from: date)
+    }
+
     /// "3:49 PM · May 14, 2026" — time-then-date, matching the web post-detail header.
     static func fullDateTime(fromUnixMs ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)

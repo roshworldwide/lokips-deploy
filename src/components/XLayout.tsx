@@ -7,32 +7,35 @@ import { LogoDropdownMenu } from './LogoDropdownMenu';
 import { TrendingTopics } from './TrendingTopics';
 import { motion } from 'framer-motion';
 import {
-  Home,
-  MessageSquare,
-  ShoppingBag,
-  Users,
-  User as UserIcon,
-  Settings,
-  Crown,
-  Bookmark,
-  Search,
-  Bell,
-  Mail,
-  MoreHorizontal,
-  PlusCircle,
-  Upload,
   BarChart3,
-  Sparkles,
-  LogOut,
-  LogIn,
-  Plus,
-  UserPlus,
-  RefreshCw,
-  HelpCircle,
+  Bell,
+  Bookmark,
+  Crown,
   Globe,
+  HelpCircle,
+  Home,
+  IndianRupee,
+  Lightbulb,
+  LogIn,
+  LogOut,
+  Mail,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+  PlusCircle,
+  RefreshCw,
+  Search,
+  Settings,
+  ShoppingBag,
+  Sparkles,
+  Upload,
+  User as UserIcon,
+  UserPlus,
+  Users,
   Wallet,
-  Menu
-} from 'lucide-react';
+} from "lucide-react";
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
 import { useAuth } from '@/hooks/useAuth';
@@ -449,6 +452,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
+                            <Users className="w-5 h-5" />
                             <span className="text-xl">Clubs</span>
                           </button>
                           <button
@@ -458,6 +462,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
+                            <Megaphone className="w-5 h-5" />
                             <span className="text-xl">Ads Office</span>
                           </button>
                           {/* Innovation temporarily hidden
@@ -468,6 +473,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
+                            <Lightbulb className="w-5 h-5" />
                             <span className="text-xl">Innovation</span>
                           </button>
                           */}
@@ -478,6 +484,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
+                            <BarChart3 className="w-5 h-5" />
                             <span className="text-xl">Dashboard</span>
                           </button>
                           <button
@@ -487,6 +494,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
+                            <HelpCircle className="w-5 h-5" />
                             <span className="text-xl">Help Centre</span>
                           </button>
                           <button
@@ -496,6 +504,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
+                            <IndianRupee className="w-5 h-5" />
                             <span className="text-xl">Revenue Analytics</span>
                           </button>
                         </motion.div>

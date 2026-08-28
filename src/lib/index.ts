@@ -573,6 +573,21 @@ export const formatCompactNumber = (num: number): string => {
   }).format(num);
 };
 
+/**
+ * "Aug 26" — three-letter month plus a two-digit YEAR.
+ *
+ * For "joined" on a profile, which is a milestone rather than a recency: the
+ * meta row used to run through `getRelativeTime` and read "Joined 2d", which
+ * says nothing a month later. The two digits are the year (26 = 2026), not the
+ * day. Locale-pinned to en-US so the abbreviation matches the design.
+ */
+export const formatJoinedDate = (value: string | number | undefined | null): string => {
+  if (value === undefined || value === null || value === '') return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+};
+
 export const getRelativeTime = (dateString: string): string => {
   const date = new Date(dateString);
   const now = new Date();

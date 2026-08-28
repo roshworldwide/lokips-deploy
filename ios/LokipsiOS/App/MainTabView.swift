@@ -223,13 +223,17 @@ struct MainTabView: View {
                     } label: { Label("Ads Office", systemImage: "megaphone.fill") }
                     Button {
                         profilePath.append(MoreRoute.revenueAnalytics)
-                    } label: { Label("Revenue", systemImage: "chart.bar.fill") }
+                    } label: { Label("Revenue", systemImage: "indianrupeesign.square.fill") }
                     Button {
                         profilePath.append(MoreRoute.payouts)
                     } label: { Label("Payouts", systemImage: "indianrupeesign.circle.fill") }
                     Button {
                         profilePath.append(MoreRoute.premium)
-                    } label: { Label("Executive Room", systemImage: "crown.fill") }
+                    } label: {
+                        // No SF Symbol is a cut gem; GemIcon draws the same
+                        // silhouette the web build uses (lucide `Gem`).
+                        Label { Text("Executive Room") } icon: { GemIcon(size: 18) }
+                    }
                 }
                 Section("Library") {
                     Button {

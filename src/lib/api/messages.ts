@@ -5,6 +5,9 @@ export interface ConversationParticipant {
   name: string;
   username: string;
   avatar: string | null;
+  /** Tier insignia shown beside the name, like every other surface. Absent on
+   *  older backends, in which case no badge renders. */
+  subscriptionTier?: string | null;
   /** Epoch-ms of this participant's last inbox/thread fetch — the "delivered"
    *  watermark for messages sent TO them. 0/absent on older backends. */
   lastDeliveredAt?: number;

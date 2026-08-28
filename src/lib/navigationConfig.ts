@@ -7,7 +7,7 @@ import {
   Bookmark,
   Bell,
   Sparkles,
-  Wallet,
+  Gem,
   HelpCircle,
   Settings,
   MoreHorizontal,
@@ -35,7 +35,7 @@ export const getNavigationItems = (username?: string): NavigationItem[] => [
   { icon: Bookmark, label: 'Saved', path: ROUTE_PATHS.SAVED },
   { icon: Bell, label: 'Notifications', path: ROUTE_PATHS.NOTIFICATIONS },
   { icon: BriefcaseBusiness, label: 'Work', path: '/work' },
-  { icon: Wallet, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
+  { icon: Gem, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
   { icon: Wrench, label: 'Services', path: ROUTE_PATHS.SERVICES },
   { icon: Settings, label: 'Settings & Privacy', path: ROUTE_PATHS.SETTINGS },
   { icon: MoreHorizontal, label: 'More', path: '#', isMore: true }, // More menu with dropdown
