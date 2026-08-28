@@ -32,6 +32,7 @@ struct ConversationView: View {
     @State private var otherName: String?
     @State private var otherHandle: String?
     @State private var otherAvatar: String?
+    @State private var otherTier: SubscriptionTier?
     @State private var isBlocked = false
     @State private var isMuted = false
     @State private var isFollowing = false
@@ -122,10 +123,15 @@ struct ConversationView: View {
         HStack(spacing: 8) {
             UserAvatar(name: otherName ?? otherUserName ?? "?", imageURL: otherAvatar, size: 34)
             VStack(alignment: .leading, spacing: 0) {
-                Text(otherName ?? otherUserName ?? "Conversation")
-                    .font(LokipsFont.sans(16, .semibold))
-                    .foregroundStyle(.lokipsInk)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(otherName ?? otherUserName ?? "Conversation")
+                        .font(LokipsFont.sans(16, .semibold))
+                        .foregroundStyle(.lokipsInk)
+                        .lineLimit(1)
+                    if let otherTier {
+                        SubscriptionBadge(tier: otherTier, size: 14)
+                    }
+                }
                 if let handle = otherHandle {
                     Text("@\(handle)")
                         .font(LokipsFont.sans(12))
@@ -427,6 +433,7 @@ struct ConversationView: View {
         otherName = other.name
         otherHandle = other.username
         otherAvatar = other.avatar
+        otherTier = other.subscriptionTier
         isFollowing = authStore.user?.followingList.contains(other.id) ?? false
     }
 

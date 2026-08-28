@@ -109,6 +109,9 @@ struct InboxView: View {
                     Text(other?.name ?? "Unknown")
                         .font(.system(size: 15, weight: conv.unreadCount > 0 ? .bold : .semibold))
                         .lineLimit(1)
+                    if let tier = other?.subscriptionTier {
+                        SubscriptionBadge(tier: tier, size: 13)
+                    }
                     Spacer()
                     if let when = conv.lastMessage?.createdAt ?? conv.lastMessageAt {
                         Text(RelativeTime.short(fromUnixMs: when))

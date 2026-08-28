@@ -894,11 +894,16 @@ private struct ReplyHeroView: View {
                 }
                 .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(reply.authorName)
-                        .font(LokipsFont.sans(16, .bold))
-                        .foregroundStyle(.lokipsInk)
-                        .lineLimit(1)
-                        .onTapGesture { onOpenProfile(reply.authorHandle) }
+                    HStack(spacing: 4) {
+                        Text(reply.authorName)
+                            .font(LokipsFont.sans(16, .bold))
+                            .foregroundStyle(.lokipsInk)
+                            .lineLimit(1)
+                            .onTapGesture { onOpenProfile(reply.authorHandle) }
+                        if let tier = reply.authorSubscriptionTier {
+                            SubscriptionBadge(tier: tier, size: 14)
+                        }
+                    }
                     Text("@\(reply.authorHandle)")
                         .font(LokipsFont.sans(14))
                         .foregroundStyle(.lokipsMuted)
@@ -1094,6 +1099,9 @@ private struct ReplyRowView: View {
                 .font(LokipsFont.sans(14, .semibold))
                 .foregroundStyle(.lokipsInk)
                 .lineLimit(1)
+            if let tier = reply.authorSubscriptionTier {
+                SubscriptionBadge(tier: tier, size: 12)
+            }
             if isAuthor {
                 Text("Author")
                     .font(LokipsFont.sans(10, .semibold))

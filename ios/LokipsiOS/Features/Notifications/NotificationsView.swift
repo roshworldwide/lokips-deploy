@@ -148,7 +148,10 @@ struct NotificationsView: View {
                         UserAvatar(name: req.name, imageURL: req.avatar, size: 40)
                     }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(req.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(req.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
+                            SubscriptionBadge(tier: req.subscriptionTier, size: 13)
+                        }
                         Text("@\(req.username) · wants to follow you").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
                     }
                     Spacer()

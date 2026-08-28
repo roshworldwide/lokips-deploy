@@ -191,6 +191,9 @@ struct UserStub: Codable, Identifiable, Hashable, Sendable {
     let name: String
     let username: String
     var avatar: String?
+    /// Tier insignia, so a stub can be badged like a full user. Absent on
+    /// older payloads, in which case nothing renders.
+    var subscriptionTier: SubscriptionTier?
     /// Only on DM-thread participants: epoch-ms of their last inbox/thread
     /// fetch — the "delivered" watermark for messages sent TO them.
     var lastDeliveredAt: Int64?

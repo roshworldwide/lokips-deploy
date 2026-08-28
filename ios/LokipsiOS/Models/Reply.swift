@@ -10,6 +10,10 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     let authorName: String
     let authorHandle: String
     var authorAvatar: String?
+    /// Tier insignia for the reply author. `nil` when the author is anonymised
+    /// (deactivated / pending deletion) — the backend withholds it there, since
+    /// a badge beside "Deactivated User" hints at who the hidden account is.
+    var authorSubscriptionTier: SubscriptionTier?
 
     var content: String
     var mentionedUsers: [String]
@@ -31,7 +35,7 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, postId, parentReplyId, userId
-        case authorName, authorHandle, authorAvatar
+        case authorName, authorHandle, authorAvatar, authorSubscriptionTier
         case content, mentionedUsers, isHidden, hiddenBy
         case timestamp, createdAt
         case likes, reposts, repliesCount, saves
@@ -51,6 +55,7 @@ extension Reply {
         authorName = try c.decode(String.self, forKey: .authorName)
         authorHandle = try c.decode(String.self, forKey: .authorHandle)
         authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
+        authorSubscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .authorSubscriptionTier)
         content = try c.decode(String.self, forKey: .content)
         mentionedUsers = try c.decodeIfPresent([String].self, forKey: .mentionedUsers) ?? []
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
