@@ -8,13 +8,6 @@ import SwiftUI
 /// parity — without touching the shells' route enums.
 enum ProfileRoute: Hashable {
     case followersFollowing(username: String, tab: FollowersFollowingView.Tab)
-    /// Corporate View rendered natively, in-app.
-    ///
-    /// The profile's banner no longer pushes this: it opens
-    /// corporateview.lokips.com/@{username} in the browser, the way web and
-    /// Android both do. The native screen stays here as the destination for
-    /// anything that wants the document without leaving the app.
-    case corporateView(username: String)
 }
 
 /// User profile — port of Android `ProfileScreen` / web `Profile.tsx`.
@@ -32,6 +25,11 @@ struct ProfileView: View {
     @Environment(\.openURL) private var openURL
 
     /// Public Corporate View page — `corporateview.lokips.com/@{username}`.
+    ///
+    /// The ONLY route to Corporate View. Every platform points at this one
+    /// page, so a link shared off a profile and a tap inside the app land in
+    /// the same place; the in-app rendering that used to sit behind a second
+    /// entry point has been removed rather than left unreachable.
     /// Same constant, same shape as Android's `CORPORATE_VIEW_BASE`.
     private static let corporateViewBase = "https://corporateview.lokips.com"
 
@@ -175,8 +173,6 @@ struct ProfileView: View {
                     initialTab: tab,
                     path: $path
                 )
-            case .corporateView(let username):
-                CorporateViewView(username: username)
             }
         }
         .refreshable { await loadAll(force: true) }

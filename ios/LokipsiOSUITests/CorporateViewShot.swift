@@ -7,8 +7,8 @@ import XCTest
 /// web and Android send people to — so what there is to check here is the
 /// banner itself: that it renders on an individual's profile, with the copy
 /// Android uses, and that tapping it hands off to the browser rather than
-/// pushing a screen. (The native `CorporateViewView` still exists and still
-/// renders; nothing on the profile routes to it.)
+/// pushing a screen. The native in-app screen has been removed — the subdomain
+/// is the single destination, so there is no second entry point to test.
 ///
 /// Skips cleanly without the seeded harness session.
 final class CorporateViewShot: XCTestCase {
