@@ -368,11 +368,6 @@ struct ProfileView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-
-        // Professional Details — individual users only.
-        if user.type != .company {
-            ProfileProfessionalDetailsSection(user: user)
-        }
     }
 
     private var verifyPill: some View {
@@ -1243,116 +1238,6 @@ private struct CompanyInformationCard: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
             .padding(.top, 12)
         }
-    }
-}
-
-// MARK: - Professional Details (profile header section, individuals)
-
-/// Collapsible "Professional Details" section on an individual's profile
-/// (Android `ProfessionalDetails`), enriched with the structured public
-/// professional document (`GET /professional/:username`) when one exists —
-/// the read-only variant of the web `ProfessionalDetailsSection`.
-private struct ProfileProfessionalDetailsSection: View {
-    let user: User
-
-    @State private var expanded = false
-    @State private var professional: ProfessionalData?
-    @State private var loaded = false
-
-    private let professionalService = ProfessionalService()
-
-    /// Android rows: Current Position + Industry, from the user row with the
-    /// structured document taking precedence.
-    private var rows: [(String, String)] {
-        var out: [(String, String)] = []
-        let role = firstNonBlank(professional?.currentRole, user.currentRole)
-        let company = firstNonBlank(professional?.currentCompany, user.professionalCompany)
-        let position = [role, company.map { "at \($0)" }].compactMap { $0 }.joined(separator: " ")
-        if !position.isEmpty { out.append(("Current Position", position)) }
-        if let industry = firstNonBlank(professional?.industry, user.industry) {
-            out.append(("Industry", industry))
-        }
-        return out
-    }
-
-    private var hasStructuredDetails: Bool {
-        guard let p = professional else { return false }
-        return !p.summary.isEmpty || !p.experiences.isEmpty || !p.education.isEmpty
-            || !p.skills.isEmpty || !p.certifications.isEmpty || !p.achievements.isEmpty
-            || !p.projects.isEmpty || !p.languages.isEmpty || !p.awards.isEmpty
-            || !p.portfolioUrl.isEmpty || !p.linkedinUrl.isEmpty || !p.githubUrl.isEmpty
-            || !p.websiteUrl.isEmpty || !p.twitterUrl.isEmpty || !p.leetcodeUrl.isEmpty
-            || !p.codeforcesUrl.isEmpty || !p.hackerrankUrl.isEmpty
-            || !p.behanceUrl.isEmpty || !p.dribbbleUrl.isEmpty
-    }
-
-    var body: some View {
-        if !rows.isEmpty || hasStructuredDetails {
-            VStack(spacing: 0) {
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
-                } label: {
-                    HStack {
-                        HStack(spacing: 8) {
-                            Text("Professional Details")
-                                .font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk)
-                            if user.openToWork {
-                                Text("Open to Work")
-                                    .font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsSuccess)
-                                    .padding(.horizontal, 8).padding(.vertical, 2)
-                                    .background(Color.lokipsSuccess.opacity(0.12)).clipShape(Capsule())
-                            }
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14)).foregroundStyle(.lokipsMuted)
-                            .rotationEffect(.degrees(expanded ? 180 : 0))
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if expanded {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(rows, id: \.0) { row in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.0).font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                                Text(row.1).font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)
-                            }
-                        }
-                        if let professional, hasStructuredDetails {
-                            ProfessionalDetailsReadOnlyContent(data: professional)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .task { await load() }
-        } else {
-            Color.clear.frame(height: 0)
-                .task { await load() }
-        }
-    }
-
-    private func load() async {
-        guard !loaded else { return }
-        loaded = true
-        // Public read — 404s (blocked / nothing saved) simply leave the
-        // Android fallback rows in place.
-        professional = try? await professionalService.byUsername(user.username).data
-    }
-
-    private func firstNonBlank(_ values: String?...) -> String? {
-        for v in values {
-            if let v, !v.trimmingCharacters(in: .whitespaces).isEmpty { return v }
-        }
-        return nil
     }
 }
 
