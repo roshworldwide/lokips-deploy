@@ -52,19 +52,28 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   // anonymised (client spec 2026-08-24, rule 6): the thread would otherwise
   // develop holes, but the name must not leak and must not link anywhere.
   // `isAuthorUnavailable` tells clients to render the name unclickable.
-  const authors = new Map<string, { name: string; username: string; avatar: string | null; unavailable: boolean }>();
+  const authors = new Map<
+    string,
+    { name: string; username: string; avatar: string | null; unavailable: boolean; subscriptionTier: string | null }
+  >();
   if (userIds.length) {
     const ph = userIds.map(() => '?').join(',');
     for (const a of (await db
-      .prepare(`SELECT id, name, username, avatar_url, status FROM users WHERE id IN (${ph})`)
+      .prepare(`SELECT id, name, username, avatar_url, status, subscription_tier FROM users WHERE id IN (${ph})`)
       .all(...userIds)) as
-      | { id: string; name: string; username: string; avatar_url: string | null; status: string | null }[]) {
+      | {
+          id: string; name: string; username: string; avatar_url: string | null;
+          status: string | null; subscription_tier: string | null;
+        }[]) {
       const hidden = isHiddenStatus(a.status);
       authors.set(a.id, {
         name: hidden ? 'Deactivated User' : a.name,
         username: hidden ? '' : a.username,
         avatar: hidden ? null : a.avatar_url,
         unavailable: hidden,
+        // An anonymised author shows no tier either — the insignia would be a
+        // hint about who the hidden account is.
+        subscriptionTier: hidden ? null : a.subscription_tier,
       });
     }
   }
@@ -124,6 +133,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       authorAvatar: author?.avatar ?? null,
       // Clients must not linkify this name — there is no profile to open.
       isAuthorUnavailable: author?.unavailable ?? false,
+      authorSubscriptionTier: author?.subscriptionTier ?? null,
       content: r.content,
       mentionedUsers: JSON.parse(r.mentioned_users_json) as string[],
       isHidden: !!r.is_hidden,

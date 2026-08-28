@@ -11,6 +11,7 @@ import { adaptApiPost } from '@/lib/api/posts';
 import { adaptApiTool } from '@/lib/api/tools';
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import type { Post } from '@/lib/index';
+import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 
 interface SearchResult {
   id: string;
@@ -258,6 +259,10 @@ const SearchResultsPage: React.FC = () => {
                       <span className="text-white text-xs">✓</span>
                     </div>
                   )}
+                  {(() => {
+                    const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier((user as any).id ?? '');
+                    return t ? <SubscriptionBadge tier={t} size={13} /> : null;
+                  })()}
                 </div>
                 <p className="text-sm text-muted-foreground truncate">@{user.username}</p>
                 <p className="text-xs text-muted-foreground truncate">{user.bio}</p>

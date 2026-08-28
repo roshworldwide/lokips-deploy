@@ -17,6 +17,7 @@ import { fetchTrendingTopics, type ApiTrendingTopic } from '@/lib/api/trending';
 import { adaptApiUser } from '@/hooks/useAuth';
 import { PostCard } from '@/components/Cards';
 
+import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 interface SearchUser {
   id: string;
   name: string;
@@ -334,6 +335,10 @@ const SearchPage: React.FC = () => {
                             <span className="text-white text-xs">✓</span>
                           </div>
                         )}
+                        {(() => {
+                          const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier((user as any).id ?? '');
+                          return t ? <SubscriptionBadge tier={t} size={13} /> : null;
+                        })()}
                       </div>
                       <Button 
                         variant={user.isFollowing ? "outline" : "default"}
@@ -394,6 +399,10 @@ const SearchPage: React.FC = () => {
                                     <span className="text-white text-xs">✓</span>
                                   </div>
                                 )}
+                                {(() => {
+                                  const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier((user as any).id ?? '');
+                                  return t ? <SubscriptionBadge tier={t} size={13} /> : null;
+                                })()}
                               </div>
                               <Button 
                                 variant={user.isFollowing ? "outline" : "default"}
@@ -568,6 +577,10 @@ const SearchPage: React.FC = () => {
                                   <span className="text-white text-xs">✓</span>
                                 </div>
                               )}
+                              {(() => {
+                                const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier((user as any).id ?? '');
+                                return t ? <SubscriptionBadge tier={t} size={13} /> : null;
+                              })()}
                             </div>
                             <p className="text-sm text-muted-foreground truncate">@{user.username}</p>
                             {user.bio && <p className="text-xs text-muted-foreground truncate mt-1">{user.bio}</p>}

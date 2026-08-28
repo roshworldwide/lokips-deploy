@@ -10,6 +10,7 @@ import { useReplies, replyContainerKey, type Reply } from '@/contexts/ReplyConte
 import { fetchReply } from '@/lib/api/replies';
 import { FeedErrorState } from '@/components/feed/FeedStates';
 import { friendlyErrorMessage, isOfflineError } from '@/lib/apiClient';
+import { SubscriptionBadge, normalizeTier } from '@/components/VerifiedBadge';
 import { ReplyBody } from '@/components/composer/ReplyBody';
 import { useComposerMedia } from '@/components/composer/useComposerMedia';
 import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
@@ -117,6 +118,10 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-sm">{reply.authorName || 'User'}</span>
+            {(() => {
+              const t = normalizeTier((reply as any).authorSubscriptionTier);
+              return t ? <SubscriptionBadge tier={t} size={13} /> : null;
+            })()}
             <span className="text-xs text-muted-foreground">@{reply.authorHandle || 'user'}</span>
             {isAuthorReply && (
               <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Author</Badge>

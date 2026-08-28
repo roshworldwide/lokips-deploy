@@ -70,11 +70,30 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await db.prepare(sql).all(...params)) as NotifRow[];
     const nextCursor =
       rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
+
+    // Actor name/avatar live in the payload, snapshotted when the notification
+    // was written. The tier insignia must NOT come from there — it would show
+    // whatever the actor's plan was months ago. Resolved live in one extra
+    // lookup instead (the shape `decorateReplies` already uses), rather than
+    // joining: the filter above references bare `id` / `created_at`, which a
+    // join against `users` would make ambiguous.
+    const actorIds = [...new Set(rows.map((r) => r.actor_id).filter((x): x is string => !!x))];
+    const actorTiers = new Map<string, string | null>();
+    if (actorIds.length) {
+      const ph = actorIds.map(() => '?').join(',');
+      for (const a of (await db
+        .prepare(`SELECT id, subscription_tier FROM users WHERE id IN (${ph})`)
+        .all(...actorIds)) as { id: string; subscription_tier: string | null }[]) {
+        actorTiers.set(a.id, a.subscription_tier);
+      }
+    }
+
     return {
       notifications: rows.map((r) => ({
         id: r.id,
         type: r.type,
         actorId: r.actor_id,
+        actorSubscriptionTier: r.actor_id ? actorTiers.get(r.actor_id) ?? null : null,
         postId: r.post_id,
         toolId: r.tool_id,
         clubId: r.club_id,

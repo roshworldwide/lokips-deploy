@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { User } from '@/lib/index';
 import { cn } from '@/lib/utils';
+import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 
 interface UserRecommendationCardProps {
   user: User;
@@ -50,6 +51,11 @@ export function UserRecommendationCard({ user }: UserRecommendationCardProps) {
               <Check className="w-3 h-3 text-white" />
             </div>
           )}
+
+          {(() => {
+            const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier((user as any).id ?? '');
+            return t ? <SubscriptionBadge tier={t} size={12} /> : null;
+          })()}
 
           {/* Handle */}
           <span className="text-muted-foreground text-sm truncate">

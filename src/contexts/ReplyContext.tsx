@@ -33,6 +33,7 @@ export interface Reply {
   authorName?: string;
   authorHandle?: string;
   authorAvatar?: string | null;
+  authorSubscriptionTier?: string | null;
   content: string;
   timestamp: string;
   likes: number;
@@ -152,6 +153,7 @@ function adaptApiReply(r: ApiReply): Reply {
     authorName: r.authorName,
     authorHandle: r.authorHandle,
     authorAvatar: r.authorAvatar,
+    authorSubscriptionTier: r.authorSubscriptionTier ?? null,
     content: r.content,
     timestamp: r.timestamp,
     likes: r.likes,

@@ -8,6 +8,8 @@ export interface ApiReply {
   authorName: string;
   authorHandle: string;
   authorAvatar: string | null;
+  /** Tier insignia for the reply author; null when the author is anonymised. */
+  authorSubscriptionTier?: string | null;
   content: string;
   mentionedUsers: string[];
   isHidden: boolean;

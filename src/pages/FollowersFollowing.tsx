@@ -18,6 +18,7 @@ import {
   type FollowRequester,
 } from '@/lib/api/follows';
 import { apiErrorMessage, apiGet } from '@/lib/apiClient';
+import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 
 interface UserListItem {
   id: string;
@@ -205,6 +206,10 @@ export default function FollowersFollowing() {
           <div className="flex items-center gap-1">
             <span className="font-semibold truncate">{user.name}</span>
             {user.isVerified && <CheckCircle2 className="w-4 h-4 text-[#1D9BF0] flex-shrink-0" />}
+            {(() => {
+              const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier(user.id);
+              return t ? <SubscriptionBadge tier={t} size={13} /> : null;
+            })()}
           </div>
           <p className="text-sm text-muted-foreground">@{user.username}</p>
           {user.bio && <p className="text-sm mt-1 line-clamp-2">{user.bio}</p>}
