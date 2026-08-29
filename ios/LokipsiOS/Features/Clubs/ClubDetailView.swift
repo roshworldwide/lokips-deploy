@@ -443,7 +443,7 @@ struct ClubDetailView: View {
                 }
                 Text("@\(member.user.username)")
                     .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                Text("Joined \(RelativeTime.absolute(fromUnixMs: member.joinedAt))")
+                Text("Joined \(RelativeTime.monthYear(fromUnixMs: member.joinedAt))")
                     .font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted)
             }
             Spacer()

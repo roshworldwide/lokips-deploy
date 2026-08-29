@@ -36,7 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SEO } from '@/components/SEO';
-import { ROUTE_PATHS } from '@/lib/index';
+import { ROUTE_PATHS, formatJoinedDate } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { getClubById, type ClubDetails, type ClubMember } from '@/data/clubsData';
@@ -442,7 +442,7 @@ export default function ClubAdminDashboard() {
                       </div>
                       <p className="text-sm text-muted-foreground">@{admin.username}</p>
                       <p className="text-xs text-muted-foreground">
-                        Joined {new Date(admin.joinedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · 0 posts
+                        Joined {formatJoinedDate(admin.joinedDate)} · 0 posts
                       </p>
                     </div>
                   </div>
@@ -469,7 +469,7 @@ export default function ClubAdminDashboard() {
                       </div>
                       <p className="text-sm text-muted-foreground">@{member.username}</p>
                       <p className="text-xs text-muted-foreground">
-                        Joined {new Date(member.joinedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · 0 posts
+                        Joined {formatJoinedDate(member.joinedDate)} · 0 posts
                       </p>
                     </div>
                     <div className="relative">

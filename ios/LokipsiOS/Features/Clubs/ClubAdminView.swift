@@ -981,7 +981,7 @@ private struct AdminMemberRow: View {
                     }
                     Text("@\(member.user.username)")
                         .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                    Text("Joined \(RelativeTime.absolute(fromUnixMs: member.joinedAt)) · 0 posts")
+                    Text("Joined \(RelativeTime.monthYear(fromUnixMs: member.joinedAt)) · 0 posts")
                         .font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

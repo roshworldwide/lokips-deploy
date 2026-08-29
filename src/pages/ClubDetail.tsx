@@ -34,7 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SEO } from '@/components/SEO';
-import { ROUTE_PATHS } from '@/lib/index';
+import { ROUTE_PATHS, formatJoinedDate } from '@/lib/index';
 import { IMAGES } from '@/assets/images';
 import { UniversalShareModal } from '@/components/UniversalShareModal';
 import { CommentModal } from '@/components/CommentModal';
@@ -795,7 +795,7 @@ export default function ClubDetail() {
                       </div>
                       <p className="text-sm text-muted-foreground">@{admin.username}</p>
                       <p className="text-xs text-muted-foreground">
-                        Joined {formatDate(admin.joinedDate)}
+                        Joined {formatJoinedDate(admin.joinedDate)}
                       </p>
                     </div>
                   </div>
@@ -820,7 +820,7 @@ export default function ClubDetail() {
                       <p className="font-medium truncate">{member.name}</p>
                       <p className="text-sm text-muted-foreground truncate">@{member.username}</p>
                       <p className="text-xs text-muted-foreground">
-                        Joined {formatDate(member.joinedDate)}
+                        Joined {formatJoinedDate(member.joinedDate)}
                       </p>
                     </div>
                   </div>

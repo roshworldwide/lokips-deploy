@@ -14,6 +14,7 @@ import {
   type ApiClubMember,
 } from '@/lib/api/clubs';
 import { apiErrorMessage } from '@/lib/apiClient';
+import { formatJoinedDate } from '@/lib/index';
 
 interface Member {
   id: string;
@@ -321,7 +322,7 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
                 </Avatar>
                 <div>
                   <div className="font-semibold">{member.name}</div>
-                  <div className="text-sm text-muted-foreground">{member.handle} · Joined {member.joinedAt}</div>
+                  <div className="text-sm text-muted-foreground">{member.handle} · Joined {formatJoinedDate(member.joinedAt)}</div>
                 </div>
               </div>
               <div className="relative">

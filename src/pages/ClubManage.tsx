@@ -20,6 +20,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { getClubById } from '@/data/clubsData';
 import { useAuth } from '@/hooks/useAuth';
+import { formatJoinedDate } from '@/lib/index';
 
 // Generate dummy members for a club
 function generateDummyMembers(clubId: string, clubMemberCount: number): Member[] {
@@ -407,7 +408,7 @@ export default function ClubManage() {
                       </Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Joined {new Date(adminMember.joinedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                      Joined {formatJoinedDate(adminMember.joinedAt)}
                     </p>
                   </div>
                 </div>
@@ -433,7 +434,7 @@ export default function ClubManage() {
                           <Badge variant="secondary" className="text-xs">Member</Badge>
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          Joined {new Date(member.joinedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                          Joined {formatJoinedDate(member.joinedAt)}
                         </p>
                       </div>
                       <div className="relative">

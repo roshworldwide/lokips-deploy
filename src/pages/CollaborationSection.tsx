@@ -20,6 +20,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { SEO } from '@/components/SEO';
+import { formatJoinedDate } from '@/lib/index';
 
 // Mock data - will be replaced with real data from Supabase
 const MOCK_PROJECT = {
@@ -217,7 +218,7 @@ export default function CollaborationSection() {
                       <h3 className="font-bold text-lg">{collaborator.user.name}</h3>
                       <p className="text-sm text-muted-foreground">@{collaborator.user.username}</p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Joined {collaborator.joinedAt}
+                        Joined {formatJoinedDate(collaborator.joinedAt)}
                       </p>
                     </div>
                   </div>
