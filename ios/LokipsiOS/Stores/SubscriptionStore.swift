@@ -78,6 +78,9 @@ final class SubscriptionStore {
     /// Loaded products keyed by product id. Empty until `loadProducts()`
     /// succeeds — the paywall falls back to its hardcoded prices while empty.
     private(set) var products: [String: Product] = [:]
+    /// True once a product load has been ATTEMPTED (success or failure), so the
+    /// paywall can tell "not fetched yet" apart from "fetched and empty".
+    private(set) var didAttemptLoad = false
     private(set) var isPurchasing = false
     private(set) var isRestoring = false
 
@@ -96,6 +99,7 @@ final class SubscriptionStore {
     /// a failure (offline, products not configured) leaves the cache empty and
     /// the paywall on its fallback prices.
     func loadProducts() async {
+        // Re-fetch only while we have nothing; once loaded, keep the cache.
         guard products.isEmpty else { return }
         do {
             let loaded = try await Product.products(for: LokipsProduct.allCases.map(\.rawValue))
@@ -103,7 +107,15 @@ final class SubscriptionStore {
         } catch {
             // Non-fatal: the paywall shows hardcoded ₹ prices until a retry.
         }
+        didAttemptLoad = true
     }
+
+    /// StoreKit returned no products after a real attempt. In production this
+    /// means the App Store subscriptions aren't purchasable yet — typically
+    /// because they are still in "Missing Metadata" / not approved, or the
+    /// Paid Applications Agreement isn't active. The paywall shows a notice
+    /// rather than letting a tap fail silently.
+    var productsUnavailable: Bool { didAttemptLoad && products.isEmpty }
 
     /// The loaded product for a paid tier + period, if products have loaded.
     func product(for tier: SubscriptionTier, yearly: Bool) -> Product? {

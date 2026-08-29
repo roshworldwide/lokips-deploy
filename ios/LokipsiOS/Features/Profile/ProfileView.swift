@@ -102,7 +102,9 @@ struct ProfileView: View {
     /// Tabs visible for this profile: About Us and Work only for companies
     /// (individuals can't post jobs, so no Work tab).
     private var visibleTabs: [ProfileTab] {
-        ProfileTab.allCases.filter { ($0 != .about || isCompany) && ($0 != .work || isCompany) }
+        // Clubs is hidden on iOS (client 2026-08-29): the feature is held
+        // back until it's ready, like the native Corporate View was.
+        ProfileTab.allCases.filter { $0 != .clubs && ($0 != .about || isCompany) && ($0 != .work || isCompany) }
     }
 
     /// One pinned post per profile (`users.pinned_post_id`): lift it to the

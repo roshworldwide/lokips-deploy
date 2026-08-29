@@ -77,6 +77,26 @@ struct PremiumView: View {
                 // Billing period toggle (with yearly savings hint)
                 billingToggle
 
+                // Proactive notice when the App Store hasn't made the products
+                // purchasable yet — otherwise the buttons render (on fallback
+                // prices) and every tap just errors.
+                if subscriptionType == "individual" && subscriptionStore.productsUnavailable {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "clock.badge.exclamationmark")
+                            .font(.system(size: 16)).foregroundStyle(gold)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Subscriptions are being set up")
+                                .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
+                            Text("Plans aren't available for purchase just yet. Please check back soon — if you've already subscribed, tap Restore Purchases.")
+                                .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(gold.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
                 // Pricing cards (blur + create-company prompt for company preview)
                 VStack(spacing: 14) {
                     ForEach(specs, id: \.tier) { spec in
@@ -391,14 +411,11 @@ struct PremiumView: View {
             // Title + price
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    switch spec.tier {
-                    case .portfolio:
-                        Image(systemName: "sparkles").font(.system(size: 17)).foregroundStyle(blue500)
-                    case .bureaucrat:
-                        Image(systemName: "crown.fill").font(.system(size: 17)).foregroundStyle(gold)
-                    default:
-                        EmptyView()
-                    }
+                    // The tier's own hexagon seal, matching web. The crown and
+                    // sparkles glyphs pre-dated the "one seal, two metals"
+                    // insignia; this was the last spot still using them.
+                    // SubscriptionBadge renders nothing for the free tier.
+                    SubscriptionBadge(tier: spec.tier, size: 18)
                     Text(spec.label)
                         .font(LokipsFont.sans(22, .bold))
                         .foregroundStyle(.lokipsInk)

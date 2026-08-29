@@ -325,43 +325,47 @@ struct EditProfileView: View {
                 Text("(Optional)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
             }
 
+            // Resume-first, matching web's ProfessionalDetailsSection: uploading a
+            // resume auto-fills experience, education, projects, languages, awards
+            // and links inside the full editor. Led with rather than buried — the
+            // old inline flat fields for those lived here but never persisted
+            // (save() only sends role/company/industry/skills), so they read as a
+            // stale form. They now live in the one editor that actually saves them.
+            NavigationLink {
+                ProfessionalDetailsView()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 18)).foregroundStyle(.lokipsBlue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Experience, education, projects & more")
+                            .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                        Text("Upload a resume to auto-fill it, or edit by hand.")
+                            .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+
+            // The headline fields that DO persist via PATCH /users/me stay inline
+            // so they can be set without opening the full editor.
             labeled("Current Role / Title") {
                 plainField("e.g. Senior AI Engineer", text: $currentRole, limit: 100)
             }
-
-            // Company Name with search/autocomplete + "+ Add" option.
             CompanyAutocompleteField(value: $professionalCompany)
-
-            // Industry dropdown (individual).
             SelectField(
                 label: "Industry",
                 value: $industry,
                 placeholder: "Select Industry",
                 options: ProfileFormData.industries
             )
-
-            // Years of Experience dropdown.
-            SelectField(
-                label: "Years of Experience",
-                value: $experience,
-                placeholder: "Select Experience",
-                options: ProfileFormData.experienceRanges
-            )
-
-            labeled("Education") {
-                plainField("e.g. B.Tech in Computer Science, IIT Delhi", text: $education, limit: 100)
-            }
-            labeled("Portfolio / Personal Website") {
-                urlField("https://yourname.dev", text: $portfolio, limit: 100)
-            }
-
-            certificationsSection
-
-            labeled("Achievements / Awards", helper: "One per line") {
-                TextField("e.g. Forbes 30 Under 30\nWinner - TechCrunch Hackathon 2025", text: $achievements, axis: .vertical)
-                    .lineLimit(3...8)
-                    .textFieldStyle(LokipsTextFieldStyle())
-            }
 
             toggleRow(
                 label: "Open to Work",
@@ -385,37 +389,6 @@ struct EditProfileView: View {
                 ),
                 tint: Self.hiringPurple
             )
-
-            // Full structured editor: resume upload → auto-fill, then
-            // experiences / education / skills / certifications / projects /
-            // languages / awards / links (Android `CorporateViewSections`,
-            // web `ProfessionalDetailsSection`).
-            //
-            // Called out as its own row rather than a quiet link: uploading a
-            // resume is the fastest way to complete this whole form, and a
-            // one-line blue link is not where anyone looks for it.
-            NavigationLink {
-                ProfessionalDetailsView()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 18)).foregroundStyle(.lokipsBlue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Professional Details")
-                            .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                        Text("Upload a resume to auto-fill experience, education, skills and more.")
-                            .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                            .lineLimit(2).multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
         }
         .padding(16)
         .background(Color.lokipsSurface)

@@ -198,9 +198,6 @@ struct MainTabView: View {
             Menu {
                 Section("Explore") {
                     Button {
-                        profilePath.append(MoreRoute.clubs)
-                    } label: { Label("Clubs", systemImage: "person.3.fill") }
-                    Button {
                         profilePath.append(MoreRoute.jobs)
                     } label: { Label("Work", systemImage: "briefcase.fill") }
                     Button {
