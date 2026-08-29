@@ -4152,3 +4152,18 @@ html, body, *, *::before, *::after {
     justify-content: center !important;
   }
 }
+
+/* ─── Tier insignia rim sweep ────────────────────────────────────────────────
+   The "shine" from the lokips-tier-badges-v3 reference: a bright head chases a
+   softer tail around the hexagon's inset rim. Both paths carry pathLength="100"
+   so the dash maths is size-independent — the same keyframes work at 40px and
+   at 96px. Reserved for profile-scale badges; the reference is explicit that it
+   is "static below 40px", because at feed size it reads as noise. */
+@keyframes lokips-tier-tail { from { stroke-dashoffset: 0; }   to { stroke-dashoffset: -100; } }
+@keyframes lokips-tier-head { from { stroke-dashoffset: -14; } to { stroke-dashoffset: -114; } }
+.lokips-tier-sweep-tail { animation: lokips-tier-tail 3.4s linear infinite; }
+.lokips-tier-sweep-head { animation: lokips-tier-head 3.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .lokips-tier-sweep-tail,
+  .lokips-tier-sweep-head { animation: none; opacity: 0; }
+}

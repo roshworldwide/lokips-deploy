@@ -302,7 +302,7 @@ struct ProfileView: View {
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Color.lokipsHover).clipShape(Capsule())
                 }
-                SubscriptionBadge(tier: user.subscriptionTier, size: 18)
+                SubscriptionBadge(tier: user.subscriptionTier, size: 40)
                 if user.isVerified {
                     VerifiedBadge(userType: user.type, size: 18)
                 } else if isSelf {

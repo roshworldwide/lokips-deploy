@@ -12,11 +12,43 @@ struct SubscriptionBadge: View {
     let tier: SubscriptionTier
     var size: CGFloat = 14
 
+    /// The reference is explicit: "static below 40px — shine is for profile
+    /// screens only". At feed size the sweep reads as noise in a wall of rows.
+    private static let shineMinPx: CGFloat = 40
+
+    /// Drives the rim sweep. One value, animated forever; both the tail and the
+    /// bright head derive their dash offset from it, 14% apart, exactly as the
+    /// two CSS keyframes in the reference do.
+    @State private var phase: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         switch tier {
         case .portfolio:  seal(.portfolio)
         case .bureaucrat: seal(.bureaucrat)
         default:          EmptyView()
+        }
+    }
+
+
+    /// A trimmed arc of the rim that WRAPS past the end of the path.
+    ///
+    /// `Shape.trim` clamps rather than wrapping, so a segment straddling the
+    /// 1.0 boundary would shrink to nothing and snap back once per loop. Drawing
+    /// the overflow as a second arc from 0 keeps the sweep continuous.
+    @ViewBuilder
+    private func wrappedArc(
+        from start: CGFloat, length: CGFloat, colour: Color, width: CGFloat
+    ) -> some View {
+        let s = start.truncatingRemainder(dividingBy: 1)
+        let style = StrokeStyle(lineWidth: width, lineCap: .round)
+        if s + length <= 1 {
+            TierSealShape.rim.trim(from: s, to: s + length).stroke(colour, style: style)
+        } else {
+            ZStack {
+                TierSealShape.rim.trim(from: s, to: 1).stroke(colour, style: style)
+                TierSealShape.rim.trim(from: 0, to: s + length - 1).stroke(colour, style: style)
+            }
         }
     }
 
@@ -32,11 +64,32 @@ struct SubscriptionBadge: View {
             // Inset rim — a hairline highlight just inside the edge.
             TierSealShape.rim
                 .stroke(ink.rim.opacity(0.18), style: StrokeStyle(lineWidth: 0.7, lineJoin: .round))
+
+            // The shine: a soft tail chased by a bright head, both marching
+            // around the rim. `trim` is SwiftUI's equivalent of the reference's
+            // pathLength/stroke-dasharray pair, and the blur reproduces its
+            // feGaussianBlur glow.
+            if size >= Self.shineMinPx && !reduceMotion {
+                ZStack {
+                    wrappedArc(from: phase, length: 0.22,
+                               colour: ink.rim.opacity(0.38), width: 1.1)
+                    wrappedArc(from: phase + 0.14, length: 0.08,
+                               colour: ink.spark, width: 1.5)
+                }
+                .blur(radius: 0.6)
+                .onAppear {
+                    withAnimation(.linear(duration: 3.4).repeatForever(autoreverses: false)) {
+                        phase = 1
+                    }
+                }
+            }
         }
         // The paths are authored on a 24x24 grid; scale uniformly from there.
         .frame(width: 24, height: 24)
         .scaleEffect(size / 24, anchor: .center)
         .frame(width: size, height: size)
+        // The blurred sweep bleeds past the artboard; don't clip it.
+        .allowsHitTesting(false)
         .accessibilityLabel(ink.label)
     }
 }
@@ -47,6 +100,7 @@ private struct TierInk {
     let edge: Color
     let glyph: Color
     let rim: Color
+    let spark: Color
     let label: String
 
     static let bureaucrat = TierInk(
@@ -54,6 +108,7 @@ private struct TierInk {
         edge: Color(hex: 0x64090D),
         glyph: Color(hex: 0x45080A),
         rim: Color(hex: 0xFFD9CD),
+        spark: Color(hex: 0xFFF1EB),
         label: "Bureaucrat tier"
     )
 
@@ -62,6 +117,7 @@ private struct TierInk {
         edge: Color(hex: 0x073C82),
         glyph: Color(hex: 0x052A5C),
         rim: Color(hex: 0xD9EEFF),
+        spark: Color(hex: 0xF2FAFF),
         label: "Portfolio tier"
     )
 }

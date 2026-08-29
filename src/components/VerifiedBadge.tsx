@@ -47,12 +47,14 @@ const TIER_INK = {
     edge: '#64090D',
     glyph: '#45080A',
     rim: '#FFD9CD',
+    spark: '#FFF1EB',
   },
   portfolio: {
     stops: ['#8FD1FF', '#2E7FF0', '#0F4EA8'],
     edge: '#073C82',
     glyph: '#052A5C',
     rim: '#D9EEFF',
+    spark: '#F2FAFF',
   },
 } as const;
 
@@ -61,6 +63,9 @@ const HEX = 'M12 1 L21.5 6.5 L21.5 17.5 L12 23 L2.5 17.5 L2.5 6.5 Z';
 const CROWN =
   'M7.3 15.2 L7.3 8 L10.15 10.9 L12 6.8 L13.85 10.9 L16.7 8 L16.7 15.2 Z ' +
   'M7.3 16.4 h9.4 v1.7 h-9.4 z';
+/** The reference draws the sweep only at profile scale. */
+const SHINE_MIN_PX = 40;
+
 const RIM = 'M12 1.8 L20.83 6.9 L20.83 17.1 L12 22.2 L3.17 17.1 L3.17 6.9 Z';
 
 export function SubscriptionBadge({
@@ -75,6 +80,10 @@ export function SubscriptionBadge({
   const uid = React.useId().replace(/:/g, '');
   const ink = TIER_INK[tier];
   const gradientId = `lokips-tier-${uid}`;
+  const glowId = `lokips-glow-${uid}`;
+  // "static below 40px — shine is for profile screens only" (reference note).
+  // At feed size the sweep reads as noise against a wall of rows.
+  const shine = size >= SHINE_MIN_PX;
 
   return (
     <svg
@@ -84,7 +93,8 @@ export function SubscriptionBadge({
       fill="none"
       role="img"
       aria-label={tier === 'bureaucrat' ? 'Bureaucrat tier' : 'Portfolio tier'}
-      style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle' }}
+      // overflow must stay visible or the blurred glow is clipped at the box.
+      style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle', overflow: 'visible' }}
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -92,10 +102,45 @@ export function SubscriptionBadge({
           <stop offset="0.5" stopColor={ink.stops[1]} />
           <stop offset="1" stopColor={ink.stops[2]} />
         </linearGradient>
+        {shine && (
+          <filter id={glowId} x="-70%" y="-70%" width="240%" height="240%">
+            <feGaussianBlur stdDeviation="1.1" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        )}
       </defs>
       <path d={HEX} fill={`url(#${gradientId})`} stroke={ink.edge} strokeWidth="0.7" strokeLinejoin="round" />
       <path d={CROWN} fill={ink.glyph} />
       <path d={RIM} fill="none" stroke={ink.rim} strokeWidth="0.7" opacity="0.18" strokeLinejoin="round" />
+      {shine && (
+        <g filter={`url(#${glowId})`}>
+          <path
+            className="lokips-tier-sweep-tail"
+            d={RIM}
+            pathLength={100}
+            fill="none"
+            stroke={ink.rim}
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            strokeDasharray="22 78"
+            opacity="0.38"
+          />
+          <path
+            className="lokips-tier-sweep-head"
+            d={RIM}
+            pathLength={100}
+            fill="none"
+            stroke={ink.spark}
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeDasharray="8 92"
+          />
+        </g>
+      )}
     </svg>
   );
 }

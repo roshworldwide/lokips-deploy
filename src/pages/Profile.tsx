@@ -483,7 +483,7 @@ export default function Profile() {
             <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2 flex-wrap">
               <span style={{ whiteSpace: 'pre' }}>{profileUser.name}</span>
               {profileUser.type === 'company' && <Badge variant="secondary" className="text-[10px] uppercase tracking-wider">Organization</Badge>}
-              {(() => { const t = normalizeTier((profileUser as any).subscriptionTier) ?? getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={20} /> : null; })()}
+              {(() => { const t = normalizeTier((profileUser as any).subscriptionTier) ?? getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={40} /> : null; })()}
               {(profileUser.isVerified || verifiedState) && <VerifiedBadge size={22} userType={profileUser.type} />}
               {isMe && !(profileUser.isVerified || verifiedState) && (
                 <button
