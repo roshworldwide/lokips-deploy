@@ -458,8 +458,17 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
   const [copied, setCopied] = useState('');
   const [showPortfolioPreview, setShowPortfolioPreview] = useState(false);
 
-  const profileUrl = `https://lokips.com/@${user.username}`;
-  const portfolioUrl = `https://lokips.com/u/${user.username}`;
+  // `/profile/:username` is the REAL route (ROUTE_PATHS.PROFILE). This shared
+  // `/@username` instead, which matches no route at all — recipients hit the
+  // SPA catch-all rather than the profile, on web and in the app alike.
+  //
+  // www, not the apex: the apex 308-redirects to www, and iOS does NOT follow
+  // redirects when validating a Universal Link, so an apex link opens Safari
+  // instead of the app.
+  const profileUrl = `https://www.lokips.com/profile/${user.username}`;
+  // NOTE: `/u/:username` matches no route either — this portfolio link is still
+  // broken. Left as-is rather than guessed at; it needs a real destination.
+  const portfolioUrl = `https://www.lokips.com/u/${user.username}`;
 
   function copyToClipboard(url: string, type: string) {
     navigator.clipboard.writeText(url).then(() => {
