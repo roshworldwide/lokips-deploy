@@ -68,6 +68,31 @@ struct MainTabView: View {
                     .zIndex(1)
             }
         }
+        // A tapped https://lokips.com/... link (WhatsApp, Mail, Safari) arrives
+        // here once the associated-domains entitlement + AASA are in place.
+        // Unrecognised paths return nil from the parser and are handed back to
+        // the system, which opens them in the browser as before.
+        .onOpenURL { url in open(url) }
+    }
+
+    /// Route a Universal Link to the screen that matches it.
+    ///
+    /// Everything is pushed onto the PROFILE tab's stack: it already declares
+    /// `navigationDestination` for both `FeedTabView.Route` and `MoreRoute`, so
+    /// posts, profiles and tools all have a destination there without adding a
+    /// parallel set to the home stack.
+    private func open(_ url: URL) {
+        guard let link = DeepLink.parse(url) else { return }
+        closeDrawer()
+        selection = .profile
+        // Drop any half-built stack so the link lands on a predictable screen
+        // rather than on top of whatever the user was browsing.
+        profilePath = NavigationPath()
+        switch link {
+        case .post(let id):        profilePath.append(FeedTabView.Route.post(id))
+        case .profile(let handle): profilePath.append(FeedTabView.Route.profile(handle))
+        case .tool(let id):        profilePath.append(MoreRoute.tool(id))
+        }
     }
 
     private var tabShell: some View {

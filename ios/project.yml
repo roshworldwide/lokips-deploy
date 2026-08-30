@@ -138,6 +138,13 @@ targets:
         aps-environment: $(APS_ENVIRONMENT)
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.lokips.ios
+        # Universal Links: a shared https://lokips.com/... link opens the APP
+        # rather than the browser. Both hosts are claimed because shares emit
+        # www and the web app links to the apex. Must stay in step with
+        # DeepLink.hosts and public/.well-known/apple-app-site-association.
+        com.apple.developer.associated-domains:
+          - applinks:lokips.com
+          - applinks:www.lokips.com
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios

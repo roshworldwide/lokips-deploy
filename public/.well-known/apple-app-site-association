@@ -1,0 +1,15 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["XYC7YV4WAK.com.lokips.ios"],
+        "components": [
+          { "/": "/post/*",    "comment": "Post detail, including /post/:id/thread/:replyId" },
+          { "/": "/profile/*", "comment": "Public profile" },
+          { "/": "/tool/*",    "comment": "Tool detail" },
+          { "/": "/@*",        "comment": "Short profile form used by the web app" }
+        ]
+      }
+    ]
+  }
+}
