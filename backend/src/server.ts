@@ -10,6 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { env, corsOrigins } from './env.js';
 import { initDb, closeDb } from './db.js';
+import { ensureStorageBucketLimit } from './lib/storage.js';
 import { AppError } from './lib/errors.js';
 
 import accountRoutes from './routes/account.routes.js';
@@ -81,6 +82,9 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
   await initDb();
+  // Keep the storage bucket's size limit in step with the app's upload cap so a
+  // video the app accepts is never 413'd by Supabase. Non-fatal.
+  void ensureStorageBucketLimit();
   mkdirSync(resolve(process.cwd(), env.UPLOAD_DIR), { recursive: true });
 
   // CSP is intentionally OFF here: this process is a JSON API, not an HTML
