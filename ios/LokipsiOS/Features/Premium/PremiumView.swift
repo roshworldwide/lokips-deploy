@@ -450,9 +450,13 @@ struct PremiumView: View {
             if spec.tier == .free {
                 disabledButton(currentTier == .free ? "Current Plan" : "Free Plan")
             } else {
-                let state = spec.tier == .portfolio
+                let base = spec.tier == .portfolio
                     ? Self.portfolioButtonState(currentTier, within: isWithinPeriod, days: daysRemaining)
                     : Self.bureaucratButtonState(currentTier, within: isWithinPeriod, days: daysRemaining)
+                let state = Self.applyAvailability(
+                    base,
+                    unpurchasable: subscriptionType == "individual" && subscriptionStore.productsUnavailable
+                )
                 let actionable = state.isSubscribe && !state.disabled
                 tierButton(
                     state: state,
@@ -522,6 +526,26 @@ struct PremiumView: View {
     }
 
     private static func daysText(_ n: Int) -> String { "\(n) \(n != 1 ? "days" : "day")" }
+
+    /// StoreKit returned no products, so there is nothing to hand `purchase()`.
+    /// Leaving the button live meant a tap fell through to the "Subscription is
+    /// unavailable right now" error — the failure announced itself only after
+    /// the user had committed to it. Disable it up front and say why instead.
+    ///
+    /// Only subscribe actions are rewritten: "Current Plan" and "Downgrade
+    /// Unavailable" are already disabled and describe real account state, which
+    /// stays true whether or not the products have loaded.
+    private static func applyAvailability(_ state: BtnState, unpurchasable: Bool) -> BtnState {
+        guard unpurchasable, state.isSubscribe else { return state }
+        return BtnState(
+            label: state.label,
+            disabled: true,
+            note: "Not available on the App Store yet",
+            isSubscribe: false,
+            bg: disabledBg,
+            fg: disabledFg
+        )
+    }
 
     private static func portfolioButtonState(_ currentTier: SubscriptionTier, within: Bool, days: Int) -> BtnState {
         switch currentTier {
