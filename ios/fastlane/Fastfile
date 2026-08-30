@@ -84,7 +84,12 @@ platform :ios do
     # Create the distribution certificate + App Store profile explicitly and
     # sign manually against them instead.
     cert(api_key: api_key, output_path: "build/signing")
-    sigh(api_key: api_key, app_identifier: "com.lokips.ios", output_path: "build/signing")
+    sigh(api_key: api_key, app_identifier: "com.lokips.ios", output_path: "build/signing",
+         # Adding a capability (Associated Domains, 2026-08-30) invalidates the
+         # existing profile: Apple does not update one in place, so a stale
+         # profile fails the build with "doesn't include the … entitlement".
+         # Regenerating every run keeps the profile in step with project.yml.
+         force: true)
     profile_name = lane_context[SharedValues::SIGH_NAME]
     UI.message("Signing with profile: #{profile_name}")
 
