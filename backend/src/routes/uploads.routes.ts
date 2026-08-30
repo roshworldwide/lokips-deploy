@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { extname, basename } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { requireUser } from '../auth/middleware.js';
+import { requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { BadRequest } from '../lib/errors.js';
 import { putObject } from '../lib/storage.js';
 
@@ -89,10 +89,25 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!ALLOWED_EXT.has(ext)) throw BadRequest(`disallowed file type: ${ext || '(none)'}`);
 
     const body = await file.toBuffer();
-    if (file.file.truncated) throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
+    const mb = (body.length / (1024 * 1024)).toFixed(2);
+    // Hard numbers on every upload — the raw byte size is the one thing we
+    // couldn't see when "the same video" uploaded for one user and 413'd for
+    // another (the delivered file sizes differed).
+    req.log.info(
+      { userId: tryCurrentUserId(req), ext, bytes: body.length, mb, mime: file.mimetype, truncated: file.file.truncated },
+      'upload received',
+    );
+    if (file.file.truncated) {
+      req.log.warn({ userId: tryCurrentUserId(req), ext, mb }, 'upload rejected: exceeds multipart cap');
+      throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
+    }
 
     const maxBytes = MAX_BYTES_BY_EXT[ext] ?? DEFAULT_MAX_BYTES;
     if (body.length > maxBytes) {
+      req.log.warn(
+        { userId: tryCurrentUserId(req), ext, mb, capMb: Math.round(maxBytes / (1024 * 1024)) },
+        'upload rejected: over per-type cap',
+      );
       throw BadRequest(`${ext} files are limited to ${Math.round(maxBytes / (1024 * 1024))} MB`);
     }
     const check = MAGIC[ext];

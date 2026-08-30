@@ -47,6 +47,10 @@ export async function putObject(id: string, body: Buffer, contentType: string): 
       // accepted (app cap is 50 MB). Surface a clean, actionable message —
       // never the raw Supabase JSON, which was landing in the composer.
       if (res.status === 413 || /EntityTooLarge|Payload too large|maximum allowed size/i.test(detail)) {
+        console.error(
+          `[storage] bucket rejected object as too large: ${body.length} bytes ` +
+          `(${(body.length / (1024 * 1024)).toFixed(2)} MB)`,
+        );
         throw new AppError(
           413,
           'PayloadTooLarge',
