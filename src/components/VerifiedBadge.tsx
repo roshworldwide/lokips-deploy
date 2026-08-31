@@ -466,9 +466,14 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
   // redirects when validating a Universal Link, so an apex link opens Safari
   // instead of the app.
   const profileUrl = `https://www.lokips.com/profile/${user.username}`;
-  // NOTE: `/u/:username` matches no route either — this portfolio link is still
-  // broken. Left as-is rather than guessed at; it needs a real destination.
-  const portfolioUrl = `https://www.lokips.com/u/${user.username}`;
+  // The public portfolio is the Corporate View subdomain, which server-renders
+  // per-user share metadata (corporateview/api/profile-meta.ts). This used to
+  // point at `/u/:username`, which matches no route in ROUTE_PATHS — recipients
+  // hit the SPA catch-all. `PortfolioPage` below is NOT a substitute: it reads
+  // `lokips_all_users`, a cache of users the local browser has already seen, so
+  // it renders "User not found" for exactly the case that matters — a stranger
+  // opening someone else's link.
+  const portfolioUrl = `https://corporateview.lokips.com/@${user.username}`;
 
   function copyToClipboard(url: string, type: string) {
     navigator.clipboard.writeText(url).then(() => {
@@ -509,7 +514,14 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
             }}>✕</button>
           </div>
 
-          <PortfolioPage username={user.username} />
+          {/* The live page, not a local re-render of it. `PortfolioPage` draws
+              from `lokips_all_users` and would show the owner a preview that
+              differs from what every recipient actually receives. */}
+          <iframe
+            src={portfolioUrl}
+            title="Portfolio preview"
+            style={{ display: 'block', width: '100%', height: '60vh', border: 'none' }}
+          />
 
           {/* Copy link bar */}
           <div style={{
