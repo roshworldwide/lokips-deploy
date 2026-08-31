@@ -47,9 +47,18 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertEqual(parse("https://lokips.com/@bob#bio"), .profile("bob"))
     }
 
+    func test_clubLinks() {
+        // Clubs was briefly hidden on iOS and its links fell through to the
+        // web. The page is back (client 2026-08-31 — only the mock data was
+        // meant to go), and ClubDetailView hands out ShareLinks.club, so a
+        // club link we emit has to open in-app like every other share.
+        XCTAssertEqual(parse("https://www.lokips.com/club/clb_abc"), .club("clb_abc"))
+        XCTAssertEqual(parse("https://lokips.com/club/some-slug/"), .club("some-slug"))
+        XCTAssertNil(parse("https://lokips.com/club"))
+        XCTAssertNil(parse("https://lokips.com/club/"))
+    }
+
     func test_unhandledPathsFallThroughToTheBrowser() {
-        // Clubs is hidden on iOS — its links must still open on the web.
-        XCTAssertNil(parse("https://lokips.com/club/clb_abc"))
         // Marketing / unknown pages.
         XCTAssertNil(parse("https://lokips.com/"))
         XCTAssertNil(parse("https://lokips.com/pricing"))

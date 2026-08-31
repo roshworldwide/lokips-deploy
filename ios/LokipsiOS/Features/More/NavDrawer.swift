@@ -52,6 +52,7 @@ struct NavDrawer: View {
     // icons included — Android renders each entry with a leading Icon.
     private var moreItems: [(icon: String, label: String, action: DrawerAction)] {
         [
+            ("person.3",            "Clubs",       .more(.clubs)),
             ("megaphone",           "Ads Office",  .more(.ads)),
             // ("lightbulb", "Innovation", .more(.innovation)), // temporarily hidden
             ("chart.bar",           "Dashboard",   .more(.analyticsPro)),

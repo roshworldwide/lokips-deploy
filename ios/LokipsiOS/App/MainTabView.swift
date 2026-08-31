@@ -92,6 +92,7 @@ struct MainTabView: View {
         case .post(let id):        profilePath.append(FeedTabView.Route.post(id))
         case .profile(let handle): profilePath.append(FeedTabView.Route.profile(handle))
         case .tool(let id):        profilePath.append(MoreRoute.tool(id))
+        case .club(let id):        profilePath.append(MoreRoute.club(id))
         }
     }
 
@@ -222,6 +223,9 @@ struct MainTabView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("Explore") {
+                    Button {
+                        profilePath.append(MoreRoute.clubs)
+                    } label: { Label("Clubs", systemImage: "person.3.fill") }
                     Button {
                         profilePath.append(MoreRoute.jobs)
                     } label: { Label("Work", systemImage: "briefcase.fill") }

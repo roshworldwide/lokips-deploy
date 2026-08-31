@@ -15,14 +15,16 @@ import Foundation
 ///   /profile/:username             → profile
 ///   /@username                     → profile   (web's short form)
 ///   /tool/:idOrSlug                → tool
+///   /club/:idOrSlug                → club
 ///
-/// Anything else — /club/…, marketing pages, unknown paths — deliberately
-/// returns nil so the system falls back to opening the website, which is the
-/// correct behaviour for a page the app has no screen for.
+/// Anything else — marketing pages, unknown paths — deliberately returns nil so
+/// the system falls back to opening the website, which is the correct behaviour
+/// for a page the app has no screen for.
 enum DeepLink: Equatable {
     case post(String)
     case profile(String)
     case tool(String)
+    case club(String)
 
     /// Hosts we claim. Must stay in step with the `applinks:` entitlement in
     /// project.yml and the AASA file served from the web app.
@@ -48,6 +50,10 @@ enum DeepLink: Equatable {
         case "tool":
             guard parts.count >= 2, !parts[1].isEmpty else { return nil }
             return .tool(parts[1])
+
+        case "club":
+            guard parts.count >= 2, !parts[1].isEmpty else { return nil }
+            return .club(parts[1])
 
         default:
             // Web's short profile form: /@username
