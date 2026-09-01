@@ -51,6 +51,15 @@ export async function runMigrations(db: Db): Promise<void> {
     .prepare('SELECT MAX(version) AS v FROM schema_version')
     .get<{ v: number | null }>();
   const cur = row?.v ?? 0;
+  const pending = ALL.filter((m) => m.version > cur);
+  // Silence here has twice hidden a migration that never ran — once taking
+  // sign-in down, once leaving user_professional without its resume columns.
+  // Say what was applied so a deploy can be checked from the logs alone.
+  console.log(
+    pending.length === 0
+      ? `[migrations] schema at version ${cur}; nothing to apply`
+      : `[migrations] schema at version ${cur}; applying ${pending.map((m) => m.version).join(', ')}`,
+  );
   for (const m of ALL) {
     if (m.version <= cur) continue;
     await db.transaction(async () => {
@@ -62,5 +71,6 @@ export async function runMigrations(db: Db): Promise<void> {
         )
         .run(m.version, Date.now());
     })();
+    console.log(`[migrations] applied ${m.version} (${m.name})`);
   }
 }
