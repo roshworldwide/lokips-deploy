@@ -22,6 +22,26 @@ import {
 } from '@/lib/api/professional';
 
 const MAX_RESUME_MB = 10;
+/**
+ * What the server can actually read (`resumeKindForExtension` in
+ * `backend/src/lib/resumeParse.ts`). This used to be PDF alone, which greyed
+ * out every other row in the file picker with no explanation — a .docx or a
+ * phone photo of a resume simply could not be selected, even though the
+ * backend and the iOS app have both accepted them all along.
+ */
+const RESUME_EXTS = ['.pdf', '.docx', '.rtf', '.txt', '.md', '.png', '.jpg', '.jpeg', '.webp'] as const;
+/** Widened with MIME types too: some browsers match on type, not extension. */
+const RESUME_ACCEPT = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/rtf',
+  'text/plain',
+  'text/markdown',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  ...RESUME_EXTS,
+].join(',');
 
 interface Props {
   /** Open to Work / Hiring live on the user row, so the parent owns them. */
@@ -107,7 +127,7 @@ function SkillsInput({ skills, onChange }: { skills: string[]; onChange: (next: 
 /**
  * Professional Details — resume-first.
  *
- * Upload a PDF once and the backend AI-parses it into structured data
+ * Upload a resume once and the backend AI-parses it into structured data
  * (experience, education, skills, certifications…), which is then fully
  * editable here. Saving writes the structured document that powers the user's
  * Corporate View page.
@@ -141,8 +161,13 @@ export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenT
   const patch = (p: Partial<ProfessionalData>) => setData((d) => ({ ...d, ...p }));
 
   const handleFile = async (file: File) => {
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      toast({ title: 'PDF only', description: 'Please upload your resume as a PDF.', variant: 'destructive' });
+    const name = file.name.toLowerCase();
+    if (!RESUME_EXTS.some((ext) => name.endsWith(ext))) {
+      toast({
+        title: "That file can't be read",
+        description: 'Upload a PDF, a Word .docx, an RTF or text file, or a photo of your resume.',
+        variant: 'destructive',
+      });
       return;
     }
     if (file.size > MAX_RESUME_MB * 1024 * 1024) {
@@ -209,7 +234,7 @@ export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenT
           Upload Resume
         </h4>
         <p className="text-sm text-muted-foreground mb-3">
-          Upload a PDF and we'll fill in everything below automatically. You can edit any field afterwards.
+          Upload your resume and we'll fill in everything below automatically. A PDF, Word document, or even a photo works. You can edit any field afterwards.
         </p>
 
         {resumeName ? (
@@ -252,7 +277,7 @@ export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenT
           >
             <Upload className="w-8 h-8 mx-auto mb-3 text-muted-foreground" />
             <p className="font-medium mb-1">Drag &amp; drop your resume here</p>
-            <p className="text-sm text-muted-foreground mb-4">PDF only, up to {MAX_RESUME_MB} MB</p>
+            <p className="text-sm text-muted-foreground mb-4">PDF, Word, RTF, text or a photo — up to {MAX_RESUME_MB} MB</p>
             <Button onClick={() => fileRef.current?.click()} disabled={parsing}>
               {parsing ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Reading your resume…</> : 'Choose File'}
             </Button>
@@ -261,7 +286,7 @@ export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenT
         <input
           ref={fileRef}
           type="file"
-          accept="application/pdf,.pdf"
+          accept={RESUME_ACCEPT}
           className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f); e.currentTarget.value = ''; }}
         />
