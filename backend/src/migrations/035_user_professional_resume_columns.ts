@@ -18,9 +18,15 @@ import type { Migration } from './helpers.js';
  *
  * ADD COLUMN IF NOT EXISTS so this is a no-op wherever 023 did create the
  * table properly.
+ *
+ * Numbered 35, not 30: production's schema_version already reads 34 — higher
+ * than anything in this directory — and the runner skips `version <= cur`, so
+ * a 30 was accepted, logged as applied, and never executed. The gap between 29
+ * and 34 is unexplained and worth chasing separately; what matters here is that
+ * a repair migration has to sit above the live watermark to run at all.
  */
-export const m030: Migration = {
-  version: 30,
+export const m035: Migration = {
+  version: 35,
   name: 'user_professional_resume_columns',
   async up(db: Db): Promise<void> {
     await db.exec(`

@@ -13,7 +13,7 @@ import { m026 } from './026_apple_subscriptions.js';
 import { m027 } from './027_post_polls.js';
 import { m028 } from './028_account_status.js';
 import { m029 } from './029_auth_throttle.js';
-import { m030 } from './030_user_professional_resume_columns.js';
+import { m035 } from './035_user_professional_resume_columns.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -38,7 +38,7 @@ const ALL: Migration[] = [
   m027,
   m028,
   m029,
-  m030
+  m035
 ];
 ALL.sort((a, b) => a.version - b.version);
 
