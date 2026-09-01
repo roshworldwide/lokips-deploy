@@ -572,9 +572,19 @@ export async function parseResumeFile(buf: Buffer, kind: ResumeKind, mime: strin
     // A PDF with no text layer is a scan. Rather than telling the user to go
     // find a different file, read it the same way we read a photo.
     if (kind === 'pdf' && buf.length <= VISION_MAX_BYTES) {
+      // A PDF must go up as a `file` part, not `image_url`: the latter accepts
+      // image types only and answered every scanned resume with
+      //   400 Invalid MIME type. Only image types are supported.
+      // so the scan fallback never once succeeded.
       return completeParse([
         { type: 'text', text: 'Extract the structured professional profile from this scanned resume.' },
-        { type: 'image_url', image_url: { url: `data:application/pdf;base64,${buf.toString('base64')}` } },
+        {
+          type: 'file',
+          file: {
+            filename: 'resume.pdf',
+            file_data: `data:application/pdf;base64,${buf.toString('base64')}`,
+          },
+        },
       ]);
     }
     return {
