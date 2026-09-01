@@ -77,6 +77,8 @@ const EnvSchema = z
     APNS_TEAM_ID: z.string().optional(),
     APNS_BUNDLE_ID: z.string().optional(),
     APNS_KEY_PATH: z.string().optional(),
+    // The .p8 contents themselves, for hosts with no persistent filesystem.
+    APNS_KEY: z.string().optional(),
     APNS_PRODUCTION: boolEnv(false),
   })
   .superRefine((val, ctx) => {

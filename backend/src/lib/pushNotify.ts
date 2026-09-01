@@ -1,6 +1,6 @@
 /// APNs push helper. Two operating modes:
 ///
-///   1. **Configured** — `APNS_KEY_PATH`, `APNS_KEY_ID`, `APNS_TEAM_ID` and
+///   1. **Configured** — `APNS_KEY` (or `APNS_KEY_PATH`), `APNS_KEY_ID`, `APNS_TEAM_ID` and
 ///      `APNS_BUNDLE_ID` are all set in the env. We dynamically import the
 ///      `apn` package, build a Provider once, and `pushTo(...)` actually
 ///      sends notifications.
@@ -40,7 +40,10 @@ async function getProvider(): Promise<AnyProvider | null> {
   if (providerInitTried) return provider;
   providerInitTried = true;
 
-  const keyPath = process.env.APNS_KEY_PATH;
+  // node-apn's `key` takes either a path or the PEM itself. Fly has no file
+  // to point a path at, so APNS_KEY carries the .p8 contents as a secret and
+  // APNS_KEY_PATH stays supported for local development.
+  const keyPath = process.env.APNS_KEY || process.env.APNS_KEY_PATH;
   const keyId = process.env.APNS_KEY_ID;
   const teamId = process.env.APNS_TEAM_ID;
 
@@ -53,16 +56,14 @@ async function getProvider(): Promise<AnyProvider | null> {
   }
 
   try {
-    // Dynamic import keeps the package optional. The `as any` is the price
-    // we pay for that; the apn types would otherwise propagate everywhere.
-    // `@ts-expect-error` is required because `apn` is intentionally not in
-    // package.json — install it (and remove this directive) to enable push.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    // @ts-expect-error optional dep
-    const apn: any = await import('apn');
+    // Dynamic import so a bad/absent install degrades to "push disabled"
+    // rather than taking the whole server down at boot.
+    const apn = await import('@parse/node-apn');
     provider = new apn.Provider({
       token: { key: keyPath, keyId, teamId },
-      production: process.env.NODE_ENV === 'production',
+      production: process.env.APNS_PRODUCTION
+        ? process.env.APNS_PRODUCTION === 'true'
+        : process.env.NODE_ENV === 'production',
     }) as AnyProvider;
     console.log('[pushNotify] APNs provider initialized.');
     return provider;
@@ -71,7 +72,7 @@ async function getProvider(): Promise<AnyProvider | null> {
       warnedDisabled = true;
       console.warn(
         '[pushNotify] Failed to load `apn` package — push notifications disabled.',
-        '\n   Install with: cd backend && npm install apn',
+        '\n   Install with: cd backend && npm install @parse/node-apn',
         '\n   Cause:', err instanceof Error ? err.message : String(err),
       );
     }
@@ -93,9 +94,7 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
   if (tokens.length === 0) return;
 
   // Dynamic import twice would be wasteful; rely on Node's module cache.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  // @ts-expect-error optional dep
-  const apn: any = await import('apn');
+  const apn = await import('@parse/node-apn');
 
   const unread = (
     (await getDb()
