@@ -77,6 +77,10 @@ targets:
       - path: LokipsiOS/Resources/Localizable.strings
       - path: LokipsiOS/Resources/PrivacyInfo.xcprivacy
       - path: LokipsiOS/Resources/Fonts
+      # Custom APNs alert tone. The name here must match `note.sound` in
+      # backend/src/lib/pushNotify.ts; iOS looks the file up by name in the
+      # bundle root, so the folder is flattened, not preserved as a path.
+      - path: LokipsiOS/Resources/Sounds/lokips_notification.caf
     info:
       path: LokipsiOS/Resources/Info.plist
       properties:

@@ -115,7 +115,10 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
       conversationId: payload.conversationId ?? null,
       actorId: payload.actorId ?? null,
     };
-    note.sound = 'default';
+    // Bundled at LokipsiOS/Resources/Sounds/lokips_notification.caf. iOS falls
+    // back to the default tone on any build that predates it, so this is safe
+    // to send to every device — an unknown name is not an error.
+    note.sound = 'lokips_notification.caf';
     note.pushType = 'alert';
 
     try {
