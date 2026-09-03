@@ -29,7 +29,10 @@ type PushPayload = {
 // Lazily-built provider. `any` because we don't want to ship apn's types as
 // a required dev dep when the package itself is optional.
 type AnyProvider = {
-  send: (note: unknown, token: string) => Promise<{ failed?: Array<{ status?: string }> }>;
+  send: (note: unknown, token: string) => Promise<{
+    sent?: Array<unknown>;
+    failed?: Array<{ status?: string; device?: string; response?: { reason?: string } }>;
+  }>;
   shutdown?: () => void;
 };
 let provider: AnyProvider | null = null;
@@ -86,12 +89,21 @@ async function getProvider(): Promise<AnyProvider | null> {
 /// drops a push.
 export async function pushTo(userId: string, payload: PushPayload): Promise<void> {
   const prov = await getProvider();
-  if (!prov) return;
+  if (!prov) {
+    console.warn(`[pushNotify] skipped ${payload.type} for ${userId}: APNs not configured`);
+    return;
+  }
 
   const tokens = (await getDb()
     .prepare('SELECT apns_token FROM devices WHERE user_id = ? AND platform = ?')
     .all(userId, 'ios')) as Array<{ apns_token: string }>;
-  if (tokens.length === 0) return;
+  if (tokens.length === 0) {
+    // The single most common reason a push "doesn't work": the recipient has
+    // never opened a build that registered a token, or declined the prompt.
+    // Indistinguishable from a delivery failure until it is said out loud.
+    console.warn(`[pushNotify] no registered devices for ${userId} (${payload.type})`);
+    return;
+  }
 
   // Dynamic import twice would be wasteful; rely on Node's module cache.
   const apn = await import('@parse/node-apn');
@@ -124,16 +136,24 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<void
     try {
       const result = await prov.send(note, apns_token);
       if (result?.failed?.length) {
-        const dead = result.failed[0]?.status;
-        if (dead === '410') {
-          // 410 Gone = token invalidated by Apple. Prune.
+        const f = result.failed[0];
+        const reason = f?.response?.reason ?? 'unknown';
+        // Apple's reason is the whole diagnosis — BadDeviceToken means the
+        // token is for the other APNs environment, TopicDisallowed means the
+        // bundle id is wrong. Swallowing it made every failure look identical.
+        console.error(
+          `[pushNotify] APNs rejected ${payload.type} for ${userId}: ${f?.status ?? '?'} ${reason}`,
+        );
+        if (f?.status === '410' || reason === 'Unregistered') {
+          // 410 Gone / Unregistered = token invalidated by Apple. Prune.
           await getDb().prepare('DELETE FROM devices WHERE apns_token = ?').run(apns_token);
         }
+      } else {
+        console.log(`[pushNotify] sent ${payload.type} to ${userId}`);
       }
     } catch (err) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[pushNotify] send failed:', err instanceof Error ? err.message : err);
-      }
+      // Was warn-only outside production, i.e. never where it mattered.
+      console.error('[pushNotify] send threw:', err instanceof Error ? err.message : err);
     }
   }
 }
