@@ -82,6 +82,7 @@ struct FeedTabView: View {
                 feedList
             }
             .overlay(alignment: .bottomTrailing) { composeFAB }
+            .task { await Analytics.shared.track(.feedViewed, ["source": .string(feedKind.analyticsSource)]) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

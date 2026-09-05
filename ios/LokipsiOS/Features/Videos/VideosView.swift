@@ -106,7 +106,18 @@ struct VideosView: View {
         .background(.black)
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
-        .onChange(of: currentId) { _, newValue in
+        .onChange(of: currentId) { oldValue, newValue in
+            // Direction comes from the move within the reels array; the pager
+            // itself only reports the new id.
+            if let oldValue, let newValue,
+               let from = reels.firstIndex(where: { $0.id == oldValue }),
+               let to = reels.firstIndex(where: { $0.id == newValue }), from != to {
+                Task {
+                    await Analytics.shared.track(.videoSwiped, [
+                        "direction": .string(to > from ? "next" : "previous"),
+                    ])
+                }
+            }
             paused = false   // resume when swiping to a new reel
             // Android resets the bar to 0 the moment a page goes inactive.
             progress.removeAll()
@@ -200,8 +211,13 @@ struct VideosView: View {
                        onErrorChange: { failed in
                            if failed { erroredReels.insert(reel.id) } else { erroredReels.remove(reel.id) }
                        },
-                       onProgress: { fraction in
-                           if isCurrent { progress[reel.id] = fraction }
+                       onProgress: { fraction, duration in
+                           if isCurrent {
+                               progress[reel.id] = fraction
+                               VideoEventTracker.shared.progress(
+                                   reelId: reel.id, fraction: fraction, duration: duration
+                               )
+                           }
                        })
                 .frame(width: size.width, height: size.height)
                 .clipped()
@@ -356,6 +372,12 @@ struct VideosView: View {
               let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
         reels[i].liked.toggle()
         reels[i].likes += reels[i].liked ? 1 : -1
+        // Only on the like, not the unlike: the spec has no video_unliked.
+        // post_liked also fires from FeedStore for the post underneath — two
+        // events for one tap is what the spec describes, so don't sum them.
+        if reels[i].liked {
+            Task { await Analytics.shared.track(.videoLiked, ["video_id": .string(reel.id)]) }
+        }
         guard let pid = reel.postId else { return }
         togglingIds.insert(key)
         Task {
@@ -487,7 +509,7 @@ struct ReelPlayer: UIViewRepresentable {
     let muted: Bool
     var onLoadingChange: (Bool) -> Void = { _ in }
     var onErrorChange: (Bool) -> Void = { _ in }
-    var onProgress: (Double) -> Void = { _ in }
+    var onProgress: (Double, Double) -> Void = { _, _ in }
 
     func makeUIView(context: Context) -> PlayerUIView {
         let v = PlayerUIView()
@@ -512,7 +534,7 @@ struct ReelPlayer: UIViewRepresentable {
         var player: AVPlayer?
         var onLoadingChange: (Bool) -> Void = { _ in }
         var onErrorChange: (Bool) -> Void = { _ in }
-        var onProgress: (Double) -> Void = { _ in }
+        var onProgress: (Double, Double) -> Void = { _, _ in }
         private var current: String?
         private var statusObs: NSKeyValueObservation?
         private var itemStatusObs: NSKeyValueObservation?
@@ -547,7 +569,7 @@ struct ReelPlayer: UIViewRepresentable {
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
             ) { [weak self, weak p] time in
                 guard let duration = p?.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else { return }
-                self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1))
+                self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1), duration.seconds)
             }
             noteTokens.append(NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main

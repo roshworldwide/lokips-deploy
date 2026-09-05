@@ -72,7 +72,10 @@ struct CollaborationView: View {
         }
         .background(Color.lokipsBackground)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await load() }
+        .task {
+            await Analytics.shared.track(.wnLibraryOpened, ["tool_id": .string(toolId)])
+            await load()
+        }
     }
 
     // MARK: - Header

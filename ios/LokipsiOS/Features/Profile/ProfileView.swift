@@ -176,7 +176,13 @@ struct ProfileView: View {
             }
         }
         .refreshable { await loadAll(force: true) }
-        .task { await loadAll() }
+        .task {
+            await Analytics.shared.track(.profileViewed, [
+                "self": .bool(username == authStore.user?.username),
+                "viewed_user_id": .string(profileUser?.id ?? username),
+            ])
+            await loadAll()
+        }
         // Keep the OWN profile in lock-step with the live signed-in user: when
         // Edit Profile saves, AuthStore emits a fresh user — swap it in so the
         // hiring/open-to-work ring and badges update instantly.
@@ -398,6 +404,7 @@ struct ProfileView: View {
     private func corporateViewRow(user: User) -> some View {
         Button {
             if let url = URL(string: "\(Self.corporateViewBase)/@\(user.username)") {
+                Task { await Analytics.shared.track(.corporateViewOpened, ["viewed_user_id": .string(user.id)]) }
                 openURL(url)
             }
         } label: {

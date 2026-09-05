@@ -682,6 +682,14 @@ struct ComposePostView: View {
 
         do {
             let post = try await postService.create(payload)
+            // Spec vocabulary is text / image / video / quote. iOS compose has
+            // no quote surface, so that value is unreachable here by design
+            // rather than by omission.
+            let postType: String = mediaType == .video ? "video" : (mediaType == .image ? "image" : "text")
+            await Analytics.shared.track(.postCreated, ["type": .string(postType)])
+            if let clubId {
+                await Analytics.shared.track(.clubPostCreated, ["club_id": .string(clubId)])
+            }
 
             // Chain the remaining thread posts onto the head. A scheduled head
             // schedules its continuation for the same instant, so no part of

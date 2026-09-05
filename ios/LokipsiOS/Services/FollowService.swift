@@ -16,6 +16,10 @@ struct FollowService {
             Endpoint(path: "/follows/\(userId)", method: .POST),
             as: R.self
         )
+        // Instrumented in the service rather than at each button: profile,
+        // feed, search and the followers list all follow through here, and
+        // one of them would otherwise be missed.
+        await Analytics.shared.track(.userFollowed, ["target_user_id": .string(userId)])
         return result.isFollowing
     }
 
@@ -25,6 +29,7 @@ struct FollowService {
             Endpoint(path: "/follows/\(userId)", method: .DELETE),
             as: R.self
         )
+        await Analytics.shared.track(.userUnfollowed, ["target_user_id": .string(userId)])
         return result.isFollowing
     }
 

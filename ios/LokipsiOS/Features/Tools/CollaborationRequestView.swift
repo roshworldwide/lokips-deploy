@@ -59,10 +59,15 @@ struct CollaborationRequestView: View {
             // The endpoint is idempotent: a repeat request returns 200 with
             // `alreadyRequested: true`, so this still lands in onSent and the
             // caller flips the button to "Request Sent".
+            // Fires after the server accepts the request, below.
             let requestId = try await service.requestCollaboration(
                 toolId: tool.id,
                 message: trimmed.isEmpty ? nil : trimmed
             )
+            await Analytics.shared.track(.wnCollaborationRequested, [
+                "tool_id": .string(tool.id),
+                "target_user_id": .string(tool.ownerId),
+            ])
             onSent(requestId)
         } catch let err as APIError {
             error = err.errorDescription

@@ -1,8 +1,73 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { getDb } from '../db.js';
-import { currentUserId, requireUser } from '../auth/middleware.js';
+import { currentUserId, requireUser, tryCurrentUserId } from '../auth/middleware.js';
+import { z } from 'zod';
+import { parseBody } from '../lib/validate.js';
+
+/**
+ * Product event ingest for the Lokips tracking spec.
+ *
+ * Unauthenticated on purpose: signup_started, login_failed and otp_failed all
+ * happen before a token exists, and dropping them would leave the signup
+ * funnel — the spec's funnel A — permanently broken at step one.
+ *
+ * The client already stamps `user_id`, but a client-supplied id is a claim,
+ * not a fact. When a valid token is present the server's own id overwrites it;
+ * otherwise the row keeps the client's value and is treated accordingly.
+ */
+const EventBatch = z.object({
+  events: z
+    .array(
+      z.object({
+        event: z.string().min(1).max(64),
+        properties: z.record(z.unknown()).default({}),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+
+/** Names the spec forbids, enforced server-side as well as on the client. */
+const FORBIDDEN = new Set([
+  'password', 'passwd', 'otp', 'otp_code', 'code', 'token', 'access_token',
+  'refresh_token', 'auth', 'authorization', 'secret', 'body', 'message_body',
+  'message', 'text', 'query_text', 'content',
+]);
 
 const routes: FastifyPluginAsync = async (app) => {
+  app.post('/events', async (req) => {
+    const { events } = parseBody(req, EventBatch);
+    const authed = tryCurrentUserId(req);
+    const db = getDb();
+    const now = Date.now();
+
+    const ins = db.prepare(
+      `INSERT INTO analytics_events (event, user_id, session_id, platform, app_version, properties_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+
+    for (const e of events) {
+      const props: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(e.properties ?? {})) {
+        // Strip rather than reject: one bad key must not discard a whole
+        // batch of otherwise-good funnel events.
+        if (!FORBIDDEN.has(k.toLowerCase())) props[k] = v;
+      }
+      const userId = authed ?? (typeof props.user_id === 'string' ? props.user_id : null);
+      if (authed) props.user_id = authed;
+      await ins.run(
+        e.event,
+        userId,
+        typeof props.session_id === 'string' ? props.session_id : null,
+        typeof props.platform === 'string' ? props.platform : null,
+        typeof props.app_version === 'string' ? props.app_version : null,
+        JSON.stringify(props),
+        now,
+      );
+    }
+    return { ok: true, accepted: events.length };
+  });
+
   app.get('/dashboard', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const db = getDb();

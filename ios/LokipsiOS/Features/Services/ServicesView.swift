@@ -58,7 +58,9 @@ struct ServicesView: View {
         switch s.id {
         case "srv-1": openURL(URL(string: LokipsService.DEVELOPER_HELP_URL)!)
         case "srv-4": openURL(URL(string: LokipsService.EDUCATION_URL)!)
-        default: booking = s
+        default:
+            Task { await Analytics.shared.track(.devhelpBookingStarted) }
+            booking = s
         }
     }
 

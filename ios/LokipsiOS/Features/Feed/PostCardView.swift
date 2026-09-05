@@ -49,6 +49,13 @@ struct PostCardView: View {
                     didLogImpression = true
                     Task { await store.recordImpression(postId) }
                 }
+                // The spec's post_viewed is "enters viewport >= 1s", which is
+                // stricter than the server-side impression above: a fast
+                // scroll past must not count.
+                .trackImpression(.postViewed, id: postId, [
+                    "post_id": .string(postId),
+                    "author_id": .string(post.userId),
+                ])
         } else {
             // Post was removed (e.g., deleted from another surface).
             EmptyView()
@@ -847,6 +854,13 @@ private struct PostReplyComposerSheet: View {
             let ok: Bool
             do {
                 _ = try await ReplyService().create(forPost: post.id, .init(content: content))
+                // Inline reply from the card: always a top-level reply, so
+                // parent_id is the post and is_reply_to_reply is false.
+                await Analytics.shared.track(.replyCreated, [
+                    "post_id": .string(post.id),
+                    "parent_id": .string(post.id),
+                    "is_reply_to_reply": .bool(false),
+                ])
                 ok = true
             } catch {
                 ok = false

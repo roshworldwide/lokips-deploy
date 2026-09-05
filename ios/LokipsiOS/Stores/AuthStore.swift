@@ -203,10 +203,21 @@ final class AuthStore {
             transition(to: .signedIn(response.user))
             saveCachedUser(response.user)
             MultiAccountStore.upsert(token: response.token, user: response.user)
+            await Analytics.shared.track(.loginSucceeded, ["method": .string("email")])
         } catch let error as APIError {
             lastError = error
+            // `reason` is a coarse label, never the server's prose: the spec
+            // forbids shipping anything that might carry user input.
+            await Analytics.shared.track(.loginFailed, [
+                "method": .string("email"),
+                "reason": .string(AnalyticsReason.of(error)),
+            ])
         } catch {
             lastError = .server(statusCode: 0, message: error.localizedDescription, requestId: nil)
+            await Analytics.shared.track(.loginFailed, [
+                "method": .string("email"),
+                "reason": .string("network"),
+            ])
         }
     }
 
@@ -236,6 +247,10 @@ final class AuthStore {
             pendingPreviousUser = user
             let target = response.email.isEmpty ? email : response.email
             transition(to: .pendingEmailVerification(email: target))
+            // Not signup_completed: no account exists until the emailed code
+            // is confirmed. Firing it here would report a signup for every
+            // abandoned verification and break funnel A.
+            await Analytics.shared.track(.otpSent, ["channel": .string("email")])
         } catch let error as APIError {
             lastError = error
         } catch {
@@ -429,7 +444,17 @@ final class AuthStore {
     ///    so just refresh `/auth/me` as before.
     func confirmEmailOTP(code: String) async throws {
         guard let email = pendingEmail ?? user?.email else { return }
-        let response = try await service.confirmEmailVerification(email: email, code: code)
+        let response: EmailVerifyConfirmResponse
+        do {
+            response = try await service.confirmEmailVerification(email: email, code: code)
+        } catch {
+            await Analytics.shared.track(.otpFailed, [
+                "channel": .string("email"),
+                "reason": .string(AnalyticsReason.of(error)),
+            ])
+            throw error
+        }
+        await Analytics.shared.track(.otpVerified, ["channel": .string("email")])
         if let session = response.session {
             pendingPreviousUser = nil
             // Same token-handoff choreography as signIn: strand the previous
@@ -443,6 +468,7 @@ final class AuthStore {
             transition(to: .signedIn(session.user))
             saveCachedUser(session.user)
             MultiAccountStore.upsert(token: session.token, user: session.user)
+            await Analytics.shared.track(.signupCompleted, ["method": .string("email")])
         } else {
             await refreshMe(silently: true)
         }
@@ -457,6 +483,13 @@ final class AuthStore {
             )
             transition(to: .signedIn(user))
             saveCachedUser(user)
+            // Two events, not one: the spec tracks topic selection and the
+            // follow step separately so funnel A can show which one is lost.
+            await Analytics.shared.track(.onboardingInterestsSaved, [
+                "topics": .strings(interests),
+                "count": .int(interests.count),
+            ])
+            await Analytics.shared.track(.onboardingFollowsSaved, ["count": .int(follow.count)])
         } catch let error as APIError {
             lastError = error
         } catch {

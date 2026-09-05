@@ -580,6 +580,12 @@ struct ServiceBookingView: View {
         defer { isSubmitting = false }
         do {
             try await servicesService.book(serviceId: service.id, form: form)
+            // The form is free text describing the user's project, so nothing
+            // from it is shipped — only whether the optional fields were used.
+            await Analytics.shared.track(.devhelpBookingSubmitted, [
+                "stack": .string(service.id),
+                "has_screenshot": .bool(false),
+            ])
             ToastCenter.shared.show("Booking requested — we'll reach out.", systemImage: "checkmark.circle.fill", tint: .green)
             dismiss()
             onBooked()

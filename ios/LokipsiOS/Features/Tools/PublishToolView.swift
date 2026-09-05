@@ -416,6 +416,13 @@ struct PublishToolView: View {
             // popping — the offline-project explanation is easy to miss otherwise.
             publishedLive = listingLive
             publishedToolName = created.name
+            // `listingLive` is the Web Network / private choice on the form.
+            // size_mb is the banner image; the tool itself is a listing, not
+            // an uploaded artifact, so there is no package size to report.
+            await Analytics.shared.track(.wnToolUploaded, [
+                "visibility": .string(listingLive ? "network" : "private"),
+                "size_mb": .double(Double(bannerImage?.jpegData(compressionQuality: 0.9)?.count ?? 0) / 1_048_576.0),
+            ])
         } catch let err as APIError {
             errorMessage = "Error publishing tool: \(err.errorDescription ?? "Please try again.")"
         } catch {

@@ -54,6 +54,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler:
             @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // Foreground delivery. A push arriving while the app is backgrounded
+        // is never handed to the process at all, so notification_received
+        // undercounts by design on iOS — the tap event is the reliable one.
+        if let payload = LokipsPushPayload(userInfo: notification.request.content.userInfo) {
+            Task { await Analytics.shared.track(.notificationReceived, ["type": .string(payload.type.rawValue)]) }
+        }
         completionHandler([.banner, .list, .sound, .badge])
     }
 
@@ -66,6 +72,11 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     ) {
         let userInfo = response.notification.request.content.userInfo
         if let payload = LokipsPushPayload(userInfo: userInfo) {
+            Task { await Analytics.shared.track(.notificationOpened, ["type": .string(payload.type.rawValue)]) }
+            // Funnel D is notification_received -> notification_opened ->
+            // session_started, so the session that follows must report `notif`
+            // rather than `cold`.
+            AnalyticsLaunch.note(.notif)
             NotificationCenter.default.post(
                 name: .lokipsPushTapped,
                 object: nil,

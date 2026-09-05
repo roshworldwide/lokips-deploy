@@ -72,6 +72,9 @@ struct JobService {
     /// Spend one `hot_jobs_remaining` credit to mark a job hot for 7 days.
     func promote(_ id: String) async throws {
         try await client.request(Endpoint(path: "/jobs/\(id)/promote", method: .POST))
+        // Promoting a job spends a hot-job credit. `amount` is credits, not
+        // currency — the purchase of credits happens on the web.
+        await Analytics.shared.track(.hotJobPurchased, ["amount": .int(1)])
     }
 
     // MARK: - Applications
@@ -87,6 +90,15 @@ struct JobService {
         try await client.request(
             Endpoint(path: "/jobs/\(id)/apply", method: .POST, body: payload)
         )
+        await Analytics.shared.track(.jobApplied, [
+            "job_id": .string(id),
+            "is_hot": .bool(payload.isHot),
+        ])
+        // A hot application spends one credit; the spec tracks that separately
+        // from the application itself.
+        if payload.isHot {
+            await Analytics.shared.track(.hotApplicationPurchased, ["amount": .int(1)])
+        }
     }
 
     /// Applications received on a job. Publisher only.

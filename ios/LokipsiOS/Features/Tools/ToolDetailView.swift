@@ -61,7 +61,10 @@ struct ToolDetailView: View {
         .navigationTitle(tool?.name ?? "Tool")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .task { await load() }
+        .task {
+            await Analytics.shared.track(.wnToolOpened, ["tool_id": .string(toolId)])
+            await load()
+        }
         .sheet(isPresented: $showCollabSheet) {
             if let tool {
                 NavigationStack {

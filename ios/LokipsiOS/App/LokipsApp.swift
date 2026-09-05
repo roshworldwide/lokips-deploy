@@ -53,6 +53,7 @@ struct LokipsApp: App {
                     // in the app's lifecycle).
                     subscriptionStore.startTransactionListener()
                     // Single bootstrap on cold launch.
+                    await Analytics.shared.restore()
                     await authStore.bootstrap()
                 }
                 .onChange(of: authStore.phase) { _, newPhase in
@@ -108,6 +109,14 @@ struct LokipsApp: App {
                 resetAccountScopedState()
             }
             activeUserId = user.id
+            await Analytics.shared.identify(
+                userId: user.id,
+                accountType: user.type.rawValue,
+                // The spec's plan vocabulary is basic/portfolio/bureaucrat;
+                // the model calls the free tier `free`.
+                plan: user.subscriptionTier == .free ? "basic" : user.subscriptionTier.rawValue,
+                isInternal: AnalyticsIdentity.isInternal(email: user.email, username: user.username)
+            )
             notificationStore.start()
             inboxStore.start()
             await notificationStore.refresh()
@@ -116,6 +125,8 @@ struct LokipsApp: App {
             await pushTokenStore.resyncIfPossible()
         case .signedOut:
             activeUserId = nil
+            await Analytics.shared.endSession()
+            await Analytics.shared.identify(userId: nil, accountType: nil, plan: nil, isInternal: false)
             await pushTokenStore.handleSignOut()
             resetAccountScopedState()
         case .bootstrapping, .pendingEmailVerification:
@@ -145,13 +156,21 @@ struct LokipsApp: App {
     private func handleScenePhase(_ phase: ScenePhase) async {
         switch phase {
         case .active:
+            await Analytics.shared.startSession(source: AnalyticsLaunch.consumeSource())
             if case .signedIn = authStore.phase {
                 notificationStore.start()
                 inboxStore.start()
                 await notificationStore.refresh()
                 await inboxStore.refresh()
             }
-        case .background, .inactive:
+        case .background:
+            // endSession flushes; a backgrounded app will not run the 5s timer.
+            // Only `.background` — `.inactive` is transient (app switcher,
+            // control centre) and ending there splits one visit into many.
+            await Analytics.shared.endSession()
+            notificationStore.stop()
+            inboxStore.stop()
+        case .inactive:
             notificationStore.stop()
             inboxStore.stop()
         @unknown default:

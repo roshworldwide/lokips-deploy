@@ -829,6 +829,7 @@ struct ProfessionalDetailsView: View {
                 mime: mimeToSend
             )
             resumeName = res.resumeName ?? nameToSend
+            await Analytics.shared.track(.resumeUploaded, ["file_type": .string(ext)])
             if res.parsed, let parsed = res.data {
                 // Merge: never blank out something the user already typed.
                 // Shown for REVIEW only — nothing is saved until Save.
@@ -842,7 +843,17 @@ struct ProfessionalDetailsView: View {
             }
             noticeIsWarning = !res.parsed
             notice = res.message
+            if res.parsed, let parsed = res.data {
+                await Analytics.shared.track(.resumeParseSucceeded, [
+                    "fields_count": .int(Self.filledFieldCount(parsed)),
+                ])
+            } else {
+                // A bounded label, not res.message — that string is prose and
+                // can quote the file.
+                await Analytics.shared.track(.resumeParseFailed, ["reason": .string("unreadable")])
+            }
         } catch let err as APIError {
+            await Analytics.shared.track(.resumeParseFailed, ["reason": .string(AnalyticsReason.of(err))])
             ToastCenter.shared.show(err.errorDescription ?? "Resume upload failed",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {
@@ -908,6 +919,26 @@ struct ProfessionalDetailsView: View {
 
     /// Merge AI output over what's on screen WITHOUT destroying manual edits:
     /// scalars only fill blanks; lists are replaced only when currently empty.
+    /// How many fields the parser actually populated — the spec's
+    /// `fields_count` on resume_parse_succeeded. Counts filled scalars and
+    /// non-empty collections, so "parsed but empty" is visible as 0 rather
+    /// than indistinguishable from a good import.
+    static func filledFieldCount(_ d: ProfessionalData) -> Int {
+        var n = 0
+        for scalar in [d.currentRole, d.currentCompany, d.industry, d.yearsOfExperience,
+                       d.summary, d.portfolioUrl, d.linkedinUrl, d.githubUrl, d.websiteUrl,
+                       d.twitterUrl, d.leetcodeUrl, d.codeforcesUrl, d.hackerrankUrl,
+                       d.behanceUrl, d.dribbbleUrl] {
+            if !scalar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { n += 1 }
+        }
+        for count in [d.experiences.count, d.education.count, d.skills.count,
+                      d.skillLevels.count, d.certifications.count, d.projects.count,
+                      d.languages.count, d.awards.count, d.achievements.count] {
+            if count > 0 { n += 1 }
+        }
+        return n
+    }
+
     static func mergeParsed(prev: ProfessionalData, parsed: ProfessionalData) -> ProfessionalData {
         func pick(_ a: String, _ b: String) -> String {
             a.trimmingCharacters(in: .whitespaces).isEmpty ? b : a

@@ -288,9 +288,23 @@ struct ToolsListView: View {
                 ForEach(Array(tools.enumerated()), id: \.element.id) { idx, tool in
                     AIToolCard(
                         tool: tool,
-                        onOpen: { path.append(MoreRoute.tool(tool.id)) },
+                        onOpen: {
+                            Task {
+                                await Analytics.shared.track(.wnToolClicked, [
+                                    "tool_id": .string(tool.id),
+                                    "position": .int(idx),
+                                    "source": .string(searchSubmitted ? "search" : "recommended"),
+                                ])
+                            }
+                            path.append(MoreRoute.tool(tool.id))
+                        },
                         onToggleLike: { Task { await toggleLike(tool) } }
                     )
+                    .trackImpression(.wnToolImpression, id: tool.id, [
+                        "tool_id": .string(tool.id),
+                        "position": .int(idx),
+                        "source": .string(searchSubmitted ? "search" : "recommended"),
+                    ])
                     .onAppear {
                         if hasMore && idx >= tools.count - 6 { loadMore() }
                     }
@@ -467,6 +481,14 @@ struct ToolsListView: View {
     private func submitSearch() {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
+        // query_len, never the query itself: the spec allows query_text only
+        // once a hashed/redacted policy exists, and there isn't one.
+        Task {
+            await Analytics.shared.track(.wnSearchSubmitted, [
+                "query_len": .int(q.count),
+                "has_media": .string("none"),
+            ])
+        }
         suggestions = []
         let key = ToolSearchSessionCache.key(query: q, category: category)
         // Issue 11(b): a query searched earlier this session restores
@@ -561,6 +583,23 @@ struct ToolsListView: View {
                     insightContent = insight.1
                 }
                 aiInsight = result.searchMeta?.aiInsight
+            // wn_insight_shown / wn_guidance_shown: fired where the content
+            // actually lands, so an empty result set doesn't report an insight
+            // that never rendered. query_id is the search key, which is a hash
+            // of query+category and carries no query text.
+            let queryId = ToolSearchSessionCache.key(query: queryParam ?? "", category: category)
+            if insightContent?.isEmpty == false {
+                await Analytics.shared.track(.wnInsightShown, [
+                    "query_id": .string(queryId),
+                    "category_count": .int(aiInsight?.sections.count ?? 0),
+                ])
+            }
+            if let steps = aiInsight?.guidance, !steps.isEmpty {
+                await Analytics.shared.track(.wnGuidanceShown, [
+                    "query_id": .string(queryId),
+                    "step_count": .int(steps.count),
+                ])
+            }
                 // Remember this search for the session so re-entering the
                 // same query later restores instantly (issue 11b). Also runs
                 // on pull-to-refresh, overwriting the stale entry.

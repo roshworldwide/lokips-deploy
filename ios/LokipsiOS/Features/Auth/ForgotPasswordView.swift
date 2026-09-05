@@ -143,7 +143,18 @@ struct ForgotPasswordView: View {
     private func find() async {
         error = nil; isLoading = true
         defer { isLoading = false }
-        do { try await service.requestPasswordReset(identifier: identifier); step = .code }
+        do {
+            try await service.requestPasswordReset(identifier: identifier)
+            step = .code
+            // The identifier may be an email or a phone; report which channel
+            // the code went out on, never the identifier itself.
+            await Analytics.shared.track(.passwordResetRequested, [
+                "channel": .string(identifier.contains("@") ? "email" : "phone"),
+            ])
+            await Analytics.shared.track(.otpSent, [
+                "channel": .string(identifier.contains("@") ? "email" : "phone"),
+            ])
+        }
         catch { self.error = "Something went wrong. Try again." }
     }
 
@@ -155,6 +166,7 @@ struct ForgotPasswordView: View {
         defer { isLoading = false }
         do {
             try await service.confirmPasswordReset(identifier: identifier, code: code, newPassword: newPassword)
+            await Analytics.shared.track(.passwordResetCompleted)
             step = .done
         } catch {
             self.error = "Invalid or expired code."

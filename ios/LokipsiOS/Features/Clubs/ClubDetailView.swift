@@ -63,7 +63,10 @@ struct ClubDetailView: View {
                 }
             }
         }
-        .task { await load() }
+        .task {
+            await Analytics.shared.track(.clubOpened, ["club_id": .string(clubId)])
+            await load()
+        }
         .refreshable { await load() }
         // Membership changed on another clubs surface (e.g. the list under
         // this screen, or a second detail of the same club) — patch in place
@@ -519,6 +522,7 @@ struct ClubDetailView: View {
         defer { isMutating = false }
         do {
             let status = try await service.join(club.id)
+            await Analytics.shared.track(.clubJoined, ["club_id": .string(club.id)])
             self.club?.isMember = status == .active
             self.club?.memberStatus = status
             self.club?.memberRole = status == .active ? .member : nil

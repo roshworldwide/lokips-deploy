@@ -63,6 +63,8 @@ struct SignupView: View {
                 Image("LokipsLogo").resizable().scaledToFill().frame(width: 32, height: 32).clipShape(Circle())
             }
         }
+        // Fires when the create-account flow is opened, once per appearance.
+        .task { await Analytics.shared.track(.signupStarted, ["method": .string("email")]) }
     }
 
     private var heading: String {

@@ -34,6 +34,18 @@ struct SearchView: View {
         case webNetwork = "Web Network"
         case people = "People"
         case work = "Work"
+
+        /// The spec's tab vocabulary (posts / web_network / people / work).
+        /// `rawValue` is the on-screen label and must not be shipped as data —
+        /// it would break the moment the label is reworded or localised.
+        var analyticsName: String {
+            switch self {
+            case .posts:      return "posts"
+            case .webNetwork: return "web_network"
+            case .people:     return "people"
+            case .work:       return "work"
+            }
+        }
     }
 
     /// Sort for the Posts results: Top = most engaged, Latest = newest.
@@ -168,6 +180,7 @@ struct SearchView: View {
                 )
             }
             .task {
+                await Analytics.shared.track(.searchPageOpened)
                 // Restore whatever this SESSION already fetched — instant
                 // paint even if the view (and all its @State) was recreated.
                 // Only fills empty state, so paged-in news never rolls back.
@@ -685,6 +698,13 @@ struct SearchView: View {
         // covers the tappable "Search for …" autocomplete row, which doesn't
         // move focus by itself the way the return key does.
         searchFocused = false
+        // query_len only — same redaction rule as the Web Network search.
+        Task {
+            await Analytics.shared.track(.globalSearchSubmitted, [
+                "query_len": .int(q.count),
+                "tab": .string(SearchView.ResultTab.posts.analyticsName),
+            ])
+        }
         if q.count >= 2 {
             RecentSearches.add(q)
             recentSearches = RecentSearches.all

@@ -963,3 +963,19 @@ BEGIN
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;
 END $$;
+
+-- Product event tracking (Lokips tracking spec). Also created by migration 36;
+-- kept here so a fresh database has it without replaying migrations.
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  event           text NOT NULL,
+  user_id         text,
+  session_id      text,
+  platform        text,
+  app_version     text,
+  properties_json text NOT NULL DEFAULT '{}',
+  created_at      bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_event_time ON analytics_events(event, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_analytics_session    ON analytics_events(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_analytics_user_time  ON analytics_events(user_id, created_at DESC);

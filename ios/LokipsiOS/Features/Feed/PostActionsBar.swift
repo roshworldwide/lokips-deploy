@@ -60,6 +60,18 @@ struct PostActionsBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share")
+            // ShareLink gives no completion callback, so this records the
+            // intent to share, not a confirmed share — the sheet can still be
+            // dismissed. dest is "external": iOS has no quote-post surface.
+            .simultaneousGesture(TapGesture().onEnded {
+                Task {
+                    await Analytics.shared.track(.postShared, [
+                        "post_id": .string(post.id),
+                        "dest": .string("external"),
+                    ])
+                    await Analytics.shared.track(.shareExternal, ["dest": .string("ios_share_sheet")])
+                }
+            })
             Spacer(minLength: 0)
 
             // Views / impressions — display only

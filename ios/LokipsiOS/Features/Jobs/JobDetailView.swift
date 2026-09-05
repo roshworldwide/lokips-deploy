@@ -32,7 +32,10 @@ struct JobDetailView: View {
         .navigationTitle("Job")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .task { await load() }
+        .task {
+            await Analytics.shared.track(.jobViewed, ["job_id": .string(jobId)])
+            await load()
+        }
         .sheet(isPresented: $showApply) {
             if let job {
                 NavigationStack {

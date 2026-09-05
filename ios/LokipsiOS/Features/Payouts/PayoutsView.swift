@@ -233,6 +233,7 @@ struct PayoutsView: View {
         let amount = Int(estimated.rounded())
         do {
             let payout = try await service.request(amount: amount)
+            await Analytics.shared.track(.payoutRequested, ["amount": .double(Double(amount))])
             // Earnings reset after withdrawal; next available in 30 days.
             payouts.insert(payout, at: 0)
             daysRemaining = 30

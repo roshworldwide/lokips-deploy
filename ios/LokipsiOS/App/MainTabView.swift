@@ -83,6 +83,12 @@ struct MainTabView: View {
     /// parallel set to the home stack.
     private func open(_ url: URL) {
         guard let link = DeepLink.parse(url) else { return }
+        // `path` only — never the query string, which can carry campaign or
+        // personal parameters the spec does not allow us to store.
+        Task {
+            await Analytics.shared.track(.appOpenedFromDeepLink, ["path": .string(url.path)])
+        }
+        AnalyticsLaunch.note(.deep_link)
         closeDrawer()
         selection = .profile
         // Drop any half-built stack so the link lands on a predictable screen

@@ -15,10 +15,12 @@ struct BlockService {
     /// POST /blocks/:userId. Server-side a block also unfollows both ways.
     @discardableResult
     func block(_ userId: String) async throws -> Bool {
-        try await client.request(
+        let isBlocked = try await client.request(
             Endpoint(path: "/blocks/\(userId)", method: .POST),
             as: IsBlockedResponse.self
         ).isBlocked
+        await Analytics.shared.track(.userBlocked, ["target_user_id": .string(userId)])
+        return isBlocked
     }
 
     /// DELETE /blocks/:userId.

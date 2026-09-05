@@ -189,6 +189,10 @@ struct PremiumView: View {
         .navigationTitle("Lokips Subscription")
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            await Analytics.shared.track(.paywallViewed, [
+                "source": .string("executive_room"),
+                "suggested_plan": .string(subscriptionType == "group" ? "company" : "portfolio"),
+            ])
             await subscriptionStore.loadProducts()
             await load()
         }
@@ -929,6 +933,14 @@ struct PremiumView: View {
         defer { processingTier = nil }
         switch await subscriptionStore.purchase(tier: tier, yearly: yearly) {
         case .success:
+            // Amount comes from the StoreKit product actually purchased, not
+            // the fallback price the card renders when products fail to load.
+            let product = subscriptionStore.product(for: tier, yearly: yearly)
+            await Analytics.shared.track(.subscriptionStarted, [
+                "plan": .string(tier.rawValue),
+                "amount": .double(NSDecimalNumber(decimal: product?.price ?? 0).doubleValue),
+                "period": .string(yearly ? "yearly" : "monthly"),
+            ])
             await load()
             // Refresh the signed-in user so the new tier lands in the session
             // immediately — this is what makes the crown appear next to the

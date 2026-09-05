@@ -706,6 +706,11 @@ struct PostDetailView: View {
                 replies = replies.map { $0.id == tempId ? created : $0 }
                 pendingReplyIds.remove(tempId)
                 isSubmitting = false
+                await Analytics.shared.track(.replyCreated, [
+                    "post_id": .string(postId),
+                    "parent_id": .string(parentReplyId ?? postId),
+                    "is_reply_to_reply": .bool(parentReplyId != nil),
+                ])
             } catch {
                 pendingReplyIds.remove(tempId)
                 failedReplyIds.insert(tempId)

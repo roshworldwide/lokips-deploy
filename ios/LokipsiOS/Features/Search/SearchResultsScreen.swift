@@ -30,7 +30,18 @@ struct SearchResultsPane: View {
             HStack(spacing: 8) {
                 ForEach(SearchView.ResultTab.allCases, id: \.self) { tab in
                     let selected = tab == resultTab
-                    Button { resultTab = tab } label: {
+                    Button {
+                        if tab != resultTab {
+                            let from = resultTab
+                            Task {
+                                await Analytics.shared.track(.searchTabChanged, [
+                                    "from_tab": .string(from.analyticsName),
+                                    "to_tab": .string(tab.analyticsName),
+                                ])
+                            }
+                        }
+                        resultTab = tab
+                    } label: {
                         Text(tab.rawValue)
                             .font(LokipsFont.sans(13, .semibold))
                             .foregroundStyle(selected ? Color.white : Color.lokipsInk)
@@ -132,7 +143,14 @@ struct SearchResultsPane: View {
                     ForEach(posts) { post in
                         PostCardView(
                             postId: post.id,
-                            onOpenDetail: { p in path.append(FeedTabView.Route.post(p.id)) },
+                            onOpenDetail: { p in
+                                Task {
+                                    await Analytics.shared.track(.searchResultClicked, [
+                                        "tab": .string("posts"), "object_id": .string(p.id),
+                                    ])
+                                }
+                                path.append(FeedTabView.Route.post(p.id))
+                            },
                             onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
                             onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) }
                         )
@@ -161,7 +179,14 @@ struct SearchResultsPane: View {
                         // favicon-logo fit).
                         AIToolCard(
                             tool: tool,
-                            onOpen: { path.append(MoreRoute.tool(tool.id)) },
+                            onOpen: {
+                                Task {
+                                    await Analytics.shared.track(.searchResultClicked, [
+                                        "tab": .string("web_network"), "object_id": .string(tool.id),
+                                    ])
+                                }
+                                path.append(MoreRoute.tool(tool.id))
+                            },
                             onToggleLike: { Task { await toggleToolLike(tool) } }
                         )
                     }

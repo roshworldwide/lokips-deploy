@@ -41,14 +41,49 @@ actor HTTPClient {
 
     /// Make a request and decode the response into `T`.
     func request<T: Decodable>(_ endpoint: Endpoint, as type: T.Type) async throws -> T {
-        let (data, response) = try await perform(endpoint)
-        return try await decode(T.self, from: data, response: response)
+        do {
+            let (data, response) = try await perform(endpoint)
+            return try await decode(T.self, from: data, response: response)
+        } catch {
+            await Self.reportAPIError(endpoint, error)
+            throw error
+        }
     }
 
     /// Make a request that returns no useful body (e.g., a 204 or `{ ok: true }`
     /// you don't care about).
     func request(_ endpoint: Endpoint) async throws {
-        _ = try await perform(endpoint)
+        do {
+            _ = try await perform(endpoint)
+        } catch {
+            await Self.reportAPIError(endpoint, error)
+            throw error
+        }
+    }
+
+    /// The spec's P2 `api_error`, recorded once at the transport rather than
+    /// at every call site.
+    ///
+    /// `screen` is the endpoint path with ids stripped — a raw path would make
+    /// every request to /posts/<id> its own bucket and the property useless
+    /// for grouping. The analytics ingest route is excluded so a failing
+    /// ingest cannot generate events describing its own failure.
+    private static func reportAPIError(_ endpoint: Endpoint, _ error: Error) async {
+        guard !endpoint.path.hasPrefix("/analytics/events") else { return }
+        let screen = endpoint.path
+            .split(separator: "/")
+            .map { seg -> String in
+                let s = String(seg)
+                // Ids are long, or contain digits/underscores; route segments
+                // are short words.
+                let looksLikeId = s.count > 12 || s.contains("_") || s.rangeOfCharacter(from: .decimalDigits) != nil
+                return looksLikeId ? ":id" : s
+            }
+            .joined(separator: "/")
+        await Analytics.shared.track(.apiError, [
+            "screen": .string("/" + screen),
+            "code": .string(AnalyticsReason.of(error)),
+        ])
     }
 
     /// Multipart upload to `POST /uploads`. Returns the response body decoded

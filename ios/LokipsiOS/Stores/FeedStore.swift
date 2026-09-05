@@ -83,6 +83,7 @@ final class FeedStore {
 
     func refresh(_ kind: PostService.FeedKind) async {
         let gen = generation
+        await Analytics.shared.track(.feedRefreshed, ["source": .string(kind.analyticsSource)])
         var s = state(kind)
         s.isRefreshing = true
         s.error = nil
@@ -171,6 +172,9 @@ final class FeedStore {
         do {
             if next { try await service.like(id) }
             else { try await service.unlike(id) }
+            // After the server confirms, not on the optimistic flip: a tap
+            // that rolls back below must not be reported as a like.
+            await Analytics.shared.track(next ? .postLiked : .postUnliked, ["post_id": .string(id)])
         } catch {
             // Rollback on failure — unless the store was reset mid-flight
             // (account switch): re-inserting the OLD account's copy would let

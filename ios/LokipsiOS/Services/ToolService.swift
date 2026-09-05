@@ -120,6 +120,11 @@ struct ToolService {
         try await client.request(
             Endpoint(path: "/tools/\(id)/report", method: .POST, body: Body(reason: reason))
         )
+        // reason is a picked category, not free text.
+        await Analytics.shared.track(.reportSubmitted, [
+            "target_type": .string("tool"),
+            "reason": .string(reason),
+        ])
     }
 
     // MARK: - Comments
@@ -165,6 +170,7 @@ struct ToolService {
                 method: .POST
             )
         )
+        await Analytics.shared.track(.wnCollaborationAccepted, ["tool_id": .string(toolId)])
     }
 
     func rejectCollaboration(toolId: String, requestId: String) async throws {

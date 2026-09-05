@@ -16,6 +16,17 @@ struct PostService {
         case following      // GET /feed/following
         case trending       // GET /feed/trending
 
+        /// The spec's `source` vocabulary: following / interests / trending /
+        /// random. "For You" is the interest-ranked feed, so it reports
+        /// `interests`; iOS has no separate random tab.
+        var analyticsSource: String {
+            switch self {
+            case .forYou:    return "interests"
+            case .following: return "following"
+            case .trending:  return "trending"
+            }
+        }
+
         var path: String {
             switch self {
             case .forYou:     return "/feed"
@@ -202,6 +213,11 @@ struct PostService {
         try await client.request(
             Endpoint(path: "/posts/\(id)/report", method: .POST, body: Body(reason: reason))
         )
+        // reason is a picked category, not free text.
+        await Analytics.shared.track(.reportSubmitted, [
+            "target_type": .string("post"),
+            "reason": .string(reason ?? "unspecified"),
+        ])
     }
 
     // MARK: - Engagement
