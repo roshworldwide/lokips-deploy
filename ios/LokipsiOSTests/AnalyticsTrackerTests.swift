@@ -178,6 +178,20 @@ final class AnalyticsTrackerTests: XCTestCase {
         XCTAssertFalse(remaining.contains(.string("a")), "delivered event should be gone")
     }
 
+    func test_queueIsCappedSoAPermanentFailureCannotGrowForever() async {
+        // A backend without the ingest route 404s every flush. Retaining for
+        // retry is right for a flaky network and wrong for a missing one.
+        let (a, spy) = makeTracker()
+        await spy.setShouldFail(true)
+        for i in 0..<600 {
+            await a.track(.postLiked, ["post_id": .string("p\(i)")])
+        }
+        let pending = await a.pending
+        XCTAssertLessThanOrEqual(pending.count, 500)
+        // Oldest dropped, newest kept.
+        XCTAssertEqual(pending.last?.properties["post_id"], .string("p599"))
+    }
+
     // MARK: - is_internal
 
     func test_internalAccountsAreFlagged() {

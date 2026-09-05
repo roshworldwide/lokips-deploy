@@ -59,6 +59,14 @@ actor Analytics {
 
     private let service: any AnalyticsTransport
     private let maxBatch = 40
+    /// Hard ceiling on undelivered events.
+    ///
+    /// Delivery failures are retained for retry, which is right for a flaky
+    /// network but wrong for a permanent one — a backend without the ingest
+    /// route 404s every flush, and the queue would then grow for the life of
+    /// the install. Oldest events are dropped first: recent behaviour is worth
+    /// more than a week-old backlog nobody can deliver.
+    private let maxQueued = 500
     private let storeURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -137,6 +145,9 @@ actor Analytics {
         print("[analytics] \(event.rawValue) \(properties.keys.sorted())")
         #endif
         queue.append(AnalyticsEnvelope(event: event.rawValue, properties: props))
+        if queue.count > maxQueued {
+            queue.removeFirst(queue.count - maxQueued)
+        }
         persist()
         flushSoon(immediate: queue.count >= maxBatch)
     }
