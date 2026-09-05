@@ -226,6 +226,19 @@ struct PayoutsView: View {
         estimated = est
         daysRemaining = max(30 - daysInPeriod, 0)
         canWithdraw = daysInPeriod >= 30 && isEligible && bankingResults?.verified == true
+
+        // The follower/impression bar being met is the spec's "hits payout
+        // threshold" — reported independently of the 30-day window and the
+        // banking check, which gate the withdrawal, not the eligibility.
+        // trackOnce keeps it to one event per user per session rather than one
+        // per visit to this screen.
+        if isEligible {
+            await Analytics.shared.trackOnce(
+                .creatorEligibilityReached,
+                key: authStore.user?.id ?? "self",
+                ["tier": .string(authStore.user?.subscriptionTier.rawValue ?? "free")]
+            )
+        }
     }
 
     /// Withdraw the full estimated earnings (mirrors web `handleWithdraw`).

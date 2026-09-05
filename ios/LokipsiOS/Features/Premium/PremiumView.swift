@@ -194,6 +194,7 @@ struct PremiumView: View {
                 "suggested_plan": .string(subscriptionType == "group" ? "company" : "portfolio"),
             ])
             await subscriptionStore.loadProducts()
+            await subscriptionStore.reportCancellationsIfAny()
             await load()
         }
         .refreshable {

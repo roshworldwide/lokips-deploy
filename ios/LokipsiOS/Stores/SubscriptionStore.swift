@@ -211,6 +211,32 @@ final class SubscriptionStore {
         }
     }
 
+    /// Report a plan the user has switched off auto-renew for.
+    ///
+    /// Turning off auto-renew produces no transaction — it is a renewal-state
+    /// change — so `Transaction.updates` never sees it and the only signal is
+    /// `SubscriptionInfo.Status`. Without this, subscription_cancelled could
+    /// only ever catch refunds, and the spec's churn number would be wrong in
+    /// the direction that flatters us.
+    ///
+    /// `trackOnce` keys on the product id, so a user who cancels and then keeps
+    /// opening the app during the paid-through period is counted once.
+    func reportCancellationsIfAny() async {
+        for product in products.values {
+            guard let statuses = try? await product.subscription?.status else { continue }
+            for status in statuses {
+                guard case .verified(let renewal) = status.renewalInfo else { continue }
+                guard !renewal.willAutoRenew,
+                      status.state == .subscribed || status.state == .inGracePeriod,
+                      let known = LokipsProduct(rawValue: product.id) else { continue }
+                await Analytics.shared.trackOnce(
+                    .subscriptionCancelled, key: product.id,
+                    ["plan": .string(known.tier.rawValue)]
+                )
+            }
+        }
+    }
+
     // MARK: - Transaction updates
 
     /// Start the app-lifetime `StoreKit.Transaction.updates` listener: renewals,
@@ -230,6 +256,15 @@ final class SubscriptionStore {
         // Unverified payloads are never redeemed or finished — finishing would
         // permanently discard a transaction we couldn't validate.
         guard case .verified(let transaction) = verification else { return }
+        if transaction.revocationDate != nil,
+           let product = LokipsProduct(rawValue: transaction.productID) {
+            // Refunded or removed from Family Sharing — the entitlement is
+            // gone, which is a cancellation as far as the spec is concerned.
+            await Analytics.shared.trackOnce(
+                .subscriptionCancelled, key: transaction.productID,
+                ["plan": .string(product.tier.rawValue)]
+            )
+        }
         guard LokipsProduct(rawValue: transaction.productID) != nil else {
             // Not one of ours (shouldn't happen) — finish so it stops looping.
             await transaction.finish()
