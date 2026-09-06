@@ -1,3 +1,5 @@
+import { useImpression } from '@/lib/analytics/useImpression';
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -144,6 +146,12 @@ import { cn } from '@/lib/utils';
  */
 export function AIToolCard({ tool }: { tool: AITool }) {
   const navigate = useNavigate();
+  // wn_tool_impression: the card being seen for >= 1s, once per tool per
+  // session, regardless of how often the grid re-renders.
+  const impressionRef = useImpression('wn_tool_impression', tool?.id, {
+    tool_id: tool?.id ?? '',
+    source: 'search',
+  });
   const { user: currentUser } = useAuth();
   const {
     isToolLiked,
@@ -307,6 +315,9 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                                 target.closest('[role="button"]');
     
     if (!isInteractiveElement) {
+      // position/source aren't known inside the card — the grid that renders
+      // it owns those — so only the id is reported here.
+      track('wn_tool_clicked', { tool_id: safeTool.id });
       navigate(`/tool/${safeTool.id}`);
     }
   };
@@ -316,6 +327,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
     e.preventDefault();
     e.stopPropagation();
     console.log('📲 Share button clicked for tool:', safeTool.name);
+    track('share_external', { dest: 'tool_share_modal' });
     setShowShareModal(true);
   };
   
@@ -334,7 +346,12 @@ export function AIToolCard({ tool }: { tool: AITool }) {
   
   return (
     <motion.div
-      ref={toolRef}
+      // Two refs on one node: the existing layout ref and the impression
+      // observer's. A callback ref is the only way to attach both.
+      ref={(node: HTMLDivElement | null) => {
+        (toolRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+        impressionRef.current = node;
+      }}
       whileHover={{ y: -2 }}
       transition={{ type: 'spring', stiffness: 300, damping: 20 }}
       className="w-full h-full"
@@ -1350,7 +1367,12 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
         post={post}
         onLike={handleLike}
         onRepost={handleRepost}
-        onShare={() => setShowShareModal(true)}
+        onShare={() => {
+          // ShareLink/modal gives no completion callback, so this records the
+          // intent to share, not a confirmed share.
+          track('post_shared', { post_id: post.id, dest: 'external' });
+          setShowShareModal(true);
+        }}
         onComment={handleComment}
       />
     </>

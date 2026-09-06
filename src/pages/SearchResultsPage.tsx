@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect } from 'react';
 import { Search, ArrowLeft, Users, Hash, Zap, Briefcase, MapPin, Clock, DollarSign } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -106,6 +107,11 @@ const SearchResultsPage: React.FC = () => {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
+      // query_len only — same redaction rule as the Web Network search.
+      track('global_search_submitted', {
+        query_len: searchQuery.trim().length,
+        tab: activeTab === 'aitools' ? 'web_network' : activeTab === 'accounts' ? 'people' : activeTab,
+      });
       navigate(`/search/results?q=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
@@ -148,7 +154,10 @@ const SearchResultsPage: React.FC = () => {
             <div key={account.id} className="bg-card rounded-lg border p-4">
               <div className="flex items-start justify-between">
                 <button
-                  onClick={() => navigate(`/profile/${account.username}`)}
+                  onClick={() => {
+                track('search_result_clicked', { tab: 'people', object_id: account.username });
+                navigate(`/profile/${account.username}`);
+              }}
                   className="flex items-start gap-3 flex-1 text-left"
                 >
                   <UserAvatar
@@ -395,7 +404,17 @@ const SearchResultsPage: React.FC = () => {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => {
+                  const name = (t: string) =>
+                    t === 'aitools' ? 'web_network' : t === 'accounts' ? 'people' : t;
+                  if (tab.id !== activeTab) {
+                    track('search_tab_changed', {
+                      from_tab: name(activeTab),
+                      to_tab: name(String(tab.id)),
+                    });
+                  }
+                  setActiveTab(tab.id as any);
+                }}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors relative",
                   activeTab === tab.id

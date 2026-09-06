@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, Loader2 } from 'lucide-react';
@@ -263,6 +264,10 @@ export default function Notifications() {
   }, [hasMore, loadNextPage]);
 
   async function handleClick(legacy: Notification) {
+    // The in-app notification list. A web push tap is a separate surface and
+    // is not wired here; this is the "user taps notification" the spec means
+    // for anyone reading the feed rather than the OS banner.
+    track('notification_opened', { type: legacy.type ?? 'unknown' });
     // Optimistic UI: flip the row + decrement the bell instantly.
     const wasUnread = !legacy.isRead;
     setItems((prev) => prev.map((n) => (n.id === legacy.id ? { ...n, isRead: true } : n)));

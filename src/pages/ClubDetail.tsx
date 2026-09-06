@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
@@ -152,6 +153,10 @@ export default function ClubDetail() {
   console.log('🔍 ClubDetail - club:', club);
   
   // If manage mode but NOT admin → remove the query param and show normal page
+  useEffect(() => {
+    if (id) track('club_opened', { club_id: id });
+  }, [id]);
+
   useEffect(() => {
     if (isManageMode && !isAdmin && club) {
       console.log('⚠️ Not admin, removing manage param');

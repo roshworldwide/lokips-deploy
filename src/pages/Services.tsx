@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
@@ -3124,6 +3125,8 @@ export default function Services() {
     if (service.id === 'srv-4') {
       setSelectedService(service);
     } else if (service.id === 'srv-1') {
+      // srv-1 is Developer Help; the spec's devhelp_* events are that flow.
+      track('devhelp_booking_started');
       setBookingService(service);
     } else if (service.id === 'srv-2') {
       setIncorporationService(service);

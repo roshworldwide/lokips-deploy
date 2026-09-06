@@ -1,4 +1,4 @@
-import { trackOnce } from '@/lib/analytics/analytics';
+import { track, trackOnce } from '@/lib/analytics/analytics';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -148,6 +148,7 @@ export default function Profile() {
     if (navigator.share) {
       try {
         await navigator.share(shareData);
+        track('share_external', { dest: 'web_share_api' });
       } catch (error) {
         console.log('Share cancelled');
       }

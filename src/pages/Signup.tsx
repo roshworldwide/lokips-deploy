@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { track } from '@/lib/analytics/analytics';
+import React, { useState, useEffect } from 'react';
 import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
@@ -24,6 +25,10 @@ import { ROUTE_PATHS } from '@/lib/index';
 import { useToast } from '@/hooks/use-toast';
 
 export default function Signup() {
+  // signup_started — the create-account flow being opened.
+  useEffect(() => {
+    track('signup_started', { method: 'email' });
+  }, []);
   const navigate = useNavigate();
   const { toast } = useToast();
   const notifyComingSoon = (provider: string) => {
