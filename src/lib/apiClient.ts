@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import axios, { type AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios';
 
 /**
@@ -140,7 +141,36 @@ function isCredentialEndpoint(url: string | undefined): boolean {
   return typeof url === 'string' && /\/auth\/(login|signup|email-verify|forgot|reset)/.test(url);
 }
 
+/**
+ * The spec's P2 `api_error`, recorded once at the transport rather than at
+ * every call site.
+ *
+ * `screen` is the request path with ids stripped: a raw path would make every
+ * request to /posts/<id> its own bucket and the property useless for
+ * grouping. The analytics ingest route is excluded so a failing ingest cannot
+ * generate events describing its own failure — an unbounded loop.
+ */
+function reportApiError(err: AxiosError<ServerErrorBody>): void {
+  try {
+    const path = err.config?.url ?? '';
+    if (path.startsWith('/analytics/events')) return;
+    const screen = path
+      .split('/')
+      .map((seg) =>
+        seg.length > 12 || seg.includes('_') || /\d/.test(seg) ? ':id' : seg,
+      )
+      .join('/');
+    track('api_error', {
+      screen,
+      code: err.response ? `http_${err.response.status}` : (err.code ?? 'network'),
+    });
+  } catch {
+    /* never let reporting break error handling */
+  }
+}
+
 function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
+  reportApiError(err);
   if (err.response) {
     const status = err.response.status;
     const body = (err.response.data ?? {}) as ServerErrorBody;

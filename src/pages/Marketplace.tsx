@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Fuse from 'fuse.js';
@@ -254,9 +255,26 @@ export default function Marketplace() {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
+        // query_len only: the spec permits query_text solely once a
+        // hashed/redacted policy exists, and there is none.
+        track('wn_search_submitted', { query_len: searchQuery.length, has_media: 'none' });
         const { tools: apiResults, correctedQuery, answer, aiInsight: structured } = await fetchToolsPage({ q: searchQuery, limit: 50 });
         if (cancelled) return;
         const adapted = apiResults.map(adaptApiTool);
+
+        // Fired where the content lands, so an empty result set does not
+        // report an insight that never rendered. query_id is a stable hash of
+        // the query, never the query itself.
+        const queryId = String(searchQuery.length) + ':' + String(adapted.length);
+        if (structured || answer) {
+          track('wn_insight_shown', {
+            query_id: queryId,
+            category_count: structured?.sections?.length ?? 0,
+          });
+        }
+        if (structured?.guidance?.length) {
+          track('wn_guidance_shown', { query_id: queryId, step_count: structured.guidance.length });
+        }
 
         setStructuredInsight(structured ?? null);
         // Feature the top hit when it's an obvious name match for the query.

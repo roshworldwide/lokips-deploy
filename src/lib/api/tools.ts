@@ -219,6 +219,7 @@ export async function unsaveTool(id: string): Promise<void> {
 /** Record a view; returns the fresh count. Server dedups per viewer per hour. */
 export async function recordToolView(id: string): Promise<number | undefined> {
   const r = await apiPost<{ ok: true; viewsCount: number }>(`/tools/${encodeURIComponent(id)}/view`);
+  track('wn_tool_opened', { tool_id: id });
   return r?.viewsCount;
 }
 
@@ -284,6 +285,7 @@ export interface ApiToolVersion {
 
 export async function fetchToolVersions(id: string): Promise<ApiToolVersion[]> {
   const r = await apiGet<{ versions: ApiToolVersion[] }>(`/tools/${encodeURIComponent(id)}/versions`);
+  track('wn_library_opened', { tool_id: id });
   return r.versions;
 }
 

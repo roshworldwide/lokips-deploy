@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, TrendingUp, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -60,6 +61,10 @@ const SearchPage: React.FC = () => {
   // ── Trending: server-ranked hashtags from GET /trending/topics ──────────────
   const [trendingTopics, setTrendingTopics] = useState<ApiTrendingTopic[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
+
+  useEffect(() => {
+    track('search_page_opened');
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

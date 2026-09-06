@@ -1,3 +1,5 @@
+import { track } from '@/lib/analytics/analytics';
+import { reportVideoProgress } from '@/lib/analytics/videoEvents';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, MessageSquare, Share2 } from 'lucide-react';
@@ -106,6 +108,10 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     e.stopPropagation();
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
     if (!currentUser?.id) return;
+    // Only on the like, not the unlike — the spec has no video_unliked. The
+    // post underneath also reports post_liked, which is two events for one
+    // tap by design; do not sum them.
+    if (!engagement.isLiked) track('video_liked', { video_id: reel.id });
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const idx = allPosts.findIndex((p: any) => p.id === reel.id);
     if (idx === -1) {
@@ -341,6 +347,7 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
             const el = e.currentTarget;
             if (Number.isFinite(el.duration) && el.duration > 0) {
               setProgress(el.currentTime / el.duration);
+              reportVideoProgress(reel.id, el.currentTime, el.duration);
             }
           }}
           onError={() => {
@@ -887,6 +894,7 @@ export default function Videos() {
     const reelHeight = containerRef.current.clientHeight;
     const newIndex = Math.round(scrollTop / reelHeight);
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < reels.length) {
+      track('video_swiped', { direction: newIndex > currentIndex ? 'next' : 'previous' });
       setCurrentIndex(newIndex);
     }
   }

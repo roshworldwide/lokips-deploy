@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPost, apiPut, API_BASE_URL, getAuthToken } from '@/lib/apiClient';
 
 export interface WorkExperience {
@@ -106,10 +107,24 @@ export async function uploadResume(file: File): Promise<ResumeParseResult> {
     body: form,
   });
   if (!res.ok) {
+    // A bounded label, never the server's message — that text can name the
+    // file or quote its contents.
+    track('resume_parse_failed', { reason: `http_${res.status}` });
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message || 'Resume upload failed');
   }
-  return (await res.json()) as ResumeParseResult;
+  const parsed = (await res.json()) as ResumeParseResult;
+  track('resume_uploaded', { file_type: file.name.split('.').pop()?.toLowerCase() ?? 'unknown' });
+  if (parsed.parsed && parsed.data) {
+    track('resume_parse_succeeded', {
+      fields_count: Object.values(parsed.data as unknown as Record<string, unknown>)
+        .filter((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v)))
+        .length,
+    });
+  } else {
+    track('resume_parse_failed', { reason: 'unreadable' });
+  }
+  return parsed;
 }
 
 /** Re-run parsing against the already-uploaded resume. */

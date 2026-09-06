@@ -1,3 +1,4 @@
+import { trackOnce } from '@/lib/analytics/analytics';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -88,6 +89,15 @@ export default function Profile() {
     handleFollow,
     followPending,
   } = useProfileData(username, currentUser);
+
+  // profile_viewed — once per profile, not once per re-render.
+  useEffect(() => {
+    if (!profileUser?.id) return;
+    trackOnce('profile_viewed', profileUser.id, {
+      self: profileUser.id === currentUser?.id,
+      viewed_user_id: profileUser.id,
+    });
+  }, [profileUser?.id, currentUser?.id]);
 
   // Local state for real-time updates
   const [likedItems, setLikedItems] = useState(getAllLikedItems());

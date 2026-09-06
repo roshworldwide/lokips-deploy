@@ -1,3 +1,5 @@
+import { Impression } from '@/lib/analytics/Impression';
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRefresh } from '@/contexts/RefreshContext';
@@ -77,6 +79,11 @@ export default function Social() {
   } = usePostDistribution();
   
   // Add global function for testing onboarding reset
+  // feed_viewed — the feed screen being shown.
+  useEffect(() => {
+    track('feed_viewed', { source: 'interests' });
+  }, []);
+
   useEffect(() => {
     (window as any).resetOnboarding = () => {
       resetOnboarding('current_user');
@@ -402,6 +409,9 @@ export default function Social() {
   };
 
   const triggerFeedRefresh = useCallback(async (scrollToTop = false) => {
+    // The single refresh path — pull-to-refresh and the manual double-tap
+    // both land here, so one call site covers both.
+    track('feed_refreshed', { source: 'interests' });
     setIsFeedRefreshing(true);
     try {
       await refreshFeedFromApi();
@@ -871,17 +881,23 @@ export default function Social() {
                   transition={springPresets.gentle}
                   className="border-b border-border post-card"
                 >
-                  <PostCard
-                    post={post}
-                    onPostClick={() => {
-                      const scrollContainer = document.getElementById('main-scroll-container');
-                      const currentScroll = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || 0);
-                      sessionStorage.setItem('socialFeedScrollFromPost', currentScroll.toString());
-                      sessionStorage.setItem('lokips_post_source', 'feed');
-                      if (scrollContainer) scrollContainer.scrollTop = 0;
-                      setSelectedPost(post);
-                    }}
-                  />
+                  <Impression
+                    event="post_viewed"
+                    id={post.id}
+                    properties={{ post_id: post.id, author_id: post.userId ?? '' }}
+                  >
+                    <PostCard
+                      post={post}
+                      onPostClick={() => {
+                        const scrollContainer = document.getElementById('main-scroll-container');
+                        const currentScroll = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || 0);
+                        sessionStorage.setItem('socialFeedScrollFromPost', currentScroll.toString());
+                        sessionStorage.setItem('lokips_post_source', 'feed');
+                        if (scrollContainer) scrollContainer.scrollTop = 0;
+                        setSelectedPost(post);
+                      }}
+                    />
+                  </Impression>
                 </motion.div>
             ))}
           </AnimatePresence>

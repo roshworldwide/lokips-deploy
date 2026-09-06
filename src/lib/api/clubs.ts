@@ -127,6 +127,7 @@ export async function promoteToAdmin(clubId: string, userId: string): Promise<vo
 
 export async function reportClubPost(clubId: string, postId: string, reason?: string): Promise<void> {
   await apiPost<{ ok: true }>(`/clubs/${encodeURIComponent(clubId)}/posts/${encodeURIComponent(postId)}/report`, { reason });
+  track('report_submitted', { target_type: 'club_post', reason: reason ?? 'unspecified' });
 }
 
 // Helper not used after the revert (was needed for Supabase circular import workaround)

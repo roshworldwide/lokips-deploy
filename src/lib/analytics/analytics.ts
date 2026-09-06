@@ -1,5 +1,24 @@
-import { API_BASE_URL, getAuthToken } from '@/lib/apiClient';
 import type { AnalyticsEventName } from './events';
+
+/**
+ * Base URL and token are read here rather than imported from `apiClient`.
+ *
+ * apiClient reports api_error through this module, so importing it back would
+ * make the two circular — which ES modules tolerate only as long as nothing
+ * touches a binding during module initialisation. Duplicating two constants
+ * is cheaper than depending on that staying true.
+ */
+const TOKEN_KEY = 'lokips_token';
+const API_BASE_URL: string =
+  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000/api/v1';
+
+function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export type AnalyticsValue = string | number | boolean | string[] | null;
 export type AnalyticsProps = Record<string, AnalyticsValue>;
