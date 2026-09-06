@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { identify, isInternalAccount } from '@/lib/analytics/analytics';
 import { User } from '@/lib/index';
 import {
   ApiUser,
@@ -188,6 +189,19 @@ export function establishSession(token: string, apiUser: ApiUser): User {
   });
   hydrateLastSuccessAt = Date.now(); // fresh data — debounce the next /auth/me
   unauthRecoveryTried = false;
+  // Every path that signs someone in comes through here — login, signup
+  // confirmation, account switch — so identity is set in one place rather
+  // than at three call sites that can each be forgotten.
+  identify({
+    userId: adapted.id,
+    accountType: apiUser.type === 'company' ? 'company' : 'individual',
+    // The spec's plan vocabulary is basic/portfolio/bureaucrat; the API calls
+    // the free tier `free`.
+    plan: !apiUser.subscriptionTier || apiUser.subscriptionTier === 'free'
+      ? 'basic'
+      : apiUser.subscriptionTier,
+    isInternal: isInternalAccount(apiUser.email, apiUser.username),
+  });
   broadcast(adapted);
   return adapted;
 }

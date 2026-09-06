@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPost } from '@/lib/apiClient';
 
 export interface ApiReply {
@@ -58,6 +59,11 @@ export async function fetchReply(replyId: string): Promise<ApiReply> {
 
 export async function createReply(postId: string, payload: CreateReplyPayload): Promise<ApiReply> {
   const r = await apiPost<{ reply: ApiReply }>(`/posts/${encodeURIComponent(postId)}/replies`, payload);
+  track('reply_created', {
+    post_id: postId,
+    parent_id: payload.parentReplyId ?? postId,
+    is_reply_to_reply: Boolean(payload.parentReplyId),
+  });
   return r.reply;
 }
 

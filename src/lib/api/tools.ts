@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
 import type { AITool } from '@/lib/index';
 
@@ -183,6 +184,10 @@ export async function fetchTool(id: string): Promise<ApiTool> {
 
 export async function createTool(payload: CreateToolPayload): Promise<ApiTool> {
   const r = await apiPost<{ tool: ApiTool }>('/tools', payload);
+  track('wn_tool_uploaded', {
+    visibility: payload.isPublished ? 'network' : 'private',
+    size_mb: 0,
+  });
   return r.tool;
 }
 
@@ -241,11 +246,21 @@ export async function postToolComment(id: string, content: string): Promise<{ id
 }
 
 export async function requestCollaboration(id: string, message?: string): Promise<{ requestId: string }> {
-  return apiPost<{ requestId: string }>(`/tools/${encodeURIComponent(id)}/collaborate`, { message });
+  const res = await apiPost<{ requestId: string }>(
+    `/tools/${encodeURIComponent(id)}/collaborate`, { message },
+  );
+  // target_user_id is the tool owner, which this call does not carry; the
+  // server knows it from tool_id, so it is left off rather than sent empty.
+  track('wn_collaboration_requested', { tool_id: id });
+  return res;
 }
 
 export async function acceptCollaboration(id: string, requestId: string): Promise<{ ok: true }> {
-  return apiPost(`/tools/${encodeURIComponent(id)}/collaborate/${encodeURIComponent(requestId)}/accept`);
+  const res = await apiPost<{ ok: true }>(
+    `/tools/${encodeURIComponent(id)}/collaborate/${encodeURIComponent(requestId)}/accept`,
+  );
+  track('wn_collaboration_accepted', { tool_id: id });
+  return res;
 }
 
 export async function rejectCollaboration(id: string, requestId: string): Promise<{ ok: true }> {

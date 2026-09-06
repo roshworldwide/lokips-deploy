@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiGet, apiPost } from '@/lib/apiClient';
 import type { OrderResponse } from '@/lib/payments';
 
@@ -22,5 +23,8 @@ export async function subscribeTier(
 }
 
 export async function cancelSubscription(): Promise<{ ok: boolean; tier: string }> {
-  return apiPost<{ ok: boolean; tier: string }>('/premium/cancel', {});
+  const res = await apiPost<{ ok: boolean; tier: string }>('/premium/cancel', {});
+  // The plan that was cancelled comes back in the response.
+  track('subscription_cancelled', { plan: res.tier });
+  return res;
 }

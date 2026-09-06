@@ -1,3 +1,5 @@
+import { track } from '@/lib/analytics/analytics';
+import { analyticsReason } from '@/lib/analytics/reason';
 import { apiGet, apiPost, setAuthToken } from '../apiClient';
 
 /**
@@ -115,12 +117,26 @@ function decorate(u: ApiUser): ApiUser {
  * "go back and pick a different username" works.
  */
 export async function signup(payload: SignupPayload): Promise<SignupPendingResponse> {
-  return apiPost<SignupPendingResponse>('/auth/signup', payload);
+  const res = await apiPost<SignupPendingResponse>('/auth/signup', payload);
+  // Not signup_completed: no account exists until the emailed code is
+  // confirmed, so firing it here would report a signup for every abandoned
+  // verification and break funnel A.
+  track('otp_sent', { channel: 'email' });
+  return res;
 }
 
 export async function login(payload: LoginPayload): Promise<AuthResponse> {
-  const res = await apiPost<AuthResponse>('/auth/login', payload);
+  let res: AuthResponse;
+  try {
+    res = await apiPost<AuthResponse>('/auth/login', payload);
+  } catch (err) {
+    // A bounded label, never the server's message — that text can quote what
+    // the user typed.
+    track('login_failed', { method: 'email', reason: analyticsReason(err) });
+    throw err;
+  }
   setAuthToken(res.token);
+  track('login_succeeded', { method: 'email' });
   return { token: res.token, user: decorate(res.user) };
 }
 
@@ -143,6 +159,13 @@ export async function completeOnboarding(payload: {
   interests: string[];
   follow?: string[];
 }): Promise<ApiUser> {
+  // Two events, not one: the spec tracks topic selection and the follow step
+  // separately so funnel A shows which one is lost.
+  track('onboarding_interests_saved', {
+    topics: payload.interests ?? [],
+    count: (payload.interests ?? []).length,
+  });
+  track('onboarding_follows_saved', { count: (payload.follow ?? []).length });
   const res = await apiPost<{ user: ApiUser }>('/auth/onboarding', {
     interests: payload.interests,
     follow: payload.follow ?? [],
@@ -153,11 +176,16 @@ export async function completeOnboarding(payload: {
 export async function requestPasswordReset(
   identifier: string,
 ): Promise<{ ok: true; devToken?: string; devCode?: string }> {
+  const channel = identifier.includes('@') ? 'email' : 'phone';
+  track('password_reset_requested', { channel });
+  track('otp_sent', { channel });
   return apiPost('/auth/password-reset/request', { identifier });
 }
 
 export async function confirmPasswordReset(token: string, password: string): Promise<{ ok: true }> {
-  return apiPost('/auth/password-reset/confirm', { token, password });
+  const res = await apiPost<{ ok: true }>('/auth/password-reset/confirm', { token, password });
+  track('password_reset_completed');
+  return res;
 }
 
 /** Reset using the 6-digit code from the email (in-app forgot-password flow). */
@@ -170,6 +198,7 @@ export async function confirmPasswordResetCode(
 }
 
 export async function requestEmailVerification(email: string): Promise<{ ok: true; devCode?: string }> {
+  track('otp_sent', { channel: 'email' });
   return apiPost('/auth/email-verify/request', { email });
 }
 
@@ -186,11 +215,22 @@ export async function confirmEmailVerification(
   email: string,
   code: string,
 ): Promise<EmailVerifyConfirmResponse> {
-  const res = await apiPost<EmailVerifyConfirmResponse>('/auth/email-verify/confirm', {
-    email,
-    code,
-  });
-  if (res.token) setAuthToken(res.token);
+  let res: EmailVerifyConfirmResponse;
+  try {
+    res = await apiPost<EmailVerifyConfirmResponse>('/auth/email-verify/confirm', {
+      email,
+      code,
+    });
+  } catch (err) {
+    track('otp_failed', { channel: 'email', reason: analyticsReason(err) });
+    throw err;
+  }
+  track('otp_verified', { channel: 'email' });
+  if (res.token) {
+    setAuthToken(res.token);
+    // The account comes into being here, not at /auth/signup.
+    track('signup_completed', { method: 'email' });
+  }
   return res.user ? { ...res, user: decorate(res.user) } : res;
 }
 

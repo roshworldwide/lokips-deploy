@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import type { Post } from '@/lib/index';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
 
@@ -168,6 +169,14 @@ export async function fetchPost(id: string): Promise<Post> {
 
 export async function createPost(payload: CreatePostPayload): Promise<Post> {
   const r = await apiPost<{ post: ApiPost }>('/posts', payload);
+  // Spec vocabulary: text / image / video / quote. Quoting is a separate
+  // endpoint (repostPost) rather than a field on CreatePostPayload, so
+  // 'quote' is unreachable here by design, not by omission.
+  const type = payload.mediaType === 'video' ? 'video'
+    : payload.mediaType === 'image' ? 'image'
+    : 'text';
+  track('post_created', { type });
+  if (payload.clubId) track('club_post_created', { club_id: payload.clubId });
   return adaptApiPost(r.post);
 }
 
@@ -183,10 +192,14 @@ export async function deletePostApi(id: string): Promise<void> {
 // ─── Engagement ────────────────────────────────────────────────────────────
 
 export async function likePost(id: string): Promise<void> {
+  // After the server confirms, not on the optimistic flip: a like that fails
+  // and rolls back in the UI must not be counted.
   await apiPost<{ isLiked: boolean }>(`/posts/${encodeURIComponent(id)}/like`);
+  track('post_liked', { post_id: id });
 }
 export async function unlikePost(id: string): Promise<void> {
   await apiDelete<{ isLiked: boolean }>(`/posts/${encodeURIComponent(id)}/like`);
+  track('post_unliked', { post_id: id });
 }
 export async function savePost(id: string): Promise<void> {
   await apiPost<{ isSaved: boolean }>(`/posts/${encodeURIComponent(id)}/save`);

@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect } from 'react';
 import { Crown, Check, Sparkles, Users, Building2, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -83,6 +84,15 @@ export default function Premium() {
   const [subStartDate, setSubStartDate] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // paywall_viewed — the plans screen being shown, once per mount.
+  useEffect(() => {
+    track('paywall_viewed', {
+      source: 'premium_page',
+      suggested_plan: subscriptionType === 'group' ? 'company' : 'portfolio',
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Load subscription status from API on mount
   useEffect(() => {
     if (!user) return;
@@ -111,6 +121,13 @@ export default function Premium() {
       });
       if (result.paid) {
         const now = Date.now();
+        track('subscription_started', {
+          plan: tier,
+          // Server-priced, from the order the backend created — never the
+          // price rendered on the card, which is display-only.
+          amount: order.razorpay?.amount ?? order.order.amountInr ?? 0,
+          period: billingCycle,
+        });
         setCurrentTier(tier);
         setSubStartDate(now);
         setSuccessTier(tier);

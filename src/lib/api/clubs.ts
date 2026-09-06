@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
 import { adaptApiPost, type ApiPost } from './posts';
 import type { Post } from '@/lib/index';
@@ -82,7 +83,10 @@ export async function updateClub(id: string, payload: UpdateClubPayload): Promis
 }
 
 export async function joinClub(id: string): Promise<{ status: 'pending' | 'active' }> {
-  return apiPost<{ status: 'pending' | 'active' }>(`/clubs/${encodeURIComponent(id)}/join`);
+  const res = await apiPost<{ status: 'pending' | 'active' }>(`/clubs/${encodeURIComponent(id)}/join`);
+  // After the server confirms — a rejected join is not a join.
+  track('club_joined', { club_id: id });
+  return res;
 }
 
 export async function leaveClub(id: string): Promise<void> {

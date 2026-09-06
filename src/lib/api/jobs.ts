@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
 
 /** Lifecycle of a single application, as the publisher moves it along. */
@@ -163,6 +164,9 @@ export async function deleteJob(id: string): Promise<void> {
 
 export async function promoteJob(id: string): Promise<void> {
   await apiPost<{ ok: true }>(`/jobs/${encodeURIComponent(id)}/promote`);
+  // Promoting spends a hot-job credit; the credit purchase itself is
+  // separate (buyJobCredits).
+  track('hot_job_purchased', { amount: 1 });
 }
 
 export async function fetchJobCredits(): Promise<JobCredits> {
@@ -199,7 +203,14 @@ export interface ApplyJobPayload {
  * withdraw-then-reapply was the way around the one-application rule.
  */
 export async function applyToJob(id: string, opts: ApplyJobPayload = {}): Promise<{ ok: boolean; status: string }> {
-  return apiPost<{ ok: boolean; status: string }>(`/jobs/${encodeURIComponent(id)}/apply`, opts);
+  const res = await apiPost<{ ok: boolean; status: string }>(
+    `/jobs/${encodeURIComponent(id)}/apply`, opts,
+  );
+  track('job_applied', { job_id: id, is_hot: Boolean(opts.isHot) });
+  // A hot application spends one credit; tracked separately from the
+  // application itself.
+  if (opts.isHot) track('hot_application_purchased', { amount: 1 });
+  return res;
 }
 
 export async function fetchMyApplications(): Promise<JobApplication[]> {

@@ -1,3 +1,4 @@
+import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPost } from '@/lib/apiClient';
 
 /**
@@ -15,6 +16,7 @@ export interface BlockedUser {
 
 export async function blockUserApi(userId: string): Promise<void> {
   await apiPost<{ ok: true; isBlocked: true }>(`/blocks/${encodeURIComponent(userId)}`);
+  track('user_blocked', { target_user_id: userId });
 }
 
 export async function unblockUserApi(userId: string): Promise<void> {

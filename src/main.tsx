@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { initAnalytics } from '@/lib/analytics/analytics'
 import App from './App.tsx'
 // Self-hosted fonts (bundled, no external CDN request). Inter for UI text,
 // JetBrains Mono for code. Replaces the Google Fonts @import in index.css.
@@ -56,5 +57,9 @@ const applyInitialTheme = () => {
 };
 
 applyInitialTheme();
+
+// Restores anything a previous page load could not deliver and starts the
+// session before the first screen renders.
+initAnalytics();
 
 createRoot(document.getElementById("root")!).render(<App />);
