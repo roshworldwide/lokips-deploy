@@ -70,20 +70,39 @@ actor HTTPClient {
     /// ingest cannot generate events describing its own failure.
     private static func reportAPIError(_ endpoint: Endpoint, _ error: Error) async {
         guard !endpoint.path.hasPrefix("/analytics/events") else { return }
-        let screen = endpoint.path
-            .split(separator: "/")
-            .map { seg -> String in
-                let s = String(seg)
-                // Ids are long, or contain digits/underscores; route segments
-                // are short words.
-                let looksLikeId = s.count > 12 || s.contains("_") || s.rangeOfCharacter(from: .decimalDigits) != nil
-                return looksLikeId ? ":id" : s
-            }
-            .joined(separator: "/")
+        // The user backing out of a request is not an API error.
+        if error is CancellationError { return }
+        if case .network(let urlError) = error as? APIError, urlError.code == .cancelled { return }
         await Analytics.shared.track(.apiError, [
-            "screen": .string("/" + screen),
+            "screen": .string(apiErrorScreen(for: endpoint.path)),
             "code": .string(AnalyticsReason.of(error)),
         ])
+    }
+
+    /// The endpoint path with identifiers masked, for grouping.
+    ///
+    /// Every server-minted id is `prefix_time_random` (underscore, digits),
+    /// so those are unmistakable. Beyond that: route words are short or
+    /// hyphenated (`notifications`, `analyze-media`, `reposts-by-user`), and
+    /// a long unhyphenated segment is a username or slug. Short slugs and
+    /// usernames reach the API straight after `tools`/`clubs`/`users` (a
+    /// shared web link, a profile tap), so that position is masked unless it
+    /// is a literal sub-route; so is the tag after `by-hashtag`, which is
+    /// text the user typed.
+    nonisolated static func apiErrorScreen(for path: String) -> String {
+        let segments = path.split(separator: "/").map(String.init)
+        // Literal route words that would otherwise trip the length or slot
+        // rules. The first segment is always a route.
+        let literal: Set<String> = ["collaborations", "collaborators", "by-member", "saved", "search", "suggested", "me"]
+        var out: [String] = []
+        for (i, s) in segments.enumerated() {
+            let minted = s.contains("_") || s.rangeOfCharacter(from: .decimalDigits) != nil
+            let longWord = i > 0 && s.count > 12 && !s.contains("-") && !literal.contains(s)
+            let slugSlot = i == 1 && ["tools", "clubs", "users"].contains(segments[0]) && !literal.contains(s)
+            let hashtag = i > 0 && segments[i - 1] == "by-hashtag"
+            out.append(minted || longWord || slugSlot || hashtag ? ":id" : s)
+        }
+        return "/" + out.joined(separator: "/")
     }
 
     /// Multipart upload to `POST /uploads`. Returns the response body decoded
@@ -138,8 +157,12 @@ actor HTTPClient {
         do {
             let (data, response) = try await session.upload(for: req, from: body)
             return try await decode(T.self, from: data, response: response)
-        } catch let urlError as URLError {
-            throw APIError.network(urlError)
+        } catch {
+            let apiError = (error as? URLError).map(APIError.network) ?? error
+            // Same api_error record a JSON request gets — an upload that
+            // fails is an API failure like any other.
+            await Self.reportAPIError(Endpoint(path: path, method: .POST), apiError)
+            throw apiError
         }
     }
 
