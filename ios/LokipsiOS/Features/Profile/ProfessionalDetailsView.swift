@@ -78,11 +78,6 @@ struct ProfessionalDetailsView: View {
     @State private var noticeIsWarning = false
     @State private var showFileImporter = false
 
-    // Open to Work / Hiring live on the user row (web: the parent owns them),
-    // so they PATCH the profile immediately rather than riding the PUT.
-    @State private var openToWork = false
-    @State private var isHiring = false
-
     private let service = ProfessionalService()
 
     var body: some View {
@@ -95,7 +90,6 @@ struct ProfessionalDetailsView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     Group {
                         resumeSection
-                        togglesSection
                         headlineSection
                     }
                     Group {
@@ -253,33 +247,6 @@ struct ProfessionalDetailsView: View {
         }
         .buttonStyle(.plain)
         .disabled(parsing)
-    }
-
-    // MARK: - Availability toggles
-
-    private var togglesSection: some View {
-        VStack(spacing: 8) {
-            Toggle(isOn: Binding(
-                get: { openToWork },
-                set: { v in
-                    openToWork = v
-                    Task { await authStore.updateProfile(UpdateProfilePayload(openToWork: v)) }
-                }
-            )) {
-                Text("Open to Work").font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk)
-            }
-            .tint(.lokipsSuccess)
-            Toggle(isOn: Binding(
-                get: { isHiring },
-                set: { v in
-                    isHiring = v
-                    Task { await authStore.updateProfile(UpdateProfilePayload(isHiring: v)) }
-                }
-            )) {
-                Text("Hiring").font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk)
-            }
-            .tint(Color(hex: 0x7C3AED))
-        }
     }
 
     // MARK: - Headline
@@ -737,8 +704,6 @@ struct ProfessionalDetailsView: View {
             notice = "We couldn't load your professional details. Pull to retry — saving is disabled so nothing gets overwritten."
             noticeIsWarning = true
         }
-        openToWork = authStore.user?.openToWork ?? false
-        isHiring = authStore.user?.isHiring ?? false
         loading = false
     }
 

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Edit the signed-in user's profile — port of Android `EditProfileScreen` /
 /// web `EditProfile.tsx`. Company accounts get the company field set
-/// (name/tagline/description/industry/size/contact/address + Hiring); the
+/// (name/tagline/description/industry/size/contact/address); the
 /// individual branch gets birthday, skills and the
 /// "💼 Professional Details (Optional)" card with the company autocomplete,
 /// industry/experience dropdowns, certifications and the work toggles.
@@ -20,8 +20,6 @@ struct EditProfileView: View {
         var file: String = ""
     }
 
-    /// Purple used for the Hiring toggle/badge, matching web (#7C3AED).
-    private static let hiringPurple = Color(hex: 0x7C3AED)
 
     // Account type drives which field set is rendered.
     @State private var isCompany = false
@@ -44,8 +42,6 @@ struct EditProfileView: View {
     @State private var certifications: [Cert] = []
     @State private var certName = ""
     @State private var showCertImporter = false
-    @State private var openToWork = false
-    @State private var isHiring = false
 
     // Company-only fields
     @State private var companyName = ""
@@ -302,17 +298,6 @@ struct EditProfileView: View {
             plainField("123 Street, Wadala, 400031", text: $address, limit: 200)
         }
 
-        // Hiring toggle (company).
-        toggleRow(
-            label: "Hiring?",
-            subtitle: "Shows a purple badge on your profile",
-            isOn: $isHiring,
-            tint: Self.hiringPurple
-        )
-        .padding(16)
-        .background(Color.lokipsSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
     }
 
     // MARK: - Individual "💼 Professional Details (Optional)" card
@@ -367,28 +352,6 @@ struct EditProfileView: View {
                 options: ProfileFormData.industries
             )
 
-            toggleRow(
-                label: "Open to Work",
-                subtitle: "Shows a green badge on your profile",
-                isOn: Binding(
-                    get: { openToWork },
-                    set: { openToWork = $0 }
-                ),
-                tint: .lokipsSuccess
-            )
-            toggleRow(
-                label: "Hiring",
-                subtitle: "Shows a purple badge on your profile",
-                isOn: Binding(
-                    get: { isHiring },
-                    set: { v in
-                        // Web parity: enabling Hiring turns Open to Work off.
-                        isHiring = v
-                        if v { openToWork = false }
-                    }
-                ),
-                tint: Self.hiringPurple
-            )
         }
         .padding(16)
         .background(Color.lokipsSurface)
@@ -508,8 +471,6 @@ struct EditProfileView: View {
         currentRole = user.currentRole ?? ""
         professionalCompany = user.professionalCompany ?? ""
         industry = user.industry ?? ""
-        openToWork = user.openToWork
-        isHiring = user.isHiring
         birthday = user.birthday ?? ""
         skills = user.skills.joined(separator: ", ")
         // Company prefill
@@ -568,8 +529,7 @@ struct EditProfileView: View {
                 description: companyDescription.isEmpty ? nil : companyDescription,
                 website: website.isEmpty ? nil : website,
                 address: address.isEmpty ? nil : address,
-                phone: phone.isEmpty ? nil : phone,
-                isHiring: isHiring
+                phone: phone.isEmpty ? nil : phone
                 // NOTE: company email is the account email (identity field) —
                 // not editable here.
             )
@@ -585,8 +545,6 @@ struct EditProfileView: View {
                 professionalCompany: professionalCompany.isEmpty ? nil : professionalCompany,
                 website: website.isEmpty ? nil : website,
                 location: location.isEmpty ? nil : location,
-                openToWork: openToWork,
-                isHiring: isHiring,
                 birthday: birthday.isEmpty ? nil : birthday,
                 skills: skills.split(separator: ",")
                     .map { $0.trimmingCharacters(in: .whitespaces) }

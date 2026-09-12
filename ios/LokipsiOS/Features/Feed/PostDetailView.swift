@@ -195,8 +195,7 @@ struct PostDetailView: View {
                     UserAvatar(
                         name: p.authorName,
                         imageURL: p.authorAvatar,
-                        size: 48,
-                        ringColor: workRingColor(openToWork: p.authorOpenToWork, isHiring: p.authorIsHiring)
+                        size: 48
                     )
                 }
                 .buttonStyle(.plain)

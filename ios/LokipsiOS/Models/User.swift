@@ -59,8 +59,6 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     /// placeholder because the owner deactivated or scheduled deletion.
     var isUnavailable: Bool = false
 
-    var openToWork: Bool = false
-    var isHiring: Bool = false
 
     // migration 023 — pinned post + individual-profile fields.
     /// Post lifted to the top of this profile with the 📌 marker (one at a time).
@@ -100,7 +98,6 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case joinedDate, createdAt
         case tagline, industry, companySize, country, city, address, description
         case currentRole, professionalCompany, companyLink, website, location
-        case openToWork, isHiring
         case pinnedPostId, birthday, skills, isPrivate, whoCanMessage
         case hasBlockedYou, blockedByMe, isLocked
         case status, deactivatedAt, deletionScheduledAt, isUnavailable
@@ -143,8 +140,6 @@ extension User {
         companyLink = try c.decodeIfPresent(String.self, forKey: .companyLink)
         website = try c.decodeIfPresent(String.self, forKey: .website)
         location = try c.decodeIfPresent(String.self, forKey: .location)
-        openToWork = try c.decodeIfPresent(Bool.self, forKey: .openToWork) ?? false
-        isHiring = try c.decodeIfPresent(Bool.self, forKey: .isHiring) ?? false
         pinnedPostId = try c.decodeIfPresent(String.self, forKey: .pinnedPostId)
         birthday = try c.decodeIfPresent(String.self, forKey: .birthday)
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []

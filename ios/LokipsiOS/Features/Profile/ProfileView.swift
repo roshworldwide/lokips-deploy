@@ -12,7 +12,7 @@ enum ProfileRoute: Hashable {
 
 /// User profile — port of Android `ProfileScreen` / web `Profile.tsx`.
 ///
-/// Header (banner, avatar with the open-to-work/hiring ring, badges, counts),
+/// Header (banner, avatar, badges, counts),
 /// then tabs: Posts · Projects · Reposts · Clubs, plus company-only About Us. Blocked/private/error states mirror Android exactly.
 struct ProfileView: View {
     let username: String
@@ -79,9 +79,6 @@ struct ProfileView: View {
     private let toolService = ToolService()
     private let clubService = ClubService()
     private let blockService = BlockService()
-
-    /// Purple used for the Hiring badge, matching web (#7C3AED).
-    private static let hiringPurple = Color(hex: 0x7C3AED)
 
     private var isSelf: Bool { profileUser != nil && profileUser?.id == authStore.user?.id }
     private var isCompany: Bool { profileUser?.type == .company }
@@ -180,7 +177,7 @@ struct ProfileView: View {
         }
         // Keep the OWN profile in lock-step with the live signed-in user: when
         // Edit Profile saves, AuthStore emits a fresh user — swap it in so the
-        // hiring/open-to-work ring and badges update instantly.
+        // header updates instantly.
         .onChange(of: authStore.user) { _, me in
             if let me, let current = profileUser, current.id == me.id {
                 profileUser = me
@@ -272,15 +269,9 @@ struct ProfileView: View {
     private func header(for user: User) -> some View {
         ZStack(alignment: .bottomLeading) {
             bannerView(user).frame(height: 140).clipped()
-            // The 4pt separator ring doubles as the open-to-work / hiring
-            // ring (green open-to-work / purple hiring — Android parity).
+            // 4pt separator ring between the avatar and the banner.
             UserAvatar(name: user.name, imageURL: user.avatar, size: 80)
-                .overlay(
-                    Circle().stroke(
-                        workRingColor(openToWork: user.openToWork, isHiring: user.isHiring) ?? Color.lokipsBackground,
-                        lineWidth: 4
-                    )
-                )
+                .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
                 .offset(x: 16, y: 40)
         }
 
@@ -312,14 +303,6 @@ struct ProfileView: View {
             Text("@\(user.username)")
                 .font(LokipsFont.sans(15))
                 .foregroundStyle(.lokipsMuted)
-
-            if user.openToWork || user.isHiring {
-                HStack(spacing: 8) {
-                    if user.openToWork { statusBadge("🟢 Open to Work", color: .lokipsSuccess) }
-                    if user.isHiring { statusBadge("🟣 Hiring", color: Self.hiringPurple) }
-                }
-                .padding(.top, 6)
-            }
 
             if user.type == .company, let tagline = user.tagline, !tagline.isEmpty {
                 Text(tagline).font(LokipsFont.sans(16, .medium)).foregroundStyle(.lokipsInk).padding(.top, 6)
@@ -429,12 +412,6 @@ struct ProfileView: View {
         .buttonStyle(.plain)
         .padding(.top, 10)
         .accessibilityHint("Opens the public Corporate View page in your browser")
-    }
-
-    private func statusBadge(_ text: String, color: Color) -> some View {
-        Text(text).font(LokipsFont.sans(11, .semibold)).foregroundStyle(color)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(color.opacity(0.12)).clipShape(Capsule())
     }
 
     private func metaLabel(_ text: String) -> some View {

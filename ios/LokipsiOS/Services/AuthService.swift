@@ -296,8 +296,6 @@ struct UpdateProfilePayload: Encodable {
     var address: String?
     var phone: String?
     var phoneVerified: Bool?
-    var openToWork: Bool?
-    var isHiring: Bool?
     var birthday: String?
     var skills: [String]?
     var isPrivate: Bool?

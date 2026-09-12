@@ -12,8 +12,6 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     let authorName: String
     let authorHandle: String
     var authorAvatar: String?
-    var authorOpenToWork: Bool = false
-    var authorIsHiring: Bool = false
     /// Author's paid tier — drives the crown badge in author rows (backend `authorSubscriptionTier`).
     var authorSubscriptionTier: SubscriptionTier = .free
 
@@ -56,7 +54,7 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, userId, authorName, authorHandle, authorAvatar
-        case authorOpenToWork, authorIsHiring, authorSubscriptionTier
+        case authorSubscriptionTier
         case content, media, mediaType, hashtags
         case clubId, threadId, parentId, isThreadHead
         case replySettings, timestamp, createdAt
@@ -77,8 +75,6 @@ extension Post {
         authorName = try c.decode(String.self, forKey: .authorName)
         authorHandle = try c.decode(String.self, forKey: .authorHandle)
         authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
-        authorOpenToWork = try c.decodeIfPresent(Bool.self, forKey: .authorOpenToWork) ?? false
-        authorIsHiring = try c.decodeIfPresent(Bool.self, forKey: .authorIsHiring) ?? false
         authorSubscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .authorSubscriptionTier) ?? .free
         content = try c.decode(String.self, forKey: .content)
         media = try c.decode([String].self, forKey: .media)

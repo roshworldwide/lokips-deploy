@@ -177,8 +177,7 @@ struct PostCardView: View {
             Button { onOpenProfile(post.authorHandle) } label: {
                 UserAvatar(
                     name: post.authorName,
-                    imageURL: post.authorAvatar,
-                    ringColor: workRingColor(openToWork: post.authorOpenToWork, isHiring: post.authorIsHiring)
+                    imageURL: post.authorAvatar
                 )
             }
             .buttonStyle(.plain)
