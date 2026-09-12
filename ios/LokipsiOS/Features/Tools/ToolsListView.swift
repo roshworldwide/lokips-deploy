@@ -534,6 +534,9 @@ struct ToolsListView: View {
     private func submitSearch() {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
+        // A media result owns the screen while present; a new text search
+        // replaces it rather than rendering underneath it, unseen.
+        if mediaState != .idle { resetMedia() }
         // query_len, never the query itself: the spec allows query_text only
         // once a hashed/redacted policy exists, and there isn't one.
         Task {
@@ -594,6 +597,7 @@ struct ToolsListView: View {
 
     private func selectCategory(_ c: String) {
         category = c
+        if mediaState != .idle { resetMedia() }
         searchSubmitted = false
         insightContent = nil
         aiInsight = nil
@@ -766,28 +770,46 @@ struct ToolsListView: View {
         mediaState = .uploading(kind)
         mediaTask?.cancel()
         mediaTask = Task {
+            if isVideo {
+                // File-backed: a library clip can be gigabytes, and loading
+                // it as Data just to reject it at 25 MB is how the app gets
+                // killed for memory. Copy to a temp file, stat, then read.
+                guard let picked = try? await item.loadTransferable(type: PickedVideoFile.self) else {
+                    mediaState = .failed(message: "Couldn't read that video. Try saving it to Files first, then attach it.", status: nil)
+                    return
+                }
+                defer { try? FileManager.default.removeItem(at: picked.url) }
+                let ext = picked.url.pathExtension.lowercased()
+                let size = (try? picked.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                if case .rejected(let message) = MediaGate.check(ext: ext, byteCount: size) {
+                    mediaState = .failed(message: message, status: nil)
+                    return
+                }
+                guard let data = await Task.detached(priority: .userInitiated, operation: { [url = picked.url] () -> Data? in
+                    try? Data(contentsOf: url)
+                }).value else {
+                    mediaState = .failed(message: "Couldn't read that video. Try saving it to Files first, then attach it.", status: nil)
+                    return
+                }
+                await startAnalysis(data: data, ext: ext, kind: .video)
+                return
+            }
             guard let raw = try? await item.loadTransferable(type: Data.self) else {
                 mediaState = .failed(message: "Couldn't read that file. Try saving it to Files first, then attach it.", status: nil)
                 return
             }
-            if isVideo {
-                let ut = types.first { $0.conforms(to: .movie) }
-                let ext = ut?.preferredFilenameExtension?.lowercased() ?? "mov"
-                await startAnalysis(data: raw, ext: ext, kind: .video)
+            // A HEIC photo becomes a JPEG; jpg/png/webp pass through as-is
+            // so the server sees the original bytes.
+            let ut = types.first { $0.conforms(to: .image) }
+            let native = ut?.preferredFilenameExtension?.lowercased() ?? ""
+            if MediaGate.imageExtensions.contains(native) {
+                await startAnalysis(data: raw, ext: native, kind: .image)
+            } else if let jpeg = await Task.detached(priority: .userInitiated, operation: { [raw] in
+                Self.jpegData(from: raw)
+            }).value {
+                await startAnalysis(data: jpeg, ext: "jpg", kind: .image)
             } else {
-                // A HEIC photo becomes a JPEG; jpg/png/webp pass through as-is
-                // so the server sees the original bytes.
-                let ut = types.first { $0.conforms(to: .image) }
-                let native = ut?.preferredFilenameExtension?.lowercased() ?? ""
-                if MediaGate.imageExtensions.contains(native) {
-                    await startAnalysis(data: raw, ext: native, kind: .image)
-                } else if let jpeg = await Task.detached(priority: .userInitiated, operation: { [raw] in
-                    Self.jpegData(from: raw)
-                }).value {
-                    await startAnalysis(data: jpeg, ext: "jpg", kind: .image)
-                } else {
-                    mediaState = .failed(message: MediaGate.unsupportedMessage, status: nil)
-                }
+                mediaState = .failed(message: MediaGate.unsupportedMessage, status: nil)
             }
         }
     }
@@ -1613,5 +1635,26 @@ struct AIToolCard: View {
         }
         .padding(.vertical, 6).padding(.horizontal, 4)
         .contentShape(Rectangle())
+    }
+}
+
+/// A picked library video copied to a temp file rather than loaded as Data,
+/// so its size can be read from the filesystem before the bytes are.
+///
+/// The extension is preserved from the received file — the server accepts
+/// only .mp4 and .mov, and the gate keys on it.
+struct PickedVideoFile: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { file in
+            SentTransferredFile(file.url)
+        } importing: { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let dst = FileManager.default.temporaryDirectory
+                .appendingPathComponent("wn-\(UUID().uuidString).\(ext)")
+            try FileManager.default.copyItem(at: received.file, to: dst)
+            return PickedVideoFile(url: dst)
+        }
     }
 }
