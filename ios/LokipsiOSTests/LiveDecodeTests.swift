@@ -41,7 +41,6 @@ final class LiveDecodeTests: XCTestCase {
         await decode("notifications", NotificationListEnvelope.self, "/notifications?limit=20")
         await decode("conversations", ConversationListEnvelope.self, "/conversations")
         await decode("premium", PremiumStatus.self, "/premium/me")
-        await decode("jobCredits", JobCredits.self, "/me/job-credits")
         await decode("innovation", InnovationIdeaListEnvelope.self, "/innovation/ideas")
         await decode("ads", AdCampaignListEnvelope.self, "/ads/campaigns")
 
@@ -56,8 +55,6 @@ final class LiveDecodeTests: XCTestCase {
             await decode("clubPosts", PostListEnvelope.self, "/clubs/\(c.id)/posts")
         }
 
-        let jobs = try decoder.decode(JobListEnvelope.self, from: try await get("/jobs"))
-        if let j = jobs.jobs.first { await decode("jobDetail", JobEnvelope.self, "/jobs/\(j.id)") }
     }
 
     // MARK: - Helpers

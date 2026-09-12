@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Five-tab root for signed-in users.
 /// P5: Profile tab's overflow menu is now a real "More" sheet with entries
-/// for Clubs, Work (jobs), Tools (P6), Premium (P7), etc. Each entry pushes
+/// for Clubs, Tools (P6), Premium (P7), etc. Each entry pushes
 /// a `MoreRoute` value onto the Profile NavigationStack.
 struct MainTabView: View {
     @Environment(\.authStore) private var authStore
@@ -232,9 +232,6 @@ struct MainTabView: View {
                     Button {
                         profilePath.append(MoreRoute.clubs)
                     } label: { Label("Clubs", systemImage: "person.3.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.jobs)
-                    } label: { Label("Work", systemImage: "briefcase.fill") }
                     Button {
                         profilePath.append(MoreRoute.tools)
                     } label: { Label("Web Network", systemImage: "globe") }

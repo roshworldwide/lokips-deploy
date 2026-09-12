@@ -42,7 +42,6 @@ struct NavDrawer: View {
             ("person",                   "Profile",           .section(.profile)),
             ("bookmark",                 "Saved",             .more(.saved)),
             ("bell",                     "Notifications",     .section(.activity)),
-            ("briefcase",                "Work",              .more(.jobs)),
             (GemIcon.sentinel,           "Executive Room",    .more(.premium)),
             ("wrench.and.screwdriver",   "Services",          .more(.services)),
         ]

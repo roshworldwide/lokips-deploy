@@ -14,12 +14,6 @@ struct MoreRouteView: View {
         case .club(let id):     ClubDetailView(clubId: id, path: $path)
         case .clubAdmin(let id): ClubAdminView(clubId: id, path: $path)
 
-        case .jobs:             JobsListView(path: $path)
-        case .job(let id):      JobDetailView(jobId: id, path: $path)
-        case .postJob:          PostJobView()
-        case .jobApplications(let id): JobApplicationsView(jobId: id, path: $path)
-        case .jobCredits:       JobCreditsView()
-
         case .tools:            ToolsListView(path: $path)
         case .tool(let id):     ToolDetailView(toolId: id, path: $path)
         case .publishTool:      PublishToolView()

@@ -33,7 +33,6 @@ struct SearchView: View {
         case posts = "Posts"
         case webNetwork = "Web Network"
         case people = "People"
-        case work = "Work"
 
         /// The spec's tab vocabulary (posts / web_network / people / work).
         /// `rawValue` is the on-screen label and must not be shipped as data —
@@ -43,7 +42,6 @@ struct SearchView: View {
             case .posts:      return "posts"
             case .webNetwork: return "web_network"
             case .people:     return "people"
-            case .work:       return "work"
             }
         }
     }
@@ -159,7 +157,7 @@ struct SearchView: View {
                 }
             }
             // Tool and job results push through the shared MoreRoute table —
-            // same way the home stack reaches ToolDetailView/JobDetailView.
+            // same way the home stack reaches ToolDetailView.
             .navigationDestination(for: MoreRoute.self) { route in
                 MoreRouteView(route: route, path: $path)
             }

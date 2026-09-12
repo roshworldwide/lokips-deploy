@@ -13,13 +13,6 @@ enum MoreRoute: Hashable {
     case club(String)
     case clubAdmin(String)
 
-    // Jobs / Work
-    case jobs
-    case job(String)
-    case postJob
-    case jobApplications(String)
-    case jobCredits
-
     // P6+ (declared up front so call sites can reference them; views land
     // in their phase).
     case tools

@@ -14,7 +14,6 @@ struct SearchResults: Decodable, Sendable {
     /// not just a name.
     var tools: [Tool]?
     var clubs: [SearchClub]?
-    var jobs: [SearchJob]?
 }
 
 struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
@@ -30,15 +29,6 @@ struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
         case id, name, slug, description, category
         case avatarUrl = "avatar_url"
     }
-}
-
-struct SearchJob: Decodable, Identifiable, Hashable, Sendable {
-    let id: String
-    let title: String
-    var company: String?
-    var location: String?
-    var mode: String?
-    var type: String?
 }
 
 /// One trending hashtag row — `GET /trending/topics` → `{ topics: [{ tag, count }] }`.
@@ -70,7 +60,6 @@ enum SearchScope: String, CaseIterable, Sendable {
     case hashtags
     case tools
     case clubs
-    case jobs
 
     var label: String {
         switch self {
@@ -80,7 +69,6 @@ enum SearchScope: String, CaseIterable, Sendable {
         case .hashtags: return "Tags"
         case .tools:    return "Tools"
         case .clubs:    return "Clubs"
-        case .jobs:     return "Jobs"
         }
     }
 }

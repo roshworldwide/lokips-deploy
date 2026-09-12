@@ -13,8 +13,7 @@ enum ProfileRoute: Hashable {
 /// User profile — port of Android `ProfileScreen` / web `Profile.tsx`.
 ///
 /// Header (banner, avatar with the open-to-work/hiring ring, badges, counts),
-/// then tabs: Posts · Projects · Reposts · Clubs, plus company-only Work and
-/// About Us. Blocked/private/error states mirror Android exactly.
+/// then tabs: Posts · Projects · Reposts · Clubs, plus company-only About Us. Blocked/private/error states mirror Android exactly.
 struct ProfileView: View {
     let username: String
     @Binding var path: NavigationPath
@@ -34,7 +33,7 @@ struct ProfileView: View {
     private static let corporateViewBase = "https://corporateview.lokips.com"
 
     enum ProfileTab: String, CaseIterable {
-        case posts, projects, reposts, clubs, work, about
+        case posts, projects, reposts, clubs, about
     }
 
     private enum ProjectsSub { case live, offline }
@@ -56,8 +55,6 @@ struct ProfileView: View {
     @State private var loadedReposts = false
     @State private var clubs: [Club] = []
     @State private var loadedClubs = false
-    @State private var jobs: [Job] = []
-    @State private var loadedJobs = false
 
     @State private var followState: FollowState = .notFollowing
     @State private var followersCount: Int = 0
@@ -81,7 +78,6 @@ struct ProfileView: View {
     private let messageService = MessageService()
     private let toolService = ToolService()
     private let clubService = ClubService()
-    private let jobService = JobService()
     private let blockService = BlockService()
 
     /// Purple used for the Hiring badge, matching web (#7C3AED).
@@ -99,10 +95,9 @@ struct ProfileView: View {
         return (user.isLocked || user.isPrivate == true) && !isSelf && !isFollowing
     }
 
-    /// Tabs visible for this profile: About Us and Work only for companies
-    /// (individuals can't post jobs, so no Work tab).
+    /// Tabs visible for this profile: About Us only for companies.
     private var visibleTabs: [ProfileTab] {
-        ProfileTab.allCases.filter { ($0 != .about || isCompany) && ($0 != .work || isCompany) }
+        ProfileTab.allCases.filter { $0 != .about || isCompany }
     }
 
     /// One pinned post per profile (`users.pinned_post_id`): lift it to the
@@ -231,7 +226,6 @@ struct ProfileView: View {
         case .projects: projectsSection(for: user)
         case .reposts: repostsSection(for: user)
         case .clubs: clubsSection(for: user)
-        case .work: workSection(for: user)
         case .about: aboutSection(for: user)
         }
     }
@@ -586,7 +580,6 @@ struct ProfileView: View {
         case .projects: return "Projects"
         case .reposts: return "Reposts"
         case .clubs: return "Clubs"
-        case .work: return jobs.isEmpty ? "Work" : "Work (\(jobs.count))"
         case .about: return "About Us"
         }
     }
@@ -598,7 +591,6 @@ struct ProfileView: View {
         case .projects: Task { await loadProjects(for: user.id) }
         case .reposts: Task { await loadReposts(for: user.id) }
         case .clubs: Task { await loadClubs(for: user.id) }
-        case .work: Task { await loadJobs(for: user.id) }
         case .posts, .about: break
         }
     }
@@ -827,35 +819,6 @@ struct ProfileView: View {
         .task { await loadClubs(for: user.id) }
     }
 
-    // MARK: - Work (company job listings)
-
-    @ViewBuilder
-    private func workSection(for user: User) -> some View {
-        Group {
-            if jobs.isEmpty {
-                EmptyStateView(
-                    systemImage: "briefcase",
-                    title: "No job listings yet.",
-                    message: nil,
-                    action: isSelf ? ("Post a job opportunity", { path.append(MoreRoute.postJob) }) : nil
-                )
-                .padding(.top, 24)
-            } else {
-                ForEach(jobs) { job in
-                    JobListingCard(
-                        job: job,
-                        publisherName: user.name,
-                        publisherHandle: user.username,
-                        isSelf: isSelf
-                    ) {
-                        path.append(MoreRoute.job(job.id))
-                    }
-                }
-            }
-        }
-        .task { await loadJobs(for: user.id) }
-    }
-
     // MARK: - About Us (company)
 
     private func aboutSection(for user: User) -> some View {
@@ -901,7 +864,6 @@ struct ProfileView: View {
         loadedProjects = false
         loadedReposts = false
         loadedClubs = false
-        loadedJobs = false
         if !force, let entry = ProfileCache.cached(username) {
             // Cache hit → paint the header IMMEDIATELY, no skeleton — opening
             // a profile used to block ~1s on the network every single time
@@ -1025,17 +987,6 @@ struct ProfileView: View {
         guard !loadedClubs else { return }
         loadedClubs = true
         clubs = (try? await clubService.clubsByMember(userId)) ?? []
-    }
-
-    private func loadJobs(for userId: String) async {
-        guard !loadedJobs else { return }
-        loadedJobs = true
-        // Hot jobs first, then most recent (matches web ordering).
-        let fetched = (try? await jobService.list(publisherId: userId)) ?? []
-        jobs = fetched.sorted {
-            if $0.isHot != $1.isHot { return $0.isHot }
-            return $0.createdAt > $1.createdAt
-        }
     }
 
     // MARK: - Actions
@@ -1245,98 +1196,5 @@ private struct CompanyInformationCard: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
             .padding(.top, 12)
         }
-    }
-}
-
-// MARK: - Work tab job card
-
-/// One job listing on the company Work tab (Android `JobListingCard`).
-private struct JobListingCard: View {
-    let job: Job
-    let publisherName: String
-    let publisherHandle: String
-    let isSelf: Bool
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 8) {
-                if job.isHot {
-                    Text("🔥 HOT JOB")
-                        .font(LokipsFont.sans(11, .heavy)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 3)
-                        .background(Color(hex: 0xFF6B35)).clipShape(Capsule())
-                }
-                HStack(spacing: 6) {
-                    Text(publisherName)
-                        .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                    Text("· @\(publisherHandle) · \(RelativeTime.short(fromUnixMs: job.createdAt))")
-                        .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)
-                }
-                Text(job.title).font(LokipsFont.sans(17, .bold)).foregroundStyle(.lokipsInk)
-                if !job.description.isEmpty {
-                    Text(job.description)
-                        .font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted).lineLimit(2)
-                }
-                FlowLayout(spacing: 12) {
-                    if !job.locationLine.isEmpty { meta("📍 \(job.locationLine)") }
-                    if let type = job.type { meta("💼 \(typeLabel(type))") }
-                    if let salary = job.salary, !salary.isEmpty { meta("💰 \(salary)") }
-                }
-                if !job.tags.isEmpty {
-                    FlowLayout(spacing: 8) {
-                        ForEach(job.tags.prefix(5), id: \.self) { tag in
-                            Text(tag)
-                                .font(LokipsFont.sans(12, .medium)).foregroundStyle(.lokipsInk)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Color.lokipsHover).clipShape(Capsule())
-                        }
-                    }
-                }
-                HStack {
-                    Spacer()
-                    if isSelf {
-                        Text("Your Listing")
-                            .font(LokipsFont.sans(12, .medium)).foregroundStyle(.lokipsMuted)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Color.lokipsHover).clipShape(Capsule())
-                    } else if let applied = job.appliedLabel {
-                        // `hasApplied` rides along on every job payload — never
-                        // invite a second application the server would refuse
-                        // (client 2026-08-11). The card still opens the job.
-                        HStack(spacing: 3) {
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: 10))
-                            Text(applied).font(LokipsFont.sans(12, .semibold))
-                        }
-                        .foregroundStyle(.lokipsSuccess)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Color.lokipsSuccess.opacity(0.12)).clipShape(Capsule())
-                    } else {
-                        Text("Apply Now →")
-                            .font(LokipsFont.sans(14, .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 20).padding(.vertical, 8)
-                            .background(Color.lokipsBlue).clipShape(Capsule())
-                    }
-                }
-            }
-            .padding(16)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(job.isHot ? Color(hex: 0xFB923C) : Color.lokipsBorder, lineWidth: 1)
-            )
-            .padding(16)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func meta(_ text: String) -> some View {
-        Text(text).font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
-    }
-
-    /// "full_time" → "Full time" (Android label formatting).
-    private func typeLabel(_ type: JobType) -> String {
-        let s = type.rawValue.replacingOccurrences(of: "_", with: " ")
-        return s.prefix(1).uppercased() + s.dropFirst()
     }
 }

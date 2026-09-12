@@ -71,8 +71,7 @@ struct SearchResultsPane: View {
                 case .posts:      resultPostsTab
                 case .webNetwork: resultToolsTab
                 case .people:     resultPeopleTab
-                case .work:       resultJobsTab
-                }
+                    }
             }
         }
         .task(id: query) { await run() }
@@ -214,33 +213,6 @@ struct SearchResultsPane: View {
 
     // MARK: - Work
 
-    @ViewBuilder
-    private var resultJobsTab: some View {
-        let jobs = results?.jobs ?? []
-        if jobs.isEmpty {
-            resultsEmpty("No jobs found for \"\(trimmedQuery)\"")
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(jobs) { job in
-                        Button { path.append(MoreRoute.job(job.id)) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(job.title)
-                                    .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                                Text([job.company, job.location, job.mode].compactMap { $0 }.joined(separator: " · "))
-                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 12)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Divider().overlay(Color.lokipsBorder)
-                    }
-                }
-            }
-        }
-    }
 
     // MARK: - Shared bits
 

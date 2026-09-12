@@ -57,26 +57,12 @@ private struct AnalyticsProContent: View {
         let count: Int
         var id: String { label }
     }
-    struct JobStat: Identifiable {
-        let id: String
-        let title: String
-        let applications: Int
-        let hired: Int
-    }
     struct CampaignStat: Identifiable {
         let id: String
         let typeName: String
         let total: Int
         let active: Bool
     }
-    struct Pipeline {
-        var total = 0
-        var reviewed = 0
-        var shortlisted = 0
-        var hired = 0
-        var rejected = 0
-    }
-
     struct UiState {
         var isLoading = false
         var loaded = false
@@ -107,14 +93,10 @@ private struct AnalyticsProContent: View {
         var topIndustries: [Bar] = []
         var topRoles: [Bar] = []
         // Company-only.
-        var jobs: [JobStat] = []
-        var pipeline = Pipeline()
         var campaigns: [CampaignStat] = []
         var activeCampaigns = 0
         var totalAdSpend = 0
 
-        var totalApplications: Int { jobs.reduce(0) { $0 + $1.applications } }
-        var totalHires: Int { jobs.reduce(0) { $0 + $1.hired } }
     }
 
     @State private var ui = UiState()
@@ -128,7 +110,6 @@ private struct AnalyticsProContent: View {
     private let toolService = ToolService()
     private let userService = UserService()
     private let followService = FollowService()
-    private let jobService = JobService()
     private let adService = AdService()
 
     private let timeRangeLabels: [Int: String] = [
@@ -215,19 +196,11 @@ private struct AnalyticsProContent: View {
         if ui.isCompany {
             HStack(spacing: 10) {
                 statCard("👁️", "Impressions", grp(ui.totalImpressions))
-                statCard("📨", "Applications", grp(ui.totalApplications))
-            }
-            HStack(spacing: 10) {
-                statCard("✅", "Hires", grp(ui.totalHires))
                 statCard("👥", "Followers", grp(ui.followerCount))
             }
             HStack(spacing: 10) {
                 statCard("👤", "Profile Views", grp(recentProfileViews.count))
-                statCard("💼", "Jobs Posted", grp(ui.jobs.count))
-            }
-            HStack(spacing: 10) {
                 statCard("🔧", "Tools Published", grp(ui.totalTools))
-                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
             }
         } else {
             HStack(spacing: 10) {
@@ -384,61 +357,6 @@ private struct AnalyticsProContent: View {
                 miniStat("Impressions", grp(ui.totalImpressions), dashBlue)
                 miniStat("Profile Views", grp(recentProfileViews.count), dashGreen)
                 miniStat("Followers", grp(ui.followerCount), dashPurple)
-            }
-        }
-
-        dashSection("💼", "Job Posting Performance") {
-            if ui.jobs.isEmpty {
-                sectionEmpty("Post jobs to see hiring analytics.")
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(ui.jobs) { j in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(j.title)
-                                .font(LokipsFont.sans(14, .semibold))
-                                .foregroundStyle(.lokipsInk)
-                                .lineLimit(1)
-                            HStack(spacing: 12) {
-                                Text("📨 \(grp(j.applications)) applications")
-                                    .font(LokipsFont.sans(12))
-                                    .foregroundStyle(.lokipsMuted)
-                                Text("✅ \(grp(j.hired)) hired")
-                                    .font(LokipsFont.sans(12))
-                                    .foregroundStyle(.lokipsMuted)
-                            }
-                        }
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-        }
-
-        dashSection("📊", "Applicant Pipeline") {
-            let p = ui.pipeline
-            if p.total == 0 {
-                sectionEmpty("No applications yet. Post jobs to start receiving applications.")
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    pipelineBar("Applied", p.total, p.total, .lokipsMuted)
-                    pipelineBar("Reviewed", p.reviewed, p.total, dashBlue)
-                    pipelineBar("Shortlisted", p.shortlisted, p.total, Color(hex: 0xF97316))
-                    pipelineBar("Hired", p.hired, p.total, Color(hex: 0x2E7D32))
-                    pipelineBar("Rejected", p.rejected, p.total, Color(hex: 0xDC2626))
-                    HStack {
-                        Text("Application to Hire rate")
-                            .font(LokipsFont.sans(13))
-                            .foregroundStyle(.lokipsMuted)
-                        Spacer()
-                        Text(String(format: "%.1f%%", p.total > 0 ? Double(p.hired) * 100.0 / Double(p.total) : 0.0))
-                            .font(LokipsFont.sans(13, .bold))
-                            .foregroundStyle(.lokipsInk)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color.lokipsHover)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
             }
         }
 
@@ -604,29 +522,6 @@ private struct AnalyticsProContent: View {
                     }
                 }
             }
-        }
-    }
-
-    private func pipelineBar(_ label: String, _ count: Int, _ total: Int, _ color: Color) -> some View {
-        let pct = total > 0 ? min(max(Double(count) / Double(total), 0), 1) : 0
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(label)
-                    .font(LokipsFont.sans(13, .medium))
-                    .foregroundStyle(.lokipsInk)
-                Spacer()
-                Text(grp(count))
-                    .font(LokipsFont.sans(13, .bold))
-                    .foregroundStyle(color)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.lokipsHover)
-                    Capsule().fill(color)
-                        .frame(width: geo.size.width * max(pct, 0.02))
-                }
-            }
-            .frame(height: 8)
         }
     }
 
@@ -837,7 +732,6 @@ private struct AnalyticsProContent: View {
     private var quickActionsRow: some View {
         let actions: [(String, String, () -> Void)] = ui.isCompany
             ? [
-                ("💼", "Post Job", { path.append(MoreRoute.postJob) }),
                 ("🔧", "Publish Tool", { path.append(MoreRoute.publishTool) }),
                 ("✏️", "New Post", { showCompose = true }),
                 ("💰", "Raise Funds", { path.append(MoreRoute.premium) }),
@@ -945,32 +839,10 @@ private struct AnalyticsProContent: View {
             .map { Bar(label: $0, count: roleMap[$0] ?? 0) }
 
         // Company hiring + ad data.
-        var jobStats: [JobStat] = []
-        var pipeline = Pipeline()
         var campaignStats: [CampaignStat] = []
         var activeCampaigns = 0
         var totalAdSpend = 0
         if isCompany {
-            let jobs = (try? await jobService.list(publisherId: user.id, limit: 50)) ?? []
-            var allApps: [JobApplicationRow] = []
-            var stats: [JobStat] = []
-            for j in jobs {
-                let apps = (try? await jobService.applications(forJob: j.id)) ?? []
-                allApps.append(contentsOf: apps)
-                stats.append(JobStat(
-                    id: j.id, title: j.title,
-                    applications: apps.count,
-                    hired: apps.filter { $0.status == .accepted }.count
-                ))
-            }
-            jobStats = stats.sorted { $0.applications > $1.applications }
-            pipeline = Pipeline(
-                total: allApps.count,
-                reviewed: allApps.filter { $0.status != .pending }.count,
-                shortlisted: allApps.filter { $0.status == .shortlisted }.count,
-                hired: allApps.filter { $0.status == .accepted }.count,
-                rejected: allApps.filter { $0.status == .rejected }.count
-            )
             let campaigns = (try? await adService.myCampaigns()) ?? []
             let typeNames: [AdCampaignType: String] = [
                 .socialFeed: "Social Feed",
@@ -1038,8 +910,6 @@ private struct AnalyticsProContent: View {
         next.followerSample = followerUsers.count
         next.topIndustries = Array(topIndustries)
         next.topRoles = Array(topRoles)
-        next.jobs = jobStats
-        next.pipeline = pipeline
         next.campaigns = campaignStats
         next.activeCampaigns = activeCampaigns
         next.totalAdSpend = totalAdSpend

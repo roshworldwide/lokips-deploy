@@ -137,12 +137,6 @@ enum AdStatus: String, Codable, CaseIterable, Sendable {
     case draft
 }
 
-/// Job credit kind for `POST /me/job-credits/buy`.
-enum JobCreditKind: String, Codable, Sendable {
-    case hotJob = "hot_job"
-    case hotApp = "hot_app"
-}
-
 /// Support ticket type.
 enum SupportTicketType: String, Codable, CaseIterable, Sendable {
     case general
