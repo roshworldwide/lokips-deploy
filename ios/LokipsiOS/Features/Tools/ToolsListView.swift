@@ -1,4 +1,8 @@
 import SwiftUI
+import CryptoKit
+import PhotosUI
+import UniformTypeIdentifiers
+import ImageIO
 
 /// Web Network marketplace — port of the web `Marketplace` page ("Web
 /// Network" tab), kept in lock-step with Android's `ToolsListScreen`. Search
@@ -28,6 +32,30 @@ struct ToolsListView: View {
     @State private var loadTask: Task<Void, Never>?
     @State private var animatedPlaceholder = ""
     @State private var showVoiceSearch = false
+
+    // MARK: Media analysis (MEDIA_ANALYSIS spec)
+    //
+    // An image or short video attached to the search gets the same
+    // Insight / Guidance / Tools guide a text query does. `mediaState` owns
+    // the whole lifecycle so the body has one switch to render.
+    @State private var mediaItem: PhotosPickerItem?
+    @State private var showMediaFileImporter = false
+    @State private var mediaState: MediaSearchState = .idle
+    /// The bytes of the last attachment, kept so "Try again" after a 502 can
+    /// re-run analysis without another upload, and "Attach again" after the
+    /// 24h expiry can re-upload the same file.
+    @State private var lastMedia: (data: Data, ext: String, kind: MediaKind)?
+    @State private var lastUpload: MediaUploadResponse?
+    @State private var mediaTask: Task<Void, Never>?
+    private let mediaService = WebNetworkMediaService()
+
+    enum MediaSearchState: Equatable {
+        case idle
+        case uploading(MediaKind)
+        case analyzing(MediaKind)
+        case result(MediaAnalysisResult, MediaKind)
+        case failed(message: String, status: Int?)
+    }
     /// Set right before a PROGRAMMATIC `query` write (suggestion tap, voice
     /// transcript). SwiftUI's `.onChange(of:)` fires regardless of the source,
     /// so without this the assignment re-entered `onQueryChange`, re-opened the
@@ -116,6 +144,21 @@ struct ToolsListView: View {
                 onCancel: { showVoiceSearch = false }
             )
         }
+        .onChange(of: mediaItem) { _, item in
+            guard let item else { return }
+            // Reset so the same asset can be picked again — onChange doesn't
+            // fire for an identical selection.
+            mediaItem = nil
+            handlePicked(item)
+        }
+        // `.data` is deliberately in the list: some File Providers report a
+        // perfectly good MP4 or PNG as a generic binary, and a strict filter
+        // greys those rows out with no explanation. The extension check in
+        // handlePickedFile is the real gate.
+        .fileImporter(isPresented: $showMediaFileImporter,
+                      allowedContentTypes: [.jpeg, .png, .webP, .mpeg4Movie, .quickTimeMovie, .movie, .image, .data]) { result in
+            if case .success(let url) = result { handlePickedFile(url) }
+        }
     }
 
     // MARK: - Search row
@@ -140,17 +183,25 @@ struct ToolsListView: View {
                         .onSubmit { submitSearch() }
                 }
                 if !query.isEmpty {
-                    Button { query = "" } label: {
+                    Button { query = ""; resetMedia() } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                     }.buttonStyle(.plain)
                 }
+                // Attach an image or video for analysis. One picker for the
+                // photo library (images AND videos) and a Files entry for
+                // anything saved elsewhere — the same file lands in the same
+                // flow either way.
                 Menu {
-                    Button { comingSoon("Image analysis") } label: { Label("Image", systemImage: "photo") }
-                    Button { comingSoon("File analysis") } label: { Label("File", systemImage: "doc") }
-                    Button { comingSoon("Video analysis") } label: { Label("Video", systemImage: "video") }
+                    PhotosPicker(selection: $mediaItem, matching: .any(of: [.images, .videos]),
+                                 photoLibrary: .shared()) {
+                        Label("Photo or Video", systemImage: "photo.on.rectangle")
+                    }
+                    Button { showMediaFileImporter = true } label: { Label("Browse Files", systemImage: "folder") }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 17)).foregroundStyle(.lokipsInk)
                 }
+                .disabled(mediaInFlight)
+                .accessibilityLabel("Attach an image or video")
                 Button { showVoiceSearch = true } label: {
                     Image(systemName: "mic").font(.system(size: 16)).foregroundStyle(.lokipsInk)
                 }
@@ -247,7 +298,9 @@ struct ToolsListView: View {
     @ViewBuilder
     private var content: some View {
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty && searchSubmitted
-        if isLoading && tools.isEmpty && !searching {
+        if mediaState != .idle {
+            mediaContent
+        } else if isLoading && tools.isEmpty && !searching {
             ProgressView().padding(40).frame(maxWidth: .infinity)
             Spacer(minLength: 0)
         } else if searching {
@@ -508,6 +561,10 @@ struct ToolsListView: View {
             aiInsight = hit.aiInsight
             displayedSearchKey = key
             allSuggestions = Self.buildSuggestions(from: hit.tools)
+            // The insight and guidance re-render from cache exactly as they
+            // would from the network; the events must reflect the screen,
+            // not the transport.
+            Task { await trackInsightEvents(queryId: Self.searchQueryId(query: q, category: category)) }
             return
         }
         searchSubmitted = true
@@ -585,21 +642,8 @@ struct ToolsListView: View {
                 aiInsight = result.searchMeta?.aiInsight
             // wn_insight_shown / wn_guidance_shown: fired where the content
             // actually lands, so an empty result set doesn't report an insight
-            // that never rendered. query_id is the search key, which is a hash
-            // of query+category and carries no query text.
-            let queryId = ToolSearchSessionCache.key(query: queryParam ?? "", category: category)
-            if insightContent?.isEmpty == false {
-                await Analytics.shared.track(.wnInsightShown, [
-                    "query_id": .string(queryId),
-                    "category_count": .int(aiInsight?.sections.count ?? 0),
-                ])
-            }
-            if let steps = aiInsight?.guidance, !steps.isEmpty {
-                await Analytics.shared.track(.wnGuidanceShown, [
-                    "query_id": .string(queryId),
-                    "step_count": .int(steps.count),
-                ])
-            }
+            // that never rendered.
+            await trackInsightEvents(queryId: Self.searchQueryId(query: queryParam ?? "", category: category))
                 // Remember this search for the session so re-entering the
                 // same query later restores instantly (issue 11b). Also runs
                 // on pull-to-refresh, overwriting the stale entry.
@@ -668,6 +712,282 @@ struct ToolsListView: View {
 
     private func comingSoon(_ feature: String) {
         ToastCenter.shared.show("\(feature) is coming soon", systemImage: "sparkles", tint: .lokipsBlue)
+    }
+
+    // MARK: - Media analysis
+
+    private var mediaInFlight: Bool {
+        if case .uploading = mediaState { return true }
+        if case .analyzing = mediaState { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private var mediaContent: some View {
+        switch mediaState {
+        case .idle:
+            EmptyView()
+        case .uploading(let kind):
+            MediaAnalysisProgressView(stage: .uploading, kind: kind)
+            Spacer(minLength: 0)
+        case .analyzing(let kind):
+            MediaAnalysisProgressView(stage: .analyzing, kind: kind)
+            Spacer(minLength: 0)
+        case .result(let result, let kind):
+            MediaAnalysisResultView(result: result, kind: kind, path: $path)
+        case .failed(let message, let status):
+            MediaAnalysisErrorView(
+                message: message,
+                status: status,
+                onRetry: { retryAnalysis() },
+                onReattach: { resetMedia() },
+                onUpgrade: { path.append(MoreRoute.premium) }
+            )
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func resetMedia() {
+        mediaTask?.cancel()
+        mediaTask = nil
+        mediaState = .idle
+        lastMedia = nil
+        lastUpload = nil
+    }
+
+    /// Photo-library pick. The item's content types tell us what it really
+    /// is; the picker vends HEIC photos and HEVC .mov clips by default on a
+    /// modern iPhone, and the server accepts neither HEIC nor anything but
+    /// mp4/mov — so images are normalised and videos are checked by extension.
+    private func handlePicked(_ item: PhotosPickerItem) {
+        let types = item.supportedContentTypes
+        let isVideo = types.contains { $0.conforms(to: .movie) }
+        let kind: MediaKind = isVideo ? .video : .image
+        mediaState = .uploading(kind)
+        mediaTask?.cancel()
+        mediaTask = Task {
+            guard let raw = try? await item.loadTransferable(type: Data.self) else {
+                mediaState = .failed(message: "Couldn't read that file. Try saving it to Files first, then attach it.", status: nil)
+                return
+            }
+            if isVideo {
+                let ut = types.first { $0.conforms(to: .movie) }
+                let ext = ut?.preferredFilenameExtension?.lowercased() ?? "mov"
+                await startAnalysis(data: raw, ext: ext, kind: .video)
+            } else {
+                // A HEIC photo becomes a JPEG; jpg/png/webp pass through as-is
+                // so the server sees the original bytes.
+                let ut = types.first { $0.conforms(to: .image) }
+                let native = ut?.preferredFilenameExtension?.lowercased() ?? ""
+                if MediaGate.imageExtensions.contains(native) {
+                    await startAnalysis(data: raw, ext: native, kind: .image)
+                } else if let jpeg = await Task.detached(priority: .userInitiated, operation: { [raw] in
+                    Self.jpegData(from: raw)
+                }).value {
+                    await startAnalysis(data: jpeg, ext: "jpg", kind: .image)
+                } else {
+                    mediaState = .failed(message: MediaGate.unsupportedMessage, status: nil)
+                }
+            }
+        }
+    }
+
+    /// Files-app pick. Size is checked from the URL before anything is read
+    /// into memory — the picker accepts almost anything, and pulling a
+    /// multi-gigabyte file in to then reject it is how this turns into a crash.
+    private func handlePickedFile(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        let ext = url.pathExtension.lowercased()
+        let declared = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        // Gate on extension + declared size first: a wrong pick gets the
+        // server's exact message without a read.
+        if case .rejected(let message) = MediaGate.check(ext: ext, byteCount: declared) {
+            if secured { url.stopAccessingSecurityScopedResource() }
+            mediaState = .failed(message: message, status: nil)
+            return
+        }
+        let kind: MediaKind = MediaGate.videoExtensions.contains(ext) ? .video : .image
+        mediaState = .uploading(kind)
+        mediaTask?.cancel()
+        mediaTask = Task {
+            defer { if secured { url.stopAccessingSecurityScopedResource() } }
+            // Off the main actor: a File Provider (iCloud, Drive) downloads
+            // synchronously inside Data(contentsOf:).
+            guard let data = await Task.detached(priority: .userInitiated, operation: { () -> Data? in
+                try? Data(contentsOf: url)
+            }).value else {
+                mediaState = .failed(message: "Couldn't read that file. Try saving it to Files first, then attach it.", status: nil)
+                return
+            }
+            await startAnalysis(data: data, ext: ext, kind: kind)
+        }
+    }
+
+    /// Gate → upload → analyze. Every user-visible message on the failure
+    /// path is either the client gate's (which mirrors the server's wording)
+    /// or the server's own, verbatim.
+    private func startAnalysis(data: Data, ext: String, kind: MediaKind) async {
+        switch MediaGate.check(ext: ext, byteCount: data.count) {
+        case .rejected(let message):
+            mediaState = .failed(message: message, status: nil)
+            return
+        case .ok:
+            break
+        }
+        lastMedia = (data, ext, kind)
+        lastUpload = nil
+        mediaState = .uploading(kind)
+
+        // The spec's has_media distinguishes a media search from a text one;
+        // query_len is the optional question, or 0.
+        let question = query.trimmingCharacters(in: .whitespaces)
+        await Analytics.shared.track(.wnSearchSubmitted, [
+            "query_len": .int(question.count),
+            "has_media": .string(kind.rawValue),
+        ])
+
+        do {
+            let upload = try await mediaService.upload(
+                data: data,
+                filename: "media.\(ext)",
+                mime: MediaGate.mime(forExt: ext)
+            )
+            guard !Task.isCancelled else { return }
+            lastUpload = upload
+            await analyze(upload: upload, kind: kind, question: question)
+        } catch {
+            guard !Task.isCancelled else { return }
+            mediaState = .failed(message: Self.mediaMessage(for: error), status: Self.status(of: error))
+        }
+    }
+
+    private func analyze(upload: MediaUploadResponse, kind: MediaKind, question: String) async {
+        mediaState = .analyzing(kind)
+        do {
+            let result = try await mediaService.analyze(
+                mediaUrl: upload.mediaUrl, kind: kind, userQuery: question.isEmpty ? nil : question
+            )
+            guard !Task.isCancelled else { return }
+            mediaState = .result(result, kind)
+            // Same events, same guards as the text path: fire only for what
+            // actually rendered. query_id is the upload's own id — stable,
+            // joinable across the two events, and carries no query text.
+            let queryId = Self.mediaQueryId(upload.mediaUrl)
+            if !result.aiInsight.isEmpty {
+                await Analytics.shared.track(.wnInsightShown, [
+                    "query_id": .string(queryId),
+                    "category_count": .int(Set(result.guidance.map(\.category).filter { !$0.isEmpty }).count),
+                ])
+            }
+            if !result.guidance.isEmpty {
+                await Analytics.shared.track(.wnGuidanceShown, [
+                    "query_id": .string(queryId),
+                    "step_count": .int(min(result.guidance.count, 8)),
+                ])
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            mediaState = .failed(message: Self.mediaMessage(for: error), status: Self.status(of: error))
+        }
+    }
+
+    /// "Try again" after a failed analysis. A still-valid upload is reused
+    /// (a failed analysis doesn't cost a slot server-side, and re-uploading
+    /// would only add time); an expired one is re-uploaded from the kept
+    /// bytes.
+    private func retryAnalysis() {
+        guard let media = lastMedia else { resetMedia(); return }
+        mediaTask?.cancel()
+        mediaTask = Task {
+            let question = query.trimmingCharacters(in: .whitespaces)
+            if let upload = lastUpload, Int64(Date().timeIntervalSince1970 * 1000) < upload.expiresAt {
+                await analyze(upload: upload, kind: media.kind, question: question)
+            } else {
+                await startAnalysis(data: media.data, ext: media.ext, kind: media.kind)
+            }
+        }
+    }
+
+    /// The message to show. Server messages come through `APIError` verbatim
+    /// for 400 / 403 / 502; a rate limit and a transport failure get the
+    /// app's usual wording.
+    private static func mediaMessage(for error: Error) -> String {
+        if let api = error as? APIError {
+            switch api {
+            case .validation(let fields):
+                return fields.first?.message ?? "Analysis failed. Try again in a moment."
+            case .forbidden(let message, _):
+                return message
+            case .server(_, let message, _):
+                return message
+            default:
+                return api.errorDescription ?? "Analysis failed. Try again in a moment."
+            }
+        }
+        return "Analysis failed. Try again in a moment."
+    }
+
+    private static func status(of error: Error) -> Int? {
+        guard let api = error as? APIError else { return nil }
+        switch api {
+        case .validation:                 return 400
+        case .forbidden:                  return 403
+        case .rateLimited:                return 429
+        case .server(let code, _, _):     return code
+        default:                          return nil
+        }
+    }
+
+    /// Fire wn_insight_shown / wn_guidance_shown for whatever is on screen.
+    /// Shared by the network path and the session-cache path so the two
+    /// can't drift — the cache path used to skip both.
+    private func trackInsightEvents(queryId: String) async {
+        if insightContent?.isEmpty == false {
+            await Analytics.shared.track(.wnInsightShown, [
+                "query_id": .string(queryId),
+                "category_count": .int(aiInsight?.sections.count ?? 0),
+            ])
+        }
+        if let steps = aiInsight?.guidance, !steps.isEmpty {
+            await Analytics.shared.track(.wnGuidanceShown, [
+                "query_id": .string(queryId),
+                "step_count": .int(steps.count),
+            ])
+        }
+    }
+
+    /// A stable id for a text search that carries no query text.
+    ///
+    /// This used to be the session-cache key, which is the lowercased query
+    /// itself plus the category — the comment beside it claimed a hash, and
+    /// it wasn't. The tracking spec forbids shipping the raw query without a
+    /// redaction policy, so it is hashed here; the same input still yields
+    /// the same id, which is all joinability needs.
+    private static func searchQueryId(query: String, category: String) -> String {
+        let key = ToolSearchSessionCache.key(query: query, category: category)
+        let digest = SHA256.hash(data: Data(key.utf8))
+        return "q:" + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The object name from the storage URL (`wn_ab12_c3d4.mp4`), which the
+    /// server minted and which identifies this analysis without carrying any
+    /// user text.
+    private static func mediaQueryId(_ mediaUrl: String) -> String {
+        "media:" + (mediaUrl.split(separator: "/").last.map(String.init) ?? mediaUrl)
+    }
+
+    /// HEIC/HEIF → JPEG. ImageIO can decode HEIC everywhere but the server
+    /// only accepts jpg/jpeg/png/webp. `nonisolated` so it can run off the
+    /// main actor from a detached task.
+    nonisolated private static func jpegData(from data: Data) -> Data? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(src) > 0 else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImageFromSource(dest, src, 0,
+            [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return out as Data
     }
 
     /// Typewriter effect: type a phrase, hold, delete, advance — like the web.

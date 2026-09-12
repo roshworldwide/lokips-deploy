@@ -162,6 +162,9 @@ actor HTTPClient {
         var req = URLRequest(url: url)
         req.httpMethod = endpoint.method.rawValue
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let timeout = endpoint.timeout {
+            req.timeoutInterval = timeout
+        }
 
         if endpoint.requiresAuth, let token = await tokenStore.read() {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

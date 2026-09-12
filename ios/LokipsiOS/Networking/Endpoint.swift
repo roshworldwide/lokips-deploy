@@ -18,6 +18,12 @@ struct Endpoint {
 
     /// Headers beyond Authorization + Content-Type. Rarely populated.
     var extraHeaders: [String: String] = [:]
+
+    /// Per-request timeout, seconds. nil keeps URLSession's default (60s of
+    /// silence between bytes). Set it for calls where the server does real
+    /// work before answering — media analysis runs two model calls with a
+    /// retry each and can sit silent well past 60s.
+    var timeout: TimeInterval? = nil
 }
 
 /// Empty body marker so endpoints with no body don't need a sentinel `Data?`.
