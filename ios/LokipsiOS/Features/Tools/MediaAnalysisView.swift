@@ -4,25 +4,16 @@ import SwiftUI
 
 /// The Insight / Guidance / Tools guide for an uploaded image or video.
 ///
-/// Same visual language as the text-search `StructuredInsightBlock` (sparkles
-/// header, blue-tinted insight card, numbered guidance, the shared
-/// `AIToolCard` grid) so a media result reads as a Web Network result, not a
-/// different feature — which is exactly the spec's intent in returning the
-/// same payload shape.
+/// The insight and guidance are drawn by the text search's own
+/// `StructuredInsightBlock` (the spec: "the client renders it with the
+/// existing component") and the tools by the shared `AIToolCard` grid under
+/// category headings, as a text search groups its sections. What a media
+/// analysis adds — the reality check, the beginner starting point, the usage
+/// footer, the degraded-mode note — sits around them.
 struct MediaAnalysisResultView: View {
     let result: MediaAnalysisResult
     let kind: MediaKind
     @Binding var path: NavigationPath
-
-    private var tools: [Tool] {
-        // Dedupe on id (a repeated id in a ForEach traps) and hold the
-        // server's own cap of 12, so a server bug can't render a wall.
-        var seen = Set<String>()
-        return Array(result.tools.compactMap { t -> Tool? in
-            guard seen.insert(t.id).inserted else { return nil }
-            return Tool.fromMediaAnalysis(t)
-        }.prefix(12))
-    }
 
     /// The Grok-only fallback (spec: OpenAI missing or failed twice) ships
     /// "a note that the full guide is temporarily unavailable" — the field
@@ -39,7 +30,7 @@ struct MediaAnalysisResultView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 // Degraded-mode note (Grok-only fallback). Shown first so an
                 // empty guidance list below reads as "temporarily unavailable"
                 // rather than "this video has no steps".
@@ -47,31 +38,27 @@ struct MediaAnalysisResultView: View {
                     noticeRow(icon: "exclamationmark.triangle.fill", text: note, tint: Color(hex: 0xF5A623))
                 }
 
-                insightCard
+                StructuredInsightBlock(insight: result.asInsightMeta)
 
                 if let check = result.difficultyRealityCheck {
                     realityCheckCard(check)
-                }
-
-                if !result.guidance.isEmpty {
-                    guidanceCard
                 }
 
                 if let start = result.beginnerFriendlyStartingPoint, !start.isEmpty {
                     noticeRow(icon: "figure.walk", text: start, tint: .lokipsSuccess)
                 }
 
-                if !tools.isEmpty {
-                    Text("🔧 Tools on Lokips")
-                        .font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
+                // Ids are real tools-table rows, so the normal detail route
+                // works. The payload carries no counts or publisher, so the
+                // card hides its stats row rather than show zeros for a tool
+                // that has hundreds of likes on its own page.
+                ForEach(Array(result.toolSections.enumerated()), id: \.offset) { _, section in
+                    Text(section.category)
+                        .font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk)
+                        .padding(.horizontal, 4).padding(.vertical, 4)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
                               alignment: .leading, spacing: 10) {
-                        ForEach(tools) { tool in
-                            // Ids are real tools-table rows, so the normal
-                            // detail route works. The payload carries no
-                            // counts or publisher, so the card hides its
-                            // stats row rather than show zeros for a tool
-                            // that has hundreds of likes on its own page.
+                        ForEach(section.tools.map(Tool.fromMediaAnalysis)) { tool in
                             AIToolCard(tool: tool, showsStats: false, onOpen: { path.append(MoreRoute.tool(tool.id)) })
                         }
                     }
@@ -87,23 +74,6 @@ struct MediaAnalysisResultView: View {
     }
 
     // MARK: Pieces
-
-    private var insightCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles").font(.system(size: 14)).foregroundStyle(Color.lokipsBlue)
-                Text(kind == .video ? "About this video" : "About this image")
-                    .font(LokipsFont.sans(13, .semibold)).foregroundStyle(Color.lokipsBlue)
-            }
-            Text(result.aiInsight)
-                .font(LokipsFont.sans(15)).foregroundStyle(.lokipsInk)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.lokipsBlue.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
 
     private func realityCheckCard(_ c: DifficultyRealityCheck) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -123,44 +93,6 @@ struct MediaAnalysisResultView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.lokipsSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
-    }
-
-    private var guidanceCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("How to make something like this")
-                .font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
-            ForEach(result.guidanceByPhase, id: \.phase) { group in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(group.phase.uppercased())
-                        .font(LokipsFont.sans(11, .bold)).foregroundStyle(.lokipsMuted)
-                        .kerning(0.6)
-                    ForEach(group.steps) { s in
-                        HStack(alignment: .top, spacing: 10) {
-                            Text("\(s.step)")
-                                .font(LokipsFont.sans(12, .bold)).foregroundStyle(.white)
-                                .frame(width: 22, height: 22)
-                                .background(Color.lokipsBlue).clipShape(Circle())
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(s.title).font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
-                                if !s.description.isEmpty {
-                                    Text(s.description).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                // Steps name a category, never a tool — the
-                                // real tools are matched separately below.
-                                if !s.category.isEmpty { chip(s.category, tint: .lokipsMuted) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.lokipsSurface)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
     }
@@ -251,14 +183,12 @@ struct MediaAnalysisProgressView: View {
 /// them was written to be shown to the user as-is — and the action beside it
 /// is whatever can actually help (see `MediaFailure`):
 ///
-///   403 plan limit  → Upgrade (the spec: "sits next to an Upgrade button"),
-///                     plus Try again for once the upgrade is done
+///   403 plan limit  → Upgrade (the spec: "sits next to an Upgrade button",
+///                     every tier), plus Try again for once the upgrade is done
 ///   retryable       → Try again
 ///   anything else   → Attach another (the same file cannot pass)
 struct MediaAnalysisErrorView: View {
     let failure: MediaFailure
-    /// false on the top tier, which has no plan to upgrade to.
-    var canUpgrade: Bool = true
     let onRetry: () -> Void
     let onReattach: () -> Void
     let onUpgrade: () -> Void
@@ -276,19 +206,13 @@ struct MediaAnalysisErrorView: View {
                 .fixedSize(horizontal: false, vertical: true)
             switch failure.action {
             case .upgrade:
-                if canUpgrade {
-                    VStack(spacing: 10) {
-                        primaryButton("Upgrade", action: onUpgrade)
-                        HStack(spacing: 10) {
-                            // For after the upgrade: the file is still here.
-                            secondaryButton("Try again", action: onRetry)
-                            secondaryButton("Not now", action: onReattach)
-                        }
+                VStack(spacing: 10) {
+                    primaryButton("Upgrade", action: onUpgrade)
+                    HStack(spacing: 10) {
+                        // For after the upgrade: the file is still here.
+                        secondaryButton("Try again", action: onRetry)
+                        secondaryButton("Not now", action: onReattach)
                     }
-                } else {
-                    // Top tier: nothing to upgrade to and nothing a retry can
-                    // change until the month rolls over.
-                    primaryButton("OK", action: onReattach)
                 }
             case .retry:
                 HStack(spacing: 10) {

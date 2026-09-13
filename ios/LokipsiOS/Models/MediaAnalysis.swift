@@ -150,6 +150,47 @@ struct MediaAnalysisResult: Decodable, Hashable, Sendable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
     }
 
+    /// The tools to show: deduped on id (a repeated id in a ForEach traps)
+    /// and held to the server's own cap of 12, so a server bug can't render
+    /// a wall.
+    var displayTools: [MediaAnalysisTool] {
+        var seen = Set<String>()
+        return Array(tools.filter { seen.insert($0.id).inserted }.prefix(12))
+    }
+
+    /// `displayTools` grouped under category headings the way a text search
+    /// groups its AI-planned sections: categories the guidance names come
+    /// first, in step order, then any the tools add; uncategorised tools
+    /// close the list.
+    var toolSections: [(category: String, tools: [MediaAnalysisTool])] {
+        let shown = displayTools
+        let category: (MediaAnalysisTool) -> String = { $0.category ?? "" }
+        var order: [String] = []
+        for c in guidanceByPhase.flatMap(\.steps).map(\.category) + shown.map(category)
+        where !c.isEmpty && !order.contains(c) && shown.contains(where: { category($0) == c }) {
+            order.append(c)
+        }
+        var out = order.map { c in (category: c, tools: shown.filter { category($0) == c }) }
+        let rest = shown.filter { category($0).isEmpty }
+        if !rest.isEmpty { out.append((category: "More tools", tools: rest)) }
+        return out
+    }
+
+    /// The same shape a text search's structured insight arrives in, so the
+    /// media result is drawn by the existing `StructuredInsightBlock` — the
+    /// spec's "renders it with the existing component". Guidance keeps its
+    /// phase and category; sections mirror `toolSections`.
+    var asInsightMeta: AiInsightMeta {
+        AiInsightMeta(
+            insight: aiInsight,
+            guidance: guidanceByPhase.flatMap(\.steps).map {
+                GuidanceStep(title: $0.title, body: $0.description, phase: $0.phase,
+                             category: $0.category.isEmpty ? nil : $0.category)
+            },
+            sections: toolSections.map { InsightSection(category: $0.category, toolIds: $0.tools.map(\.id)) }
+        )
+    }
+
     /// Guidance grouped by phase in the spec's order, each group's steps in
     /// step order. The spec caps guidance at 8; the client mirrors that so a
     /// server bug can't render a 40-step wall.

@@ -71,15 +71,6 @@ enum MediaGate {
         return out.isEmpty ? nil : out
     }
 
-    /// Monthly plan limits, for display only. `usageRemaining` from the
-    /// server is what the app acts on.
-    static func monthlyLimit(for tier: SubscriptionTier) -> (videos: Int, images: Int) {
-        switch tier {
-        case .free:       return (5, 10)
-        case .portfolio:  return (15, 50)
-        case .bureaucrat: return (50, 200)
-        }
-    }
 }
 
 /// `POST /web-network/upload-media` and `POST /web-network/analyze-media`.
@@ -150,7 +141,6 @@ struct MediaFailure: Equatable {
 
     let message: String
     let action: Action
-    let status: Int?
     /// The server no longer has the upload (24h expiry or not this user's):
     /// a retry must upload again instead of reusing `mediaUrl`.
     let uploadGone: Bool
@@ -159,22 +149,20 @@ struct MediaFailure: Equatable {
 
     /// A failure that happened on the phone, before any request.
     static func local(_ message: String) -> MediaFailure {
-        MediaFailure(message: message, action: .reattach, status: nil, uploadGone: false)
+        MediaFailure(message: message, action: .reattach, uploadGone: false)
     }
 
     static func from(_ error: Error) -> MediaFailure {
         guard let api = error as? APIError else {
-            return MediaFailure(message: genericMessage, action: .retry, status: nil, uploadGone: false)
+            return MediaFailure(message: genericMessage, action: .retry, uploadGone: false)
         }
         switch api {
         case .validation(let fields):
-            return MediaFailure(message: fields.first?.message ?? genericMessage,
-                                action: .reattach, status: 400, uploadGone: false)
+            return MediaFailure(message: fields.first?.message ?? genericMessage, action: .reattach, uploadGone: false)
         case .forbidden(let message, _):
-            return MediaFailure(message: message, action: .upgrade, status: 403, uploadGone: false)
+            return MediaFailure(message: message, action: .upgrade, uploadGone: false)
         case .rateLimited:
-            return MediaFailure(message: api.errorDescription ?? genericMessage,
-                                action: .retry, status: 429, uploadGone: false)
+            return MediaFailure(message: api.errorDescription ?? genericMessage, action: .retry, uploadGone: false)
         case .server(let code, let message, _):
             if code == 400 {
                 // "Upload not found or expired. Please attach the file again."
@@ -182,16 +170,13 @@ struct MediaFailure: Equatable {
                 // spares the user the re-pick the message asks for.
                 let gone = message.localizedCaseInsensitiveContains("expired")
                     || message.localizedCaseInsensitiveContains("not found")
-                return MediaFailure(message: message, action: gone ? .retry : .reattach,
-                                    status: 400, uploadGone: gone)
+                return MediaFailure(message: message, action: gone ? .retry : .reattach, uploadGone: gone)
             }
-            return MediaFailure(message: message, action: .retry, status: code, uploadGone: false)
+            return MediaFailure(message: message, action: .retry, uploadGone: false)
         case .network, .decoding, .invalidResponse:
-            return MediaFailure(message: api.errorDescription ?? genericMessage,
-                                action: .retry, status: nil, uploadGone: false)
+            return MediaFailure(message: api.errorDescription ?? genericMessage, action: .retry, uploadGone: false)
         case .unauthorized, .invalidCredentials, .notFound, .conflict:
-            return MediaFailure(message: api.errorDescription ?? genericMessage,
-                                action: .reattach, status: nil, uploadGone: false)
+            return MediaFailure(message: api.errorDescription ?? genericMessage, action: .reattach, uploadGone: false)
         }
     }
 }

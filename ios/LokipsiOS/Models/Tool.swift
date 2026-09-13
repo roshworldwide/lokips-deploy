@@ -98,21 +98,31 @@ struct SearchAnswer: Codable, Hashable, Sendable {
 }
 
 /// One step of the AI Guidance block.
+///
+/// `phase` and `category` are only set by a media analysis (spec: "Start
+/// here / Next steps / Go deeper", and steps that name a tool category);
+/// a text search's steps leave them nil and render as before.
 struct GuidanceStep: Codable, Hashable, Sendable {
     var title: String = ""
     var body: String = ""
+    var phase: String? = nil
+    var category: String? = nil
 
-    enum CodingKeys: String, CodingKey { case title, body }
+    enum CodingKeys: String, CodingKey { case title, body, phase, category }
 
-    init(title: String = "", body: String = "") {
+    init(title: String = "", body: String = "", phase: String? = nil, category: String? = nil) {
         self.title = title
         self.body = body
+        self.phase = phase
+        self.category = category
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+        phase = try c.decodeIfPresent(String.self, forKey: .phase)
+        category = try c.decodeIfPresent(String.self, forKey: .category)
     }
 }
 

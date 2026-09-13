@@ -50,15 +50,6 @@ final class MediaAnalysisTests: XCTestCase {
 
     // MARK: - Plan limits (spec table; display only, server is authoritative)
 
-    func test_monthlyLimitsMatchTheSpecTable() {
-        XCTAssertEqual(MediaGate.monthlyLimit(for: .free).videos, 5)
-        XCTAssertEqual(MediaGate.monthlyLimit(for: .free).images, 10)
-        XCTAssertEqual(MediaGate.monthlyLimit(for: .portfolio).videos, 15)
-        XCTAssertEqual(MediaGate.monthlyLimit(for: .portfolio).images, 50)
-        XCTAssertEqual(MediaGate.monthlyLimit(for: .bureaucrat).videos, 50)
-        XCTAssertEqual(MediaGate.monthlyLimit(for: .bureaucrat).images, 200)
-    }
-
     // MARK: - Response contract
 
     private let decoder = JSONDecoder()
@@ -211,7 +202,6 @@ final class MediaAnalysisTests: XCTestCase {
         let f = MediaFailure.from(APIError.forbidden(
             message: "You've used all 5 images this month. Upgrade to Portfolio for more.", code: nil))
         XCTAssertEqual(f.action, .upgrade)
-        XCTAssertEqual(f.status, 403)
         XCTAssertEqual(f.message, "You've used all 5 images this month. Upgrade to Portfolio for more.")
         XCTAssertFalse(f.uploadGone)
     }
@@ -236,7 +226,6 @@ final class MediaAnalysisTests: XCTestCase {
         let f = MediaFailure.from(APIError.server(
             statusCode: 502, message: "Analysis failed. Try again in a moment.", requestId: nil))
         XCTAssertEqual(f.action, .retry)
-        XCTAssertEqual(f.status, 502)
         XCTAssertEqual(f.message, "Analysis failed. Try again in a moment.")
     }
 
@@ -258,7 +247,7 @@ final class MediaAnalysisTests: XCTestCase {
     func test_localGateFailureNeverOffersRetry() {
         let f = MediaFailure.local(MediaGate.videoTooBigMessage)
         XCTAssertEqual(f.action, .reattach)
-        XCTAssertNil(f.status)
+        XCTAssertFalse(f.uploadGone)
     }
 
     // MARK: - Photo-library normalisation
@@ -344,16 +333,63 @@ final class MediaAnalysisTests: XCTestCase {
 
     // MARK: - Result view helpers
 
-    func test_toolsAreCappedAtTwelveAndDeduped() throws {
+    func test_displayToolsAreDedupedAndCappedAtTwelve() throws {
         let json = """
         {"success":true,"aiInsight":"x","guidance":[],"tools":[\((0..<15).map { "{\"id\":\"t\($0 % 14)\",\"name\":\"n\",\"category\":\"c\"}" }.joined(separator: ","))]}
         """
         let r = try JSONDecoder().decode(MediaAnalysisResult.self, from: Data(json.utf8))
         XCTAssertEqual(r.tools.count, 15)
-        // Mirrors MediaAnalysisResultView.tools: dedupe on id, then cap.
-        var seen = Set<String>()
-        let shown = Array(r.tools.compactMap { seen.insert($0.id).inserted ? $0 : nil }.prefix(12))
-        XCTAssertEqual(shown.count, 12)
+        XCTAssertEqual(r.displayTools.count, 12)
+        XCTAssertEqual(Set(r.displayTools.map(\.id)).count, 12, "no id repeats")
+    }
+
+    func test_toolSectionsFollowGuidanceCategoriesThenTheRest() throws {
+        let json = """
+        {"success":true,"aiInsight":"x",
+         "guidance":[{"step":1,"phase":"Start here","title":"a","description":"d","category":"Video Editing"},
+                     {"step":2,"phase":"Next steps","title":"b","description":"d","category":"Design"}],
+         "tools":[{"id":"t1","name":"A","category":"Design"},
+                  {"id":"t2","name":"B","category":"Video Editing"},
+                  {"id":"t3","name":"C","category":"Audio"},
+                  {"id":"t4","name":"D","category":""}]}
+        """
+        let r = try JSONDecoder().decode(MediaAnalysisResult.self, from: Data(json.utf8))
+        let sections = r.toolSections
+        XCTAssertEqual(sections.map(\.category), ["Video Editing", "Design", "Audio", "More tools"])
+        XCTAssertEqual(sections.map { $0.tools.map(\.id) }, [["t2"], ["t1"], ["t3"], ["t4"]])
+    }
+
+    func test_mediaResultMapsOntoTheSharedInsightBlock() throws {
+        // The text search's StructuredInsightBlock takes AiInsightMeta; the
+        // media result must arrive in that shape with its phases intact and
+        // its tools grouped as sections.
+        let json = """
+        {"success":true,"aiInsight":"A short vertical video.",
+         "guidance":[{"step":1,"phase":"Start here","title":"Plan","description":"Sketch it.","category":"Design"},
+                     {"step":2,"phase":"Go deeper","title":"Grade","description":"Colour.","category":"Video Editing"},
+                     {"step":3,"phase":"Next steps","title":"Cut","description":"Trim.","category":"Video Editing"}],
+         "tools":[{"id":"t1","name":"A","category":"Design"},{"id":"t2","name":"B","category":"Video Editing"}]}
+        """
+        let r = try JSONDecoder().decode(MediaAnalysisResult.self, from: Data(json.utf8))
+        let meta = r.asInsightMeta
+        XCTAssertEqual(meta.insight, "A short vertical video.")
+        // Spec phase order, not step order.
+        XCTAssertEqual(meta.guidance.map(\.phase), ["Start here", "Next steps", "Go deeper"])
+        XCTAssertEqual(meta.guidance.map(\.title), ["Plan", "Cut", "Grade"])
+        XCTAssertEqual(meta.guidance.first?.body, "Sketch it.")
+        XCTAssertEqual(meta.guidance.first?.category, "Design")
+        XCTAssertEqual(meta.sections.map(\.category), ["Design", "Video Editing"])
+        XCTAssertEqual(meta.sections.map(\.toolIds), [["t1"], ["t2"]])
+        XCTAssertTrue(meta.recommendedTools.isEmpty)
+    }
+
+    func test_textSearchGuidanceStepStillDecodesWithoutPhase() throws {
+        // A text search's steps have no phase/category; they must keep
+        // decoding (and rendering as the flat list) after the fields were added.
+        let step = try JSONDecoder().decode(GuidanceStep.self, from: Data(#"{"title":"t","body":"b"}"#.utf8))
+        XCTAssertNil(step.phase)
+        XCTAssertNil(step.category)
+        XCTAssertEqual(step.title, "t")
     }
 
     func test_attachmentChipSizeCopy() {

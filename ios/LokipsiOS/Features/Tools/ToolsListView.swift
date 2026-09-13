@@ -52,16 +52,16 @@ struct ToolsListView: View {
     /// field, so a sentence still being typed when the upload lands isn't
     /// sent as a fragment.
     @State private var pendingQuestion = ""
-    /// The question last counted as a search, so a retry with an edited
-    /// question counts as a new one and one with the same question doesn't.
-    @State private var lastQuestion = ""
+    /// The question last counted as a wn_search_submitted for this
+    /// attachment (nil: not counted yet), so a retry with an edited question
+    /// counts as a new search and one with the same question doesn't.
+    @State private var lastQuestion: String?
     @State private var mediaTask: Task<Void, Never>?
     /// Keeps the process alive for a while after the app leaves the
     /// foreground — a video analysis can run past a minute, and a user who
     /// switches apps to wait shouldn't come back to a dead request.
     @State private var mediaGrace = BackgroundGrace()
     private let mediaService = WebNetworkMediaService()
-    @Environment(\.authStore) private var authStore
 
     enum MediaSearchState: Equatable {
         case idle
@@ -84,11 +84,11 @@ struct ToolsListView: View {
     enum SubmitAction: Equatable { case textSearch, askAttachment, ignoreInFlight }
 
     static func submitAction(hasAttachment: Bool, mediaState: MediaSearchState) -> SubmitAction {
-        // Reading or uploading: the question in the field is picked up when
-        // the analysis starts (it reads the field then), so there is nothing
-        // to do — and certainly not to discard the pick for a text search.
-        // Analysing: the request is already out; a second one would cost a
-        // second plan slot, so the user re-submits once the result is in.
+        // Reading or uploading: the caller commits the field as the question
+        // (`pendingQuestion`) and the analysis that follows the upload sends
+        // it — the pick is never discarded for a text search. Analysing: the
+        // request is already out; a second one would cost a second plan
+        // slot, so the user re-submits once the result is in.
         if mediaState.inFlight { return .ignoreInFlight }
         // A file is attached (chip showing): the field is the question about it.
         if hasAttachment { return .askAttachment }
@@ -784,10 +784,6 @@ struct ToolsListView: View {
                          aiInsight: aiInsight)
     }
 
-    private func comingSoon(_ feature: String) {
-        ToastCenter.shared.show("\(feature) is coming soon", systemImage: "sparkles", tint: .lokipsBlue)
-    }
-
     // MARK: - Media analysis
 
     private var mediaInFlight: Bool { mediaState.inFlight }
@@ -816,9 +812,6 @@ struct ToolsListView: View {
             case .failed(let failure):
                 MediaAnalysisErrorView(
                     failure: failure,
-                    // The top tier has nothing to upgrade to; the message
-                    // still shows verbatim, just without a dead-end button.
-                    canUpgrade: authStore.user?.subscriptionTier != .bureaucrat,
                     onRetry: { retryAnalysis() },
                     onReattach: { resetMedia() },
                     onUpgrade: { path.append(MoreRoute.premium) }
@@ -836,7 +829,7 @@ struct ToolsListView: View {
         lastMedia = nil
         lastUpload = nil
         pendingQuestion = ""
-        lastQuestion = ""
+        lastQuestion = nil
     }
 
     /// A new pick supersedes everything about the previous one: the task
@@ -851,7 +844,7 @@ struct ToolsListView: View {
         // Whatever is in the field when the file is picked is the question
         // that goes with it; return during the upload can replace it.
         pendingQuestion = query.trimmingCharacters(in: .whitespaces)
-        lastQuestion = ""
+        lastQuestion = nil
         mediaGrace.begin("web-network-media")
         mediaState = .uploading(kind)
     }
@@ -906,8 +899,7 @@ struct ToolsListView: View {
                 guard !Task.isCancelled else { return }
                 guard let (data, thumb) = loaded else { fail(.local(Self.unreadableVideo)); return }
                 await startAnalysis(
-                    AttachedMedia(data: data, ext: ext, kind: .video, thumbnail: thumb.flatMap(UIImage.init)),
-                    trackSubmit: true
+                    AttachedMedia(data: data, ext: ext, kind: .video, thumbnail: thumb.flatMap(UIImage.init))
                 )
                 return
             }
@@ -969,8 +961,7 @@ struct ToolsListView: View {
             guard let (raw, videoThumb) = loaded else { fail(.local(Self.unreadableFile)); return }
             if kind == .video {
                 await startAnalysis(
-                    AttachedMedia(data: raw, ext: ext, kind: .video, thumbnail: videoThumb.flatMap(UIImage.init)),
-                    trackSubmit: true
+                    AttachedMedia(data: raw, ext: ext, kind: .video, thumbnail: videoThumb.flatMap(UIImage.init))
                 )
                 return
             }
@@ -993,8 +984,7 @@ struct ToolsListView: View {
             fail(.local(MediaGate.imageTooBigMessage))
         case .ready(let data, let ext):
             await startAnalysis(
-                AttachedMedia(data: data, ext: ext, kind: .image, thumbnail: outcome.1.flatMap(UIImage.init)),
-                trackSubmit: true
+                AttachedMedia(data: data, ext: ext, kind: .image, thumbnail: outcome.1.flatMap(UIImage.init))
             )
         }
     }
@@ -1002,10 +992,7 @@ struct ToolsListView: View {
     /// Gate → upload → analyze. Every user-visible message on the failure
     /// path is either the client gate's (which mirrors the server's wording)
     /// or the server's own, verbatim.
-    ///
-    /// `trackSubmit` is false on a retry: wn_search_submitted counts searches
-    /// the user made, and a retry is the same search again.
-    private func startAnalysis(_ media: AttachedMedia, trackSubmit: Bool) async {
+    private func startAnalysis(_ media: AttachedMedia) async {
         // The final gate runs on the bytes that will actually go up — the
         // normaliser may have re-encoded them.
         if case .rejected(let message) = MediaGate.check(ext: media.ext, byteCount: media.data.count) {
@@ -1015,11 +1002,6 @@ struct ToolsListView: View {
         lastMedia = media
         lastUpload = nil
         mediaState = .uploading(media.kind)
-
-        if trackSubmit {
-            await trackMediaSubmitted(kind: media.kind)
-            guard !Task.isCancelled else { return }
-        }
 
         do {
             let upload = try await mediaService.upload(
@@ -1031,13 +1013,20 @@ struct ToolsListView: View {
             lastUpload = upload
             await analyze(upload: upload, kind: media.kind)
         } catch {
+            // A search the user made, even though it never reached analyze.
+            await countSubmitIfNew(kind: media.kind)
             fail(MediaFailure.from(error))
         }
     }
 
-    /// The spec's has_media distinguishes a media search from a text one;
-    /// query_len is the optional question, or 0.
-    private func trackMediaSubmitted(kind: MediaKind) async {
+    /// wn_search_submitted, once per (attachment, question): the spec's
+    /// has_media distinguishes a media search from a text one, query_len is
+    /// the question actually sent (or 0). Counted when the request goes out
+    /// — after the return key during the upload has had its say — so a
+    /// plain retry of the same question is not a second search and an
+    /// edited question is.
+    private func countSubmitIfNew(kind: MediaKind) async {
+        guard !Task.isCancelled, lastQuestion != pendingQuestion else { return }
         lastQuestion = pendingQuestion
         await Analytics.shared.track(.wnSearchSubmitted, [
             "query_len": .int(pendingQuestion.count),
@@ -1050,6 +1039,8 @@ struct ToolsListView: View {
         guard !Task.isCancelled else { return }
         mediaState = .analyzing(kind)
         let question = pendingQuestion
+        await countSubmitIfNew(kind: kind)
+        guard !Task.isCancelled else { return }
         do {
             let result = try await mediaService.analyze(
                 mediaUrl: upload.mediaUrl, kind: kind, userQuery: question.isEmpty ? nil : question
@@ -1059,7 +1050,7 @@ struct ToolsListView: View {
             // in the spec, but rendering it as a guide would be worse than
             // the generic failure.
             guard result.success else {
-                fail(MediaFailure(message: MediaFailure.genericMessage, action: .retry, status: nil, uploadGone: false))
+                fail(MediaFailure(message: MediaFailure.genericMessage, action: .retry, uploadGone: false))
                 return
             }
             mediaGrace.end()
@@ -1067,18 +1058,27 @@ struct ToolsListView: View {
             // Same events, same guards as the text path: fire only for what
             // actually rendered. query_id is the upload's own id — stable,
             // joinable across the two events, and carries no query text.
+            // Detached from the media task on purpose: the result IS on
+            // screen, so a removal a moment later must not lose the events.
             let queryId = Self.mediaQueryId(upload.mediaUrl)
-            if !result.aiInsight.isEmpty {
-                await Analytics.shared.track(.wnInsightShown, [
-                    "query_id": .string(queryId),
-                    "category_count": .int(Set(result.guidance.map(\.category).filter { !$0.isEmpty }).count),
-                ])
-            }
-            if !result.guidance.isEmpty {
-                await Analytics.shared.track(.wnGuidanceShown, [
-                    "query_id": .string(queryId),
-                    "step_count": .int(min(result.guidance.count, 8)),
-                ])
+            // The same definition as the text path (aiInsight.sections.count):
+            // the category groups actually drawn under the guide.
+            let categoryCount = result.toolSections.count
+            let stepCount = min(result.guidance.count, 8)
+            let hasInsight = !result.aiInsight.isEmpty, hasGuidance = !result.guidance.isEmpty
+            Task {
+                if hasInsight {
+                    await Analytics.shared.track(.wnInsightShown, [
+                        "query_id": .string(queryId),
+                        "category_count": .int(categoryCount),
+                    ])
+                }
+                if hasGuidance {
+                    await Analytics.shared.track(.wnGuidanceShown, [
+                        "query_id": .string(queryId),
+                        "step_count": .int(stepCount),
+                    ])
+                }
             }
         } catch {
             let failure = MediaFailure.from(error)
@@ -1107,20 +1107,16 @@ struct ToolsListView: View {
         guard let media = lastMedia else { resetMedia(); return }
         mediaTask?.cancel()
         mediaGrace.begin("web-network-media")
-        // Return or Try again commits the field as the question. A retry
-        // with an edited question is a new search as far as the count goes;
-        // the same question again is the same search.
+        // Return or Try again commits the field as the question. The return
+        // key is always a new search as far as the count goes (see
+        // countSubmitIfNew); Try again counts only if the question changed.
         pendingQuestion = query.trimmingCharacters(in: .whitespaces)
-        let isNewSearch = trackSubmit || pendingQuestion != lastQuestion
+        if trackSubmit { lastQuestion = nil }
         mediaTask = Task {
-            if isNewSearch {
-                await trackMediaSubmitted(kind: media.kind)
-                guard !Task.isCancelled else { return }
-            }
             if let upload = lastUpload, Int64(Date().timeIntervalSince1970 * 1000) < upload.expiresAt {
                 await analyze(upload: upload, kind: media.kind)
             } else {
-                await startAnalysis(media, trackSubmit: false)
+                await startAnalysis(media)
             }
         }
     }
@@ -1529,8 +1525,28 @@ private struct ToolCardSkeleton: View {
 /// Structured AI answer for a search — "AI Insight" card, "Guidance" card with
 /// numbered steps, then "Recommended tools" chips. The category-grouped tool
 /// cards render below in the results grid.
-private struct StructuredInsightBlock: View {
+/// AI Insight + Guidance (+ recommended-tool chips) for a structured search
+/// result. Shared with the media result (`MediaAnalysisResultView`), whose
+/// guidance additionally carries a phase — those steps render grouped under
+/// "Start here / Next steps / Go deeper" headers; a text search's steps have
+/// no phase and render as one numbered list.
+struct StructuredInsightBlock: View {
     let insight: AiInsightMeta
+
+    /// Steps grouped by phase (in first-seen order, which for a media result
+    /// is already the spec's order), or one unnamed group.
+    private var guidanceGroups: [(phase: String?, steps: [(Int, GuidanceStep)])] {
+        let numbered = Array(insight.guidance.enumerated()).map { ($0.offset + 1, $0.element) }
+        guard numbered.contains(where: { $0.1.phase != nil }) else { return [(nil, numbered)] }
+        var order: [String] = []
+        var groups: [String: [(Int, GuidanceStep)]] = [:]
+        for (n, step) in numbered {
+            let phase = step.phase ?? ""
+            if groups[phase] == nil { order.append(phase) }
+            groups[phase, default: []].append((n, step))
+        }
+        return order.map { ($0.isEmpty ? nil : $0, groups[$0] ?? []) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1552,10 +1568,29 @@ private struct StructuredInsightBlock: View {
             if !insight.guidance.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Guidance").font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
-                    ForEach(Array(insight.guidance.enumerated()), id: \.offset) { i, step in
-                        HStack(alignment: .top, spacing: 6) {
-                            Text("\(i + 1).").font(LokipsFont.sans(13, .bold)).foregroundStyle(.lokipsBlue)
-                            Text(stepText(step)).font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                    ForEach(Array(guidanceGroups.enumerated()), id: \.offset) { _, group in
+                        if let phase = group.phase {
+                            Text(phase.uppercased())
+                                .font(LokipsFont.sans(11, .bold)).foregroundStyle(.lokipsMuted)
+                                .kerning(0.6)
+                                .padding(.top, 2)
+                        }
+                        ForEach(group.steps, id: \.0) { n, step in
+                            HStack(alignment: .top, spacing: 6) {
+                                Text("\(n).").font(LokipsFont.sans(13, .bold)).foregroundStyle(.lokipsBlue)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(stepText(step)).font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
+                                    // A media step names a category, never a
+                                    // tool — the matched tools follow below.
+                                    if let category = step.category, !category.isEmpty {
+                                        Text(category)
+                                            .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsBlue)
+                                            .padding(.horizontal, 8).padding(.vertical, 3)
+                                            .background(Color.lokipsBlue.opacity(0.10))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1843,7 +1878,7 @@ final class BackgroundGrace {
     func begin(_ name: String) {
         end()
         id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            Task { @MainActor in self?.end() }
+            self?.end()
         }
     }
 
