@@ -236,6 +236,29 @@ CREATE TABLE IF NOT EXISTS tools (
 );
 CREATE INDEX IF NOT EXISTS idx_tools_owner ON tools(owner_id);
 
+-- Tool-database overhaul (migration 037): audience tier, pricing and status
+-- tags the Web Network AI Insight filters on, plus the seed publisher.
+ALTER TABLE tools
+  ADD COLUMN IF NOT EXISTS tier text
+    CHECK (tier IN ('consumer', 'professional', 'enterprise')),
+  ADD COLUMN IF NOT EXISTS pricing_model text
+    CHECK (pricing_model IN ('free', 'freemium', 'paid', 'enterprise-quote')),
+  ADD COLUMN IF NOT EXISTS sub_category text,
+  ADD COLUMN IF NOT EXISTS languages text[],
+  ADD COLUMN IF NOT EXISTS country_focus text[],
+  ADD COLUMN IF NOT EXISTS skill_floor text
+    CHECK (skill_floor IN ('none', 'some', 'technical')),
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'live'
+    CHECK (status IN ('live', 'unverified', 'deprecated')),
+  ADD COLUMN IF NOT EXISTS verified_at timestamptz,
+  ADD COLUMN IF NOT EXISTS features text[],
+  ADD COLUMN IF NOT EXISTS source text,
+  ADD COLUMN IF NOT EXISTS publisher_name text,
+  ADD COLUMN IF NOT EXISTS publisher_handle text;
+CREATE INDEX IF NOT EXISTS idx_tools_tier ON tools(tier);
+CREATE INDEX IF NOT EXISTS idx_tools_status ON tools(status);
+CREATE INDEX IF NOT EXISTS idx_tools_category_tier ON tools(category, tier);
+
 -- Tool views (migration 024). Append-only; the route dedups to one row per
 -- viewer per hour and the trigger below maintains tools.views_count.
 CREATE TABLE IF NOT EXISTS tool_views (

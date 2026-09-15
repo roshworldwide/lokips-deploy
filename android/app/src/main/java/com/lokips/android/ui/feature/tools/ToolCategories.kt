@@ -12,25 +12,28 @@ val TOOL_CATEGORY_GROUPS: List<ToolCategoryGroup> = listOf(
     ToolCategoryGroup(
         "Text & Writing",
         listOf(
-            "Copywriting", "Email Assistant", "Summarizer", "Paraphraser",
-            "Storyteller", "Prompt Engineering", "Blog Writing", "Creative Writing",
-            "Grammar Checker", "Translation", "Cover Letter Generator", "Script Writing",
+            "Copywriting", "Email Assistant", "Summarizer", "Paraphraser", "Storyteller",
+            "Prompt Engineering", "Blog Writing", "Creative Writing", "Grammar Checker",
+            "Translation", "Cover Letter Generator", "Script Writing",
+            "AI Content Detection", "Journalling & Reflection",
         ),
     ),
     ToolCategoryGroup(
         "Image & Design",
         listOf(
-            "Image Generation", "Image Editing", "Logo Design", "Art Generation",
+            "Image Generation", "Image Editing", "Logo & Branding", "Art Generation",
             "Avatars & Profile Pictures", "Design Assistant (UI/UX)", "Background Removal",
-            "Image Upscaling", "3D Modeling", "Interior Design", "Architecture", "Vector Graphics",
+            "Image Upscaling", "3D Modeling", "Interior & Home Design", "Architecture",
+            "Vector Graphics", "Visual Search", "Deepfake & Media Forensics",
         ),
     ),
     ToolCategoryGroup(
         "Video & Audio",
         listOf(
-            "Video Generation", "Video Editing", "Text-To-Speech (TTS)", "Audio Editing",
-            "Music Generation", "Transcriber (Speech-to-Text)", "Voice Cloning",
-            "Podcast Production", "Subtitles & Captions", "Animation", "Lip Syncing", "Audio Enhancement",
+            "Video Generation", "Video Editing", "Text-To-Speech (TTS)", "Speech-to-Text",
+            "Audio Editing", "Music Generation", "Voice Cloning", "Podcast Production",
+            "Subtitles & Captions", "Dubbing & Video Translation", "Animation",
+            "Lip Syncing", "Audio Enhancement",
         ),
     ),
     ToolCategoryGroup(
@@ -38,41 +41,48 @@ val TOOL_CATEGORY_GROUPS: List<ToolCategoryGroup> = listOf(
         listOf(
             "Code Assistant", "SQL & Database Queries", "Developer Tools",
             "Bug Fixing & Debugging", "Code Translation", "Website Builders",
-            "App Builders (No-Code/Low-Code)", "Regex Generation", "API Integration",
-            "Cybersecurity", "DevOps", "Testing & QA",
+            "App Builders (No-Code/Low-Code)", "AI Agent Frameworks", "API Integration",
+            "Cybersecurity", "DevOps", "Testing & QA", "Online Safety & Privacy",
         ),
     ),
     ToolCategoryGroup(
         "Business & Marketing",
         listOf(
-            "SEO Optimization", "Social Media Management", "E-commerce Optimization",
-            "Sales Outreach", "Customer Support (Chatbots)", "Human Resources & Recruiting",
+            "SEO Optimization", "Social Media Management", "Email Marketing",
+            "E-commerce Optimization", "Sales Outreach", "Customer Support Automation",
+            "Personalization & CDP", "Human Resources & Recruiting",
             "Presentations & Pitch Decks", "Startup Tools", "Finance & Accounting",
-            "Legal Document Analysis", "Meeting Summaries", "Market Research",
+            "Tax & Compliance (India)", "Legal Document Analysis", "Meeting Summaries",
+            "Market Research", "Local Business & Retail", "Freelancing & Gig Work",
         ),
     ),
     ToolCategoryGroup(
         "Productivity & Data",
         listOf(
-            "Data Analysis", "Note Taking", "Task Management",
-            "Spreadsheet Formulas (Excel/Sheets)", "Research Assistant",
-            "Document Search (PDF Chat)", "Automation Workflows", "Memory & Knowledge Base",
-            "Time Management", "Mind Mapping",
+            "General AI Assistants", "AI Search", "Browser Extensions", "Data Analysis",
+            "Note Taking", "Task Management", "Spreadsheet Formulas (Excel/Sheets)",
+            "Research Assistant", "Document Search (PDF Chat)", "No-Code Automation",
+            "Memory & Knowledge Base", "Time Management", "Mind Mapping", "Whiteboards",
+            "Productivity Launchers", "Accessibility",
         ),
     ),
     ToolCategoryGroup(
         "Education & Learning",
         listOf(
             "Language Learning", "Course Creation", "Tutoring", "Flashcard Generation",
-            "Math Solvers", "Exam Preparation", "Science & Research", "History & Geography",
+            "Math Solvers", "Exam Prep & Competitive Exams", "Education Tools",
+            "Career & Job Search", "Indic Language AI", "Maps & Geography",
         ),
     ),
     ToolCategoryGroup(
         "Personal & Lifestyle",
         listOf(
-            "Fitness Planning", "Travel Itineraries", "Recipe Generation", "Gaming",
-            "Mental Health & Therapy", "Dating & Relationships", "Gift Ideas",
-            "Astrology & Tarot", "Personal Finance", "Real Estate",
+            "Fitness Planning", "Health & Medical", "Travel Itineraries",
+            "Recipe Generation", "Game Development", "Mental Health & Therapy",
+            "Dating & Relationships", "Gift Ideas", "Astrology & Tarot",
+            "Personal Finance", "Personal Legal & Documents", "Shopping Assistants",
+            "Real Estate", "Agriculture & Farming", "Elderly Care",
+            "Government & Citizen Services",
         ),
     ),
 )

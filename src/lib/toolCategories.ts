@@ -7,6 +7,15 @@
  * Eight top-level groups, each holding the concrete "task" categories an
  * uploader picks from. The leaf strings are what gets stored on the tool —
  * keep them stable, since `tools.category` is filtered/queried on equality.
+ *
+ * Updated for the 2026-09 tool-database overhaul (backend/scripts/audit): the
+ * "Customer Support (Chatbots)" bucket that held ChatGPT next to Zendesk is
+ * split into "General AI Assistants" + "Customer Support Automation",
+ * "Automation Workflows" into "AI Agent Frameworks" / "No-Code Automation" /
+ * "Personalization & CDP", Gaming → Game Development, Science & Research →
+ * Research Assistant, Regex Generation → Code Assistant, and the 194
+ * imported tools add the consumer / India-specific categories.
+ * Mirrored in ios/…/ToolCategories.swift and android/…/ToolCategories.kt.
  */
 
 export interface ToolCategoryGroup {
@@ -32,6 +41,8 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
       'Translation',
       'Cover Letter Generator',
       'Script Writing',
+      'AI Content Detection',
+      'Journalling & Reflection',
     ],
   },
   {
@@ -39,16 +50,18 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
     tasks: [
       'Image Generation',
       'Image Editing',
-      'Logo Design',
+      'Logo & Branding',
       'Art Generation',
       'Avatars & Profile Pictures',
       'Design Assistant (UI/UX)',
       'Background Removal',
       'Image Upscaling',
       '3D Modeling',
-      'Interior Design',
+      'Interior & Home Design',
       'Architecture',
       'Vector Graphics',
+      'Visual Search',
+      'Deepfake & Media Forensics',
     ],
   },
   {
@@ -57,12 +70,13 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
       'Video Generation',
       'Video Editing',
       'Text-To-Speech (TTS)',
+      'Speech-to-Text',
       'Audio Editing',
       'Music Generation',
-      'Transcriber (Speech-to-Text)',
       'Voice Cloning',
       'Podcast Production',
       'Subtitles & Captions',
+      'Dubbing & Video Translation',
       'Animation',
       'Lip Syncing',
       'Audio Enhancement',
@@ -78,11 +92,12 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
       'Code Translation',
       'Website Builders',
       'App Builders (No-Code/Low-Code)',
-      'Regex Generation',
+      'AI Agent Frameworks',
       'API Integration',
       'Cybersecurity',
       'DevOps',
       'Testing & QA',
+      'Online Safety & Privacy',
     ],
   },
   {
@@ -90,31 +105,42 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
     tasks: [
       'SEO Optimization',
       'Social Media Management',
+      'Email Marketing',
       'E-commerce Optimization',
       'Sales Outreach',
-      'Customer Support (Chatbots)',
+      'Customer Support Automation',
+      'Personalization & CDP',
       'Human Resources & Recruiting',
       'Presentations & Pitch Decks',
       'Startup Tools',
       'Finance & Accounting',
+      'Tax & Compliance (India)',
       'Legal Document Analysis',
       'Meeting Summaries',
       'Market Research',
+      'Local Business & Retail',
+      'Freelancing & Gig Work',
     ],
   },
   {
     group: 'Productivity & Data',
     tasks: [
+      'General AI Assistants',
+      'AI Search',
+      'Browser Extensions',
       'Data Analysis',
       'Note Taking',
       'Task Management',
       'Spreadsheet Formulas (Excel/Sheets)',
       'Research Assistant',
       'Document Search (PDF Chat)',
-      'Automation Workflows',
+      'No-Code Automation',
       'Memory & Knowledge Base',
       'Time Management',
       'Mind Mapping',
+      'Whiteboards',
+      'Productivity Launchers',
+      'Accessibility',
     ],
   },
   {
@@ -125,24 +151,32 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
       'Tutoring',
       'Flashcard Generation',
       'Math Solvers',
-      'Exam Preparation',
-      'Science & Research',
-      'History & Geography',
+      'Exam Prep & Competitive Exams',
+      'Education Tools',
+      'Career & Job Search',
+      'Indic Language AI',
+      'Maps & Geography',
     ],
   },
   {
     group: 'Personal & Lifestyle',
     tasks: [
       'Fitness Planning',
+      'Health & Medical',
       'Travel Itineraries',
       'Recipe Generation',
-      'Gaming',
+      'Game Development',
       'Mental Health & Therapy',
       'Dating & Relationships',
       'Gift Ideas',
       'Astrology & Tarot',
       'Personal Finance',
+      'Personal Legal & Documents',
+      'Shopping Assistants',
       'Real Estate',
+      'Agriculture & Farming',
+      'Elderly Care',
+      'Government & Citizen Services',
     ],
   },
 ] as const;

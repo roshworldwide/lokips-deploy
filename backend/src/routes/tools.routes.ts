@@ -7,7 +7,7 @@ import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js'
 import { makeId, decodeCursor, encodeCursor } from '../lib/paginate.js';
 import { expandTokens, QUALIFIER_STOPWORDS } from '../lib/searchExpand.js';
 import { generateSearchAnswer } from '../lib/searchAnswer.js';
-import { planSearchInsight, type AiInsightMeta } from '../lib/searchInsight.js';
+import { planSearchInsight, tiersFor, type AiInsightMeta } from '../lib/searchInsight.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { hiddenUserIds } from '../lib/blocks.js';
 
@@ -78,9 +78,26 @@ export type ToolRow = {
   is_published: number;
   /** migration 024 — maintained by the tool_views trigger. */
   views_count?: number;
+  /** migration 037 (tool-database overhaul). All nullable on older rows. */
+  tier?: 'consumer' | 'professional' | 'enterprise' | null;
+  pricing_model?: 'free' | 'freemium' | 'paid' | 'enterprise-quote' | null;
+  sub_category?: string | null;
+  status?: 'live' | 'unverified' | 'deprecated' | null;
+  source?: string | null;
+  publisher_name?: string | null;
+  publisher_handle?: string | null;
   created_at: number;
   updated_at: number;
 };
+
+/**
+ * Visibility scope shared by every public read of `tools`: published, and
+ * not one of the tools the 2026-09 audit deprecated (DoNotPay, Woebot…) —
+ * those stay in the table for the owner and for review, but never surface.
+ * `status` is nullable on rows older than migration 037, so NULL counts as
+ * live.
+ */
+export const PUBLIC_TOOL_SCOPE = "is_published = 1 AND status IS DISTINCT FROM 'deprecated'";
 
 /**
  * Collapse text that was accidentally submitted twice.
@@ -156,14 +173,23 @@ export async function decorateTool(row: ToolRow, viewerId: string | null) {
     tagline: row.tagline,
     description: dedupeText(row.description),
     category: row.category,
+    subCategory: row.sub_category ?? null,
+    // Tool-database overhaul (migration 037). Null on user-published tools
+    // that predate it and on anything the audit did not tag.
+    tier: row.tier ?? null,
+    pricingModel: row.pricing_model ?? null,
+    status: row.status ?? 'live',
     imageUrl: row.image_url,
     websiteUrl: row.website_url,
     priceInr: row.price_inr,
     isPublished: !!row.is_published,
     tags,
     sellerId: row.owner_id,
-    publisherName: owner?.name ?? null,
-    publisherHandle: owner?.username ?? null,
+    // The seed rows carry their publisher on the row itself (migration 037
+    // Section 4 — the "Unknown Publisher @unknown" fix); a user-published
+    // tool's publisher is its owner.
+    publisherName: owner?.name ?? row.publisher_name ?? null,
+    publisherHandle: owner?.username ?? row.publisher_handle ?? null,
     publisherAvatar: owner?.avatar_url ?? null,
     likesCount: likes,
     savesCount: saves,
@@ -216,7 +242,7 @@ async function correctTokens(tokens: string[]): Promise<{ tok: string; term: str
       `SELECT tok FROM unnest(?::text[]) AS tok
        WHERE NOT EXISTS (
          SELECT 1 FROM tools
-         WHERE is_published = 1 AND search_tsv @@ plainto_tsquery('english', tok)
+         WHERE ${PUBLIC_TOOL_SCOPE} AND search_tsv @@ plainto_tsquery('english', tok)
        )`,
     )
     .all(candidates)) as { tok: string }[];
@@ -336,9 +362,9 @@ async function searchTools(
     const tsq = `${tsquery}('english', ${push(tsqueryArg)})`;
 
     // 3. WHERE: visibility scope
-    let scope = 'is_published = 1';
+    let scope = PUBLIC_TOOL_SCOPE;
     if (opts.ownerId) {
-      scope = opts.viewerIsOwner ? `owner_id = ${push(opts.ownerId)}` : `owner_id = ${push(opts.ownerId)} AND is_published = 1`;
+      scope = opts.viewerIsOwner ? `owner_id = ${push(opts.ownerId)}` : `owner_id = ${push(opts.ownerId)} AND ${PUBLIC_TOOL_SCOPE}`;
     }
     if (opts.category) scope += ` AND category = ${push(opts.category)}`;
 
@@ -480,16 +506,23 @@ const routes: FastifyPluginAsync = async (app) => {
         const grouped: typeof decorated = [];
         const recommended: string[] = [];
         const seen = new Set<string>();
+        // Tool-database overhaul, handoff step 8: only `live` rows, and only
+        // tiers the asking audience may see — a consumer query never
+        // surfaces enterprise-only software. Untagged (NULL) tiers are
+        // user-published tools and stay visible to everyone.
+        const tiers = tiersFor(plan.audience);
         for (const category of plan.categories) {
           // Top tools of this category, community favourites first.
           const rows = (await getDb()
             .prepare(
               `SELECT t.* FROM tools t
                WHERE t.is_published = 1 AND t.category = ?
+                 AND (t.status = 'live' OR t.status IS NULL)
+                 AND (t.tier IS NULL OR t.tier = ANY(?::text[]))
                ORDER BY (SELECT COUNT(*) FROM tool_likes tl WHERE tl.tool_id = t.id) DESC, t.created_at DESC
                LIMIT 6`,
             )
-            .all(category)) as ToolRow[];
+            .all(category, tiers)) as ToolRow[];
           const catTools = await Promise.all(
             rows.filter((r) => !hidden.has(r.owner_id) && !seen.has(r.id)).map((r) => decorateTool(r, viewer)),
           );
@@ -547,10 +580,10 @@ const routes: FastifyPluginAsync = async (app) => {
 
     // ── Browse path: keyset pagination, newest first ─────────────────────────
     const params: unknown[] = [];
-    let where = 'is_published = 1';
+    let where = PUBLIC_TOOL_SCOPE;
     if (q.ownerId) {
       // The owner sees all their tools (live + offline); others see only published.
-      where = q.ownerId === viewer ? 'owner_id = ?' : 'owner_id = ? AND is_published = 1';
+      where = q.ownerId === viewer ? 'owner_id = ?' : `owner_id = ? AND ${PUBLIC_TOOL_SCOPE}`;
       params.push(q.ownerId);
     }
     if (q.category) {

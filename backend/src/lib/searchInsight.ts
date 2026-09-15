@@ -22,10 +22,31 @@ export interface GuidanceStep {
   body: string;
 }
 
+/**
+ * Who the query is for. Drives the tier filter on the tools shown under each
+ * category (tool-database overhaul, 2026-09): a consumer asking about photo
+ * backgrounds must never be shown Darktrace.
+ */
+export type Audience = 'consumer' | 'professional' | 'enterprise';
+
+/** The tool tiers a given audience may be shown. */
+export function tiersFor(audience: Audience): readonly string[] {
+  switch (audience) {
+    case 'consumer':
+      return ['consumer'];
+    case 'professional':
+      return ['consumer', 'professional'];
+    case 'enterprise':
+      return ['consumer', 'professional', 'enterprise'];
+  }
+}
+
 /** What the model plans for a query. */
 export interface InsightPlan {
   /** Exact catalogue categories, in workflow order (1 = single-category query). */
   categories: string[];
+  /** Who is asking — see `tiersFor`. */
+  audience: Audience;
   /** The "AI Insight" paragraph: what the user wants + what it takes. */
   insight: string;
   /** Ordered "Guidance" steps (per-category for workflows, usage steps otherwise). */
@@ -64,6 +85,7 @@ async function loadCategories(): Promise<{ category: string; count: number }[]> 
     .prepare(
       `SELECT category, COUNT(*) AS count FROM tools
        WHERE is_published = 1 AND category IS NOT NULL AND category <> ''
+         AND status IS DISTINCT FROM 'deprecated'
        GROUP BY category ORDER BY COUNT(*) DESC`,
     )
     .all()) as { category: string; count: number }[];
@@ -77,9 +99,16 @@ First understand the query — this decision drives everything:
 - A TOOL-TYPE query names the kind of tool itself ("ai tools for video editing", "grammar checker", "image generator") → return EXACTLY ONE category (the closest match). Do NOT expand a tool-type query into a workflow, even if using such tools usually involves other steps.
 - A GOAL/PROJECT query describes something to create or achieve WITHOUT naming a tool type ("create cartoon animation videos like MJO", "launch a podcast", "build a personal brand") → a WORKFLOW of the several categories needed, in the order the user would use them.
 
+Also decide WHO is asking:
+- "consumer": an individual doing something for themselves — a hobby, a personal project, a photo, a school assignment, a side hustle, personal finance. Most queries.
+- "professional": a freelancer, creator or small team doing work for clients or a job ("client pitch deck", "edit podcast for my show", "manage my agency's social accounts").
+- "enterprise": explicitly about a company's systems, scale or compliance ("SOC 2", "customer data platform", "our sales team", "threat detection for our network").
+When unsure between two, choose the smaller one — a consumer must never be sent enterprise software.
+
 Return ONLY JSON:
 {
   "categories": ["…"],            // 1-6 entries, copied EXACTLY from the provided category list; workflow order
+  "audience": "consumer",         // "consumer" | "professional" | "enterprise"
   "insight": "…",                 // 1-3 sentences: what the user wants to do and — when several categories are needed — which kinds of tools it requires
   "guidance": [ {"title": "…", "body": "…"} ]
 }
@@ -121,7 +150,11 @@ function normalizePlan(raw: unknown, valid: Map<string, string>): InsightPlan | 
         .slice(0, 8)
     : [];
   if (!insight || categories.length === 0) return null;
-  return { categories, insight, guidance };
+  // A missing or unknown audience is treated as consumer: showing a hobbyist
+  // fewer tools is recoverable, showing them Darktrace is the bug this fixes.
+  const audience: Audience =
+    o.audience === 'professional' || o.audience === 'enterprise' ? o.audience : 'consumer';
+  return { categories, audience, insight, guidance };
 }
 
 /**

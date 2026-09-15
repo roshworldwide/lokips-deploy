@@ -1,0 +1,4 @@
+
+# Python venv + bytecode from backend/scripts/audit (see its README)
+.venv/
+__pycache__/

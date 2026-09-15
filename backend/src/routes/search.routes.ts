@@ -75,7 +75,7 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(
           `SELECT DISTINCT t.* FROM tools t
            LEFT JOIN tool_tags tt ON tt.tool_id = t.id
-           WHERE t.is_published = 1 AND (
+           WHERE t.is_published = 1 AND t.status IS DISTINCT FROM 'deprecated' AND (
              t.name ILIKE ? OR t.tagline ILIKE ? OR t.description ILIKE ? OR tt.tag ILIKE ?
            )
            ORDER BY t.created_at DESC LIMIT ?`,

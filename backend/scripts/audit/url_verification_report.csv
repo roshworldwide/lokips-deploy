@@ -1,0 +1,195 @@
+tool_name,website,is_live,status_code,reason
+1Password,https://1password.com,True,200,HTTP 200
+7 Cups,https://www.7cups.com,True,200,HTTP 200
+AI4Bharat,https://ai4bharat.org,True,200,HTTP 200
+Abridge,https://www.abridge.com,True,200,HTTP 200
+Ada Health,https://ada.com,True,200,HTTP 200
+Adobe Acrobat AI Assistant,https://www.adobe.com/acrobat/generative-ai-pdf.html,True,200,HTTP 200
+AiSensy,https://aisensy.com,True,200,HTTP 200
+Amaha,https://www.amahahealth.com,True,200,HTTP 200
+Amazon Rufus,https://www.amazon.com,True,503,HTTP 503 (unconfirmed)
+Apna,https://apna.co,True,200,HTTP 200
+Apollo 24|7,https://www.apollo247.com,True,200,HTTP 200
+AstroTalk,https://astrotalk.com,True,200,HTTP 200
+Aura,https://www.aura.com,True,200,HTTP 200
+Ava,https://www.ava.me,True,200,HTTP 200
+Ayushman Bharat PM-JAY,https://pmjay.gov.in,True,,unreachable (timeout) (unconfirmed)
+Be My Eyes,https://www.bemyeyes.com,True,,unreachable (timeout) (unconfirmed)
+BetterPic,https://www.betterpic.io,True,200,HTTP 200
+Bhashini,https://bhashini.gov.in,True,200,HTTP 200
+Bitdefender Scamio,https://www.bitdefender.com/en-us/consumer/scamio,True,200,HTTP 200
+Bitwarden,https://bitwarden.com,True,200,HTTP 200
+Brandmark,https://brandmark.io,True,200,HTTP 200
+Brisk Teaching,https://www.briskteaching.com,True,200,HTTP 200
+Browser Use,https://browser-use.com,True,200,HTTP 200
+Buffer AI Assistant,https://buffer.com/ai-assistant,True,200,HTTP 200
+Camb.ai,https://www.camb.ai,True,200,HTTP 200
+Cartesia,https://cartesia.ai,True,200,HTTP 200
+ChatGPT Atlas,https://openai.com/atlas,True,403,HTTP 403 (unconfirmed)
+Circleback,https://circleback.ai,True,200,HTTP 200
+Cleanup.pictures,https://cleanup.pictures,True,200,HTTP 200
+ClearTax,https://cleartax.in,True,200,HTTP 200
+Cline,https://cline.bot,True,200,HTTP 200
+Clipchamp,https://clipchamp.com,True,200,HTTP 200
+CodeRabbit,https://www.coderabbit.ai,True,200,HTTP 200
+Comet,https://comet.perplexity.ai,True,403,HTTP 403 (unconfirmed)
+Content Credentials (C2PA),https://contentcredentials.org,True,200,HTTP 200
+Contra,https://contra.com,True,200,HTTP 200
+Copyleaks,https://copyleaks.com,True,403,HTTP 403 (unconfirmed)
+Deepware Scanner,https://scanner.deepware.ai,True,,unreachable (timeout) (unconfirmed)
+DeleteMe,https://joindeleteme.com,True,200,HTTP 200
+Dia,https://www.diabrowser.com,True,200,HTTP 200
+Diffit,https://web.diffit.me,True,200,HTTP 200
+DigiLocker,https://www.digilocker.gov.in,True,200,HTTP 200
+Digits,https://digits.com,True,200,HTTP 200
+Doji,https://www.doji.com,True,200,HTTP 200
+Dubverse,https://dubverse.ai,True,200,HTTP 200
+DuckDuckGo AI Chat,https://duck.ai,True,200,HTTP 200
+Dukaan,https://mydukaan.io,True,200,HTTP 200
+Emoha,https://emoha.com,True,200,HTTP 200
+Enhancv,https://enhancv.com,True,200,HTTP 200
+Envision,https://www.letsenvision.com,True,200,HTTP 200
+Exa,https://exa.ai,True,200,HTTP 200
+ExifTool,https://exiftool.org,True,200,HTTP 200
+Felo,https://felo.ai,True,200,HTTP 200
+Final Round AI,https://www.finalroundai.com,True,200,HTTP 200
+Fish Audio,https://fish.audio,True,200,HTTP 200
+Fiverr,https://www.fiverr.com,True,403,HTTP 403 (unconfirmed)
+FlowCV,https://flowcv.com,True,200,HTTP 200
+Forensically,https://29a.ch/photo-forensics,True,200,HTTP 200
+FotoForensics,https://fotoforensics.com,True,200,HTTP 200
+Freepik AI Suite,https://www.freepik.com/ai,True,403,HTTP 403 (unconfirmed)
+Fyxer,https://www.fyxer.com,True,200,HTTP 200
+GPTZero,https://gptzero.me,True,200,HTTP 200
+GeeksforGeeks,https://www.geeksforgeeks.org,True,200,HTTP 200
+Genspark,https://www.genspark.ai,True,403,HTTP 403 (unconfirmed)
+GetSetUp,https://www.getsetup.io,True,200,HTTP 200
+Glasp,https://glasp.co,True,,unreachable (timeout) (unconfirmed)
+Gnani.ai,https://www.gnani.ai,True,200,HTTP 200
+Goblin Tools,https://goblin.tools,True,200,HTTP 200
+Google Flow (Veo),https://labs.google/flow,True,200,HTTP 200
+Google Interview Warmup,https://grow.google/certificates/interview-warmup,True,200,HTTP 200
+Google Lens,https://lens.google,True,200,HTTP 200
+Granola,https://www.granola.ai,True,200,HTTP 200
+Greptile,https://www.greptile.com,True,200,HTTP 200
+Hailuo AI,https://hailuoai.video,True,200,HTTP 200
+Happy Scribe,https://www.happyscribe.com,True,403,HTTP 403 (unconfirmed)
+Haptik,https://www.haptik.ai,True,200,HTTP 200
+Have I Been Pwned,https://haveibeenpwned.com,True,200,HTTP 200
+HeadshotPro,https://www.headshotpro.com,True,200,HTTP 200
+Heidi Health,https://www.heidihealth.com,True,200,HTTP 200
+Helperbird,https://www.helperbird.com,True,200,HTTP 200
+Higgsfield,https://higgsfield.ai,True,200,HTTP 200
+Hive AI,https://thehive.ai,True,200,HTTP 200
+Hugging Face Chat,https://huggingface.co/chat,True,200,HTTP 200
+Hume AI,https://www.hume.ai,True,200,HTTP 200
+INDmoney,https://www.indmoney.com,True,403,HTTP 403 (unconfirmed)
+Incogni,https://incogni.com,True,200,HTTP 200
+Interior AI,https://interiorai.com,True,200,HTTP 200
+Internshala,https://internshala.com,True,200,HTTP 200
+Jan,https://jan.ai,True,200,HTTP 200
+Jobscan,https://www.jobscan.co,True,403,HTTP 403 (unconfirmed)
+K Health,https://khealth.com,True,200,HTTP 200
+Kapwing,https://www.kapwing.com,True,200,HTTP 200
+Khan Academy Khanmigo,https://www.khanmigo.ai,True,200,HTTP 200
+Khyaal,https://www.khyaal.com,True,,unreachable (timeout) (unconfirmed)
+Kimi,https://www.kimi.com,True,200,HTTP 200
+Kisan e-Mitra,https://kisanemitra.gov.in,True,,unreachable (timeout) (unconfirmed)
+Klap,https://klap.app,True,200,HTTP 200
+Krutrim,https://olakrutrim.com,True,200,HTTP 200
+LM Studio,https://lmstudio.ai,True,200,HTTP 200
+LTX Studio,https://ltx.studio,True,200,HTTP 200
+LegalZoom,https://www.legalzoom.com,True,200,HTTP 200
+Lex,https://lex.page,True,200,HTTP 200
+Magnific AI,https://magnific.ai,True,403,HTTP 403 (unconfirmed)
+Malwarebytes,https://www.malwarebytes.com,True,200,HTTP 200
+Manus,https://manus.im,True,200,HTTP 200
+Mathpix,https://mathpix.com,True,200,HTTP 200
+Merlin,https://www.getmerlin.in,True,403,HTTP 403 (unconfirmed)
+Microsoft Immersive Reader,https://www.microsoft.com/en-us/education/products/learning-tools,True,200,HTTP 200
+Moises,https://moises.ai,True,200,HTTP 200
+Monica,https://monica.im,True,200,HTTP 200
+Mubert,https://mubert.com,True,200,HTTP 200
+Nabla,https://www.nabla.com,True,200,HTTP 200
+Namelix,https://namelix.com,True,200,HTTP 200
+Napkin AI,https://www.napkin.ai,True,200,HTTP 200
+National Cyber Crime Reporting Portal,https://cybercrime.gov.in/,True,200,HTTP 200
+Naukri.com,https://www.naukri.com,True,403,HTTP 403 (unconfirmed)
+Norton Genie,https://genie.norton.com,True,200,HTTP 200
+Numerous.ai,https://numerous.ai,True,200,HTTP 200
+Ollama,https://ollama.com,True,200,HTTP 200
+OpenAI Codex,https://openai.com/codex,True,403,HTTP 403 (unconfirmed)
+OpenEvidence,https://www.openevidence.com,True,200,HTTP 200
+OpenRouter,https://openrouter.ai,True,200,HTTP 200
+Originality.AI,https://originality.ai,True,200,HTTP 200
+Palette.fm,https://palette.fm,True,200,HTTP 200
+Papa,https://www.papa.com,True,200,HTTP 200
+Perplexity Shopping,https://www.perplexity.ai/shopping,True,403,HTTP 403 (unconfirmed)
+Physics Wallah,https://www.pw.live,True,200,HTTP 200
+PictureThis,https://www.picturethisai.com,True,200,HTTP 200
+Pikzels,https://pikzels.com,True,200,HTTP 200
+Pixelcut,https://www.pixelcut.ai,True,200,HTTP 200
+Plantix,https://plantix.net,True,200,HTTP 200
+PlayAI,https://www.playai.com,True,200,HTTP 200
+Practo,https://www.practo.com,True,200,HTTP 200
+Proton Pass,https://proton.me/pass,True,200,HTTP 200
+Puzzle,https://puzzle.io,True,200,HTTP 200
+Quicko,https://quicko.com,True,200,HTTP 200
+Quizgecko,https://quizgecko.com,True,403,HTTP 403 (unconfirmed)
+Qwen Chat,https://chat.qwen.ai,True,200,HTTP 200
+REimagine Home,https://www.reimaginehome.ai,True,200,HTTP 200
+Rask AI,https://www.rask.ai,True,200,HTTP 200
+Reality Defender,https://www.realitydefender.com,True,200,HTTP 200
+Refrens,https://www.refrens.com,True,200,HTTP 200
+Relume,https://www.relume.io,True,200,HTTP 200
+Resume Worded,https://resumeworded.com,True,200,HTTP 200
+Reverie Language Technologies,https://reverieinc.com,True,,unreachable (timeout) (unconfirmed)
+Rocket Lawyer,https://www.rocketlawyer.com,True,200,HTTP 200
+Rocket Money,https://www.rocketmoney.com,True,200,HTTP 200
+RoomGPT,https://www.roomgpt.io,True,200,HTTP 200
+Rosebud Journal,https://www.rosebud.app,True,200,HTTP 200
+Samsung Food,https://samsungfood.com,True,403,HTTP 403 (unconfirmed)
+Sanchar Saathi,https://sancharsaathi.gov.in,True,200,HTTP 200
+Sarvam AI,https://www.sarvam.ai,True,200,HTTP 200
+SchoolAI,https://schoolai.com,True,200,HTTP 200
+Seeing AI,https://www.seeingai.com,True,200,HTTP 200
+Seek by iNaturalist,https://www.inaturalist.org/pages/seek_app,True,403,HTTP 403 (unconfirmed)
+Semgrep,https://semgrep.dev,True,200,HTTP 200
+Sensity AI,https://sensity.ai,True,202,HTTP 202
+Shiprocket,https://www.shiprocket.in,True,200,HTTP 200
+Sider,https://sider.ai,True,403,HTTP 403 (unconfirmed)
+SnapEdit,https://snapedit.app,True,200,HTTP 200
+Snyk,https://snyk.io,True,200,HTTP 200
+Sora,https://sora.chatgpt.com,True,403,HTTP 403 (unconfirmed)
+Soundraw,https://soundraw.io,True,200,HTTP 200
+Speak,https://www.speak.com,True,200,HTTP 200
+Stable Audio,https://stableaudio.com,True,200,HTTP 200
+StudyFetch,https://www.studyfetch.com,True,403,HTTP 403 (unconfirmed)
+Supernormal,https://supernormal.com,True,403,HTTP 403 (unconfirmed)
+Tana,https://tana.inc,True,200,HTTP 200
+Tata 1mg,https://www.1mg.com,True,200,HTTP 200
+Tele-MANAS,https://telemanas.mohfw.gov.in,True,200,HTTP 200
+Testbook,https://testbook.com,True,200,HTTP 200
+TinEye,https://tineye.com,True,200,HTTP 200
+Toptal,https://www.toptal.com,True,403,HTTP 403 (unconfirmed)
+Trae,https://www.trae.ai,True,200,HTTP 200
+Truecaller,https://www.truecaller.com,True,200,HTTP 200
+Truepic,https://truepic.com,True,200,HTTP 200
+TurboScribe,https://turboscribe.ai,True,403,HTTP 403 (unconfirmed)
+Turbolearn AI,https://turbolearn.ai,True,200,HTTP 200
+UMANG,https://web.umang.gov.in,True,,unreachable (timeout) (unconfirmed)
+Upscayl,https://upscayl.org,True,200,HTTP 200
+Upwork,https://www.upwork.com,True,403,HTTP 403 (unconfirmed)
+Venice AI,https://venice.ai,True,200,HTTP 200
+Vizard,https://vizard.ai,True,200,HTTP 200
+Voiceitt,https://www.voiceitt.com,True,200,HTTP 200
+Vyapar,https://vyaparapp.in,True,200,HTTP 200
+Wati,https://www.wati.io,True,200,HTTP 200
+Winston AI,https://gowinston.ai,True,200,HTTP 200
+Wondercraft,https://www.wondercraft.ai,True,200,HTTP 200
+YNAB,https://www.ynab.com,True,200,HTTP 200
+Z.ai (GLM),https://chat.z.ai,True,200,HTTP 200
+Zed,https://zed.dev,True,200,HTTP 200
+incident.io,https://incident.io,True,200,HTTP 200
+myScheme,https://www.myscheme.gov.in,True,200,HTTP 200
+vidIQ,https://vidiq.com,True,429,HTTP 429 (unconfirmed)

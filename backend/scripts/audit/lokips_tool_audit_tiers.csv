@@ -1,0 +1,812 @@
+id,name,category,suggested_category,tier,pricing_unknown,dup_cluster,same_domain_count,verify_note,website_url
+tol_mrxja9ua_8b473c2f176b,Notion AI,Blog Writing,,professional,True,notion,1,,https://www.notion.com
+tol_mrxjaatm_0a6e8a1636b7,Grammarly,Grammar Checker,,consumer,True,,2,,https://www.grammarly.com
+tol_mrxjabhl_8d8c62194b29,Zapier,Automation Workflows,,professional,True,,2,,https://zapier.com
+tol_mrxjacdf_73839fe8c268,ClickUp,Task Management,,consumer,True,clickup,2,,https://clickup.com
+tol_mrxjacxv_610c2b3e0753,Motion,Task Management,,consumer,True,,1,,https://www.usemotion.com
+tol_mrxjadqq_be4e475983f5,Reclaim.ai,Task Management,,consumer,True,,1,,https://reclaim.ai
+tol_mrxjaeiq_feb36243e2c3,Superhuman,Email Assistant,,consumer,True,,1,,https://superhuman.com
+tol_mrxjaf52_1d9b64baccc3,Otter.ai,Meeting Summaries,,professional,True,,2,,https://otter.ai
+tol_mrxjag58_766b412a866c,Perplexity AI,Research Assistant,,consumer,True,perplexity,5,,https://www.perplexity.ai
+tol_mrxjah4j_2807b287ef45,Taskade,Task Management,,consumer,True,taskade,3,,https://www.taskade.com
+tol_mrxjaht6_4721da329a0d,Jasper AI,Copywriting,,professional,True,jasper,6,,https://www.jasper.ai
+tol_mrxjaisd_8d47cdc4c325,Mem.ai,Note Taking,,consumer,True,,1,,https://mem.ai
+tol_mrxjajsn_8b6126820ea8,Bardeen AI,Automation Workflows,,professional,True,,1,,https://www.bardeen.ai
+tol_mrxjakrz_f23e57e8317f,Fireflies.ai,Meeting Summaries,,professional,True,,1,,https://fireflies.ai
+tol_mrxjalri_243712bad0be,Beautiful.ai,Presentations & Pitch Decks,,professional,True,,1,,https://www.beautiful.ai
+tol_mrxjamqk_5337bb0a7d2a,Tome,Storyteller,,consumer,True,tome,2,,https://tome.app
+tol_mrxjanih_5bfee659fce8,Loom AI,Task Management,Video Editing,consumer,True,,1,,https://www.loom.com
+tol_mrxjao1r_538b6cb6846b,Clockwise,Time Management,,consumer,True,,1,,https://www.getclockwise.com
+tol_mrxjaoqa_7d55d2ea40b8,Synthesia,Video Generation,,professional,True,,1,,https://www.synthesia.io
+tol_mrxjappi_d09bb1fc8a31,Raycast AI,Task Management,Productivity Launchers,consumer,True,,1,,https://www.raycast.com
+tol_mrxjaq8q_9384767c9487,Copy.ai,Copywriting,,professional,True,,1,,https://www.copy.ai
+tol_mrxjar7u_e451b94e9cbe,Writesonic,Copywriting,,professional,True,writesonic,4,,https://writesonic.com
+tol_mrxjasdt_c172e76d4e27,Rytr,Copywriting,,professional,True,,1,,https://rytr.me
+tol_mrxjatdr_2373bc0ca1e1,Sudowrite,Storyteller,,consumer,True,,1,,https://www.sudowrite.com
+tol_mrxjau1n_a3cb6483949d,Wordtune,Copywriting,,professional,True,,1,,https://www.wordtune.com
+tol_mrxjav0o_f662b4edb458,Quillbot,Paraphraser,,consumer,True,,2,,https://quillbot.com
+tol_mrxjavrw_ce73ef37b42b,Anyword,Copywriting,,professional,True,,1,,https://anyword.com
+tol_mrxjawtv_cf7dfbeed978,Surfer SEO,SEO Optimization,,professional,True,surfer seo,2,,https://surferseo.com
+tol_mrxjaxt4_e1b759c1729b,Frase.io,SEO Optimization,,professional,True,,2,,https://www.frase.io
+tol_mrxjaysa_8994334ebd0c,Ink for All,Copywriting,,professional,True,,1,Verify product is still maintained,https://inkforall.com
+tol_mrxjazbh_4a077c444845,Hypotenuse AI,Copywriting,,professional,True,,1,,https://hypotenuse.ai
+tol_mrxjb09x_316f91e5f97e,Peppertype AI,Copywriting,,professional,True,,1,Rebranded; verify current product name and URL,https://www.peppertype.ai
+tol_mrxjb17j_bf87f989de53,Cowriter,Copywriting,,professional,True,,1,Verify product is still maintained,https://cowriter.org
+tol_mrxjb1qx_25974b56fec8,Narrato,Copywriting,,professional,True,,1,,https://narrato.io
+tol_mrxjb2n1_ff8f2ccb3fa6,Shortly AI,Storyteller,,consumer,True,,1,Jasper acquisition; product appears sunset,https://shortlyai.com
+tol_mrxjb3e5_3f5333ca9672,Writer.com,Copywriting,,professional,True,,2,,https://writer.com
+tol_mrxjb3xe_7cdb2b780ea8,Scalenut,Copywriting,,professional,True,,1,,https://www.scalenut.com
+tol_mrxjb4mi_c8fbeb16e7a4,Longshot AI,Copywriting,,professional,True,,1,,https://www.longshot.ai
+tol_mrxjb5k7_83d5326feb50,Nichesss,Copywriting,,professional,True,,1,Verify product is still maintained,https://nichesss.com
+tol_mrxjb63k_f47a137ea9df,Writecream,Copywriting,,professional,True,,1,,https://www.writecream.com
+tol_mrxjb6zl_8e2c21f30676,Midjourney,Image Generation,,consumer,True,midjourney,3,,https://www.midjourney.com
+tol_mrxjb7yx_5fe73e4b6263,DALL-E 3,Image Generation,,consumer,True,dall,4,,https://openai.com/dall-e-3
+tol_mrxjb8i5_b7ea88cc43ff,Stable Diffusion,Image Generation,,consumer,True,stable diffusion,6,,https://stability.ai
+tol_mrxjb91e_918bb6f30ce8,Adobe Firefly,Image Generation,,consumer,True,adobe firefly,2,,https://firefly.adobe.com
+tol_mrxjba0w_47481ac2526f,Leonardo.ai,Image Generation,,consumer,True,,3,,https://leonardo.ai
+tol_mrxjbb0z_2cda97f432a1,Canva AI (Magic Media),Image Generation,,consumer,True,canva,9,,https://www.canva.com/ai-image-generator
+tol_mrxjbbk5_41ccf054bc91,Ideogram,Image Generation,,consumer,True,,1,,https://ideogram.ai
+tol_mrxjbcj9_85f0d9d1cd11,Runway ML,Image Generation,,consumer,True,runway ml,4,,https://runwayml.com
+tol_mrxjbdae_e46efe40a56b,NightCafe Studio,Image Generation,,consumer,True,,1,,https://nightcafe.studio
+tol_mrxjbdtn_516c6c61e4f6,Playground AI,Image Generation,,consumer,True,,1,,https://playground.com
+tol_mrxjber7_d8f0a6dbe4dc,Bing Image Creator (Microsoft Designer),Image Generation,,consumer,True,,1,,https://www.bing.com/images/create
+tol_mrxjbfot_3ef85f6ec9a2,Recraft,Image Generation,,consumer,True,recraft,2,,https://www.recraft.ai
+tol_mrxjbgox_34dd91a5aa36,Flux (Black Forest Labs),Image Generation,,consumer,True,,1,,https://blackforestlabs.ai
+tol_mrxjbho1_77e3c6fb8c1a,Pika Labs,Image Generation,,consumer,True,,2,,https://pika.art
+tol_mrxjbinj_c462af0eb9b3,Krea AI,Image Generation,,consumer,True,,1,,https://www.krea.ai
+tol_mrxjbjmr_a920b0354300,Lexica Art,Image Generation,,consumer,True,,1,,https://lexica.art
+tol_mrxjbkiy_5358ca7c35c7,Artbreeder,Image Generation,,consumer,True,,1,,https://www.artbreeder.com
+tol_mrxjblh4_27b0a5bb9145,Craiyon,Image Generation,,consumer,True,,1,,https://www.craiyon.com
+tol_mrxjbm6c_357e6e832c76,Dzine (formerly Stylar AI),Image Generation,,consumer,True,,1,,https://www.dzine.ai
+tol_mrxjbmpl_7273c2c17a01,Google Veo 3,Video Generation,,professional,True,,1,,https://deepmind.google/technologies/veo
+tol_mrxjbn8u_53ea3a29cf6b,Sora 2,Video Generation,,professional,True,,1,,https://sora.com
+tol_mrxjbns2_3d3a963946fc,Runway Gen-4,Video Generation,,professional,True,,4,,https://runwayml.com
+tol_mrxjbobe_a3b7ad8fde2d,Kling AI 3.0,Video Generation,,professional,True,,4,,https://klingai.com
+tol_mrxjbouo_407fc33299df,Pika Labs 2.0,Video Generation,,professional,True,,2,,https://pika.art
+tol_mrxjbpdw_d0f04c6670a6,Luma AI (Dream Machine),Video Generation,,professional,True,luma,2,,https://lumalabs.ai
+tol_mrxjbpys_4d7cbbbbe6f9,HeyGen,Video Generation,,professional,True,heygen,2,,https://www.heygen.com
+tol_mrxjbqz6_693d03e96375,Pictory AI,Video Generation,,professional,True,pictory,2,,https://pictory.ai
+tol_mrxjbrid_13b4166feb78,InVideo AI,Video Generation,,professional,True,,1,,https://invideo.io
+tol_mrxjbs6f_d2235d5154eb,Descript,Video Generation,,professional,True,descript,2,,https://www.descript.com
+tol_mrxjbt6b_082f39937024,Captions AI,Video Generation,,professional,True,,1,,https://www.captions.ai
+tol_mrxjbtvz_87e938bbca62,Kling AI (Kolors Video),Video Generation,,professional,True,kling,4,,https://klingai.com
+tol_mrxjbuf8_aabd784af67d,Haiper AI,Video Generation,,professional,True,,1,,https://haiper.ai
+tol_mrxjbuyh_48926acb8c79,Minimax Video (Hailuo AI),Video Generation,,professional,True,,1,,https://hailuoai.com
+tol_mrxjbvhr_1c5b0dfce8dc,Stable Video Diffusion (Stability AI),Video Generation,,professional,True,,6,,https://stability.ai/stable-video
+tol_mrxjbw0x_daedeb1c494c,Vidnoz AI,Video Generation,,professional,True,,1,,https://www.vidnoz.com
+tol_mrxjbx0e_02969388402c,Fliki AI,Video Generation,,professional,True,,1,,https://fliki.ai
+tol_mrxjbxjl_b67c9cdc0f10,Steve AI,Video Generation,,professional,True,,1,,https://www.steve.ai
+tol_mrxjby2r_581c9bd9ed9d,Wondershare Filmora AI,Video Generation,,professional,True,,1,,https://filmora.wondershare.com
+tol_mrxjbyvh_69b86d0fb03a,ChatGPT,Customer Support (Chatbots),General AI Assistants,consumer,True,chatgpt,1,,https://chat.openai.com
+tol_mrxjbzfg_da56b7d7e4b3,Claude,Customer Support (Chatbots),General AI Assistants,consumer,True,claude,2,,https://claude.ai
+tol_mrxjbzyn_00a357669ba8,Google Gemini,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://gemini.google.com
+tol_mrxjc0hw_e02c5875b3ab,Microsoft Copilot,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://copilot.microsoft.com
+tol_mrxjc112_a292ae843ba3,DeepSeek,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://www.deepseek.com
+tol_mrxjc1ka_8a7027919de0,Meta AI,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://www.meta.ai
+tol_mrxjc23g_c3e2e9d600e9,Grok,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://grok.com
+tol_mrxjc2mm_0a305c87456c,Poe by Quora,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://poe.com
+tol_mrxjc35w_dc4f362b3bcf,Character.AI,Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://character.ai
+tol_mrxjc3p5_2f6a5ff22abc,Mistral AI (Le Chat),Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://chat.mistral.ai
+tol_mrxjc48e_c7f03269aa44,Inflection AI (Pi),Customer Support (Chatbots),General AI Assistants,consumer,True,,1,,https://pi.ai
+tol_mrxjc4rk_ec2f1a096a07,Cohere Command,Customer Support (Chatbots),General AI Assistants,enterprise,True,,1,,https://cohere.com
+tol_mrxjc5at_38311227dc5f,Jasper AI Chat,Customer Support (Chatbots),Copywriting,enterprise,True,,6,,https://www.jasper.ai/chat
+tol_mrxjc5tw_2e0ee7f4210b,You.com,Research Assistant,,professional,True,,1,,https://you.com
+tol_mrxjc6t2_de9d7991450e,Khanmigo by Khan Academy,Customer Support (Chatbots),Tutoring,consumer,True,,2,,https://www.khanacademy.org/khanmigo
+tol_mrxjc7cc_44a20d6863d6,Replika,Mental Health & Therapy,,consumer,True,replika,2,,https://replika.com
+tol_mrxjc83l_57efe99ba1a0,Phind,Regex Generation,Code Assistant,professional,True,,1,,https://www.phind.com
+tol_mrxjc8v5_bcc5bb5f10ac,Lindy AI,Automation Workflows,,professional,True,,1,,https://www.lindy.ai
+tol_mrxjc9pp_0a1f09c26a5d,GitHub Copilot,Code Assistant,,professional,True,github copilot,7,,https://github.com/features/copilot
+tol_mrxjca8x_d312cccb904a,Cursor,Code Assistant,,professional,True,cursor,1,,https://www.cursor.com
+tol_mrxjcas7_77fe955de679,Claude Code,Code Assistant,,professional,True,,2,,https://claude.ai/code
+tol_mrxjcbbi_51f3bfea3f68,Windsurf (Codeium),Code Assistant,,professional,True,,2,,https://codeium.com/windsurf
+tol_mrxjcbyg_d5c86fe78aac,Amazon Q Developer,Code Assistant,,enterprise,True,,2,,https://aws.amazon.com/q/developer
+tol_mrxjcchq_e39db4cf4c4d,Tabnine,Regex Generation,Code Assistant,professional,True,,1,,https://www.tabnine.com
+tol_mrxjcd91_6b8b48bbbd11,Replit AI,Code Assistant,,professional,True,,1,,https://replit.com
+tol_mrxjcds8_ad62264ae93c,Lovable,Code Assistant,,professional,True,,1,,https://lovable.dev
+tol_mrxjcebh_f321f46b91f3,Bolt.new,Code Assistant,,professional,True,,1,,https://bolt.new
+tol_mrxjceva_fa46eb480a2c,v0 by Vercel,Code Assistant,,professional,True,,1,,https://v0.dev
+tol_mrxjcfej_62fdc2d735b2,Gemini Code Assist,Code Assistant,,professional,True,,6,,https://cloud.google.com/gemini/docs/codeassist
+tol_mrxjcfxr_986a6401a203,Sourcegraph Cody,Code Assistant,,enterprise,True,,1,,https://sourcegraph.com/cody
+tol_mrxjcghr_5a3221414bf5,Devin,Code Assistant,,enterprise,True,,1,,https://www.cognition.ai
+tol_mrxjch10_3542c5ee35c3,JetBrains AI Assistant,Code Assistant,,enterprise,True,,1,,https://www.jetbrains.com/ai
+tol_mrxjchqu_436596582a8a,Aider,Code Assistant,,professional,True,,1,,https://aider.chat
+tol_mrxjcia6_8c4593f4c5f6,Qodo (formerly CodiumAI),Code Assistant,,enterprise,True,,1,,https://www.qodo.ai
+tol_mrxjcite_078469914817,Continue.dev,Code Assistant,,professional,True,,1,,https://www.continue.dev
+tol_mrxjcjco_2173e35564b9,Pieces for Developers,Code Assistant,,professional,True,,1,,https://pieces.app
+tol_mrxjcjvv_90465f6d638d,Warp AI,Code Assistant,,professional,True,,1,,https://www.warp.dev
+tol_mrxjckf3_dd89d4d97860,Sweep AI,Code Assistant,,enterprise,True,,1,,https://sweep.dev
+tol_mrxjckyf_654b3851092a,Make (formerly Integromat),Automation Workflows,,professional,True,,1,,https://www.make.com
+tol_mrxjclsx_ff8d0e8e9f7c,n8n,Automation Workflows,,professional,True,,1,,https://n8n.io
+tol_mrxjcmlp_7f3011cbecd4,UiPath,Automation Workflows,,enterprise,True,,1,,https://www.uipath.com
+tol_mrxjcn4y_872e080f26ae,Automation Anywhere,Automation Workflows,,enterprise,True,,1,,https://www.automationanywhere.com
+tol_mrxjcno4_6a5d6324860d,Microsoft Power Automate,Automation Workflows,,professional,True,,1,,https://powerautomate.microsoft.com
+tol_mrxjcoio_ee81c207e5bf,Activepieces,Automation Workflows,,professional,True,,1,,https://www.activepieces.com
+tol_mrxjcpeb_69405fdb3979,AgentGPT,Automation Workflows,AI Agent Frameworks,professional,True,,1,,https://agentgpt.reworkd.ai
+tol_mrxjcpyc_34503f6723c2,Relevance AI,Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://relevanceai.com
+tol_mrxjcqnx_64a61a736ca8,Crew AI,Automation Workflows,AI Agent Frameworks,professional,True,,2,,https://www.crewai.com
+tol_mrxjcr74_0578a6ab1d57,Flowise AI,Automation Workflows,AI Agent Frameworks,professional,True,flowise,2,,https://flowiseai.com
+tol_mrxjcrqc_d386dffeb123,Zapier Agents,Automation Workflows,,professional,True,,2,,https://zapier.com/agents
+tol_mrxjcs9l_cfe16072a92f,Microsoft Copilot Studio,Automation Workflows,,enterprise,True,,1,,https://copilotstudio.microsoft.com
+tol_mrxjcssr_63e0b8ff0e12,Stack AI,Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://www.stack-ai.com
+tol_mrxjctbx_adc822039359,Zapier Central,Automation Workflows,,professional,True,,1,,https://central.zapier.com
+tol_mrxjctvb_8f73ac82b6a2,Botpress,Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://botpress.com
+tol_mrxjcuei_18406875f7ef,Apify,Automation Workflows,,enterprise,True,,1,,https://apify.com
+tol_mrxjcuy1_d308fe8876e3,LangChain,Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://www.langchain.com
+tol_mrxjcvi1_0712f198b405,HubSpot AI,Startup Tools,,enterprise,True,,2,,https://www.hubspot.com
+tol_mrxjcw1c_4fa68f3779d4,Salesforce Einstein,Startup Tools,,enterprise,True,,5,,https://www.salesforce.com/products/einstein
+tol_mrxjcwlf_66869a5c6581,Zendesk AI,Customer Support (Chatbots),,enterprise,True,,1,,https://www.zendesk.com
+tol_mrxjcxl1_628840975082,Intercom Fin,Startup Tools,,enterprise,True,intercom fin,2,,https://www.intercom.com
+tol_mrxjcy51_1fa9e4374e79,Tableau AI (Salesforce),Startup Tools,,enterprise,True,tableau,2,,https://www.tableau.com
+tol_mrxjcyou_09d6d6e9ee99,Microsoft Power BI AI,Startup Tools,,enterprise,True,microsoft power bi,1,,https://powerbi.microsoft.com
+tol_mrxjcz84_fec0abd17f24,Monday.com AI,Startup Tools,,enterprise,True,,1,,https://monday.com
+tol_mrxjczra_fe3a6e1258d1,Clay,Automation Workflows,,professional,True,,2,,https://www.clay.com
+tol_mrxjd0k5_4e69129d27ae,Gong,Sales Outreach,,enterprise,True,,1,,https://www.gong.io
+tol_mrxjd1jg_ac9dd4399de1,Chorus by ZoomInfo,Sales Outreach,,enterprise,True,,2,,https://www.zoominfo.com/products/chorus
+tol_mrxjd2c8_2b55579343c0,Rippling AI,Startup Tools,,enterprise,True,,1,,https://www.rippling.com
+tol_mrxjd2vg_24946b46b956,Otter.ai for Business,Startup Tools,,enterprise,True,,2,,https://otter.ai/business
+tol_mrxjd3et_1fe272204692,Grammarly Business,Startup Tools,,enterprise,True,,2,,https://www.grammarly.com/business
+tol_mrxjd3y1_3bbd1e019635,Looker (Google Cloud),Startup Tools,,enterprise,True,,6,,https://cloud.google.com/looker
+tol_mrxjd4h9_37d18e271de0,QuickBooks AI (Intuit),Startup Tools,,enterprise,True,quickbooks,2,,https://quickbooks.intuit.com
+tol_mrxjd50y_38170a68f738,Workday AI,Startup Tools,,enterprise,True,,1,,https://www.workday.com
+tol_mrxjd5k5_04e8a6165c4b,Semrush,SEO Optimization,,professional,True,,1,,https://www.semrush.com
+tol_mrxjd6i4_b42d9f11a45a,Paddle AI,Startup Tools,,enterprise,True,,1,,https://www.paddle.com
+tol_mrxjd718_bf0bc81f9d52,Mailchimp AI (Intuit),Social Media Management,Email Marketing,professional,True,,1,,https://mailchimp.com
+tol_mrxjd7kd_aafbc343bb23,ActiveCampaign,Social Media Management,Email Marketing,professional,True,,1,,https://www.activecampaign.com
+tol_mrxjd83p_66d4e2e649c6,Sprout Social AI,Social Media Management,,professional,True,sprout social,2,,https://sproutsocial.com
+tol_mrxjd8my_07e4c3979708,Hootsuite AI,Social Media Management,,professional,True,hootsuite,2,,https://www.hootsuite.com
+tol_mrxjd969_03eed4c5bd8a,Buffer AI,Social Media Management,,professional,True,buffer,2,,https://buffer.com
+tol_mrxjd9pe_903f5b286a9c,AdCreative.ai,Copywriting,,professional,True,,1,,https://www.adcreative.ai
+tol_mrxjdahu_bfa16e58e150,Klaviyo AI,Social Media Management,Email Marketing,enterprise,True,klaviyo,2,,https://www.klaviyo.com
+tol_mrxjdb74_8f474d41b2df,Brandwatch,Social Media Management,,enterprise,True,,1,,https://www.brandwatch.com
+tol_mrxjdc04_a7c0872e4d78,Canva AI (Magic Studio),Social Media Management,,consumer,True,canva,9,,https://www.canva.com
+tol_mrxjdcjb_3f8a9c2e1a84,Ahrefs AI,Social Media Management,SEO Optimization,professional,True,ahrefs,2,,https://ahrefs.com
+tol_mrxjdd2s_ba293044c6ce,Persado,Copywriting,,enterprise,True,,1,,https://www.persado.com
+tol_mrxjde1y_ddc788b0c8cc,Later AI,Social Media Management,,professional,True,later,2,,https://later.com
+tol_mrxjdelf_5428b6678c7a,Yoast SEO AI,Social Media Management,SEO Optimization,professional,True,,1,,https://yoast.com
+tol_mrxjdf4q_f071baf33d81,Mutiny HQ,Social Media Management,Personalization & CDP,enterprise,True,,2,,https://www.mutinyhq.com
+tol_mrxjdftt_038d354fa8d7,Lately AI,Social Media Management,Social Media Management,professional,True,,1,,https://www.lately.ai
+tol_mrxjdgre_4115ab65d2ba,Typeface AI,Social Media Management,,enterprise,True,,1,,https://www.typeface.ai
+tol_mrxjdhap_f5d8a16e803c,Figma AI,Vector Graphics,,professional,True,,1,,https://www.figma.com
+tol_mrxjdi3b_046c53614206,Canva Magic Studio,Design Assistant (UI/UX),,consumer,True,,9,,https://www.canva.com
+tol_mrxjdimk_aaf128b68b44,Framer AI,Design Assistant (UI/UX),,professional,True,framer,2,,https://www.framer.com
+tol_mrxjdj5q_a982c40e3fd1,Runway,Design Assistant (UI/UX),,professional,True,runway,4,,https://runwayml.com
+tol_mrxjdjp2_ddb2b5bd82b1,Looka,Vector Graphics,,consumer,True,,1,,https://looka.com
+tol_mrxjdkm6_6aac4a3d3803,Stable Diffusion (Stability AI),Art Generation,,consumer,True,stable diffusion,6,,https://stability.ai
+tol_mrxjdlj9_2dafb135622a,DALL-E 3 (OpenAI),Art Generation,,consumer,True,dall,4,,https://openai.com/dall-e-3
+tol_mrxjdmed_0e7d5a92fd04,Spline AI,3D Modeling,,enterprise,True,,1,,https://spline.design
+tol_mrxjdn5o_9be8d570745e,Kling AI,Animation,,professional,True,kling,4,,https://klingai.com
+tol_mrxjdnv8_0173b129cce8,Uizard,Design Assistant (UI/UX),,professional,True,,1,,https://uizard.io
+tol_mrxjdof8_010f81372950,Galileo AI,Design Assistant (UI/UX),,professional,True,,1,,https://www.usegalileo.ai
+tol_mrxjdp03_169ad42dcdc8,Khroma,Design Assistant (UI/UX),,professional,True,,1,,https://www.khroma.co
+tol_mrxjdpjb_9502fd052f47,Udio,Design Assistant (UI/UX),Music Generation,professional,True,,1,,https://www.udio.com
+tol_mrxjdqjn_ef1340d91650,ElevenLabs,Design Assistant (UI/UX),Text-To-Speech (TTS),professional,True,,1,,https://elevenlabs.io
+tol_mrxjdras_038918f33130,Murf AI,Text-To-Speech (TTS),,professional,True,murf,2,,https://murf.ai
+tol_mrxjdrtx_a844e489bd95,Deepgram,Text-To-Speech (TTS),Speech-to-Text,enterprise,True,,1,,https://deepgram.com
+tol_mrxjdsd5_886b8a474c47,Whisper (OpenAI),Text-To-Speech (TTS),Speech-to-Text,enterprise,True,,4,,https://openai.com/research/whisper
+tol_mrxjdswd_1ccd5879c44d,Play.ht (Play AI),Text-To-Speech (TTS),,enterprise,True,,1,,https://play.ht
+tol_mrxjdtfl_c166ecab80e9,Resemble AI,Text-To-Speech (TTS),,enterprise,True,,1,,https://www.resemble.ai
+tol_mrxjdubk_d318981d6684,Suno AI,Text-To-Speech (TTS),Music Generation,consumer,True,,1,,https://suno.com
+tol_mrxjduuv_9b057712f615,Speechify,Text-To-Speech (TTS),,consumer,True,,1,,https://speechify.com
+tol_mrxjdve6_1edc64ad835f,Lovo AI (Genny),Text-To-Speech (TTS),,enterprise,True,,1,,https://lovo.ai
+tol_mrxjdvxc_7a84edfebb79,Rev AI,Text-To-Speech (TTS),Speech-to-Text,enterprise,True,,1,,https://www.rev.com
+tol_mrxjdwh5_46e6300d2041,AssemblyAI,Text-To-Speech (TTS),Speech-to-Text,enterprise,True,,1,,https://www.assemblyai.com
+tol_mrxjdx0p_8f45983ff4c6,Adobe Podcast (Project Shasta),Text-To-Speech (TTS),,professional,True,adobe podcast,2,,https://podcast.adobe.com
+tol_mrxjdxjx_cccecc0ada01,Podcastle,Text-To-Speech (TTS),,consumer,True,,1,,https://podcastle.ai
+tol_mrxjdy39_d52b7f2d4015,Voicemod,Text-To-Speech (TTS),,consumer,True,,1,,https://www.voicemod.net
+tol_mrxjdymi_08be6222b7bb,Krisp AI,Text-To-Speech (TTS),Meeting Summaries,professional,True,krisp,2,,https://krisp.ai
+tol_mrxjdz5s_661bd9771d55,Luvvoice,Text-To-Speech (TTS),,consumer,True,,1,Verify product is live,https://luvvoice.com
+tol_mrxjdzvv_928187f84817,NightCafe,Art Generation,,consumer,True,,1,,https://creator.nightcafe.studio
+tol_mrxje0f2_8fe84cf6e4d0,getimg.ai,Art Generation,,consumer,True,,1,,https://getimg.ai
+tol_mrxje0y9_d30e499ccf18,Canva AI (Dream Lab),Art Generation,,consumer,True,canva,9,,https://www.canva.com/ai-image-generator
+tol_mrxje1hg_e6d1cd746fcc,Adobe Firefly Image 3 (Generative Fill),Art Generation,,consumer,True,,6,,https://www.adobe.com/products/photoshop/generative-fill.html
+tol_mrxje23t_08f7027a5138,Civitai,Art Generation,,consumer,True,,1,,https://civitai.com
+tol_mrxje2n0_2347259ac33b,Starryai,Art Generation,,consumer,True,,1,,https://starryai.com
+tol_mrxje366_81e05b54a0d2,Wombo Dream,Art Generation,,consumer,True,,1,,https://dream.ai
+tol_mrxje3pj_081c3f557621,Simplified,Copywriting,,professional,True,simplified,2,,https://simplified.com
+tol_mrxje48p_7c7be1eb0f82,Unbounce Smart Copy,Copywriting,,professional,True,,1,,https://unbounce.com/product/smart-copy
+tol_mrxje4ry_8e25edf48412,Headlime,Copywriting,,professional,True,,1,Acquired by Jasper; standalone product status unclear,https://headlime.com
+tol_mrxje5b4_fbe9c4136f62,Smartwriter.ai,Copywriting,,professional,True,,1,,https://www.smartwriter.ai
+tol_mrxje5uc_7b465c1d149e,GrowthBar,Copywriting,,professional,True,,1,,https://www.growthbarseo.com
+tol_mrxje6dh_9b393c372dc8,ClosersCopy,Copywriting,,professional,True,,1,,https://www.closerscopy.com
+tol_mrxje6wm_fc6190383d00,Ahrefs,SEO Optimization,,professional,True,ahrefs,2,,https://ahrefs.com
+tol_mrxje7fx_1f806ef1b1e2,Clearscope,SEO Optimization,,enterprise,True,,1,,https://www.clearscope.io
+tol_mrxje7z1_f599bc2cf066,SE Ranking,SEO Optimization,,professional,True,,1,,https://seranking.com
+tol_mrxje8ic_7ff9e92bc09d,MarketMuse,SEO Optimization,,enterprise,True,,1,,https://www.marketmuse.com
+tol_mrxje91n_feda1ae97415,Conductor,SEO Optimization,,enterprise,True,,1,,https://www.conductor.com
+tol_mrxje9ks_01ed2f019d38,BrightEdge,SEO Optimization,,enterprise,True,,1,,https://www.brightedge.com
+tol_mrxjea40_0624e5f2275f,NeuronWriter,SEO Optimization,,professional,True,,1,,https://neuronwriter.com
+tol_mrxjean8_ff51a3f130d5,RankIQ,SEO Optimization,,professional,True,,1,,https://www.rankiq.com
+tol_mrxjeb6c_fde6ea0927a1,PageOptimizer Pro,SEO Optimization,,professional,True,,1,,https://www.pageoptimizer.pro
+tol_mrxjebpj_415f4887d000,Alli AI,SEO Optimization,,professional,True,,1,,https://www.alliai.com
+tol_mrxjec8q_541875d14312,Diib,SEO Optimization,,professional,True,,1,,https://diib.com
+tol_mrxjecs0_3d8848519eff,Writesonic (SEO Mode),SEO Optimization,,professional,True,writesonic,4,,https://writesonic.com
+tol_mrxjedb6_e9796701d2dc,Moz Pro,SEO Optimization,,professional,True,,1,,https://moz.com/pro
+tol_mrxjedug_8056bca94ff3,Rank Math,SEO Optimization,,professional,True,,1,,https://rankmath.com
+tol_mrxjeedl_3d2e28a8038f,Mangools,SEO Optimization,,professional,True,,1,,https://mangools.com
+tol_mrxjeexf_24dd9d334aaf,Perplexity Pages (SEO Use),SEO Optimization,,professional,True,,5,,https://www.perplexity.ai
+tol_mrxjefgl_1062401323f2,Hootsuite,Social Media Management,,professional,True,hootsuite,2,,https://www.hootsuite.com
+tol_mrxjefzr_86de7f64c370,Buffer,Social Media Management,,professional,True,buffer,2,,https://buffer.com
+tol_mrxjegix_da8df8986319,Sprout Social,Social Media Management,,professional,True,sprout social,2,,https://sproutsocial.com
+tol_mrxjeh25_196d1a8a7d66,Later,Social Media Management,,professional,True,later,2,,https://later.com
+tol_mrxjehld_e50e264ddd4b,Predis.ai,Social Media Management,,professional,True,,1,,https://predis.ai
+tol_mrxjei4i_777e23163ac3,ManyChat,Social Media Management,,professional,True,,1,,https://manychat.com
+tol_mrxjeitl_678bd3ebf73f,Metricool,Social Media Management,,professional,True,,1,,https://metricool.com
+tol_mrxjejct_9d035b1bed47,SocialPilot,Social Media Management,,professional,True,,1,,https://www.socialpilot.co
+tol_mrxjejwp_eec146289367,Flick,Social Media Management,,professional,True,,1,,https://www.flick.social
+tol_mrxjekfz_416326654205,Ocoya,Social Media Management,,professional,True,,1,,https://www.ocoya.com
+tol_mrxjekz5_066401538c6d,Vista Social,Social Media Management,,professional,True,,1,,https://www.vistasocial.com
+tol_mrxjeli9_bb331df86832,ContentStudio,Social Media Management,,professional,True,,1,,https://contentstudio.io
+tol_mrxjem1e_6d7545a0440f,Publer,Social Media Management,,professional,True,,2,,https://publer.com
+tol_mrxjemkl_5055dd0c27dc,Planable,Social Media Management,,professional,True,,1,,https://planable.io
+tol_mrxjen3t_0e0f5e665fb0,Taplio,Social Media Management,,professional,True,,1,,https://taplio.com
+tol_mrxjennp_1ec820812519,Sprinklr Social,Social Media Management,,enterprise,True,,1,,https://www.sprinklr.com
+tol_mrxjeo6y_72e186c44de0,Canva (Social Media Suite),Social Media Management,,consumer,True,canva,9,,https://www.canva.com
+tol_mrxjeowc_c4ad8f51083e,Publer AI Hashtag Generator,Social Media Management,,professional,True,,2,,https://publer.com/tools/hashtag-generator
+tol_mrxjepfl_e717eca2b77c,Intercom (Fin AI),Customer Support (Chatbots),,enterprise,True,,2,,https://www.intercom.com
+tol_mrxjepyx_9436ab6f19b2,Freshdesk (Freddy AI),Customer Support (Chatbots),,enterprise,True,,1,,https://www.freshworks.com/freshdesk
+tol_mrxjeqi6_5600924a43d8,Tidio (Lyro AI),Customer Support (Chatbots),,enterprise,True,tidio,2,,https://www.tidio.com
+tol_mrxjere3_28a0f5d52d5b,Gorgias,Customer Support (Chatbots),,enterprise,True,,1,,https://www.gorgias.com
+tol_mrxjes70_0a5e36e9fcdc,Help Scout,Customer Support (Chatbots),,enterprise,True,,1,,https://www.helpscout.com
+tol_mrxjesqb_a0354705972a,Ada CX,Customer Support (Chatbots),,enterprise,True,,1,,https://www.ada.cx
+tol_mrxjet9j_2844cb045fdf,Zoho Desk (Zia AI),Customer Support (Chatbots),,enterprise,True,,2,,https://www.zoho.com/desk
+tol_mrxjetso_1e98a72dd2de,Crisp,Customer Support (Chatbots),,enterprise,True,,1,,https://crisp.chat
+tol_mrxjeubx_93ba334acc88,Kustomer,Customer Support (Chatbots),,enterprise,True,,1,,https://www.kustomer.com
+tol_mrxjeuv5_09ed0b099fb3,LiveChat,Customer Support (Chatbots),,enterprise,True,,1,,https://www.livechat.com
+tol_mrxjevec_2533537ec84c,Salesforce Service Cloud (Agentforce),Customer Support (Chatbots),,enterprise,True,,5,,https://www.salesforce.com/service/cloud
+tol_mrxjevya_b2be0c34e17c,Drift (Salesloft),Customer Support (Chatbots),,enterprise,True,,2,,https://www.salesloft.com/platform/drift
+tol_mrxjewi9_b9f07c261d47,Intercom Fin (Standalone),Customer Support (Chatbots),,enterprise,True,intercom fin,1,,https://fin.ai
+tol_mrxjex1f_8d20010cdce9,My AskAI,Customer Support (Chatbots),,enterprise,True,,1,,https://myaskai.com
+tol_mrxjexkp_1725a847eb9e,Richpanel,Customer Support (Chatbots),,enterprise,True,,1,,https://www.richpanel.com
+tol_mrxjey3z_6161f9f6c83b,Kommunicate,Customer Support (Chatbots),,enterprise,True,,1,,https://www.kommunicate.io
+tol_mrxjeyn8_8b16a5faa59e,Aisera,Customer Support (Chatbots),,enterprise,True,,1,,https://aisera.com
+tol_mrxjez6h_fd446a2e6686,Chaport,Customer Support (Chatbots),,enterprise,True,,1,,https://www.chaport.com
+tol_mrxjezpn_cd9445778d63,Hiver,Customer Support (Chatbots),,enterprise,True,,1,,https://hiverhq.com
+tol_mrxjf08y_f3534d8706f5,HubSpot CRM (Breeze AI),Sales Outreach,,enterprise,True,,2,,https://www.hubspot.com
+tol_mrxjf0sa_53b41edae612,Salesforce Sales Cloud (Einstein AI),Sales Outreach,,enterprise,True,,5,,https://www.salesforce.com/sales
+tol_mrxjf1bg_79d07db26efd,Apollo.io,Sales Outreach,,enterprise,True,apolloio,1,,https://www.apollo.io
+tol_mrxjf1un_b5331f3eaed2,Outreach,Sales Outreach,,enterprise,True,,1,,https://www.outreach.io
+tol_mrxjf2e0_af9b44c6f080,Salesloft,Sales Outreach,,enterprise,True,,2,,https://www.salesloft.com
+tol_mrxjf2x8_513d36972ac0,Pipedrive,Sales Outreach,,enterprise,True,,1,,https://www.pipedrive.com
+tol_mrxjf3hf_cdce0e66d006,Apollo.io (Clay Alternative) — Clay,Sales Outreach,,enterprise,True,apolloio,2,Corrupted record: two different products merged into one row; Clay and Apollo.io both already exist separately,https://www.clay.com
+tol_mrxjf413_f1393adb9498,ZoomInfo,Sales Outreach,,enterprise,True,,2,,https://www.zoominfo.com
+tol_mrxjf4k4_3786bc16e32d,Instantly.ai,Sales Outreach,,enterprise,True,,1,,https://instantly.ai
+tol_mrxjf54v_62940f4857d5,Smartlead,Sales Outreach,,enterprise,True,,1,,https://www.smartlead.ai
+tol_mrxjf5ut_b03d17ca5f1c,Clari,Sales Outreach,,enterprise,True,,1,,https://www.clari.com
+tol_mrxjf6e3_6da5897e19f1,Amplemarket,Sales Outreach,,enterprise,True,,1,,https://www.amplemarket.com
+tol_mrxjf6xl_51f72f18dfbe,Lavender,Sales Outreach,,enterprise,True,,1,,https://www.lavender.ai
+tol_mrxjf7nf_634eecbe38a9,Microsoft Power BI (Copilot),Data Analysis,,enterprise,True,microsoft power bi,5,,https://www.microsoft.com/en-us/power-platform/products/power-bi
+tol_mrxjf86s_1c26b45d3edd,Tableau (Einstein AI),Data Analysis,,enterprise,True,tableau,2,,https://www.tableau.com
+tol_mrxjf8q3_b8379f8ebff1,Google Looker,Data Analysis,,enterprise,True,,6,,https://cloud.google.com/looker
+tol_mrxjf99b_30d6e1298f31,ThoughtSpot,Data Analysis,,enterprise,True,,1,,https://www.thoughtspot.com
+tol_mrxjf9sf_85a9301a9015,Qlik Cloud Analytics,Data Analysis,,enterprise,True,,1,,https://www.qlik.com
+tol_mrxjfabk_dac294df7a3e,Domo,Data Analysis,,enterprise,True,,1,,https://www.domo.com
+tol_mrxjfbb1_bbd75dc979ad,Sigma Computing,Data Analysis,,enterprise,True,,1,,https://www.sigmacomputing.com
+tol_mrxjfbu7_db42b774ae9d,Julius AI,Data Analysis,,enterprise,True,,1,,https://julius.ai
+tol_mrxjfcn2_6ed4a41c82fd,Hex,Data Analysis,,enterprise,True,,1,,https://hex.tech
+tol_mrxjfd65_3254030f8495,Looker Studio (Google Data Studio),Data Analysis,,enterprise,True,,1,,https://lookerstudio.google.com
+tol_mrxjfdpf_0c436aa187c7,Sisense,Data Analysis,,enterprise,True,,1,,https://www.sisense.com
+tol_mrxjfe8o_b6f49b11c7db,Metabase,Data Analysis,,enterprise,True,,1,,https://www.metabase.com
+tol_mrxjferu_894ac067fad9,DataRobot,Data Analysis,,enterprise,True,,1,,https://www.datarobot.com
+tol_mrxjffb2_9e86bf4271f7,Grafana,Data Analysis,,enterprise,True,,1,,https://grafana.com
+tol_mrxjffu7_a78b8d608ff3,Polymer Search,Data Analysis,,enterprise,True,,1,,https://www.polymersearch.com
+tol_mrxjfgdc_3e65be0ed121,ChatGPT Deep Research,Research Assistant,,consumer,True,,7,,https://chatgpt.com
+tol_mrxjfgwh_ee9344eefa76,Elicit,Research Assistant,,enterprise,True,,1,,https://elicit.com
+tol_mrxjfhu3_2b0cf9f7f4d6,Consensus,Research Assistant,,professional,True,consensus,2,,https://consensus.app
+tol_mrxjfidc_2727a7c570f0,Semantic Scholar,Research Assistant,,enterprise,True,,1,,https://www.semanticscholar.org
+tol_mrxjfj2w_1c07f4205958,Scite,Research Assistant,,professional,True,scite,2,,https://scite.ai
+tol_mrxjfjm2_0a3af862356c,ResearchRabbit,Research Assistant,,professional,True,,2,,https://www.researchrabbit.ai
+tol_mrxjfk5z_fc4b15d4ec25,Undermind,Research Assistant,,enterprise,True,,1,,https://www.undermind.ai
+tol_mrxjfkp7_9efe3cd11f54,Tavily,Research Assistant,,professional,True,,1,,https://tavily.com
+tol_mrxjfl8f_fe95b9384142,Paperpal,Research Assistant,,professional,True,,1,,https://paperpal.com
+tol_mrxjflrn_f601712cd589,Scholarcy,Research Assistant,,professional,True,,1,,https://www.scholarcy.com
+tol_mrxjfmz3_820edf153426,SciSpace (formerly Typeset),Research Assistant,,professional,True,scispace,2,,https://typeset.io
+tol_mrxjfnj0_83d35fefb997,Iris.ai,Research Assistant,,enterprise,True,,1,,https://iris.ai
+tol_mrxjfobu_31febe60467c,Perplexity Sonar (API),Research Assistant,,enterprise,True,,1,,https://docs.perplexity.ai
+tol_mrxjfov1_67f17fabb98e,Webflow,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://webflow.com
+tol_mrxjfp68_cd9a89372ac7,Bubble,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://bubble.io
+tol_mrxjfphf_de9330e9f126,Framer,App Builders (No-Code/Low-Code),,professional,True,framer,2,,https://framer.com
+tol_mrxjfpsk_d722fd88569b,Glide,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://www.glideapps.com
+tol_mrxjfq3q_cd1bab8954c4,Softr,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://www.softr.io
+tol_mrxjfqey_18eb8a05a5a2,Draftbit,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://draftbit.com
+tol_mrxjfqq6_065355a7463d,Adalo,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://www.adalo.com
+tol_mrxjfr1c_27d7ca72de35,AppGyver (SAP Build Apps),App Builders (No-Code/Low-Code),,enterprise,True,,1,Free AppGyver community edition was discontinued; now SAP Build Apps (paid),https://www.sap.com/products/technology-platform/build-apps.html
+tol_mrxjfrcg_e0c6758285f5,Wix,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://www.wix.com
+tol_mrxjfrnp_a74362c0a57d,Squarespace,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://www.squarespace.com
+tol_mrxjfryv_1c3db6b77104,Dorik,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://dorik.com
+tol_mrxjfsa1_8b253060b773,Pineapple Builder,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://www.pineapplebuilder.com
+tol_mrxjfsl4_d80e4e9e2d07,Typedream,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://typedream.com
+tol_mrxjfswc_962fb38a09c9,Carrd,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://carrd.co
+tol_mrxjft7j_d6598330f0b2,Bravo Studio,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://www.bravostudio.app
+tol_mrxjftiw_d8afed510ce7,Thunkable,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://thunkable.com
+tol_mrxjftu1_df0086348a45,10Web,App Builders (No-Code/Low-Code),,enterprise,True,,1,,https://10web.io
+tol_mrxjfu57_14c40826d6c1,Hostinger Website Builder,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://www.hostinger.com/website-builder
+tol_mrxjfuge_3a7915e37bfc,Durable,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://durable.co
+tol_mrxjfurq_d63413f11232,Gamma,App Builders (No-Code/Low-Code),,consumer,True,,1,,https://gamma.app
+tol_mrxjfvqx_4108955a8bca,DeepL,Translation,,consumer,True,,2,,https://www.deepl.com
+tol_mrxjfwa8_f85aaadecccf,Google Translate,Translation,,consumer,True,,1,,https://translate.google.com
+tol_mrxjfwth_a159303016a6,Microsoft Translator,Translation,,consumer,True,,5,,https://www.microsoft.com/en-us/translator
+tol_mrxjfxco_ff4a354c9306,Lokalise,Translation,,enterprise,True,,1,,https://lokalise.com
+tol_mrxjfxwn_63a36e7b6088,Smartling,Translation,,enterprise,True,,1,,https://www.smartling.com
+tol_mrxjfyfv_399ba94ae578,Phrase (formerly Memsource),Translation,,enterprise,True,,1,,https://phrase.com
+tol_mrxjfyz2_bdf7efcf9e0b,Weglot,Translation,,enterprise,True,,1,,https://weglot.com
+tol_mrxjfzic_48b12799ba46,Lilt,Translation,,enterprise,True,,1,,https://lilt.com
+tol_mrxjg01n_618009298d77,Unbabel,Translation,,enterprise,True,,1,,https://unbabel.com
+tol_mrxjg0lh_df38efec13ab,Crowdin,Translation,,enterprise,True,,1,,https://crowdin.com
+tol_mrxjg14q_5ffb61c287b0,Transifex,Translation,,enterprise,True,,1,,https://www.transifex.com
+tol_mrxjg1o2_7939b9f3f4ef,DeepL Write,Translation,,consumer,True,,2,,https://www.deepl.com/write
+tol_mrxjg27b_363a4021f116,Systran,Translation,,enterprise,True,,1,,https://www.systran.net
+tol_mrxjg2qn_ccce7d079b46,Reverso,Translation,,consumer,True,,1,,https://www.reverso.net
+tol_mrxjg39v_e9257c27a278,ModernMT,Translation,,enterprise,True,,1,,https://www.modernmt.com
+tol_mrxjg3t8_67cd58844c96,Fathom,Meeting Summaries,,professional,True,,1,,https://www.fathom.video
+tol_mrxjg4ch_b5860c76dcdf,tl;dv,Meeting Summaries,,professional,True,,1,,https://tldv.io
+tol_mrxjg4vs_cc55663c3cb7,Read.ai,Meeting Summaries,,enterprise,True,,1,,https://www.read.ai
+tol_mrxjg5f3_66a12a3ee4f9,Avoma,Meeting Summaries,,enterprise,True,,1,,https://www.avoma.com
+tol_mrxjg5za_224603116434,Krisp,Meeting Summaries,,professional,True,krisp,2,,https://krisp.ai
+tol_mrxjg6if_2276f8cd23e7,Grain,Meeting Summaries,,enterprise,True,,1,,https://grain.com
+tol_mrxjg71v_0a97be154e8b,Sembly AI,Meeting Summaries,,enterprise,True,,1,,https://www.sembly.ai
+tol_mrxjg7l0_f090b9b0e3d6,Chorus.ai (by ZoomInfo),Meeting Summaries,,enterprise,True,,1,,https://www.chorus.ai
+tol_mrxjg847_0b2125e24cbe,Tactiq,Meeting Summaries,,professional,True,,1,,https://tactiq.io
+tol_mrxjg8nf_425f1373dde5,Equal Time,Meeting Summaries,,enterprise,True,,1,,https://www.equaltime.io
+tol_mrxjg96q_612d5250a680,Notta,Meeting Summaries,,professional,True,,1,,https://www.notta.ai
+tol_mrxjg9zl_4e8ba8dbf3f0,Canva AI (Presentations),Presentations & Pitch Decks,,consumer,True,canva,9,,https://www.canva.com/presentations
+tol_mrxjgaiu_6c5ff287f23f,Pitch,Presentations & Pitch Decks,,professional,True,,1,,https://pitch.com
+tol_mrxjgb24_f08a59a4bc25,Presentations.ai,Presentations & Pitch Decks,,professional,True,,1,,https://www.presentations.ai
+tol_mrxjgbld_ad69be6378b6,Slidebean,Presentations & Pitch Decks,,professional,True,,1,,https://slidebean.com
+tol_mrxjgce8_5593b010e0f2,SlidesAI,Presentations & Pitch Decks,,professional,True,,1,,https://www.slidesai.io
+tol_mrxjgcxh_811c20f3cca5,MagicSlides,Presentations & Pitch Decks,,professional,True,,1,,https://www.magicslides.app
+tol_mrxjgdmm_f9f2745afb1d,Prezi,Presentations & Pitch Decks,,professional,True,,1,,https://prezi.com
+tol_mrxjge5r_59a6c2429155,Tome (Pivot — now AI Strategy Assistant),Presentations & Pitch Decks,,professional,True,tome,2,,https://tome.app
+tol_mrxjgep1_2619530c9b6a,Plus AI (for Google Slides),Presentations & Pitch Decks,,professional,True,,1,,https://www.plusai.com
+tol_mrxjgfew_cd3dbd650427,Decktopus,Presentations & Pitch Decks,,professional,True,,1,,https://www.decktopus.com
+tol_mrxjgg45_a058b896f846,Visme,Presentations & Pitch Decks,,professional,True,,1,,https://www.visme.co
+tol_mrxjggng_2f514e8468fb,Kroma AI,Presentations & Pitch Decks,,professional,True,,1,,https://kroma.ai
+tol_mrxjgh6p_43ba619967a0,Adobe Photoshop (Firefly AI),Image Editing,,consumer,True,,6,,https://www.adobe.com/products/photoshop.html
+tol_mrxjghqn_301466b9feff,Luminar Neo,Image Editing,,consumer,True,,1,,https://skylum.com/luminar
+tol_mrxjgihu_f72323091a3b,Topaz Photo AI,Image Editing,,consumer,True,,3,,https://www.topazlabs.com/topaz-photo-ai
+tol_mrxjgj7m_329ca5eb5707,Canva (AI Photo Editing),Image Editing,,consumer,True,canva,9,,https://www.canva.com/photo-editor
+tol_mrxjgjrk_a73fa2c5008d,Remove.bg,Image Editing,,consumer,True,,1,,https://www.remove.bg
+tol_mrxjgkiv_11c54908cc09,Lensa AI,Image Editing,,consumer,True,,1,,https://prisma-ai.com/lensa
+tol_mrxjgli8_f5c03686750c,Pixlr,Image Editing,,consumer,True,,1,,https://pixlr.com
+tol_mrxjgm1h_0b0ea5de1750,Imagen AI,Image Editing,,enterprise,True,imagen,1,,https://imagen-ai.com
+tol_mrxjgmku_29dd19ae27eb,Fotor AI,Image Editing,,consumer,True,,2,,https://www.fotor.com
+tol_mrxjgnb8_bd83973ea074,Claid.ai,Image Editing,,consumer,True,,1,,https://claid.ai
+tol_mrxjgnuf_60309de8dcb2,Lightroom (AI Features),Image Editing,,consumer,True,,6,,https://www.adobe.com/products/photoshop-lightroom.html
+tol_mrxjgodo_5a36d10f0b6a,Evoto AI,Image Editing,,enterprise,True,,1,,https://www.evoto.ai
+tol_mrxjgp4v_add51b2fa695,Picsart AI,Image Editing,,consumer,True,,1,,https://picsart.com
+tol_mrxjgpw5_1a9f93daf844,Remini,Image Editing,,consumer,True,,1,,https://remini.ai
+tol_mrxjgqfh_8d28dc74c41e,Meshy,3D Modeling,,enterprise,True,,1,,https://www.meshy.ai
+tol_mrxjgqqq_245fe767d1c6,Luma AI (Genie),3D Modeling,,enterprise,True,luma,2,,https://lumalabs.ai
+tol_mrxjgr21_30d6173342f1,Tripo3D,3D Modeling,,enterprise,True,,1,,https://www.tripo3d.ai
+tol_mrxjgrdg_330ee44f0e3c,3D AI Studio,3D Modeling,,enterprise,True,,1,,https://www.3daistudio.com
+tol_mrxjgroo_f7452fe93bba,Kaedim,3D Modeling,,enterprise,True,,1,,https://www.kaedim3d.com
+tol_mrxjgrzy_b08e60e98b92,Shap-E (OpenAI),3D Modeling,,enterprise,True,,7,,https://github.com/openai/shap-e
+tol_mrxjgsb5_184086bf17d4,Alpha3D,3D Modeling,,enterprise,True,,1,,https://www.alpha3d.io
+tol_mrxjgsml_5dafe4ed574a,Masterpiece Studio,3D Modeling,,enterprise,True,,1,,https://masterpiecestudio.com
+tol_mrxjgsxu_48d1c928a886,CSM (Common Sense Machines),3D Modeling,,enterprise,True,,1,,https://www.csm.ai
+tol_mrxjgtb9_014aa228690a,Stability AI — Stable Zero123,3D Modeling,,enterprise,True,,6,,https://stability.ai
+tol_mrxjgtmj_0bd5ee849d42,Rodin (Hyper3D),3D Modeling,,enterprise,True,,1,,https://hyper3d.ai
+tol_mrxjgu3t_223068515e43,Point-E (OpenAI),3D Modeling,,enterprise,True,,7,,https://github.com/openai/point-e
+tol_mrxjguf1_375bd43d7c8c,GET3D (NVIDIA),3D Modeling,,enterprise,True,,1,,https://nv-tlabs.github.io/GET3D
+tol_mrxjguqb_68415efa55d0,Mirages (by Leonardo AI),3D Modeling,,enterprise,True,,3,,https://leonardo.ai
+tol_mrxjgv1p_0bbe74a949a3,Scenario,Gaming,,enterprise,True,,1,,https://www.scenario.com
+tol_mrxjgvcy_da3fc77381b9,Ludo AI,Gaming,,enterprise,True,,1,,https://ludo.ai
+tol_mrxjgvo9_37cda5cc98fd,Inworld AI,Gaming,,enterprise,True,,1,,https://www.inworld.ai
+tol_mrxjgvzh_f62c1037bc08,Promethean AI,Gaming,,enterprise,True,,1,,https://www.prometheanai.com
+tol_mrxjgwhh_df22a03d86ea,Cascadeur,Gaming,,enterprise,True,,1,,https://cascadeur.com
+tol_mrxjgwxv_984bef628a97,Rosebud AI,Gaming,,enterprise,True,,1,,https://www.rosebud.ai
+tol_mrxjgx93_0b7d1c9828e0,modl:test,Gaming,,enterprise,True,,1,,https://modl.ai
+tol_mrxjgxkc_c9f17ab58f81,NVIDIA ACE,Gaming,,enterprise,True,,1,,https://www.nvidia.com/en-us/geforce/news/nvidia-ace-generative-ai-npcs
+tol_mrxjgxvv_bfbd0efa6213,Leonardo AI (Game Assets),Gaming,,enterprise,True,,3,,https://leonardo.ai
+tol_mrxjgy72_44dc366520f2,Convai,Gaming,,enterprise,True,,1,,https://convai.com
+tol_mrxjgyia_98e93cc710f3,GameStar Mechanic,Gaming,,enterprise,True,,1,Legacy Flash-era product; verify it is still live,https://gamestarmechanic.com
+tol_mrxjgyws_e57964729801,Didimo,Gaming,,enterprise,True,,1,,https://www.didimo.co
+tol_mrxjgz81_0e89e2e63309,Charisma.ai,Gaming,,enterprise,True,,1,,https://charisma.ai
+tol_mrxjgzj8_bb4810a171c7,Replica Studios,Gaming,,enterprise,True,,1,,https://replicastudios.com
+tol_mrxjgzuf_658eefa09e8e,Unakin,Gaming,,enterprise,True,,1,,https://www.unakin.ai
+tol_mrxjh05k_125977993fcf,Vic.ai,Finance & Accounting,,enterprise,True,,1,,https://www.vic.ai
+tol_mrxjh0gs_5c7958575df7,Datarails,Finance & Accounting,,enterprise,True,,1,,https://www.datarails.com
+tol_mrxjh0s1_b1488dfed10a,Botkeeper,Finance & Accounting,,enterprise,True,,1,,https://www.botkeeper.com
+tol_mrxjh13a_46b80b571350,MindBridge,Finance & Accounting,,enterprise,True,,1,,https://www.mindbridge.ai
+tol_mrxjh1ej_5e0d0153fbf8,Docyt,Finance & Accounting,,enterprise,True,,1,,https://docyt.com
+tol_mrxjh1vp_389de04051cc,Brex,Finance & Accounting,,enterprise,True,,1,,https://www.brex.com
+tol_mrxjh26x_f9c3213ea7e6,Ramp,Finance & Accounting,,enterprise,True,,1,,https://ramp.com
+tol_mrxjh2i6_6ee02b5f7d15,Planful,Finance & Accounting,,enterprise,True,,1,,https://planful.com
+tol_mrxjh304_428047ab460c,Xero,Finance & Accounting,,consumer,True,,1,,https://www.xero.com
+tol_mrxjh3be_d05ccbf87962,QuickBooks (Intuit AI),Finance & Accounting,,consumer,True,quickbooks,2,,https://quickbooks.intuit.com
+tol_mrxjh3mn_3688a948a8d8,ChatFin,Finance & Accounting,,enterprise,True,,1,,https://chatfin.ai
+tol_mrxjh3xw_c012ec4d8dfb,Tellius,Finance & Accounting,,enterprise,True,,1,,https://www.tellius.com
+tol_mrxjh492_e4036c2532a4,Cube,Finance & Accounting,,enterprise,True,,1,,https://www.cubesoftware.com
+tol_mrxjh4kb_07d186478028,Trullion,Finance & Accounting,,enterprise,True,,1,,https://trullion.com
+tol_mrxjh4w8_22374f83cba8,HireVue,Human Resources & Recruiting,,enterprise,True,,1,,https://www.hirevue.com
+tol_mrxjh57g_bced3d3217cc,Paradox (Olivia),Human Resources & Recruiting,,enterprise,True,,1,,https://www.paradox.ai
+tol_mrxjh5ip_c90394afb352,Eightfold AI,Human Resources & Recruiting,,enterprise,True,,1,,https://eightfold.ai
+tol_mrxjh5u0_2e02f8b7d8d7,Textio,Human Resources & Recruiting,,enterprise,True,,1,,https://textio.com
+tol_mrxjh657_90cf66ef9cf2,Manatal,Human Resources & Recruiting,,enterprise,True,,1,,https://www.manatal.com
+tol_mrxjh6gd_465739f135f1,hireEZ,Human Resources & Recruiting,,enterprise,True,,1,,https://hireez.com
+tol_mrxjh6ri_c768c223e1ec,Phenom,Human Resources & Recruiting,,enterprise,True,,1,,https://www.phenom.com
+tol_mrxjh72q_c2a8f2872e93,Metaview,Human Resources & Recruiting,,enterprise,True,,1,,https://www.metaview.ai
+tol_mrxjh7dz_559ecea0bdf9,SeekOut,Human Resources & Recruiting,,enterprise,True,,1,,https://seekout.com
+tol_mrxjh7p7_07a5f121270d,Fetcher,Human Resources & Recruiting,,enterprise,True,,1,,https://fetcher.ai
+tol_mrxjh80g_9fd9359bc446,Findem,Human Resources & Recruiting,,enterprise,True,,1,,https://findem.ai
+tol_mrxjh8bn_3d28e34aa8d7,iMocha,Human Resources & Recruiting,,enterprise,True,,1,,https://www.imocha.io
+tol_mrxjh8mz_ee647a992bfa,Teamtailor,Human Resources & Recruiting,,enterprise,True,,1,,https://www.teamtailor.com
+tol_mrxjh9be_fab67a53f514,Leena AI,Human Resources & Recruiting,,enterprise,True,,1,,https://leena.ai
+tol_mrxjh9mn_c0bd55a8debe,Zoho Recruit,Human Resources & Recruiting,,enterprise,True,,2,,https://www.zoho.com/recruit
+tol_mrxjh9y0_4064fef4df98,Harvey AI,Legal Document Analysis,,enterprise,True,,1,,https://www.harvey.ai
+tol_mrxjha97_65a6afcafe89,Ironclad,Legal Document Analysis,,enterprise,True,,1,,https://ironcladapp.com
+tol_mrxjhal6_9f5aaf7531d9,Clio,Legal Document Analysis,,enterprise,True,,1,,https://www.clio.com
+tol_mrxjhawv_16f839d80888,ContractPodAi,Legal Document Analysis,,enterprise,True,,1,,https://contractpodai.com
+tol_mrxjhb83_53a2a3b400e3,Kira Systems,Legal Document Analysis,,enterprise,True,,1,,https://kirasystems.com
+tol_mrxjhbjd_5ab16c3fd7a9,DoNotPay,Legal Document Analysis,,consumer,True,,1,Settled FTC action over AI legal-service claims — high reputational risk to recommend as legal help,https://donotpay.com
+tol_mrxjhbv7_40b04693471b,Luminance,Legal Document Analysis,,enterprise,True,,1,,https://www.luminance.com
+tol_mrxjhc6d_9e1419082a7d,Lexis+ AI,Legal Document Analysis,,enterprise,True,,1,,https://www.lexisnexis.com/en-us/products/lexis-plus-ai.page
+tol_mrxjhcho_7eb23b402c17,Thomson Reuters CoCounsel,Legal Document Analysis,,enterprise,True,,2,,https://legal.thomsonreuters.com/en/c/cocounsel-legal-ai
+tol_mrxjhcsx_4bf52156a6e6,Spellbook,Legal Document Analysis,,enterprise,True,,1,,https://www.spellbook.legal
+tol_mrxjhd46_f357758c20ea,Definely,Legal Document Analysis,,enterprise,True,,1,,https://www.definely.com
+tol_mrxjhdfc_6dc38daac30a,Robin AI,Legal Document Analysis,,enterprise,True,,1,,https://www.robinai.com
+tol_mrxjhdqq_1dea2b06fd38,Legalese Decoder,Legal Document Analysis,,consumer,True,,1,,https://legalesedecoder.com
+tol_mrxjhe1x_ca9eefbea3db,Westlaw Precision (Thomson Reuters),Legal Document Analysis,,enterprise,True,,2,,https://legal.thomsonreuters.com/en/products/westlaw
+tol_mrxjhed6_86b8988319b2,Josef,Legal Document Analysis,,enterprise,True,,1,,https://www.joseflegal.com
+tol_mrxjheoe_c7f2f517a948,Khanmigo (Khan Academy),Tutoring,,consumer,True,khanmigo,1,,https://www.khanmigo.ai
+tol_mrxjhf0d_0925ee90df47,Duolingo (AI Features),Tutoring,,consumer,True,,1,,https://www.duolingo.com
+tol_mrxjhfbl_44aa7d14fa03,Quizlet (Q-Chat),Tutoring,,consumer,True,quizlet,3,,https://quizlet.com
+tol_mrxjhfne_5a638c2fd872,Coursera (AI Courses & Coach),Tutoring,,consumer,True,,1,,https://www.coursera.org
+tol_mrxjhfym_939b651aa536,Synthesis,Tutoring,,consumer,True,,1,,https://www.synthesis.com
+tol_mrxjhg9t_c267f8173eeb,Socratic by Google,Tutoring,,consumer,True,,1,,https://socratic.org
+tol_mrxjhgl2_0ebad4be8cc2,Photomath,Tutoring,,consumer,True,,1,,https://photomath.com
+tol_mrxjhh14_31cd75fa207e,Turnitin (AI Writing & Feedback Studio),Tutoring,,enterprise,True,,1,,https://www.turnitin.com
+tol_mrxjhhcg_58e032cf2f18,MagicSchool AI,Tutoring,,consumer,True,,1,,https://www.magicschool.ai
+tol_mrxjhhnp_af95eb8d7130,Numerade,Tutoring,,consumer,True,,1,,https://www.numerade.com
+tol_mrxjhhyw_4938ff7c9abb,Elsa Speak,Tutoring,,consumer,True,,1,,https://elsaspeak.com
+tol_mrxjhia3_a2a5908811ee,Curipod,Tutoring,,consumer,True,,1,,https://curipod.com
+tol_mrxjhila_f6d7063a9438,Gradescope,Tutoring,,enterprise,True,,1,,https://www.gradescope.com
+tol_mrxjhiwe_2bbb1aff934c,Brainly,Tutoring,,consumer,True,,1,,https://brainly.com
+tol_mrxjhj7o_448ff533c70e,Knowji,Tutoring,,consumer,True,,1,,https://www.knowji.com
+tol_mrxjhjix_7d0396246e9c,Shopify Magic,E-commerce Optimization,,professional,True,,1,,https://www.shopify.com/magic
+tol_mrxjhju4_f2c2b7969d90,Klaviyo (AI Features),E-commerce Optimization,,enterprise,True,klaviyo,2,,https://www.klaviyo.com
+tol_mrxjhk5a_025d2d1b3896,Nosto,E-commerce Optimization,,enterprise,True,,1,,https://www.nosto.com
+tol_mrxjhkgg_8ee9f4fcec2c,Rebuy,E-commerce Optimization,,enterprise,True,,1,,https://www.rebuyengine.com
+tol_mrxjhkrp_6db85bc21988,Visenze,E-commerce Optimization,,enterprise,True,,1,,https://www.visenze.com
+tol_mrxjhl2y_865f64ca1d74,Octane AI,E-commerce Optimization,,enterprise,True,,1,,https://www.octaneai.com
+tol_mrxjhle8_813c2ed5b6c8,Tidio,E-commerce Optimization,,professional,True,tidio,2,,https://www.tidio.com
+tol_mrxjhlpi_c162b18c03f0,Triple Whale,E-commerce Optimization,,enterprise,True,,1,,https://www.triplewhale.com
+tol_mrxjhm0q_2b60e4d67cb7,Jasper (E-Commerce),E-commerce Optimization,,professional,True,jasper,6,,https://www.jasper.ai
+tol_mrxjhmbw_70120b342056,Inventory Planner,E-commerce Optimization,,enterprise,True,,1,,https://inventory-planner.com
+tol_mrxjhmn6_5628a21ab4c0,Akeneo (AI PIM),E-commerce Optimization,,enterprise,True,,1,,https://www.akeneo.com
+tol_mrxjhn8z_40c8eccde4ad,Yotpo,E-commerce Optimization,,enterprise,True,,1,,https://www.yotpo.com
+tol_mrxjhnk7_b29a8348f58d,Searchspring,E-commerce Optimization,,enterprise,True,,1,,https://searchspring.com
+tol_mrxjhnvo_9b1236d28040,AfterShip,E-commerce Optimization,,enterprise,True,,1,,https://www.aftership.com
+tol_mrxjho6w_b22b1f37477c,Gumloop,Automation Workflows,,professional,True,,1,,https://www.gumloop.com
+tol_mrxjhoi4_c403d5da75d1,Workato,Automation Workflows,,enterprise,True,,1,,https://www.workato.com
+tol_mrxjhp35_a6fd6fa1ab3c,Relay.app,Automation Workflows,,professional,True,,1,,https://www.relay.app
+tol_mrxjhpee_d9d19b765e20,Salesforce Agentforce,Automation Workflows,,enterprise,True,,5,,https://www.salesforce.com/agentforce
+tol_mrxjhpwp_966eabd284c1,Tray.ai,Automation Workflows,,enterprise,True,,1,,https://tray.ai
+tol_mrxjhq8n_fba3a5683964,Pabbly Connect,Automation Workflows,,professional,True,,1,,https://www.pabbly.com/connect
+tol_mrxjhqju_1acc46ee02fd,Albato,Automation Workflows,,professional,True,,1,,https://albato.com
+tol_mrxjhqvm_a1115a80fd93,PromptLayer,Prompt Engineering,,enterprise,True,,1,,https://promptlayer.com
+tol_mrxjhr6t_591977c5886c,Braintrust,Prompt Engineering,,enterprise,True,,1,,https://www.braintrust.dev
+tol_mrxjhri5_21abd5b34709,LangSmith (LangChain),Prompt Engineering,,enterprise,True,,1,,https://smith.langchain.com
+tol_mrxjhrts_89c41fe2ed03,Promptfoo,Prompt Engineering,,enterprise,True,,1,,https://www.promptfoo.dev
+tol_mrxjhs50_6663499c19af,Maxim AI,Prompt Engineering,,enterprise,True,,1,,https://www.getmaxim.ai
+tol_mrxjhsga_3d0973a55ca4,Vellum AI,Prompt Engineering,,enterprise,True,,1,,https://www.vellum.ai
+tol_mrxjhsrm_25fd9cfd2f16,PromptHub,Prompt Engineering,,professional,True,,1,,https://www.prompthub.us
+tol_mrxjht2x_9af143040b40,Weights & Biases Weave,Prompt Engineering,,enterprise,True,,1,,https://wandb.ai/site/weave
+tol_mrxjhte6_300f951e062a,Orq.ai,Prompt Engineering,,enterprise,True,,1,,https://orq.ai
+tol_mrxjhtw2_d20a1ef1e93b,Helicone,Prompt Engineering,,enterprise,True,,1,,https://www.helicone.ai
+tol_mrxjhu7c_3c7047bceb7a,Promptitude.io,Prompt Engineering,,professional,True,,1,,https://www.promptitude.io
+tol_mrxjhuim_35f319b7126f,FlowGPT,Prompt Engineering,,professional,True,,1,,https://flowgpt.com
+tol_mrxjhutt_42c042968630,AIPRM,Prompt Engineering,,professional,True,,1,,https://www.aiprm.com
+tol_mrxjhv51_d448ad46f79b,Mirascope,Prompt Engineering,,professional,True,,1,,https://mirascope.com
+tol_mrxjhvg8_eba38cfa5650,PromptBase,Prompt Engineering,,professional,True,,1,,https://promptbase.com
+tol_mrxjhvrg_69e576ac1c91,Clipdrop,Image Editing,,consumer,True,,1,,https://clipdrop.co
+tol_mrxjhw5y_f0a3aee5ca2b,Canva AI (Magic Edit),Image Editing,,consumer,True,canva,9,,https://www.canva.com
+tol_mrxjhwh5_607009f26d3a,Gigapixel AI (Topaz),Image Editing,,consumer,True,,3,,https://www.topazlabs.com/gigapixel-ai
+tol_mrxjhwy8_2279ff655420,Photoroom,Image Editing,,consumer,True,,1,,https://www.photoroom.com
+tol_mrxjhxa6_838f03830da8,Let's Enhance,Image Editing,,consumer,True,,1,,https://letsenhance.io
+tol_mrxjhxlx_3716472dc1d6,Imagen (Google DeepMind),Image Editing,,consumer,True,imagen,6,,https://cloud.google.com/vertex-ai/generative-ai/docs/image/overview
+tol_mrxjhxx6_c56312e3f418,Aftershoot,Image Editing,,enterprise,True,,1,,https://aftershoot.com
+tol_mrxjhy9b_8ff558fb00e8,CapCut,Video Editing,,consumer,True,,1,,https://www.capcut.com
+tol_mrxjhykl_63be2052509e,OpusClip,Video Editing,,consumer,True,,1,,https://www.opus.pro
+tol_mrxjhyvu_aa2e548ccab4,Pictory,Video Editing,,consumer,True,pictory,2,,https://pictory.ai
+tol_mrxjhz74_812a00917421,Submagic,Video Editing,,consumer,True,,1,,https://www.submagic.co
+tol_mrxjhzo6_2b1a4bad14f0,Topaz Video AI,Video Editing,,consumer,True,,3,,https://www.topazlabs.com/topaz-video-ai
+tol_mrxjhzzf_7c3f9b36789f,Adobe Premiere Pro (AI Sensei),Video Editing,,enterprise,True,,6,,https://www.adobe.com/products/premiere.html
+tol_mrxji0am_5e20ba120a82,Veed.io,Video Editing,,consumer,True,,1,,https://www.veed.io
+tol_mrxji0ly_6554a68e972d,Vidyo.ai,Video Editing,,consumer,True,,1,,https://vidyo.ai
+tol_mrxji0xy_ee4a8daa7d19,Dynamic Yield (Mastercard),Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.dynamicyield.com
+tol_mrxji195_03c58111b7df,Insider One,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://useinsider.com
+tol_mrxji1ke_d822f66b5b18,Optimizely,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.optimizely.com
+tol_mrxji21j_c4d0483e6ea5,Adobe Target,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://business.adobe.com/products/target/adobe-target.html
+tol_mrxji2cr_71e1a0da2621,Bloomreach,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.bloomreach.com
+tol_mrxji2nz_b6e09c07a25c,Salesforce Einstein Personalization,Automation Workflows,Personalization & CDP,enterprise,True,,5,,https://www.salesforce.com/products/einstein/personalization
+tol_mrxji2z6_fd54ee74ab62,Braze,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.braze.com
+tol_mrxji3ai_188570a6624e,Segment (Twilio),Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://segment.com
+tol_mrxji3lq_68639b1b64ee,Recombee,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.recombee.com
+tol_mrxji3wx_ae2945bd9f2c,Proof,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://useproof.com
+tol_mrxji485_eb251e5adf47,AB Tasty,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.abtasty.com
+tol_mrxji4k2_b64739e69681,RichRelevance (Personalize),Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://www.richrelevance.com
+tol_mrxji4vb_ef1f8564fb18,Autobound,Automation Workflows,,enterprise,True,,1,,https://www.autobound.ai
+tol_mrxji56k_c52a2938e572,CleverTap,Automation Workflows,Personalization & CDP,enterprise,True,,1,,https://clevertap.com
+tol_mrxji5hx_47e4d4dba2db,Mutiny,Automation Workflows,Personalization & CDP,enterprise,True,,2,,https://www.mutinyhq.com
+tol_mrxji5ta_7908d7f78cd6,CrowdStrike Falcon,Cybersecurity,,enterprise,True,,1,,https://www.crowdstrike.com
+tol_mrxji64e_88c5d16c539a,Darktrace,Cybersecurity,,enterprise,True,,1,,https://darktrace.com
+tol_mrxji6hb_07acf5ecc317,SentinelOne Singularity,Cybersecurity,,enterprise,True,,1,,https://www.sentinelone.com
+tol_mrxji6xd_bfd4f6617b2a,Vectra AI,Cybersecurity,,enterprise,True,,1,,https://www.vectra.ai
+tol_mrxji78l_ae96f82ddd4f,Cylance (BlackBerry),Cybersecurity,,enterprise,True,,1,BlackBerry Cylance assets were sold to Arctic Wolf in 2025 — product and branding have changed,https://www.blackberry.com/us/en/products/blackberry-cybersecurity/cylance-ai
+tol_mrxji7jx_430fdaa49bb8,Microsoft Security Copilot,Cybersecurity,,enterprise,True,,5,,https://www.microsoft.com/en-us/security/business/ai-machine-learning/microsoft-copilot-security
+tol_mrxji7yg_2030419b522b,Cybereason,Cybersecurity,,enterprise,True,,1,,https://www.cybereason.com
+tol_mrxji89n_faeb0133a957,Exabeam,Cybersecurity,,enterprise,True,,1,,https://www.exabeam.com
+tol_mrxji8l2_64004d7db6c1,Tessian,Cybersecurity,,enterprise,True,,1,,https://www.tessian.com
+tol_mrxji8wc_0551c9377594,Orca Security,Cybersecurity,,enterprise,True,,1,,https://orca.security
+tol_mrxji9ci_a3ef9f857c56,Wiz,Cybersecurity,,enterprise,True,,1,,https://www.wiz.io
+tol_mrxji9ns_bbe4263ab447,Abnormal Security,Cybersecurity,,enterprise,True,,1,,https://abnormalsecurity.com
+tol_mrxjia27_60159cf03c52,Nightfall AI,Cybersecurity,,enterprise,True,,1,,https://www.nightfall.ai
+tol_mrxjiaf2_80d424b64be7,Varonis,Cybersecurity,,enterprise,True,,1,,https://www.varonis.com
+tol_mrxjiaqg_005c97c13abf,Checkmarx AI Security,Cybersecurity,,enterprise,True,,1,,https://checkmarx.com
+tol_mrxjib1s_2b30815770e4,LangGraph (LangChain),Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://langchain-ai.github.io/langgraph
+tol_mrxjibd2_2a5cb402616e,CrewAI,Automation Workflows,AI Agent Frameworks,professional,True,,2,,https://www.crewai.com
+tol_mrxjiboc_204a9c424d53,Microsoft AutoGen (AG2),Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://microsoft.github.io/autogen
+tol_mrxjibzl_4b3a708258bb,OpenAI Agents SDK,Automation Workflows,AI Agent Frameworks,enterprise,True,,4,,https://openai.com/index/agents-sdk
+tol_mrxjicas_b5a679bdad41,Google Agent Development Kit (ADK),Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://google.github.io/adk-docs
+tol_mrxjicm3_54c95354aa4a,Anthropic Claude Agent (MCP),Automation Workflows,AI Agent Frameworks,enterprise,True,,2,,https://www.anthropic.com/claude
+tol_mrxjicxf_6d6d6718047a,AutoGPT,Automation Workflows,AI Agent Frameworks,professional,True,,1,,https://agpt.co
+tol_mrxjid8p_9b393d453a2b,Vertex AI Agent Builder (Google),Automation Workflows,AI Agent Frameworks,enterprise,True,,6,,https://cloud.google.com/products/agent-builder
+tol_mrxjidjz_ff42ba122d36,Amazon Bedrock Agents,Automation Workflows,AI Agent Frameworks,enterprise,True,,2,,https://aws.amazon.com/bedrock/agents
+tol_mrxjidv9_8dffb9d30819,Hugging Face Smolagents,Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://huggingface.co/docs/smolagents
+tol_mrxjie6i_cbf1f572999f,AgentOps,Automation Workflows,AI Agent Frameworks,enterprise,True,,1,,https://www.agentops.ai
+tol_mrxjiehs_f4697764ce31,Flowise,Automation Workflows,AI Agent Frameworks,professional,True,flowise,2,,https://flowiseai.com
+tol_mrxjiet1_c550ddf59080,Sierra AI,Automation Workflows,,enterprise,True,,1,,https://sierra.ai
+tol_mrxjif4e_1b79be548018,Shortwave,Email Assistant,,consumer,True,,1,,https://www.shortwave.com
+tol_mrxjiffo_36b09bd1332e,SaneBox,Email Assistant,,consumer,True,,1,,https://www.sanebox.com
+tol_mrxjifqw_3359a03d2126,Spark Mail (AI),Email Assistant,,consumer,True,,1,,https://sparkmailapp.com
+tol_mrxjig25_1ee40c361a6a,Missive,Email Assistant,,professional,True,,1,,https://missiveapp.com
+tol_mrxjigdd_f5e5e9b0b0a6,Alfred (alfred_),Email Assistant,,professional,True,,1,Malformed name; verify product identity and URL,https://get-alfred.ai
+tol_mrxjigop_2ea4858b4a2b,Flowrite,Email Assistant,,professional,True,,1,,https://www.flowrite.com
+tol_mrxjih02_38afb3c7dd64,Remail,Email Assistant,,professional,True,,1,Team acquired by Notion; standalone product status unclear,https://remail.ai
+tol_mrxjihem_9e083d100600,EmailTree AI,Email Assistant,,enterprise,True,,1,,https://emailtree.ai
+tol_mrxjihpw_d09e00ec73ba,TLDR This,Summarizer,,consumer,True,,1,,https://tldrthis.com
+tol_mrxjii76_e661e751effb,Resoomer,Summarizer,,consumer,True,,1,,https://resoomer.com
+tol_mrxjiiig_0feede722245,Kagi Universal Summarizer,Summarizer,,consumer,True,,1,,https://kagi.com/summarizer
+tol_mrxjiitp_a2ce309682fa,SciSpace (Typeset),Summarizer,,consumer,True,scispace,2,,https://typeset.io
+tol_mrxjijew_ffe9b6a5921d,Quillbot Summarizer,Summarizer,,consumer,True,,2,,https://quillbot.com/summarize
+tol_mrxjijq8_5b5eca0cf2c5,Copilot in Edge (Microsoft),Summarizer,,consumer,True,,5,,https://www.microsoft.com/en-us/edge/features/copilot
+tol_mrxjik1k_c763a2c7a918,NovelAI,Storyteller,,consumer,True,,1,,https://novelai.net
+tol_mrxjikdo_1865c508b1c7,Squibler,Storyteller,,consumer,True,,1,,https://www.squibler.io
+tol_mrxjikox_0daacda5598b,Reedsy Book Editor,Storyteller,,consumer,True,,1,,https://reedsy.com
+tol_mrxjil08_8acd757a21ab,Story Path (AI Dungeon),Storyteller,,consumer,True,,1,Verify current product name and URL,https://aidungeon.com
+tol_mrxjilbg_8ac9c86356d0,Jasper AI (Story Mode),Storyteller,,consumer,True,jasper,6,,https://www.jasper.ai
+tol_mrxjilmo_c4ff3789f715,Dreamily,Storyteller,,consumer,True,,1,,https://dreamily.ai
+tol_mrxjilxw_3e33ace00ae8,Campfire Blaze,Storyteller,,consumer,True,,1,,https://campfirewriting.com
+tol_mrxjim95_7cc5ad0c1296,Frase,Blog Writing,,professional,True,,2,,https://www.frase.io
+tol_mrxjimkf_4775880b0751,ContentBot,Blog Writing,,professional,True,,1,,https://contentbot.ai
+tol_mrxjimvp_c16519f5aa42,Surfer SEO (AI),Blog Writing,,professional,True,surfer seo,2,,https://surferseo.com
+tol_mrxjin70_758249e72536,Outranking,Blog Writing,,professional,True,,1,,https://www.outranking.io
+tol_mrxjini8_94986640fed8,Koala AI,Blog Writing,,professional,True,,1,,https://koala.sh
+tol_mrxjinti_7624a72e7df0,Animaker,Animation,,consumer,True,,1,,https://www.animaker.com
+tol_mrxjio4r_222d7b812397,HeyGen (Animated Avatars),Animation,,professional,True,heygen,2,,https://www.heygen.com
+tol_mrxjiog0_1eaec2954e68,D-ID,Animation,,consumer,True,,1,,https://www.d-id.com
+tol_mrxjiouj_3369941fd466,Lottiefiles,Animation,Animation,consumer,True,,1,,https://lottiefiles.com
+tol_mrxjip5s_5f11ece5ad59,Motionshift,Animation,,professional,True,,1,Verify product is live,https://motionshift.io
+tol_mrxjipgz_1f6c58e6282c,Final Draft (AI),Script Writing,,enterprise,True,,1,,https://www.finaldraft.com
+tol_mrxjips5_da256b34b1fe,Fade In,Script Writing,,professional,True,,1,,https://www.fadeinpro.com
+tol_mrxjiq43_5d908531b3a8,Laper AI,Script Writing,,professional,True,,1,,https://laper.ai
+tol_mrxjiqfi_9973a43d8c13,WriterDuet,Script Writing,,enterprise,True,,1,,https://writerduet.com
+tol_mrxjiqqs_909ebca8fbff,Celtx,Script Writing,,enterprise,True,,1,,https://www.celtx.com
+tol_mrxjir21_18436c235ce0,Jasper AI (Script Templates),Script Writing,,professional,True,jasper,6,,https://www.jasper.ai
+tol_mrxjird9_9f3dce2fc0b5,Writesonic (Script Writer),Script Writing,,professional,True,writesonic,4,,https://writesonic.com
+tol_mrxjiroi_7ff157f11f6c,StudioBinder,Script Writing,,enterprise,True,,1,,https://www.studiobinder.com
+tol_mrxjirzt_f25d862522df,Taskade AI (Script Generator),Script Writing,,professional,True,taskade,3,,https://www.taskade.com
+tol_mrxjisb8_5f0331a55f4d,Simplified (Script Writer),Script Writing,,professional,True,simplified,2,,https://simplified.com
+tol_mrxjismg_be304026dd42,SyncLabs,Lip Syncing,,enterprise,True,,1,,https://synclabs.so
+tol_mrxjit4c_0a9e43d75a85,Wav2Lip (Open Source),Lip Syncing,,enterprise,True,,7,,https://github.com/Rudrabha/Wav2Lip
+tol_mrxjitiu_242f5b210205,Runway ML (Lip Sync),Lip Syncing,,professional,True,runway ml,4,,https://runwayml.com
+tol_mrxjitu2_86368d510f05,Murf AI (Lip Sync Video),Lip Syncing,,professional,True,murf,2,,https://murf.ai
+tol_mrxjiu5a_4823c1d4748d,Kling AI (Lip Sync),Lip Syncing,,professional,True,kling,4,,https://klingai.com
+tol_mrxjiuh2_9e81f0a129b6,Deepbrain AI,Lip Syncing,,enterprise,True,,1,,https://www.deepbrain.io
+tol_mrxjiusa_7dac79561c46,AI2sql,SQL & Database Queries,,professional,True,,1,,https://ai2sql.io
+tol_mrxjiv3l_a9c6d095d651,Outerbase,SQL & Database Queries,,enterprise,True,,1,,https://outerbase.com
+tol_mrxjiver_774f65464b4d,Defog AI,SQL & Database Queries,,enterprise,True,,1,,https://defog.ai
+tol_mrxjivpx_a33e5afb6f00,Vanna AI,SQL & Database Queries,,enterprise,True,,1,,https://vanna.ai
+tol_mrxjiw13_70e85349320d,Draxlr,SQL & Database Queries,,professional,True,,1,,https://www.draxlr.com
+tol_mrxjiwca_25d67dec003b,Chat2DB,SQL & Database Queries,,professional,True,,1,,https://chat2db.ai
+tol_mrxjiwnj_5c78dc128db0,DBHub (MCP),SQL & Database Queries,,professional,True,,7,,https://github.com/bytebase/dbhub
+tol_mrxjiwyp_38030c835b23,Microsoft Copilot for SQL Server,SQL & Database Queries,,enterprise,True,,1,,https://learn.microsoft.com/en-us/sql/tools/ai-copilot
+tol_mrxjix9x_779ae227c201,Seek AI,SQL & Database Queries,,enterprise,True,,1,,https://www.seek.ai
+tol_mrxjixl6_f87dd96fc820,SQL Chat,SQL & Database Queries,,professional,True,,1,,https://www.sqlchat.ai
+tol_mrxjixwg_a177f65d2115,AccuKnox AI CoPilot,Cybersecurity,,enterprise,True,,1,,https://www.accuknox.com
+tol_mrxjiy7p_64cec07b8987,Postman,API Integration,API Integration,enterprise,True,,1,,https://www.postman.com
+tol_mrxjiyiw_4be87d1ca253,MuleSoft Anypoint Platform,API Integration,,enterprise,True,,1,,https://www.mulesoft.com
+tol_mrxjiyu3_50ee36ff9138,Apigee (Google),API Integration,,enterprise,True,,6,,https://cloud.google.com/apigee
+tol_mrxjiz5d_38d26847a85c,Integrate.io,API Integration,,enterprise,True,,1,,https://www.integrate.io
+tol_mrxjizgn_aa04ff84712a,RapidAPI,API Integration,,enterprise,True,,1,,https://rapidapi.com
+tol_mrxjizrx_e28e5ae0b108,Recraft AI,Vector Graphics,,professional,True,recraft,2,,https://www.recraft.ai
+tol_mrxjj03d_e910dd4334b8,Adobe Illustrator (Generative AI),Vector Graphics,,professional,True,,6,,https://www.adobe.com/products/illustrator.html
+tol_mrxjj0ek_38b0d4665cac,Canva AI (Vector Creator),Vector Graphics,,consumer,True,canva,9,,https://www.canva.com/create/vector-ai
+tol_mrxjj0ps_31818fc043dc,Vectorizer.ai,Vector Graphics,,consumer,True,,1,,https://vectorizer.ai
+tol_mrxjj17j_33b9da75110a,VectoSolve,Vector Graphics,,professional,True,,1,Verify product is live,https://vectosolve.com
+tol_mrxjj1iu_fb072df27ef2,Stable Diffusion + SVG Plugin,Vector Graphics,,professional,True,,6,,https://stability.ai
+tol_mrxjj1u4_300673f171c0,Midjourney (Vector Workflow),Vector Graphics,,professional,True,midjourney,3,,https://midjourney.com
+tol_mrxjj25e_618d8f551969,SVGStud.io,Vector Graphics,,professional,True,,1,Verify product is live,https://svgstud.io
+tol_mrxjj2go_c29a6f262376,AutoRegex,Regex Generation,,professional,True,,1,,https://www.autoregex.xyz
+tol_mrxjj2rx_7f7fc1b8d0e0,Regex101,Regex Generation,,professional,True,,1,,https://regex101.com
+tol_mrxjj337_72a21f9e8fdf,GitHub Copilot (Regex),Regex Generation,Code Assistant,professional,True,github copilot,7,,https://github.com/features/copilot
+tol_mrxjj3ej_d3a531bcf1d2,ChatGPT (Regex Mode),Regex Generation,Code Assistant,consumer,True,chatgpt,7,,https://chatgpt.com
+tol_mrxjj3pt_1785fb6d050b,RegexMagic,Regex Generation,,professional,True,,1,,https://www.regexmagic.com
+tol_mrxjj40z_d08b0a295745,Cursor AI (Regex),Regex Generation,Code Assistant,professional,True,cursor,1,,https://cursor.sh
+tol_mrxjj4cw_73a429695577,Codeium,Regex Generation,Code Assistant,professional,True,,2,,https://codeium.com
+tol_mrxjj4o8_83e59c4195dd,Pythex,Regex Generation,,professional,True,,1,,https://pythex.org
+tol_mrxjj4zg_3189a18390d9,GitHub Copilot for DevOps,DevOps,,enterprise,True,,7,,https://github.com/features/copilot
+tol_mrxjj5ar_cc19ecfceb10,Harness,DevOps,,enterprise,True,,1,,https://www.harness.io
+tol_mrxjj5lw_f080fd5f7c43,Cortex,DevOps,,enterprise,True,,1,,https://www.cortex.io
+tol_mrxjj5x4_5459c4d40629,Pulumi AI,DevOps,,enterprise,True,,1,,https://www.pulumi.com/ai
+tol_mrxjj68a_cc911ad090e2,Codefresh,DevOps,,enterprise,True,,1,,https://codefresh.io
+tol_mrxjj6jr_963a401de5a4,Dynatrace,DevOps,,enterprise,True,,1,,https://www.dynatrace.com
+tol_mrxjj6ux_9bffb382a988,Spacelift,DevOps,,enterprise,True,,1,,https://spacelift.io
+tol_mrxjj769_c99d8388b0ed,Testim,Testing & QA,,enterprise,True,,1,,https://www.testim.io
+tol_mrxjj7hh_b60859c8d481,Mabl,Testing & QA,,enterprise,True,,1,,https://www.mabl.com
+tol_mrxjj7sq_db2831497ba9,Applitools,Testing & QA,,enterprise,True,,1,,https://applitools.com
+tol_mrxjj83x_94b085f321b7,Katalon,Testing & QA,,enterprise,True,,1,,https://katalon.com
+tol_mrxjj8f8_43c5d818ba96,Functionize,Testing & QA,,enterprise,True,,1,,https://www.functionize.com
+tol_mrxjj8qi_07df8da15577,Diffblue Cover,Testing & QA,,enterprise,True,,1,,https://www.diffblue.com
+tol_mrxjj926_b5755be2de58,Checkly,Testing & QA,,enterprise,True,,1,,https://www.checklyhq.com
+tol_mrxjj9jd_38dffd14eae4,Notion AI (Startup OS),Startup Tools,,enterprise,True,notion,2,,https://www.notion.so
+tol_mrxjj9uh_d8740aabbdd5,Mixpanel,Startup Tools,,enterprise,True,,1,,https://mixpanel.com
+tol_mrxjja5s_61b5e9023cdd,Validately,Startup Tools,,enterprise,True,,1,Acquired by UserZoom/UserTesting; brand appears retired,https://validately.com
+tol_mrxjjagz_8b3d1265f95a,Perplexity AI (Startup Research),Startup Tools,,enterprise,True,perplexity,5,,https://www.perplexity.ai
+tol_mrxjjas9_10f66ff4fdc3,Runway (Startup Finance),Startup Tools,,enterprise,True,runway,1,Name collides with Runway ML / Runway Gen-4 in the same catalogue — will confuse search,https://www.runway.com
+tol_mrxjjb3k_284e6d670aba,Obsidian (AI Plugins),Note Taking,,consumer,True,,2,,https://obsidian.md
+tol_mrxjjbes_40409ef1f100,Rewind AI,Note Taking,,consumer,True,,1,,https://www.rewind.ai
+tol_mrxjjbvq_e706e91e105d,Reflect Notes,Note Taking,,consumer,True,,1,,https://reflect.app
+tol_mrxjjc6x_ffa48ab1c55d,Google NotebookLM,Note Taking,,consumer,True,,1,,https://notebooklm.google.com
+tol_mrxjjcqa_5ff44e8eac42,Todoist AI,Task Management,,consumer,True,,1,,https://todoist.com
+tol_mrxjjd27_96bcd26dd88c,Asana AI,Task Management,,consumer,True,,1,,https://asana.com/product/ai
+tol_mrxjjddg_1b6f5da44f4b,ClickUp AI,Task Management,,consumer,True,clickup,2,,https://clickup.com/ai
+tol_mrxjjdoo_c4240893ef83,Linear (AI),Task Management,,consumer,True,,1,,https://linear.app
+tol_mrxjjdzz_58ab370fc01b,Excel Copilot (Microsoft 365),Spreadsheet Formulas (Excel/Sheets),,consumer,True,,5,,https://www.microsoft.com/en-us/microsoft-365/excel
+tol_mrxjjeb7_b1c2285a9ab3,Duet AI for Google Sheets,Spreadsheet Formulas (Excel/Sheets),,consumer,True,,1,,https://workspace.google.com/products/sheets
+tol_mrxjjemg_241e499aee44,Formula Bot,Spreadsheet Formulas (Excel/Sheets),,consumer,True,,1,,https://formulabot.com
+tol_mrxjjexp_9334100dd076,Ajelix,Spreadsheet Formulas (Excel/Sheets),,consumer,True,,1,,https://ajelix.com
+tol_mrxjjf8x_c42910e60625,Sheet AI,Spreadsheet Formulas (Excel/Sheets),,consumer,True,,1,,https://www.sheetai.app
+tol_mrxjjfkw_8f4f75b0a4bd,GPTExcel,Spreadsheet Formulas (Excel/Sheets),,consumer,True,,1,,https://gptexcel.uk
+tol_mrxjjfw2_ab6cd3c01526,Rows AI,Spreadsheet Formulas (Excel/Sheets),,consumer,True,,1,,https://rows.com
+tol_mrxjjg7c_babf713d398a,ChatPDF,Document Search (PDF Chat),,consumer,True,,1,,https://www.chatpdf.com
+tol_mrxjjgim_6d801cf8a76d,Humata AI,Document Search (PDF Chat),,consumer,True,,1,,https://www.humata.ai
+tol_mrxjjgtt_cd8fa6356140,PDF.ai,Document Search (PDF Chat),,consumer,True,,1,,https://pdf.ai
+tol_mrxjjh52_ce9076dd3f38,Mendeley AI (Elsevier),Document Search (PDF Chat),,enterprise,True,,1,"Verify a distinct ""Mendeley AI"" product exists",https://www.mendeley.com
+tol_mrxjjhg9_6ea536db75cf,Docugami,Document Search (PDF Chat),,enterprise,True,,1,,https://www.docugami.com
+tol_mrxjjhrf_f6c4ccade3b9,Notion AI (Knowledge Base),Memory & Knowledge Base,,enterprise,True,notion,2,,https://www.notion.so/product/ai
+tol_mrxjji3d_82390a34b178,Guru,Memory & Knowledge Base,,enterprise,True,,1,,https://www.getguru.com
+tol_mrxjjiem_22990cacc9e0,Tettra,Memory & Knowledge Base,,enterprise,True,,1,,https://tettra.com
+tol_mrxjjipu_06f24b4ca43b,Obsidian + Smart Connections,Memory & Knowledge Base,,enterprise,True,,2,,https://obsidian.md
+tol_mrxjjj18_0635c444bd23,Coda AI,Memory & Knowledge Base,,enterprise,True,,1,,https://coda.io/product/ai
+tol_mrxjjjci_b595a16aa45c,Toggl Track (AI),Time Management,,consumer,True,,1,,https://toggl.com/track
+tol_mrxjjjnp_68ec03b6987e,RescueTime,Time Management,,consumer,True,,1,,https://www.rescuetime.com
+tol_mrxjjjyx_35c5c3d1781f,Trevor AI,Time Management,,consumer,True,,1,,https://trevorai.com
+tol_mrxjjka4_b4f119d3b1ee,Sunsama,Time Management,,consumer,True,,1,,https://www.sunsama.com
+tol_mrxjjkld_b2e92c67bb6d,MindMeister (AI),Mind Mapping,,consumer,True,,1,,https://www.mindmeister.com
+tol_mrxjjkwn_e0ac37cd6802,Miro AI,Mind Mapping,Whiteboards,consumer,True,,1,,https://miro.com/ai
+tol_mrxjjl7x_bf646fda42ba,Taskade AI (Mind Maps),Mind Mapping,,consumer,True,taskade,3,,https://www.taskade.com/mind-map
+tol_mrxjjlj1_ccf1d126734d,Whimsical AI,Mind Mapping,,consumer,True,,1,,https://whimsical.com
+tol_mrxjjlub_9299c7c21881,Ayoa,Mind Mapping,,consumer,True,,1,,https://www.ayoa.com
+tol_mrxjjm5n_5cbf1a05ae47,Xmind AI,Mind Mapping,,consumer,True,,1,,https://xmind.ai
+tol_mrxjjmh2_ec468a44c061,GitMind,Mind Mapping,,consumer,True,,1,,https://gitmind.com
+tol_mrxjjmsc_7fb54b9e9907,Anki (AI Plugins),Flashcard Generation,,consumer,True,,1,,https://apps.ankiweb.net
+tol_mrxjjn3l_35a41d4caf2a,Quizlet AI,Flashcard Generation,,consumer,True,quizlet,3,,https://quizlet.com
+tol_mrxjjnes_fd9e136f1ec1,Brainscape,Flashcard Generation,,consumer,True,,1,,https://www.brainscape.com
+tol_mrxjjnq1_26445ddcfc6f,Knowt,Flashcard Generation,,consumer,True,,1,,https://knowt.com
+tol_mrxjjo1b_f3152a519e12,Mochi Cards,Flashcard Generation,,consumer,True,,1,,https://mochi.cards
+tol_mrxjjocj_b41ac0c297bb,Revisely,Flashcard Generation,,consumer,True,,1,,https://www.revisely.co.uk
+tol_mrxjjons_8402cb861a05,Wolfram Alpha,Math Solvers,,consumer,True,,1,,https://www.wolframalpha.com
+tol_mrxjjoyz_be0b0f1c2638,Mathway,Math Solvers,,consumer,True,,1,,https://www.mathway.com
+tol_mrxjjpap_5c0fcacc0c26,Symbolab,Math Solvers,,consumer,True,,1,,https://www.symbolab.com
+tol_mrxjjpp2_067233c8ed0e,Microsoft Math Solver,Math Solvers,,consumer,True,,1,,https://mathsolver.microsoft.com
+tol_mrxjjq08_31af88d7a4b9,GeoGebra AI,Math Solvers,,consumer,True,,1,,https://www.geogebra.org
+tol_mrxjjqbk_8ee8f14421d3,Research Rabbit,Science & Research,,professional,True,,2,,https://www.researchrabbit.ai
+tol_mrxjjqmr_ce807a60ac76,Scite AI,Science & Research,,professional,True,scite,2,,https://scite.ai
+tol_mrxjjqy0_77cbbe6f462a,Consensus AI,Science & Research,,professional,True,consensus,2,,https://consensus.app
+tol_mrxjjr99_d4b02cdbf768,ChatGPT (History & Geography),History & Geography,,consumer,True,chatgpt,7,,https://chatgpt.com
+tol_mrxjjrkf_ef6ee8982a57,Khanmigo (Khan Academy AI),History & Geography,,consumer,True,khanmigo,2,,https://www.khanacademy.org/khanmigo
+tol_mrxjjrvl_709a3e9689ce,Google Earth AI,History & Geography,Maps & Geography,consumer,True,,1,,https://earth.google.com
+tol_mrxjjs6u_c91e28add562,Perplexity AI (History Research),History & Geography,,consumer,True,perplexity,5,,https://www.perplexity.ai
+tol_mrxjjshz_1371eb55eb43,Claude AI (Humanities),History & Geography,,consumer,True,claude,2,,https://www.anthropic.com/claude
+tol_mrxjjst5_01e8b1b70e3e,Quizlet (History & Geography),History & Geography,,consumer,True,quizlet,3,,https://quizlet.com
+tol_mrxjjt4c_695510f79886,Histography,History & Geography,,consumer,True,,1,,https://histography.io
+tol_mrxjjtfn_7625ea3d30fe,Freeletics,Fitness Planning,,consumer,True,,1,,https://www.freeletics.com
+tol_mrxjjtqu_d0336f9e8735,Future,Fitness Planning,,consumer,True,,1,"Human coaching marketplace, not an AI tool — verify fit",https://www.future.co
+tol_mrxjju2a_6feff993f25e,Whoop AI,Fitness Planning,,consumer,True,,1,,https://www.whoop.com
+tol_mrxjjudk_38a4bd0ef0e9,Gainful,Fitness Planning,,consumer,True,,1,"Personalised nutrition brand, not an AI tool — verify fit",https://www.gainful.com
+tol_mrxjjuoq_33f66ec97a03,Vi Trainer,Fitness Planning,,consumer,True,,1,Product appears discontinued,https://www.vi.ai
+tol_mrxjjv00_11bd3635dfc0,Fitbod,Fitness Planning,,consumer,True,,1,,https://fitbod.me
+tol_mrxjjvba_d67f79e86860,ChatGPT Fitness Coach,Fitness Planning,,consumer,True,,7,,https://chatgpt.com
+tol_mrxjjvmj_4b761119687a,Wanderlog,Travel Itineraries,,consumer,True,,1,,https://wanderlog.com
+tol_mrxjjvxt_c44570b298ad,Roam Around,Travel Itineraries,,consumer,True,,1,,https://www.roamaround.io
+tol_mrxjjw91_0932a30c030a,TripIt AI,Travel Itineraries,,consumer,True,,1,,https://www.tripit.com
+tol_mrxjjwk8_72d3337f490c,Layla AI,Travel Itineraries,,consumer,True,,1,,https://layla.ai
+tol_mrxjjwve_dd1b2f4df505,Mindtrip,Travel Itineraries,,consumer,True,,1,,https://mindtrip.ai
+tol_mrxjjx6p_c55212d534b2,Google Travel (AI Overview),Travel Itineraries,,consumer,True,,1,,https://www.google.com/travel
+tol_mrxjjxhy_a1394b72e0f5,Tripnotes AI,Travel Itineraries,,consumer,True,,1,,https://tripnotes.ai
+tol_mrxjjxt7_ae28cf948748,ChefGPT,Recipe Generation,,consumer,True,,1,,https://www.chefgpt.xyz
+tol_mrxjjy4f_99e8952df22c,Whisk (Google),Recipe Generation,,consumer,True,,1,,https://whisk.com
+tol_mrxjjyfk_1c4c3e5718fe,Yummly,Recipe Generation,,consumer,True,,1,,https://www.yummly.com
+tol_mrxjjyqu_e6c62cc6c58a,Supercook,Recipe Generation,,consumer,True,,1,,https://www.supercook.com
+tol_mrxjjz20_4b956b623e09,Nutrify,Recipe Generation,,consumer,True,,1,,https://nutrify.app
+tol_mrxjjzj2_9567fa7069d6,Plant Jammer,Recipe Generation,,consumer,True,,1,,https://www.plantjammer.com
+tol_mrxjjzv2_60a17d7ca706,Mealime,Recipe Generation,,consumer,True,,1,,https://www.mealime.com
+tol_mrxjk06a_045ac7e33874,Woebot,Mental Health & Therapy,,consumer,True,,1,Woebot Health discontinued its consumer app in 2025 — verify before surfacing in mental-health results,https://woebothealth.com
+tol_mrxjk0i6_91e391ea3032,Wysa,Mental Health & Therapy,,consumer,True,,1,,https://www.wysa.io
+tol_mrxjk0tg_42d0f1aed3da,Calm AI,Mental Health & Therapy,,consumer,True,,1,,https://www.calm.com
+tol_mrxjk14n_be7990da9532,Headspace AI,Mental Health & Therapy,,consumer,True,,1,,https://www.headspace.com
+tol_mrxjk1fu_b87f1a89ac0b,Spring Health,Mental Health & Therapy,,enterprise,True,,1,,https://www.springhealth.com
+tol_mrxjk1r1_953be9267ac0,Youper,Mental Health & Therapy,,consumer,True,,1,,https://www.youper.ai
+tol_mrxjk229_d97377e86f25,Rizz AI,Dating & Relationships,,consumer,True,,1,,https://rizzapp.io
+tol_mrxjk2jx_922093bcd056,Loveflutter AI,Dating & Relationships,,consumer,True,,1,App appears defunct,https://loveflutter.com
+tol_mrxjk2v7_76a21c7be3bb,Replika (Relationship Mode),Dating & Relationships,,consumer,True,replika,2,,https://replika.com
+tol_mrxjk36g_f3026e2f0127,Keys AI,Dating & Relationships,,consumer,True,,1,Verify product is live,https://keysai.co
+tol_mrxjk3ho_376e1d659c5b,Hinge AI (Relationship Goals),Dating & Relationships,,consumer,True,,1,Hinge has no separate AI product under this name — verify or remove,https://hinge.co
+tol_mrxjk3t6_b7fbf0e72fc3,Recoupling,Dating & Relationships,,consumer,True,,1,Verify product is live,https://recoupling.app
+tol_mrxjk44d_eabba6d45c16,Lov AI,Dating & Relationships,,consumer,True,,1,Verify product is live,https://lovai.app
+tol_mrxjk4g9_0b0b0cac96e8,Giftit AI,Gift Ideas,,consumer,True,,1,Verify product is live,https://giftit.ai
+tol_mrxjk4rh_acbeac9a1cec,Genie (Gift AI),Gift Ideas,,consumer,True,,1,Verify product is live,https://genie.gifts
+tol_mrxjk52p_78b495be02cc,GiftAdvisor,Gift Ideas,,consumer,True,,1,,https://giftadvisor.com
+tol_mrxjk5oh_d3a7de0f5b1a,ChatGPT Gift Ideas,Gift Ideas,,consumer,True,,7,,https://chatgpt.com
+tol_mrxjk5zp_6e924d8b02a7,Elfster AI,Gift Ideas,,consumer,True,,1,,https://www.elfster.com
+tol_mrxjk6au_1fc39b45ecac,Igloo AI Gifting,Gift Ideas,,consumer,True,,1,Verify product is live,https://www.sendigloo.com
+tol_mrxjk6mn_2b2500b4e9dd,Perplexity AI (Gift Research),Gift Ideas,,consumer,True,perplexity,5,,https://www.perplexity.ai
+tol_mrxjk6xt_a08b7b28dbf5,Co-Star,Astrology & Tarot,,consumer,True,,1,,https://www.costarastrology.com
+tol_mrxjk792_53f71db0b247,Pattern,Astrology & Tarot,,consumer,True,,1,,https://www.pattern.com
+tol_mrxjk7k9_5bb229519c6c,Sanctuary Astrology,Astrology & Tarot,,consumer,True,,1,Verify product is live,https://www.sanctuary.ai
+tol_mrxjk7vh_84f5d51961cb,Layla Tarot AI,Astrology & Tarot,,consumer,True,,1,Verify product is live,https://layla-tarot.com
+tol_mrxjk86p_fd6d88445437,Keen AI Psychics,Astrology & Tarot,,consumer,True,,1,Verify product is live,https://www.keen.com
+tol_mrxjk8nt_c008057320c9,Mystic Meg AI,Astrology & Tarot,,consumer,True,,1,Cannot verify this product exists — likely a hallucinated seed entry,https://mysticmeg.com
+tol_mrxjk8z3_aefd412731a5,AstroMatrix AI,Astrology & Tarot,,consumer,True,,1,Verify product is live,https://astro.com
+tol_mrxjk9ad_7b026c2bee3e,Cleo AI,Personal Finance,,consumer,True,,1,,https://web.meetcleo.com
+tol_mrxjk9lq_883abcbb8bf6,Monarch Money,Personal Finance,,consumer,True,,1,,https://www.monarchmoney.com
+tol_mrxjk9wz_5406914e7c70,Copilot Money,Personal Finance,,consumer,True,,1,,https://copilot.money
+tol_mrxjka8a_7671ad549bdd,Tiller Money,Personal Finance,,consumer,True,,1,,https://www.tillerhq.com
+tol_mrxjkajo_91e4c16727d8,Albert AI,Personal Finance,,consumer,True,,1,,https://albert.com
+tol_mrxjkb0v_ceda32529e5b,Wealthfront,Personal Finance,,consumer,True,,1,,https://www.wealthfront.com
+tol_mrxjkbc4_19f8be42029c,ChatGPT Finance,Personal Finance,,consumer,True,,7,,https://chatgpt.com
+tol_mrxjkbne_fdba0e4a1335,Zillow AI,Real Estate,Real Estate,consumer,True,,1,,https://www.zillow.com
+tol_mrxjkbyp_b2b352ade321,Reonomy,Real Estate,,enterprise,True,,1,,https://www.reonomy.com
+tol_mrxjkc9y_2dab48c54467,HouseCanary,Real Estate,,enterprise,True,,1,,https://www.housecanary.com
+tol_mrxjkcl2_80ffe43fcf63,Skyline AI,Real Estate,,enterprise,True,,1,,https://www.jll.com
+tol_mrxjkcwe_e2b2d89fcc45,Redfin AI,Real Estate,,consumer,True,,1,,https://www.redfin.com
+tol_mrxjkd7m_6e1a6a18aecf,Likely.AI,Real Estate,,enterprise,True,,1,,https://www.likely.ai
+tol_mrxjkdiv_fe628ee594f4,Rex AI,Real Estate,,enterprise,True,,1,,https://www.rexhomes.com
+tol_mrxjkdu3_1a01df14f2e7,Midjourney (Architecture),Architecture,,professional,True,midjourney,3,,https://midjourney.com
+tol_mrxjke5a_db61607e0487,Autodesk Forma (AI),Architecture,,enterprise,True,,1,,https://www.autodesk.com/products/forma
+tol_mrxjkegi_91a338a187ce,Stable Diffusion (Architecture Workflows),Architecture,,professional,True,stable diffusion,6,,https://stability.ai
+tol_mrxjkes5_2dc358ce024a,TestFit,Architecture,,enterprise,True,,1,,https://testfit.io
+tol_mrxjkf3h_8b32826ea578,Finch (Hypar),Architecture,,enterprise,True,,1,,https://finch3d.com
+tol_mrxjkffb_9fedbe72386f,Architechtures,Architecture,,enterprise,True,,1,,https://architechtures.com
+tol_mrxjkfr5_9f445f1736d2,Adobe Firefly (Architecture Visualization),Architecture,,professional,True,adobe firefly,2,,https://firefly.adobe.com
+tol_mrxjkg2d_da8771b45d21,ProWritingAid,Grammar Checker,,consumer,True,,1,,https://prowritingaid.com
+tol_mrxjkgjg_1dfe86b07b15,LanguageTool,Grammar Checker,,consumer,True,,1,,https://languagetool.org
+tol_mrxjkgul_32ec31eb2b4a,Hemingway Editor,Grammar Checker,,consumer,True,,1,,https://hemingwayapp.com
+tol_mrxjkh5u_41ddfedd9ebc,Ginger Software,Grammar Checker,,consumer,True,,1,,https://www.gingersoftware.com
+tol_mrxjkhhb_ad009dbc62d6,Writer AI,Grammar Checker,,consumer,True,,2,,https://writer.com
+tol_mrxjkhsl_a364fa9f73df,Paraphraser.io,Paraphraser,,consumer,True,,1,,https://www.paraphraser.io
+tol_mrxjki3u_d8e535ad02ab,Spinbot,Paraphraser,,consumer,True,,1,,https://spinbot.com
+tol_mrxjkiez_c2fddf72f85b,Reword AI,Paraphraser,,consumer,True,,1,,https://reword.co
+tol_mrxjkiqd_6b3b5ce24776,Scribbr Paraphraser,Paraphraser,,consumer,True,,1,,https://www.scribbr.com/paraphrasing-tool
+tol_mrxjkj1k_abba7004f94e,Writesonic Paraphraser,Paraphraser,,consumer,True,,4,,https://writesonic.com/paraphrasing-tool
+tol_mrxjkjd3_2e20fddd4362,Kickresume,Cover Letter Generator,,consumer,True,,1,,https://www.kickresume.com
+tol_mrxjkjob_237cc14dcc1c,Teal HQ,Cover Letter Generator,,consumer,True,,1,,https://www.tealhq.com
+tol_mrxjkjzk_4a9ad08f8dd5,Cover Letter Copilot,Cover Letter Generator,,consumer,True,,1,,https://coverlettercopilot.ai
+tol_mrxjkkas_fbf51324266c,Jasper AI (Cover Letter),Cover Letter Generator,,consumer,True,jasper,6,,https://www.jasper.ai
+tol_mrxjkklx_1e046d5ed7ec,Resume.io (AI),Cover Letter Generator,,consumer,True,,1,,https://resume.io
+tol_mrxjkkx5_f1f3a0280559,Rezi AI,Cover Letter Generator,,consumer,True,,1,,https://www.rezi.ai
+tol_mrxjkl8d_f37178390d85,ChatGPT (Cover Letter),Cover Letter Generator,,consumer,True,chatgpt,7,,https://chatgpt.com
+tol_mrxjkljm_b28e036019b4,ProfilePicture.AI,Avatars & Profile Pictures,,consumer,True,,1,,https://www.profilepicture.ai
+tol_mrxjklus_b3d2e1e45b74,HeyPhoto,Avatars & Profile Pictures,,consumer,True,,1,,https://heyphoto.ai
+tol_mrxjkm96_f5e5dfe9727b,Aragon AI,Avatars & Profile Pictures,,consumer,True,,1,,https://www.aragon.ai
+tol_mrxjkmkd_9668eba0bfed,Ready Player Me,Avatars & Profile Pictures,,consumer,True,,1,,https://readyplayer.me
+tol_mrxjkmvk_e429790f48f9,Fotor AI Avatars,Avatars & Profile Pictures,,consumer,True,,2,,https://www.fotor.com/features/ai-avatar-generator
+tol_mrxjkn6u_ebcd23331911,DreamPic.AI,Avatars & Profile Pictures,,consumer,True,,1,,https://dreampic.ai
+tol_mrxjkni5_474eb09155da,Adobe Audition (AI),Audio Editing,,professional,True,,6,,https://www.adobe.com/products/audition.html
+tol_mrxjkntc_e36f8a9fd89e,Descript (Audio),Audio Editing,,professional,True,descript,2,,https://www.descript.com
+tol_mrxjko4i_c6c572c5c835,Cleanvoice AI,Audio Editing,,consumer,True,,1,,https://cleanvoice.ai
+tol_mrxjkofo_4b4efeddc828,Auphonic,Audio Editing,,enterprise,True,,1,,https://auphonic.com
+tol_mrxjkoqy_a10fa85908c5,LALAL.AI,Audio Editing,,consumer,True,,1,,https://www.lalal.ai
+tol_mrxjkp26_51118376a141,Adobe Podcast (Enhance Speech),Audio Editing,,consumer,True,adobe podcast,2,,https://podcast.adobe.com
+tol_mrxjkpde_f3df6c07827e,iZotope RX (AI),Audio Editing,,enterprise,True,,1,,https://www.izotope.com/en/products/rx.html
