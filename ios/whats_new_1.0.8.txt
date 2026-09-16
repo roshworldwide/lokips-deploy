@@ -1,0 +1,10 @@
+Lokips is now a purely social network — the Work section has been retired.
+
+• The Work / Jobs section is gone. Search is now Posts, Web Network and People.
+• Hiring status has moved to Corporate View. Profile photo rings and Open to
+  Work / Hiring tags no longer appear anywhere on Lokips.
+• Corporate View now appears on your profile only after you publish it. Add
+  your professional details, then turn on "Publish Corporate View" in Edit
+  Profile. Until you do, your profile stays entirely social.
+• Fixed a sign-in bug that could lock you out of your own account after about
+  two weeks. Signing in again now works without reinstalling the app.
