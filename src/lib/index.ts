@@ -69,11 +69,12 @@ export interface User {
   skills?: string[];
   company?: string;
   companyLink?: string;
-  // Professional / open-to-work (populated from the backend user)
+  // Professional fields (populated from the backend user) — Corporate View
+  // input only. No openToWork / isHiring: hire status never renders on Lokips.
   currentRole?: string;
   professionalCompany?: string;
-  openToWork?: boolean;
-  isHiring?: boolean;
+  /** Corporate View published — gates the profile's Corporate View control. */
+  cvPublished?: boolean;
   // Company profile
   tagline?: string;
   industry?: string;

@@ -12,7 +12,6 @@ import {
   Settings,
   MoreHorizontal,
   Play,
-  BriefcaseBusiness,
   ConciergeBell,
   Wrench,
 } from 'lucide-react';
@@ -34,7 +33,6 @@ export const getNavigationItems = (username?: string): NavigationItem[] => [
   { icon: UserIcon, label: 'Profile', path: `/profile/${username || 'user'}` },
   { icon: Bookmark, label: 'Saved', path: ROUTE_PATHS.SAVED },
   { icon: Bell, label: 'Notifications', path: ROUTE_PATHS.NOTIFICATIONS },
-  { icon: BriefcaseBusiness, label: 'Work', path: '/work' },
   { icon: Gem, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
   { icon: Wrench, label: 'Services', path: ROUTE_PATHS.SERVICES },
   { icon: Settings, label: 'Settings & Privacy', path: ROUTE_PATHS.SETTINGS },

@@ -115,11 +115,10 @@ flows; everything else hangs off the Profile tab's "More" menu.
 | Social feed — For You / Following / Trending, infinite scroll, optimistic engagement | ✅ |
 | Post detail with threaded replies | ✅ |
 | Profile — view, edit, follow, message, followers/following list | ✅ |
-| Search — debounced 300 ms across People / Posts / Tags / Tools / Clubs / Jobs | ✅ |
+| Search — debounced 300 ms across People / Posts / Tags / Tools / Clubs | ✅ |
 | Messages — inbox + conversation with image attachments + reply-to | ✅ |
 | Notifications — filter chips, infinite scroll, mark-read, badge | ✅ |
 | Clubs — list, detail, create, join, post inside, admin (approve, promote) | ✅ |
-| Work / Jobs — list with Hot filter, apply, post job, applications inbox, credits | ✅ |
 | Tools / Services — list, detail, publish, like/save/comment/report, collaborate | ✅ |
 | Companies — list (mine), profile, create, edit | ✅ |
 | Innovation — list, create, save toggle | ✅ |

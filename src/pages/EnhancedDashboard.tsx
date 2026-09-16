@@ -995,11 +995,6 @@ function CompanyAnalyticsDashboard() {
     catch { return []; }
   }, []);
 
-  const allJobs: any[] = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem('lokips_jobs') || '[]'); }
-    catch { return []; }
-  }, []);
-
   const allListings: any[] = useMemo(() => {
     try { return JSON.parse(localStorage.getItem('lokips_fund_listings') || '[]'); }
     catch { return []; }
@@ -1030,7 +1025,6 @@ function CompanyAnalyticsDashboard() {
   // My content
   const myPosts = useMemo(() => allPosts.filter((p: any) => (p.userId || p.authorId) === currentUser.id), [allPosts, currentUser.id]);
   const myTools = useMemo(() => allTools.filter((t: any) => (t.publisherId || t.userId) === currentUser.id), [allTools, currentUser.id]);
-  const myJobs = useMemo(() => allJobs.filter((j: any) => (j.posterId || j.userId || j.companyId) === currentUser.id), [allJobs, currentUser.id]);
   const myListings = useMemo(() => allListings.filter((l: any) => (l.publisherId || l.userId) === currentUser.id), [allListings, currentUser.id]);
   const myCampaigns = useMemo(() => allCampaigns.filter((c: any) => c.userId === currentUser.id), [allCampaigns, currentUser.id]);
 
@@ -1064,19 +1058,9 @@ function CompanyAnalyticsDashboard() {
     }),
     [allUsers, currentUser.id]);
 
-  const totalApplications = useMemo(() =>
-    myJobs.reduce((sum: number, j: any) => sum + (j.applications?.length || 0), 0),
-    [myJobs]);
-
-  const totalHires = useMemo(() =>
-    myJobs.reduce((sum: number, j: any) =>
-      sum + (j.applications || []).filter((a: any) => a.status === 'accepted' || a.status === 'hired').length, 0),
-    [myJobs]);
-
   const timeLabels: Record<number, string> = { 7: 'Last 7 days', 14: 'Last 14 days', 30: 'Last 30 days', 90: 'Last 90 days' };
 
   const companyQuickActions = [
-    { label: 'Post Job', icon: '💼', path: '/jobs' },
     { label: 'Publish Tool', icon: '🔧', path: ROUTE_PATHS.AI_NETWORK },
     { label: 'New Post', icon: '✏️', path: ROUTE_PATHS.SOCIAL },
     { label: 'Raise Funds', icon: '💰', path: ROUTE_PATHS.FINANCE_OFFICE },
@@ -1193,117 +1177,22 @@ function CompanyAnalyticsDashboard() {
           </div>
         </div>
 
-        {/* ── ROW 1: Primary stats ── */}
+        {/* ── Company stats ── one row since the hiring cards (Applications,
+            Hires, Jobs Posted) were removed with the Work section. */}
         <div
           className="company-stats-grid"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, margin: '12px 0 10px' }}
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, margin: '12px 0 20px' }}
         >
           <CompanyStatCard label="Impressions" value={totalImpressions} icon="👁️" />
           <CompanyStatCard label="Reach" value={uniqueReach} icon="📡" />
-          <CompanyStatCard label="Applications" value={totalApplications} icon="📨" />
-          <CompanyStatCard label="Hires" value={totalHires} icon="✅" />
-        </div>
-
-        {/* ── ROW 2: Secondary stats ── */}
-        <div
-          className="company-stats-grid"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 20 }}
-        >
           <CompanyStatCard label="Followers" value={followers.length} icon="👥" />
           <CompanyStatCard label="Profile Views" value={myProfileViews.length} icon="👤" />
-          <CompanyStatCard label="Jobs Posted" value={myJobs.length} icon="💼" />
           <CompanyStatCard label="Tools Published" value={myTools.length} icon="🔧" />
         </div>
 
         {/* ── BRAND VISIBILITY ── */}
         <CompanySection title="Brand Visibility" icon="📈">
           <ImpressionChart impressions={currentImpressions} timeRange={timeRange} />
-        </CompanySection>
-
-        {/* ── JOB POSTING PERFORMANCE ── */}
-        <CompanySection title="Job Posting Performance" icon="💼">
-          {myJobs.length === 0 ? (
-            <CompanyEmpty text="Post jobs to see hiring analytics." />
-          ) : (
-            [...myJobs]
-              .sort((a: any, b: any) => (b.views || 0) - (a.views || 0))
-              .map((job: any, i: number) => (
-                <div key={job.id || i} style={{
-                  padding: '12px 0', borderBottom: '1px solid #F7F9FA',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <p style={{ fontSize: 14, fontWeight: 600, margin: '0 0 4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {job.title || job.name || 'Job Post'}
-                    </p>
-                    <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#536471' }}>
-                      <span>👁️ {job.views || 0} views</span>
-                      <span>📨 {job.applications?.length || 0} applications</span>
-                      <span>✅ {(job.applications || []).filter((a: any) => a.status === 'accepted' || a.status === 'hired').length} hired</span>
-                    </div>
-                  </div>
-                  <span style={{
-                    padding: '3px 10px', borderRadius: 9999, fontSize: 11, fontWeight: 600, marginLeft: 8,
-                    background: job.status === 'closed' ? '#FFF5F5' : '#E8F5E9',
-                    color: job.status === 'closed' ? '#DC2626' : '#2E7D32',
-                  }}>{job.status === 'closed' ? 'Closed' : 'Active'}</span>
-                </div>
-              ))
-          )}
-        </CompanySection>
-
-        {/* ── APPLICANT PIPELINE ── */}
-        <CompanySection title="Applicant Pipeline" icon="📊">
-          {totalApplications === 0 ? (
-            <CompanyEmpty text="No applications yet. Post jobs to start receiving applications." />
-          ) : (() => {
-            const allApps: any[] = myJobs.flatMap((j: any) => j.applications || []);
-            const total = allApps.length;
-            const reviewed = allApps.filter((a: any) => a.status && a.status !== 'pending' && a.status !== 'new').length;
-            const shortlisted = allApps.filter((a: any) => a.status === 'shortlisted' || a.status === 'interview').length;
-            const hired = allApps.filter((a: any) => a.status === 'accepted' || a.status === 'hired').length;
-            const rejected = allApps.filter((a: any) => a.status === 'rejected' || a.status === 'declined').length;
-
-            const stages = [
-              { label: 'Applied', count: total, color: '#536471' },
-              { label: 'Reviewed', count: reviewed, color: '#1D9BF0' },
-              { label: 'Shortlisted', count: shortlisted, color: '#F97316' },
-              { label: 'Hired', count: hired, color: '#2E7D32' },
-              { label: 'Rejected', count: rejected, color: '#DC2626' },
-            ];
-
-            return (
-              <div>
-                {stages.map(stage => {
-                  const pct = total > 0 ? (stage.count / total) * 100 : 0;
-                  return (
-                    <div key={stage.label} style={{ marginBottom: 10 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                        <span style={{ fontSize: 13, color: '#0F1419', fontWeight: 500 }}>{stage.label}</span>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: stage.color }}>{stage.count}</span>
-                      </div>
-                      <div style={{ height: 8, borderRadius: 4, background: '#EFF3F4', overflow: 'hidden' }}>
-                        <div style={{
-                          height: '100%', width: Math.max(pct, 2) + '%',
-                          background: stage.color, borderRadius: 4, transition: 'width 0.5s',
-                        }} />
-                      </div>
-                    </div>
-                  );
-                })}
-                <div style={{
-                  marginTop: 14, padding: '10px 14px', borderRadius: 10,
-                  background: '#F7F9FA', fontSize: 13, color: '#536471',
-                  display: 'flex', justifyContent: 'space-between',
-                }}>
-                  <span>Application to Hire rate</span>
-                  <span style={{ fontWeight: 700, color: '#0F1419' }}>
-                    {total > 0 ? ((hired / total) * 100).toFixed(1) : '0.0'}%
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
         </CompanySection>
 
         {/* ── WHO'S CHECKING YOUR COMPANY ── */}

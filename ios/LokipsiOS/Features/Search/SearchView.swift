@@ -119,7 +119,7 @@ struct SearchView: View {
             // immediately (issue 5) — environment value, so it covers the
             // browse tabs, recents, autocomplete AND the embedded results pane.
             .scrollDismissesKeyboard(.immediately)
-            // Navigating away (post / profile / hashtag / tool / job push)
+            // Navigating away (post / profile / hashtag / tool push)
             // takes the keyboard down with it.
             .onChange(of: path.count) { _, _ in searchFocused = false }
             // The drawer can also be opened by other posters (edge affordances
@@ -156,7 +156,7 @@ struct SearchView: View {
                 case .hashtag(let tag):    SearchResultsScreen(query: "#\(tag)", path: $path)
                 }
             }
-            // Tool and job results push through the shared MoreRoute table —
+            // Tool results push through the shared MoreRoute table —
             // same way the home stack reaches ToolDetailView.
             .navigationDestination(for: MoreRoute.self) { route in
                 MoreRouteView(route: route, path: $path)

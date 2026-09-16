@@ -95,7 +95,6 @@ import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.UserAvatar
-import com.lokips.android.ui.components.workRingColor
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -459,7 +458,6 @@ private fun PostHeader(
         ) {
             UserAvatar(
                 post.authorName, post.authorAvatar, size = 48.dp,
-                ringColor = workRingColor(post.authorOpenToWork, post.authorIsHiring),
             )
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

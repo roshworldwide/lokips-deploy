@@ -33,10 +33,6 @@ data class UploadVersionBody(
     val fileUrl: String? = null,
 )
 
-/** Body for `PATCH /jobs/:id/applications/:applicantId` — new applicant status. */
-@Serializable
-data class UpdateApplicationStatusBody(val status: String)
-
 /** Body for `POST /conversations` — find-or-create a DM with the target user. */
 @Serializable
 data class FindOrCreateConversationBody(val targetUserId: String)

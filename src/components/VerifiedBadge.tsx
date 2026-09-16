@@ -328,14 +328,6 @@ export function PortfolioPage({ username }: { username: string }) {
           </p>
         )}
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' as const }}>
-          {user.openToWork && (
-            <span style={{ padding: '3px 10px', borderRadius: 9999, background: '#065F46', color: '#6EE7B7', fontSize: 11, fontWeight: 600 }}>Open to Work</span>
-          )}
-          {user.isHiring && (
-            <span style={{ padding: '3px 10px', borderRadius: 9999, background: '#4C1D95', color: '#C4B5FD', fontSize: 11, fontWeight: 600 }}>Hiring</span>
-          )}
-        </div>
       </div>
 
       {/* Stats row */}

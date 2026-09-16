@@ -251,9 +251,6 @@ export function Layout({ children }: LayoutProps) {
               alt={user.name}
               fallback={user.name}
               className="w-5 h-5"
-              isHiring={(user as any)?.isHiring || false}
-              openToWork={(user as any)?.openToWork || false}
-              showOutline={true}
             />
           </NavLink>
         )}
@@ -578,9 +575,6 @@ export function Layout({ children }: LayoutProps) {
               alt={user.name}
               fallback={user.name}
               className="w-6 h-6"
-              isHiring={(user as any)?.isHiring || false}
-              openToWork={(user as any)?.openToWork || false}
-              showOutline={true}
             />
             <span>Profile</span>
           </NavLink>

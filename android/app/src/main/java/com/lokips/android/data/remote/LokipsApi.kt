@@ -23,7 +23,6 @@ import com.lokips.android.data.model.CreateAdCampaignPayload
 import com.lokips.android.data.model.CreateClubPayload
 import com.lokips.android.data.model.CreateCompanyPayload
 import com.lokips.android.data.model.CreateInnovationIdeaPayload
-import com.lokips.android.data.model.CreateJobPayload
 import com.lokips.android.data.model.CreatePostPayload
 import com.lokips.android.data.model.CreateReplyPayload
 import com.lokips.android.data.model.CreateSupportTicketPayload
@@ -39,11 +38,6 @@ import com.lokips.android.data.model.IsLikedResponse
 import com.lokips.android.data.model.IsMutedResponse
 import com.lokips.android.data.model.IsRepostedResponse
 import com.lokips.android.data.model.IsSavedResponse
-import com.lokips.android.data.model.JobApplicationListEnvelope
-import com.lokips.android.data.model.JobApplicationRowListEnvelope
-import com.lokips.android.data.model.JobCredits
-import com.lokips.android.data.model.JobEnvelope
-import com.lokips.android.data.model.JobListEnvelope
 import com.lokips.android.data.model.JoinClubResponse
 import com.lokips.android.data.model.MessageEnvelope
 import com.lokips.android.data.model.MessageListEnvelope
@@ -71,7 +65,6 @@ import com.lokips.android.data.model.ToggleSavedResponse
 import com.lokips.android.data.model.UpdateAdCampaignPayload
 import com.lokips.android.data.model.UpdateClubPayload
 import com.lokips.android.data.model.UpdateCompanyPayload
-import com.lokips.android.data.model.UpdateJobPayload
 import com.lokips.android.data.model.UpdatePostPayload
 import com.lokips.android.data.model.UpdateProfilePayload
 import com.lokips.android.data.model.UpdateToolPayload
@@ -538,69 +531,6 @@ interface LokipsApi {
         @Path("toolId") toolId: String,
         @Path("versionId") versionId: String,
     ): Response<Unit>
-
-    // ----------------------------------------------------------------------
-    // Jobs (JobService.swift)
-    // ----------------------------------------------------------------------
-
-    @GET("jobs")
-    suspend fun listJobs(
-        @Query("q") query: String?,
-        @Query("mode") mode: String?,
-        @Query("type") type: String?,
-        @Query("publisherId") publisherId: String?,
-        @Query("limit") limit: Int,
-    ): JobListEnvelope
-
-    @GET("jobs/{id}")
-    suspend fun fetchJob(@Path("id") id: String): JobEnvelope
-
-    @POST("jobs")
-    suspend fun createJob(@Body body: CreateJobPayload): JobEnvelope
-
-    @PATCH("jobs/{id}")
-    suspend fun updateJob(
-        @Path("id") id: String,
-        @Body body: UpdateJobPayload,
-    ): JobEnvelope
-
-    @PATCH("jobs/{jobId}/applications/{applicantId}")
-    suspend fun updateJobApplicationStatus(
-        @Path("jobId") jobId: String,
-        @Path("applicantId") applicantId: String,
-        @Body body: com.lokips.android.data.model.UpdateApplicationStatusBody,
-    ): Response<Unit>
-
-    @DELETE("jobs/{id}")
-    suspend fun deleteJob(@Path("id") id: String): Response<Unit>
-
-    @POST("jobs/{id}/promote")
-    suspend fun promoteJob(@Path("id") id: String): Response<Unit>
-
-    @POST("jobs/{id}/apply")
-    suspend fun applyToJob(
-        @Path("id") id: String,
-        @Body body: com.lokips.android.data.model.ApplyJobPayload,
-    ): Response<Unit>
-
-    // NOTE: `DELETE jobs/{id}/apply` (withdraw) is deliberately NOT bound. The
-    // backend now always answers 409 "Applications cannot be withdrawn once
-    // submitted." — deleting the row was the loophole for applying to the same
-    // job twice (client 2026-08-11) — so there is no client affordance for it.
-
-    @GET("jobs/{id}/applications")
-    suspend fun jobApplications(@Path("id") id: String): JobApplicationRowListEnvelope
-
-    @GET("me/applications")
-    suspend fun myJobApplications(): JobApplicationListEnvelope
-
-    @GET("me/job-credits")
-    suspend fun jobCredits(): JobCredits
-
-    @POST("me/job-credits/buy")
-    suspend fun buyJobCredits(
-        @Body body: com.lokips.android.data.model.BuyJobCreditsPayload,
-    ): OrderResponse
 
     // ----------------------------------------------------------------------
     // Clubs (ClubService.swift)

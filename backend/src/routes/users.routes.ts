@@ -31,8 +31,6 @@ const UpdateMeBody = z
     location: z.string().max(120).nullable().optional(),
     phone: z.string().max(40).nullable().optional(),
     phoneVerified: z.boolean().optional(),
-    openToWork: z.boolean().optional(),
-    isHiring: z.boolean().optional(),
     isPrivate: z.boolean().optional(),
     allowMessages: z.boolean().optional(),
     whoCanMessage: z.enum(['everyone', 'following', 'followers']).optional(),
@@ -65,8 +63,6 @@ const COL_MAP: Record<string, string> = {
   // phoneVerified intentionally NOT mapped: phone_verified can only be set via
   // the OTP flow (POST /auth/phone-verify/confirm). Clients may still send the
   // field (older iOS builds) — it is accepted by the schema but ignored here.
-  openToWork: 'open_to_work',
-  isHiring: 'is_hiring',
   isPrivate: 'is_private',
   allowMessages: 'allow_messages',
   whoCanMessage: 'who_can_message',

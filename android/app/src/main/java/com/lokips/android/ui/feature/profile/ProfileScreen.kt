@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -65,6 +66,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -74,7 +76,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ShareLinks
-import com.lokips.android.data.model.Job
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
@@ -85,7 +86,6 @@ import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
-import com.lokips.android.ui.components.workRingColor
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -104,11 +104,9 @@ fun ProfileScreen(
     onOpenProfileViews: (String) -> Unit,
     onOpenEdit: () -> Unit,
     onOpenConversation: (String) -> Unit,
-    onOpenJob: (String) -> Unit = {},
     onOpenManageProjects: () -> Unit = {},
     onOpenPublishTool: () -> Unit = {},
     onCreatePost: () -> Unit = {},
-    onPostJob: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     /** Opens Settings & Privacy → Blocked accounts (the banner's red button). */
@@ -136,11 +134,9 @@ fun ProfileScreen(
         onOpenFollowing = onOpenFollowing,
         onOpenProfileViews = onOpenProfileViews,
         onOpenEdit = onOpenEdit,
-        onOpenJob = onOpenJob,
         onOpenManageProjects = onOpenManageProjects,
         onOpenPublishTool = onOpenPublishTool,
         onCreatePost = onCreatePost,
-        onPostJob = onPostJob,
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
         onFollow = viewModel::toggleFollow,
@@ -181,11 +177,9 @@ internal fun ProfileContent(
     onOpenFollowing: (String) -> Unit = {},
     onOpenProfileViews: (String) -> Unit = {},
     onOpenEdit: () -> Unit = {},
-    onOpenJob: (String) -> Unit = {},
     onOpenManageProjects: () -> Unit = {},
     onOpenPublishTool: () -> Unit = {},
     onCreatePost: () -> Unit = {},
-    onPostJob: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     onFollow: () -> Unit = {},
@@ -252,11 +246,9 @@ internal fun ProfileContent(
                 )
             }
             else -> {
-                // Tabs visible for this profile: About Us and Work only for
-                // companies (individuals can't post jobs, so no Work tab).
-                val tabs = ProfileTab.entries.filter {
-                    (it != ProfileTab.ABOUT || isCompany) && (it != ProfileTab.WORK || isCompany)
-                }
+                // Tabs visible for this profile: About Us only for companies.
+                // (The Work tab went with the Work section on 12 Sep 2026.)
+                val tabs = ProfileTab.entries.filter { it != ProfileTab.ABOUT || isCompany }
                 // Feed-parity video autoplay: the predominant visible video
                 // post plays inline (muted toggle lower-right), exactly like
                 // the social feed. rememberLazyListState also restores the
@@ -284,7 +276,7 @@ internal fun ProfileContent(
                         .asPaddingValues(),
                 ) {
                     item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onVerify = onVerify, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe) }
-                    item { ProfileTabBar(ui.tab, tabs, ui.jobs.size, onSelectTab) }
+                    item { ProfileTabBar(ui.tab, tabs, onSelectTab) }
 
                     if (!isSelf && user.blockedByMe) {
                         // Every content section collapses to this banner while
@@ -379,22 +371,6 @@ internal fun ProfileContent(
                                 }
                             }
                         }
-                        ProfileTab.WORK -> {
-                            if (ui.jobs.isEmpty()) {
-                                item {
-                                    EmptyStateView(
-                                        Icons.Outlined.WorkOutline, "No job listings yet.",
-                                        actionLabel = if (isSelf) "Post a job opportunity" else null,
-                                        onAction = if (isSelf) onPostJob else null,
-                                        modifier = Modifier.padding(top = 24.dp),
-                                    )
-                                }
-                            } else {
-                                items(ui.jobs, key = { it.id }) { job ->
-                                    JobListingCard(job, user.name, user.username, isSelf, onClick = { onOpenJob(job.id) })
-                                }
-                            }
-                        }
                         ProfileTab.ABOUT -> {
                             item { AboutUsSection(user) }
                         }
@@ -474,55 +450,6 @@ private fun ProjectRow(tool: Tool) {
     RowItem(title = tool.name, subtitle = tool.category, avatarName = tool.name, avatarUrl = tool.image) {}
 }
 
-// ── Work tab: a job listing card ──
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun JobListingCard(job: Job, publisherName: String, publisherHandle: String, isSelf: Boolean, onClick: () -> Unit) {
-    val colors = LokipsTheme.colors
-    Column(Modifier.fillMaxWidth().clickable { onClick() }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, if (job.isHot) Color(0xFFFB923C) else colors.border, RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (job.isHot) {
-                Text("🔥 HOT JOB", style = LokipsType.sans(11, FontWeight.ExtraBold), color = Color.White, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFFF6B35)).padding(horizontal = 10.dp, vertical = 3.dp))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(publisherName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                Text("· @$publisherHandle · ${RelativeTime.short(job.createdAt)}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
-            }
-            Text(job.title, style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink)
-            if (job.description.isNotEmpty()) Text(job.description, style = LokipsType.sans(14), color = colors.muted, maxLines = 2)
-
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                job.locationLine.takeIf { it.isNotEmpty() }?.let { meta("📍 $it") }
-                job.type?.let { meta("💼 ${it.name.lowercase().replace('_', ' ').replaceFirstChar { c -> c.uppercase() }}") }
-                job.salary?.takeIf { it.isNotEmpty() }?.let { meta("💰 $it") }
-            }
-            if (job.tags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    job.tags.take(5).forEach { tag ->
-                        Text(tag, style = LokipsType.sans(12, FontWeight.Medium), color = colors.ink, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 10.dp, vertical = 4.dp))
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                when {
-                    isSelf -> Text("Your Listing", style = LokipsType.sans(12, FontWeight.Medium), color = colors.muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 10.dp, vertical = 5.dp))
-                    // `hasApplied` rides along on every job payload — don't invite a
-                    // second application the server would refuse (client 2026-08-11).
-                    job.hasApplied -> Text("✓ ${job.appliedLabel}", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.success, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.success.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 5.dp))
-                    else -> Pill("Apply Now →", filled = true, onClick = onClick)
-                }
-            }
-        }
-    }
-}
-
 // ── About Us tab (company) ──
 @Composable
 private fun AboutUsSection(user: User) {
@@ -583,15 +510,11 @@ internal fun ProfileHeader(
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.blue.copy(alpha = 0.18f), colors.blue.copy(alpha = 0.05f)))))
             }
             Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
-                // The 4dp separator ring doubles as the open-to-work / hiring
-                // ring. Passing ringColor to UserAvatar instead would draw it
-                // UNDER this border and be completely painted over.
+                // A plain separator ring against the banner — never a status
+                // ring: Open to work / Hiring left Lokips social on
+                // 12 Sep 2026.
                 Box(
-                    Modifier.clip(CircleShape).border(
-                        4.dp,
-                        workRingColor(user.openToWork, user.isHiring) ?: colors.background,
-                        CircleShape,
-                    ),
+                    Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape),
                 ) {
                     UserAvatar(user.name, user.avatar, size = 80.dp)
                 }
@@ -660,12 +583,6 @@ internal fun ProfileHeader(
             }
             Text("@${user.username}", style = LokipsType.sans(15), color = colors.muted)
 
-            if (user.openToWork || user.isHiring) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    if (user.openToWork) StatusBadge("🟢 Open to Work", colors.success)
-                    if (user.isHiring) StatusBadge("🟣 Hiring", Color(0xFF7856FF))
-                }
-            }
             if (user.type == UserType.COMPANY && !user.tagline.isNullOrEmpty()) {
                 Text(user.tagline!!, style = LokipsType.sans(16, FontWeight.Medium), color = colors.ink, modifier = Modifier.padding(top = 6.dp))
             }
@@ -693,7 +610,7 @@ internal fun ProfileHeader(
 
         // Professional Details — individual users only.
         if (user.type != UserType.COMPANY) {
-            ProfessionalDetails(user)
+            CorporateViewRow(user)
         }
     }
 }
@@ -723,43 +640,32 @@ private fun CompanyInformation(user: User) {
     }
 }
 
+/** Public Corporate View base (web `CORPORATE_VIEW_BASE`, iOS `corporateViewBase`). */
+private const val CORPORATE_VIEW_BASE = "https://corporateview.lokips.com"
+
 @Composable
-private fun ProfessionalDetails(user: User) {
+private fun CorporateViewRow(user: User) {
+    // The ONE Corporate View control a Lokips profile may show — and only once
+    // the user has PUBLISHED one (Bapu, 12 Sep 2026). Until then the profile is
+    // 100% social: no tag, no chip, no "Create Corporate View" upsell. The
+    // inline role/industry card that used to live here went with it: job-ish
+    // fields belong on Corporate View, not on the social profile.
+    if (!user.cvPublished) return
     val colors = LokipsTheme.colors
-    val rows = buildList {
-        val position = listOfNotNull(
-            user.currentRole?.takeIf { it.isNotBlank() },
-            user.professionalCompany?.takeIf { it.isNotBlank() }?.let { "at $it" },
-        ).joinToString(" ")
-        if (position.isNotBlank()) add("Current Position" to position)
-        user.industry?.takeIf { it.isNotBlank() }?.let { add("Industry" to it) }
-    }
-    if (rows.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, RoundedCornerShape(12.dp))) {
-        Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Professional Details", style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
-                if (user.openToWork) {
-                    Text("Open to Work", style = LokipsType.sans(10, FontWeight.SemiBold), color = colors.success, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.success.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 2.dp))
-                }
-            }
-            Icon(Icons.Filled.KeyboardArrowDown, null, tint = colors.muted, modifier = Modifier.rotate(if (expanded) 180f else 0f))
-        }
-        AnimatedVisibility(expanded) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                rows.forEach { (label, value) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(label, style = LokipsType.sans(12), color = colors.muted)
-                        Text(value, style = LokipsType.sans(14), color = colors.ink)
-                    }
-                }
-            }
-        }
+    val uriHandler = LocalUriHandler.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+            .clickable { uriHandler.openUri("$CORPORATE_VIEW_BASE/@${user.username}") }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("Corporate View", style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
+        Icon(Icons.Filled.OpenInNew, null, tint = colors.blue)
     }
 }
 
@@ -768,10 +674,6 @@ private fun meta(text: String) {
     Text(text, style = LokipsType.sans(14), color = LokipsTheme.colors.muted)
 }
 
-@Composable
-private fun StatusBadge(text: String, color: Color) {
-    Text(text, style = LokipsType.sans(11, FontWeight.SemiBold), color = color, modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 3.dp))
-}
 
 @Composable
 private fun CountStat(count: Int, label: String, onClick: () -> Unit) {
@@ -798,7 +700,7 @@ private fun Pill(text: String, filled: Boolean, enabled: Boolean = true, onClick
 }
 
 @Composable
-private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, workCount: Int, onSelect: (ProfileTab) -> Unit) {
+private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect: (ProfileTab) -> Unit) {
     val colors = LokipsTheme.colors
     Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         tabs.forEach { tab ->
@@ -808,7 +710,6 @@ private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, workCoun
                 ProfileTab.PROJECTS -> "Projects"
                 ProfileTab.REPOSTS -> "Reposts"
                 ProfileTab.CLUBS -> "Clubs"
-                ProfileTab.WORK -> if (workCount > 0) "Work ($workCount)" else "Work"
                 ProfileTab.ABOUT -> "About Us"
             }
             Column(

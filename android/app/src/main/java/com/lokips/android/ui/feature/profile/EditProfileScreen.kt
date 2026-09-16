@@ -64,8 +64,6 @@ import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/** Purple used for the Hiring badge, matching web (#7C3AED). */
-private val HiringPurple = Color(0xFF7C3AED)
 
 /** Edit the signed-in user's profile — port of web `EditProfile.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,8 +100,6 @@ fun EditProfileScreen(
         onAchievements = viewModel::setAchievements,
         onAddCertification = viewModel::addCertification,
         onRemoveCertification = viewModel::removeCertification,
-        onOpenToWork = viewModel::setOpenToWork,
-        onHiring = viewModel::setHiring,
         onCompanyName = viewModel::setCompanyName,
         onDescription = viewModel::setDescription,
         onCompanySize = viewModel::setCompanySize,
@@ -145,8 +141,6 @@ internal fun EditProfileContent(
     onAchievements: (String) -> Unit = {},
     onAddCertification: (String) -> Unit = {},
     onRemoveCertification: (Int) -> Unit = {},
-    onOpenToWork: (Boolean) -> Unit = {},
-    onHiring: (Boolean) -> Unit = {},
     onCompanyName: (String) -> Unit = {},
     onDescription: (String) -> Unit = {},
     onCompanySize: (String) -> Unit = {},
@@ -230,13 +224,13 @@ internal fun EditProfileContent(
                 }
 
                 if (ui.isCompany) {
-                    CompanyForm(ui, onCompanyName, onTagline, onDescription, onIndustry, onCompanySize, onEmail, onPhone, onCountry, onCity, onAddress, onHiring)
+                    CompanyForm(ui, onCompanyName, onTagline, onDescription, onIndustry, onCompanySize, onEmail, onPhone, onCountry, onCity, onAddress)
                 } else {
                     // Skills (individual only).
                     Labeled("Skills", helper = "Add up to 5 skills that represent your expertise") {
                         LokipsTextField(ui.skills, onSkills, placeholder = "AI, Machine Learning, Python (comma separated)")
                     }
-                    ProfessionalDetails(ui, onCurrentRole, onCompany, onIndustry, onExperience, onEducation, onPortfolio, onAchievements, onAddCertification, onRemoveCertification, onOpenToWork, onHiring)
+                    ProfessionalDetails(ui, onCurrentRole, onCompany, onIndustry, onExperience, onEducation, onPortfolio, onAchievements, onAddCertification, onRemoveCertification)
                 }
 
                 ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
@@ -260,7 +254,6 @@ private fun CompanyForm(
     onCountry: (String) -> Unit,
     onCity: (String) -> Unit,
     onAddress: (String) -> Unit,
-    onHiring: (Boolean) -> Unit,
 ) {
     Labeled("Company Name") { LokipsTextField(ui.companyName, onCompanyName, placeholder = "Your Company Name") }
     Labeled("Tagline") { LokipsTextField(ui.tagline, onTagline, placeholder = "A short tagline for your company") }
@@ -275,16 +268,6 @@ private fun CompanyForm(
     Labeled("City") { LokipsTextField(ui.city, onCity, placeholder = "Mumbai") }
     Labeled("Address") { LokipsTextField(ui.address, onAddress, placeholder = "123 Street, Wadala, 400031") }
 
-    // Hiring toggle (company).
-    Box(Modifier.fillMaxWidth().lokipsCard()) {
-        ToggleRow(
-            label = "Hiring?",
-            subtitle = "Shows a purple badge on your profile",
-            checked = ui.isHiring,
-            onChange = onHiring,
-            trackColor = HiringPurple,
-        )
-    }
 }
 
 /** Individual "💼 Professional Details (Optional)" card. */
@@ -300,8 +283,6 @@ private fun ProfessionalDetails(
     onAchievements: (String) -> Unit,
     onAddCertification: (String) -> Unit,
     onRemoveCertification: (Int) -> Unit,
-    onOpenToWork: (Boolean) -> Unit,
-    onHiring: (Boolean) -> Unit,
 ) {
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxWidth().lokipsCard(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -351,20 +332,6 @@ private fun ProfessionalDetails(
             )
         }
 
-        ToggleRow(
-            label = "Open to Work",
-            subtitle = "Shows a green badge on your profile",
-            checked = ui.openToWork,
-            onChange = onOpenToWork,
-            trackColor = colors.success,
-        )
-        ToggleRow(
-            label = "Hiring",
-            subtitle = "Shows a purple badge on your profile",
-            checked = ui.isHiring,
-            onChange = onHiring,
-            trackColor = HiringPurple,
-        )
     }
 }
 

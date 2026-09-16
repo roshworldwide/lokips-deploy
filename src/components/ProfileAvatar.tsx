@@ -2,35 +2,25 @@ import React from 'react';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 
+/**
+ * The SOCIAL profile avatar: never rings, never badges.
+ *
+ * The green (Open to work) and purple (Hiring) rings were removed on
+ * 12 Sep 2026 — hire status belongs to Corporate View, and Lokips social is
+ * not a job board. Do not reintroduce a status ring here; if Corporate View
+ * ever needs one it gets its own component, so a default can never leak back
+ * onto a Lokips surface.
+ */
 interface ProfileAvatarProps {
   src?: string | null;
   alt?: string;
   fallback?: string;
   className?: string;
-  isHiring?: boolean;
-  openToWork?: boolean;
-  showOutline?: boolean; // Default true
 }
 
-export function ProfileAvatar({ 
-  src, 
-  alt, 
-  fallback, 
-  className,
-  isHiring = false,
-  openToWork = false,
-  showOutline = true
-}: ProfileAvatarProps) {
-  // Determine outline color
-  const getOutlineClass = () => {
-    if (!showOutline) return '';
-    if (isHiring) return 'ring-4 ring-purple-500'; // Purple for hiring
-    if (openToWork) return 'ring-4 ring-green-500'; // Green for open to work
-    return '';
-  };
-
+export function ProfileAvatar({ src, alt, fallback, className }: ProfileAvatarProps) {
   return (
-    <Avatar className={cn(getOutlineClass(), className)}>
+    <Avatar className={cn(className)}>
       {src ? (
         <AvatarImage src={src} alt={alt} />
       ) : null}

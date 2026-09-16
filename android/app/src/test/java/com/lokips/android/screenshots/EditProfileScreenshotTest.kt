@@ -43,7 +43,6 @@ class EditProfileScreenshotTest {
         address = "MG Road, Bengaluru 560001",
         website = "https://lokips.com",
         location = "Bengaluru, India",
-        isHiring = true,
     )
 
     @Composable

@@ -92,8 +92,6 @@ data class UpdateProfilePayload(
     val location: String? = null,
     val phone: String? = null,
     val phoneVerified: Boolean? = null,
-    val openToWork: Boolean? = null,
-    val isHiring: Boolean? = null,
     val birthday: String? = null,
     val skills: List<String>? = null,
     val isPrivate: Boolean? = null,

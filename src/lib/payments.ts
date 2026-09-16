@@ -7,7 +7,7 @@ import { apiGet, apiPost } from '@/lib/apiClient';
  * flow resolves immediately without opening Checkout.
  */
 
-export type OrderKind = 'premium' | 'job_credits' | 'ads';
+export type OrderKind = 'premium' | 'ads';
 
 export interface ApiOrder {
   id: string;

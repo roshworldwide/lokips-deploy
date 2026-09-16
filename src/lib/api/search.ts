@@ -3,7 +3,7 @@ import { ApiUser } from '@/lib/api/auth';
 import { ApiPost } from '@/lib/api/posts';
 import { ApiTool } from '@/lib/api/tools';
 
-export type SearchType = 'all' | 'users' | 'posts' | 'tools' | 'hashtags' | 'clubs' | 'jobs';
+export type SearchType = 'all' | 'users' | 'posts' | 'tools' | 'hashtags' | 'clubs';
 
 export interface SearchClub {
   id: string;
@@ -14,15 +14,6 @@ export interface SearchClub {
   avatarUrl: string | null;
 }
 
-export interface SearchJob {
-  id: string;
-  title: string;
-  company: string;
-  location: string | null;
-  mode: string | null;
-  type: string | null;
-}
-
 export interface SearchResults {
   users?: ApiUser[];
   posts?: ApiPost[];
@@ -31,7 +22,6 @@ export interface SearchResults {
   /** FULL decorated tool rows (backend upgraded 2026-07-27) — render real cards. */
   tools?: ApiTool[];
   clubs?: SearchClub[];
-  jobs?: SearchJob[];
 }
 
 /** GET /search?q=&type=&limit= */

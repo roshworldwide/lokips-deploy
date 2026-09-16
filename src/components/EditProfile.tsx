@@ -48,8 +48,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
     portfolio: '',
     certifications: [] as Array<{name: string, file: string}>,
     achievements: '',
-    openToWork: false,
-    isHiring: false,
   });
 
   const [profileImage, setProfileImage] = useState('');
@@ -109,8 +107,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           portfolio: '',
           certifications: [],
           achievements: '',
-          openToWork: false,
-          isHiring: (user as any).isHiring || false,
         });
       } else {
         // Individual user fields
@@ -141,8 +137,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           portfolio: (user as any).portfolio || '',
           certifications: (user as any).certifications || [],
           achievements: (user as any).achievements || '',
-          openToWork: (user as any).openToWork || false,
-          isHiring: (user as any).isHiring || false,
         });
       }
       setProfileImage(user.avatar || '');
@@ -229,7 +223,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
             country: formData.country,
             city: formData.city,
             address: formData.address,
-            isHiring: formData.isHiring,
           } as any),
         });
       } else {
@@ -247,8 +240,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           banner: bannerUrl,
           currentRole: formData.currentRole,
           professionalCompany: formData.professionalCompany,
-          openToWork: formData.openToWork,
-          isHiring: formData.isHiring,
           // Previously collected by the form but never sent, so they could
           // never persist however many times the user saved.
           birthday: formData.birthday,
@@ -573,30 +564,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Hiring Toggle */}
-                <div className="bg-card border border-border rounded-xl p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-medium">Hiring?</div>
-                      <div className="text-xs text-muted-foreground">Shows a purple badge on your profile</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setFormData(prev => ({ 
-                        ...prev, 
-                        isHiring: !prev.isHiring,
-                        openToWork: false // Disable openToWork when hiring is enabled
-                      }))}
-                      className="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
-                      style={{ backgroundColor: formData.isHiring ? '#7C3AED' : '#CFD9DE' }}
-                    >
-                      <span
-                        className="inline-block h-5 w-5 transform rounded-full bg-white shadow-lg transition-transform"
-                        style={{ transform: formData.isHiring ? 'translateX(22px)' : 'translateX(2px)' }}
-                      />
-                    </button>
-                  </div>
-                </div>
               </>
             )}
 
@@ -625,12 +592,7 @@ export function EditProfile({ onBack }: EditProfileProps) {
                 <span className="text-xl">💼</span>
                 <h3 className="font-semibold">Professional Details</h3>
               </div>
-              <ProfessionalDetailsSection
-                openToWork={formData.openToWork}
-                isHiring={formData.isHiring}
-                onToggleOpenToWork={(v) => setFormData((prev) => ({ ...prev, openToWork: v }))}
-                onToggleHiring={(v) => setFormData((prev) => ({ ...prev, isHiring: v }))}
-              />
+              <ProfessionalDetailsSection />
             </div>
             )}
 

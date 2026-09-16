@@ -2,15 +2,21 @@ import React from 'react';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 
+/**
+ * The SOCIAL avatar: never rings, never badges.
+ *
+ * The green (Open to work) and purple (Hiring) rings were removed on
+ * 12 Sep 2026 — hire status belongs to Corporate View, and Lokips social is
+ * not a job board. Do not reintroduce a status ring here; if Corporate View
+ * ever needs one it gets its own component (`CorporateAvatar`), so a default
+ * can never leak back onto the feed.
+ */
 interface UserAvatarProps {
   name: string;
   imageUrl?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
   onClick?: () => void;
-  isHiring?: boolean;
-  openToWork?: boolean;
-  showOutline?: boolean; // Default true
 }
 
 // Get consistent color based on first letter of name
@@ -53,24 +59,13 @@ export function UserAvatar({
   size = 'md', 
   className,
   onClick,
-  isHiring = false,
-  openToWork = false,
-  showOutline = true
 }: UserAvatarProps) {
   const initial = getInitial(name);
   const bgColor = getAvatarColor(name);
-  
-  // Determine outline class
-  const getOutlineClass = () => {
-    if (!showOutline) return '';
-    if (isHiring) return 'ring-4 ring-purple-500'; // Purple for hiring
-    if (openToWork) return 'ring-4 ring-green-500'; // Green for open to work
-    return '';
-  };
-  
+
   return (
     <Avatar 
-      className={cn(sizeClasses[size], className, getOutlineClass(), onClick && 'cursor-pointer')}
+      className={cn(sizeClasses[size], className, onClick && 'cursor-pointer')}
       onClick={onClick}
     >
       {imageUrl && <AvatarImage src={imageUrl} alt={name} />}

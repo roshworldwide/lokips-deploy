@@ -71,7 +71,6 @@ const MobileCreatePost = lazy(() => import("@/pages/MobileCreatePost"));
 const Innovation = lazy(() => import("@/pages/Innovation"));
 const CreateCompany = lazy(() => import("@/pages/CreateCompany"));
 const Videos = lazy(() => import("@/pages/Videos"));
-const Work = lazy(() => import("@/pages/Work"));
 const Services = lazy(() => import("@/pages/Services"));
 const AdsOffice = lazy(() => import("@/pages/AdsOffice"));
 const EditProfilePage = lazy(() => import("@/pages/EditProfilePage"));
@@ -324,7 +323,6 @@ const App = () => {
                   <Route path={ROUTE_PATHS.HOME} element={<ProtectedRoute><Social /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SOCIAL} element={<ProtectedRoute><Social /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.VIDEOS} element={<ProtectedRoute><Videos /></ProtectedRoute>} />
-                  <Route path="/work" element={<ProtectedRoute><Work /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.CLUBS} element={<ProtectedRoute><Clubs /></ProtectedRoute>} />
                   <Route path="/clubs/create" element={<ProtectedRoute><CreateClub /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.CLUB_DETAIL} element={<ProtectedRoute><ClubDetail /></ProtectedRoute>} />

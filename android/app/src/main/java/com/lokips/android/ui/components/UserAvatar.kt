@@ -3,7 +3,6 @@ package com.lokips.android.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -28,18 +27,17 @@ import kotlin.math.abs
  * fails to load (the image overlays the initials, so a load failure reveals
  * them again).
  *
- * When [ringColor] is non-null, an inset colored ring is drawn on top of the
- * avatar (image or initials) — the "open to work / hiring" outline that mirrors
- * the web `ring-green-500` / `ring-purple-500` avatar rings. Use [workRingColor]
- * to derive the colour from a user's flags. Default null = no ring, so existing
- * call sites are unaffected.
+ * This is the SOCIAL avatar: it never draws a status ring. The green
+ * (Open to work) and purple (Hiring) rings were removed on 12 Sep 2026 — hire
+ * status belongs to Corporate View, and Lokips social is not a job board. If
+ * Corporate View ever needs one it gets its own composable, so a default can
+ * never leak back onto a Lokips surface.
  */
 @Composable
 fun UserAvatar(
     name: String,
     imageUrl: String?,
     size: Dp = 40.dp,
-    ringColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = listOf(
@@ -78,27 +76,6 @@ fun UserAvatar(
                 modifier = Modifier.size(size).clip(CircleShape),
             )
         }
-        // Colored "open to work / hiring" ring — drawn last so it overlays the
-        // image/initials. Inset 1dp with a 2.5dp stroke to match the web look.
-        if (ringColor != null) {
-            Box(
-                Modifier
-                    .size(size)
-                    .padding(1.dp)
-                    .border(2.5.dp, ringColor, CircleShape),
-            )
-        }
     }
 }
 
-/**
- * Ring colour for the "open to work / hiring" avatar outline. Mirrors the web
- * avatars (`src/components/UserAvatar.tsx` / `ProfileAvatar.tsx`), which use
- * `ring-purple-500` for hiring and `ring-green-500` for open-to-work — hiring
- * takes precedence when both are set. Returns null when neither applies (no ring).
- */
-fun workRingColor(openToWork: Boolean, isHiring: Boolean): Color? = when {
-    isHiring -> Color(0xFFA855F7)   // Tailwind purple-500 — hiring
-    openToWork -> Color(0xFF22C55E) // Tailwind green-500 — open to work
-    else -> null
-}

@@ -38,8 +38,12 @@ export interface ApiUser {
   companyLink: string | null;
   website: string | null;
   location: string | null;
-  openToWork: boolean;
-  isHiring: boolean;
+  /**
+   * Corporate View is published (professional content saved AND explicitly
+   * turned on). The ONLY thing a Lokips profile may gate its Corporate View
+   * control on — never a saved role or a few skills, which are just a draft.
+   */
+  cvPublished: boolean;
   subscriptionTier: 'free' | 'portfolio' | 'bureaucrat';
   subscriptionStartedAt: number | null;
   /** Frontend-only field: the original Fastify backend doesn't expose this yet.

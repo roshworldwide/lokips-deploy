@@ -20,6 +20,7 @@ import {
 } from '@/lib/apiClient';
 import {
   getAccountToken,
+  isSessionLive,
   patchAccountProfile,
   listAccounts,
   removeAccount,
@@ -63,12 +64,12 @@ export function adaptApiUser(u: ApiUser): User {
     allowMessages: u.allowMessages,
     company: u.professionalCompany ?? undefined,
     companyLink: u.companyLink ?? undefined,
-    // Professional / open-to-work — previously dropped here, so the Open-to-Work /
-    // Hiring toggles never reflected in the profile even after a successful save. (Issue 7.)
+    // Professional fields — these feed Corporate View, not Lokips social.
+    // Open-to-Work / Hiring were removed with the Work section (Bapu,
+    // 12 Sep 2026): hire status lives on Corporate View only.
     currentRole: u.currentRole ?? undefined,
     professionalCompany: u.professionalCompany ?? undefined,
-    openToWork: u.openToWork,
-    isHiring: u.isHiring,
+    cvPublished: u.cvPublished,
     tagline: u.tagline ?? undefined,
     industry: u.industry ?? undefined,
     companySize: u.companySize ?? undefined,
@@ -335,6 +336,16 @@ export const useAuth = () => {
       // on /auth instead of looping.
       const prevId = sharedUser?.id;
       const parked = prevId ? getAccountToken(prevId) : null;
+      // An EXPIRED parked token cannot be recovered — replaying it just 401s
+      // again. Treat that account as logged out and drop its row, so the next
+      // login isn't refused with "already logged in on this device" (the
+      // ~12–14 day lockout). A live token is still worth restoring.
+      if (parked && !isSessionLive(parked)) {
+        if (prevId) removeAccount(prevId);
+        writeCachedUser(null);
+        broadcast(null);
+        return;
+      }
       if (!addingAccount && parked && !unauthRecoveryTried) {
         unauthRecoveryTried = true;
         setAuthToken(parked);
@@ -463,12 +474,10 @@ export const useAuth = () => {
     if (updates.company !== undefined) body.professionalCompany = updates.company || null;
     if (updates.companyLink !== undefined) body.companyLink = updates.companyLink || null;
     // These fields are sent by EditProfile (cast to any) and accepted by the
-    // backend PATCH /users/me, but were previously not forwarded here — so the
-    // Open-to-Work / Hiring toggles and the other professional/company fields
-    // silently never persisted. (Issue 7.)
+    // backend PATCH /users/me. Open-to-Work / Hiring are deliberately absent:
+    // the toggles were removed with the Work section, and the backend no
+    // longer accepts them either.
     const extra = updates as Record<string, unknown>;
-    if (extra.openToWork !== undefined) body.openToWork = extra.openToWork;
-    if (extra.isHiring !== undefined) body.isHiring = extra.isHiring;
     if (extra.currentRole !== undefined) body.currentRole = extra.currentRole || null;
     if (extra.professionalCompany !== undefined) body.professionalCompany = extra.professionalCompany || null;
     if (extra.tagline !== undefined) body.tagline = extra.tagline || null;

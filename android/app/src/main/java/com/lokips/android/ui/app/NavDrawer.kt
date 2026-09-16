@@ -51,7 +51,6 @@ import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
 import com.lokips.android.core.navigation.ClubsRoute
 import com.lokips.android.core.navigation.InnovationRoute
-import com.lokips.android.core.navigation.JobsRoute
 import com.lokips.android.core.navigation.MessagesRoute
 import com.lokips.android.core.navigation.PremiumRoute
 import com.lokips.android.core.navigation.ProfileSelfRoute
@@ -126,7 +125,6 @@ fun NavDrawer(
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
                 DrawerRow(Icons.Outlined.Bookmark, "Saved") { onNavigate(SavedRoute) }
                 DrawerRow(Icons.Outlined.Notifications, "Notifications") { onNavigate(ActivityRoute) }
-                DrawerRow(Icons.Outlined.WorkOutline, "Work") { onNavigate(JobsRoute) }
                 DrawerRow(Icons.Outlined.WorkspacePremium, "Executive Room") { onNavigate(PremiumRoute) }
                 DrawerRow(Icons.Outlined.Build, "Services") { onNavigate(ServicesListRoute) }
                 MoreRow(onNavigate)

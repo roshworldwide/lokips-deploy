@@ -263,13 +263,13 @@ async function seed() {
       type, is_verified, is_onboarded, allow_messages,
       email_verified, joined_date, created_at, updated_at,
       tagline, industry, "current_role", country, city,
-      open_to_work, is_hiring, subscription_tier
+      subscription_tier
     ) VALUES (
       ?, ?, ?, ?, ?, ?,
       ?, ?, 1, 1,
       1, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?, ?
+      ?
     )
   `);
 
@@ -299,8 +299,6 @@ async function seed() {
       'QA Engineer',
       'India',
       'Bengaluru',
-      0,
-      0,
       'free',
     );
     usernames.push('qa_reviewer');
@@ -341,8 +339,6 @@ async function seed() {
         role,
         faker.location.country(),
         faker.location.city(),
-        i % 5 === 0 ? 1 : 0,
-        i % 7 === 0 ? 1 : 0,
         i < 5 ? 'bureaucrat' : i < 15 ? 'portfolio' : 'free',
       );
 
@@ -583,77 +579,6 @@ async function seed() {
       for (const uid of savers) {
         await insertSave.run(postId, uid, ts(20 * 24 * 60 * 60 * 1000));
       }
-    }
-  })();
-
-  // ─── Jobs ────────────────────────────────────────────────────────────────
-  console.log('💼  Seeding jobs…');
-
-  const JOB_TITLES = [
-    'Senior Software Engineer', 'Full-Stack Engineer', 'Backend Engineer (Node.js)',
-    'Frontend Engineer (React)', 'Platform Engineer', 'DevOps Engineer',
-    'ML Research Engineer', 'Applied ML Engineer', 'Data Scientist',
-    'Product Manager', 'Senior Product Designer', 'Engineering Manager',
-    'Technical Lead', 'Staff Engineer', 'Solutions Architect',
-    'Cloud Engineer (AWS)', 'Site Reliability Engineer', 'Mobile Engineer (iOS)',
-    'Mobile Engineer (Android)', 'Security Engineer',
-  ];
-  const COMPANIES = [
-    'Stripe India', 'Razorpay', 'Zomato', 'Swiggy', 'Flipkart', 'Cred',
-    'Postman', 'Freshworks', 'Zerodha', 'Atlan', 'Hasura', 'BrowserStack',
-    'Glean', 'Rippling', 'Ramp', 'Linear', 'Vercel', 'Anthropic',
-    'Lokips', 'Loom',
-  ];
-  const LOCATIONS = [
-    'Bengaluru, India', 'Hyderabad, India', 'Mumbai, India', 'Delhi NCR, India',
-    'Pune, India', 'Chennai, India', 'Remote (India)', 'Remote (Global)',
-    'San Francisco, CA', 'New York, NY', 'London, UK', 'Singapore',
-  ];
-  const SALARIES = [
-    '₹18-28L/yr', '₹25-40L/yr', '₹35-55L/yr', '₹50-80L/yr', '₹70L-1.2Cr/yr',
-    '$120k-180k/yr', '$150k-220k/yr', '$180k-260k/yr',
-  ];
-  const EXPERIENCE = ['1-3 years', '3-5 years', '5-8 years', '8+ years', 'Senior (8+)'];
-  const MODES = ['remote', 'hybrid', 'onsite'];
-  const TYPES = ['full_time', 'part_time', 'contract', 'internship'];
-
-  const insertJob = db.prepare(`
-    INSERT INTO jobs (
-      id, publisher_id, title, company, location, mode, type, salary, experience,
-      skills_json, tags_json, description, is_hot, hot_until, created_at
-    ) VALUES (
-      ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?
-    )
-  `);
-
-  const NUM_JOBS = 30;
-  await db.transaction(async () => {
-    for (let i = 0; i < NUM_JOBS; i++) {
-      const publisher = pickOne(userIds);
-      const isHot = faker.datatype.boolean({ probability: 0.25 });
-      const createdAt = ts(30 * 24 * 60 * 60 * 1000);
-      const skills = pickRandom(
-        ['TypeScript', 'React', 'Node.js', 'PostgreSQL', 'Python', 'Go', 'AWS', 'Docker', 'Kubernetes', 'Rust', 'GraphQL', 'Redis'],
-        faker.number.int({ min: 3, max: 6 }),
-      );
-      await insertJob.run(
-        makeId('job'),
-        publisher,
-        pickOne(JOB_TITLES),
-        pickOne(COMPANIES),
-        pickOne(LOCATIONS),
-        pickOne(MODES),
-        pickOne(TYPES),
-        pickOne(SALARIES),
-        pickOne(EXPERIENCE),
-        JSON.stringify(skills),
-        JSON.stringify(pickRandom(['Engineering', 'Product', 'Design', 'Data', 'AI', 'Infrastructure'], 2)),
-        `We're hiring an experienced engineer to ship reliable, well-tested code. You'll work cross-functionally with product, design, and ops to ship features that real users depend on. Strong background in modern web stacks expected. Hybrid-friendly, async-first culture.`,
-        isHot ? 1 : 0,
-        isHot ? createdAt + 7 * 24 * 60 * 60 * 1000 : null,
-        createdAt,
-      );
     }
   })();
 

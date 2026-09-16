@@ -21,7 +21,6 @@ data class SearchResults(
      *  page renders the card itself, not just a name. */
     val tools: List<Tool>? = null,
     val clubs: List<SearchClub>? = null,
-    val jobs: List<SearchJob>? = null,
 )
 
 /** /search returns raw club rows (snake_case). */
@@ -35,15 +34,6 @@ data class SearchClub(
     @SerialName("avatar_url") val avatarUrl: String? = null,
 )
 
-@Serializable
-data class SearchJob(
-    val id: String,
-    val title: String,
-    val company: String? = null,
-    val location: String? = null,
-    val mode: String? = null,
-    val type: String? = null,
-)
 
 /** One trending hashtag row — `GET /trending/topics` → `{ topics: [{ tag, count }] }`. */
 @Serializable
@@ -67,7 +57,6 @@ enum class SearchScope(val rawValue: String) {
     HASHTAGS("hashtags"),
     TOOLS("tools"),
     CLUBS("clubs"),
-    JOBS("jobs"),
     // Reuses the user-search endpoint; surfaced as recommended accounts to follow.
     WHO_TO_FOLLOW("users");
 
@@ -79,7 +68,6 @@ enum class SearchScope(val rawValue: String) {
             HASHTAGS -> "Tags"
             TOOLS -> "Web Network"   // web product naming for the AI-tools tab
             CLUBS -> "Clubs"
-            JOBS -> "Work"           // web labels the jobs tab "Work"
             WHO_TO_FOLLOW -> "Who to Follow"
         }
 }

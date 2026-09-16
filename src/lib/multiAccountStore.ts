@@ -18,6 +18,13 @@
 
 const ACCOUNTS_KEY = 'lokips_accounts';
 
+/**
+ * A token this close to its expiry is treated as already dead. The bias is
+ * deliberate: being wrong here must let someone log in again, never lock them
+ * out.
+ */
+const CLOCK_SKEW_MS = 60_000;
+
 export interface StoredAccount {
   id: string;
   name: string;
@@ -27,16 +34,64 @@ export interface StoredAccount {
   addedAt: number;
 }
 
+/** `exp` (ms) out of a JWT payload, or null when the token isn't a readable JWT. */
+function jwtExpiryMs(token: string): number | null {
+  const payload = token.split('.')[1];
+  if (!payload) return null;
+  try {
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
+    return typeof exp === 'number' && Number.isFinite(exp) ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is this token a LIVE session on this device?
+ *
+ * Only a readable, unexpired JWT counts. An expired one — the 12–14 day
+ * auto-logout — is a logged-OUT account, and so is a token we cannot read.
+ * Callers use this instead of "is the account in the list?", which was the
+ * bug: the row outlived the token and "already logged in on this device"
+ * then blocked the owner from signing back in.
+ */
+export function isSessionLive(token: string | null | undefined): boolean {
+  if (!token) return false;
+  const exp = jwtExpiryMs(token);
+  if (exp === null) return false;
+  return exp - CLOCK_SKEW_MS > Date.now();
+}
+
+/** True when `userId` has a stored session on this device that is still live. */
+export function hasLiveSession(userId: string | null | undefined): boolean {
+  if (!userId) return false;
+  return readAll().some((a) => a.id === userId && isSessionLive(a.token));
+}
+
+/** Known-dead: a JWT we can read whose expiry has passed. */
+function isKnownExpired(token: string): boolean {
+  const exp = jwtExpiryMs(token);
+  return exp !== null && exp - CLOCK_SKEW_MS <= Date.now();
+}
+
 function readAll(): StoredAccount[] {
   try {
     const raw = localStorage.getItem(ACCOUNTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const rows = parsed.filter(
       (a: any): a is StoredAccount =>
         a && typeof a === 'object' && typeof a.id === 'string' && typeof a.token === 'string',
     );
+    // Self-healing: an expired token can never be revived, so its row is not a
+    // session any more — drop it here rather than leave it to block a later
+    // login. Unreadable tokens are KEPT (we cannot prove they are dead) but
+    // never count as live, so they can't lock anyone out either.
+    const live = rows.filter((a) => !isKnownExpired(a.token));
+    if (live.length !== rows.length) writeAll(live);
+    return live;
   } catch {
     return [];
   }

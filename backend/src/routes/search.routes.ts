@@ -10,7 +10,9 @@ import { publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 const SearchQuery = z
   .object({
     q: z.string().trim().min(1).max(120),
-    type: z.enum(['all', 'users', 'posts', 'tools', 'hashtags', 'clubs', 'jobs']).default('all'),
+    // 'jobs' is gone: Work was retired on 12 Sep 2026 and the search results
+    // must not carry a Work bucket on any client.
+    type: z.enum(['all', 'users', 'posts', 'tools', 'hashtags', 'clubs']).default('all'),
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
   .strict();
@@ -88,11 +90,6 @@ const routes: FastifyPluginAsync = async (app) => {
         .prepare(
           'SELECT id, name, slug, description, category, avatar_url FROM clubs WHERE name ILIKE ? OR description ILIKE ? LIMIT ?',
         )
-        .all(like, like, q.limit);
-    }
-    if (q.type === 'all' || q.type === 'jobs') {
-      out.jobs = await db
-        .prepare('SELECT id, title, company, location, mode, type FROM jobs WHERE title ILIKE ? OR company ILIKE ? LIMIT ?')
         .all(like, like, q.limit);
     }
 

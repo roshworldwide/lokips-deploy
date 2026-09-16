@@ -373,9 +373,15 @@ struct MyProfessionalResponse: Decodable {
     var resumeName: String?
     var parsedAt: Int64?
     var parsingAvailable: Bool = false
+    /// Corporate View is live on the Lokips profile. Saving details does NOT
+    /// set this — only the explicit switch does (Bapu, 12 Sep 2026).
+    var published: Bool = false
+    /// There is enough saved (resume, experience, education or skills) for
+    /// publishing to be allowed at all.
+    var canPublish: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case data, resumeName, parsedAt, parsingAvailable
+        case data, resumeName, parsedAt, parsingAvailable, published, canPublish
     }
 
     init(from decoder: Decoder) throws {
@@ -384,7 +390,28 @@ struct MyProfessionalResponse: Decodable {
         resumeName = try c.decodeIfPresent(String.self, forKey: .resumeName)
         parsedAt = try c.decodeIfPresent(Int64.self, forKey: .parsedAt)
         parsingAvailable = try c.decodeIfPresent(Bool.self, forKey: .parsingAvailable) ?? false
+        published = try c.decodeIfPresent(Bool.self, forKey: .published) ?? false
+        canPublish = try c.decodeIfPresent(Bool.self, forKey: .canPublish) ?? false
     }
+}
+
+/// `PUT /professional/me/publish` → `{ ok, published }`.
+struct PublishProfessionalResponse: Decodable {
+    var ok: Bool = true
+    var published: Bool = false
+
+    enum CodingKeys: String, CodingKey { case ok, published }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? true
+        published = try c.decodeIfPresent(Bool.self, forKey: .published) ?? false
+    }
+}
+
+/// Body for `PUT /professional/me/publish`.
+struct PublishProfessionalBody: Encodable {
+    let published: Bool
 }
 
 /// `PUT /professional/me` → `{ ok, data }`.

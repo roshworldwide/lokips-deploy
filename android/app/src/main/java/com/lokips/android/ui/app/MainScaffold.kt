@@ -41,7 +41,6 @@ import com.lokips.android.core.navigation.BankingDetailsRoute
 import com.lokips.android.core.navigation.FileTicketRoute
 import com.lokips.android.core.navigation.RequestCallbackRoute
 import com.lokips.android.core.navigation.HelpCentreRoute
-import com.lokips.android.core.navigation.ManageWorkRoute
 import com.lokips.android.core.navigation.AnalyticsProRoute
 import com.lokips.android.core.navigation.ServiceDetailRoute
 import com.lokips.android.core.navigation.ServicesListRoute
@@ -62,11 +61,6 @@ import com.lokips.android.core.navigation.EditProfileRoute
 import com.lokips.android.core.navigation.FollowersRoute
 import com.lokips.android.core.navigation.HashtagRoute
 import com.lokips.android.core.navigation.InnovationRoute
-import com.lokips.android.core.navigation.JobApplicationsRoute
-import com.lokips.android.core.navigation.JobCreditsRoute
-import com.lokips.android.core.navigation.JobDetailRoute
-import com.lokips.android.core.navigation.JobsRoute
-import com.lokips.android.core.navigation.PostJobRoute
 import com.lokips.android.core.navigation.ManageProjectsRoute
 import com.lokips.android.core.navigation.MessagesRoute
 import com.lokips.android.core.navigation.NewMessageRoute
@@ -131,12 +125,6 @@ import com.lokips.android.ui.feature.companies.EditCompanyScreen
 import com.lokips.android.ui.feature.clubs.ClubDetailScreen
 import com.lokips.android.ui.feature.clubs.ClubsListScreen
 import com.lokips.android.ui.feature.clubs.CreateClubScreen
-import com.lokips.android.ui.feature.jobs.JobApplicationsScreen
-import com.lokips.android.ui.feature.jobs.JobCreditsScreen
-import com.lokips.android.ui.feature.jobs.JobDetailScreen
-import com.lokips.android.ui.feature.jobs.JobsListScreen
-import com.lokips.android.ui.feature.jobs.ManageWorkScreen
-import com.lokips.android.ui.feature.jobs.PostJobScreen
 import com.lokips.android.ui.feature.search.SearchScreen
 import com.lokips.android.ui.feature.tools.ManageProjectsScreen
 import com.lokips.android.ui.feature.tools.PublishToolScreen
@@ -331,7 +319,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     // A hashtag opens the SAME results a typed search does.
                     onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
-                    onOpenJob = { nav.navigate(JobDetailRoute(it)) },
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                 )
             }
@@ -373,40 +360,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
             composable<CollaborationRoute> { e ->
                 CollaborationScreen(toolId = e.toRoute<CollaborationRoute>().toolId, onBack = { nav.popBackStack() })
             }
-
-            // ── Jobs / Work (Phase 3) ──
-            composable<JobsRoute> {
-                JobsListScreen(
-                    onOpenJob = { nav.navigate(JobDetailRoute(it)) },
-                    onPostJob = { nav.navigate(PostJobRoute) },
-                    onOpenDrawer = { openDrawer() },
-                    onOpenCredits = { nav.navigate(JobCreditsRoute) },
-                    onOpenManage = { nav.navigate(ManageWorkRoute) },
-                )
-            }
-            composable<ManageWorkRoute> {
-                ManageWorkScreen(
-                    onBack = { nav.popBackStack() },
-                    onOpenApplications = { nav.navigate(JobApplicationsRoute(it)) },
-                )
-            }
-            composable<JobDetailRoute> { e ->
-                JobDetailScreen(
-                    jobId = e.toRoute<JobDetailRoute>().jobId,
-                    onBack = { nav.popBackStack() },
-                    onOpenApplications = { nav.navigate(JobApplicationsRoute(it)) },
-                    onOpenCredits = { nav.navigate(JobCreditsRoute) },
-                )
-            }
-            composable<PostJobRoute> { PostJobScreen(onBack = { nav.popBackStack() }, onOpenCredits = { nav.navigate(JobCreditsRoute) }) }
-            composable<JobApplicationsRoute> { e ->
-                JobApplicationsScreen(
-                    jobId = e.toRoute<JobApplicationsRoute>().jobId,
-                    onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                )
-            }
-            composable<JobCreditsRoute> { JobCreditsScreen(onBack = { nav.popBackStack() }) }
 
             // ── Clubs (Phase 3) ──
             composable<ClubsRoute> {
@@ -525,7 +478,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onEditProfile = { nav.navigate(EditProfileRoute) },
                     onRaiseFunds = { nav.navigate(PremiumRoute) },
                     onMessages = { nav.navigate(MessagesRoute) },
-                    onPostJob = { nav.navigate(PostJobRoute) },
                     onCreateAd = { nav.navigate(CampaignWizardRoute) },
                 )
                 }
@@ -612,10 +564,9 @@ private fun profileDestination(
         onOpenConversation = { nav.navigate(ConversationRoute(it)) },
         // These were previously omitted, so they silently fell back to the
         // no-op defaults — which is why the profile empty-state buttons
-        // ("Create your first post", "Post a job opportunity", "Publish your
-        // first tool") rendered but did nothing when tapped.
+        // ("Create your first post", "Publish your first tool") rendered but
+        // did nothing when tapped.
         onCreatePost = { nav.navigate(ComposeRoute()) },
-        onPostJob = { nav.navigate(PostJobRoute) },
         onOpenManageProjects = { nav.navigate(ManageProjectsRoute) },
         onOpenPublishTool = { nav.navigate(PublishToolRoute) },
         onOpenBlockedSettings = { nav.navigate(SettingsRoute(section = "blocked")) },

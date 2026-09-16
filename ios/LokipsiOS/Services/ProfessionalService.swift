@@ -27,6 +27,20 @@ struct ProfessionalService {
         ).data
     }
 
+    /// PUT /professional/me/publish — the explicit Corporate View switch.
+    ///
+    /// This is the ONLY thing that makes the Corporate View control appear on
+    /// a Lokips profile. The backend refuses (400) when nothing publishable is
+    /// saved, so a draft can never go live by accident.
+    @discardableResult
+    func setPublished(_ published: Bool) async throws -> Bool {
+        try await client.request(
+            Endpoint(path: "/professional/me/publish", method: .PUT,
+                     body: PublishProfessionalBody(published: published)),
+            as: PublishProfessionalResponse.self
+        ).published
+    }
+
     /// POST /professional/me/resume — upload the resume file itself (≤ 10 MB,
     /// part name `file`), let the server extract and AI-parse it, and get the
     /// parsed data back FOR REVIEW (the server does not save it; an explicit

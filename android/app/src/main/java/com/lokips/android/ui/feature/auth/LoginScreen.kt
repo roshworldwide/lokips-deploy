@@ -100,12 +100,19 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { authRepository.exists(ident) }
                 .onSuccess { (exists, userId) ->
+                    // "Already logged in" means a LIVE session, never merely a
+                    // remembered row: after the ~12-14 day token expiry the row
+                    // outlives the session, and blocking on it locked the owner
+                    // out of their own account with no way back but clearing
+                    // app data.
+                    val activeId = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id
                     val err = when {
                         !exists ->
                             "This username/email is not registered. Please check and try again."
-                        userId != null && multiAccountStore.accounts.any { it.id == userId } ->
+                        multiAccountStore.hasLiveSession(userId) ->
                             "This account is already logged in on this device. Please switch to it or log out first."
-                        userId != null && userId == (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id ->
+                        userId != null && userId == activeId &&
+                            multiAccountStore.isSessionLive(sessionManager.activeToken()) ->
                             "This account is already logged in on this device. Please switch to it or log out first."
                         else -> null
                     }

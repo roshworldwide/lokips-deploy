@@ -35,23 +35,6 @@ enum class PostMediaType {
     @SerialName("video") VIDEO,
 }
 
-/** Job work mode. */
-@Serializable
-enum class JobMode {
-    @SerialName("remote") REMOTE,
-    @SerialName("hybrid") HYBRID,
-    @SerialName("onsite") ONSITE,
-}
-
-/** Job employment type. */
-@Serializable
-enum class JobType {
-    @SerialName("full_time") FULL_TIME,
-    @SerialName("part_time") PART_TIME,
-    @SerialName("contract") CONTRACT,
-    @SerialName("internship") INTERNSHIP,
-}
-
 /**
  * Notification kind. Backend writes one row per event in `notifications.type`.
  *
@@ -96,15 +79,6 @@ enum class ClubMemberStatus {
     @SerialName("banned") BANNED,
 }
 
-/** Job application status. */
-@Serializable
-enum class JobApplicationStatus {
-    @SerialName("pending") PENDING,
-    @SerialName("shortlisted") SHORTLISTED,
-    @SerialName("rejected") REJECTED,
-    @SerialName("accepted") ACCEPTED,
-}
-
 /** Ad campaign type / placement. */
 @Serializable
 enum class AdCampaignType {
@@ -130,13 +104,6 @@ enum class AdStatus {
     @SerialName("active") ACTIVE,
     @SerialName("paused") PAUSED,
     @SerialName("draft") DRAFT,
-}
-
-/** Job credit kind for `POST /me/job-credits/buy`. */
-@Serializable
-enum class JobCreditKind {
-    @SerialName("hot_job") HOT_JOB,
-    @SerialName("hot_app") HOT_APP,
 }
 
 /** Support ticket type. */

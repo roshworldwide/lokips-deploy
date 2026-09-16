@@ -35,8 +35,7 @@ const SPEC_P1 = [
   'search_result_clicked',
   'profile_viewed', 'corporate_view_opened', 'resume_uploaded',
   'resume_parse_succeeded', 'resume_parse_failed', 'zadran_query_sent',
-  'job_viewed', 'job_applied', 'hot_application_purchased',
-  'hot_job_purchased', 'club_opened', 'club_joined', 'club_post_created',
+  'club_opened', 'club_joined', 'club_post_created',
   'ad_impression', 'ad_clicked', 'tool_promoted',
   'creator_eligibility_reached', 'payout_requested',
 ];
@@ -66,9 +65,12 @@ describe('event catalogue matches the spec', () => {
 
   it('has the counts the spec has', () => {
     expect(ANALYTICS_EVENTS.p0.length).toBe(47);
-    expect(ANALYTICS_EVENTS.p1.length).toBe(22);
+    // 18, not the original 22: job_viewed / job_applied /
+    // hot_application_purchased / hot_job_purchased retired with the Work
+    // section (12 Sep 2026). iOS AnalyticsEvent + AnalyticsSpecTests match.
+    expect(ANALYTICS_EVENTS.p1.length).toBe(18);
     expect(ANALYTICS_EVENTS.p2.length).toBe(5);
-    expect(ALL_ANALYTICS_EVENTS.length).toBe(74);
+    expect(ALL_ANALYTICS_EVENTS.length).toBe(70);
   });
 
   it('uses snake_case only — the rule that keeps the three clients aligned', () => {

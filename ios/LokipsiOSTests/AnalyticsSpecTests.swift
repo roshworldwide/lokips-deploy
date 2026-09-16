@@ -45,9 +45,8 @@ final class AnalyticsSpecTests: XCTestCase {
         // 10. PROFILE & CORPORATE VIEW
         "profile_viewed", "corporate_view_opened", "resume_uploaded",
         "resume_parse_succeeded", "resume_parse_failed", "zadran_query_sent",
-        // 11. JOBS, CLUBS, ADS, CREATOR
-        "job_viewed", "job_applied", "hot_application_purchased",
-        "hot_job_purchased", "club_opened", "club_joined", "club_post_created",
+        // 11. CLUBS, ADS, CREATOR
+        "club_opened", "club_joined", "club_post_created",
         "ad_impression", "ad_clicked", "tool_promoted",
         "creator_eligibility_reached", "payout_requested",
     ]
@@ -90,8 +89,11 @@ final class AnalyticsSpecTests: XCTestCase {
 
     func test_eventCountMatchesTheSpec() {
         XCTAssertEqual(specP0.count, 47)
-        XCTAssertEqual(specP1.count, 22)
+        // 18, not the original 22: job_viewed / job_applied /
+        // hot_application_purchased / hot_job_purchased retired with the Work
+        // section (12 Sep 2026). Web src/lib/analytics matches.
+        XCTAssertEqual(specP1.count, 18)
         XCTAssertEqual(specP2.count, 5)
-        XCTAssertEqual(AnalyticsEvent.allCases.count, 74)
+        XCTAssertEqual(AnalyticsEvent.allCases.count, 70)
     }
 }

@@ -7,15 +7,20 @@ interface ProfessionalDetailsDropdownProps {
 }
 
 /**
- * Profile entry point for a user's professional information.
+ * The one Corporate View control a Lokips profile may show — and only once the
+ * user has PUBLISHED one (Bapu, 12 Sep 2026).
  *
- * This used to expand an inline dropdown showing a handful of fields.
- * Professional data now lives in a structured document (multiple experiences,
- * education, skills, certifications…) rendered by **Corporate View**, so the
- * profile links out to that page instead of duplicating a thin summary here.
+ * Until then the profile is 100% social: no tag, no chip, no button, and no
+ * "Create Corporate View" upsell — least of all on someone else's profile.
+ * `cvPublished` comes from the API and means "has professional content AND
+ * explicitly turned it on"; a draft in Edit Profile is not a publication, so
+ * never infer this from a saved role or a few skills.
+ *
+ * Nothing else lives on this control — no follower count, no Open to Work /
+ * Hiring pills. Hire status belongs to Corporate View, not to Lokips social.
  */
 export function ProfessionalDetailsDropdown({ user }: ProfessionalDetailsDropdownProps) {
-  if (!user?.username) return null;
+  if (!user?.username || !user?.cvPublished) return null;
 
   const href = `${CORPORATE_VIEW_BASE}/${encodeURIComponent(user.username)}`;
 
@@ -27,23 +32,8 @@ export function ProfessionalDetailsDropdown({ user }: ProfessionalDetailsDropdow
         rel="noopener noreferrer"
         className="w-full px-4 py-3 flex items-center justify-between transition-colors hover:bg-muted/50"
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-base font-bold">Professional Details</span>
-          {user.openToWork && (
-            <span className="px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-[10px] font-semibold">
-              Open to Work
-            </span>
-          )}
-          {user.isHiring && (
-            <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-[10px] font-semibold">
-              Hiring
-            </span>
-          )}
-        </div>
-        <span className="flex items-center gap-1 text-sm text-primary flex-shrink-0">
-          Corporate View
-          <ExternalLink className="w-4 h-4" />
-        </span>
+        <span className="text-base font-bold min-w-0">Corporate View</span>
+        <ExternalLink className="w-4 h-4 text-primary flex-shrink-0" />
       </a>
     </div>
   );

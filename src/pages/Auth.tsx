@@ -7,9 +7,9 @@ import { Eye, EyeOff, X, ArrowLeft, Building2 } from 'lucide-react';
 import { EmailVerificationStep } from '@/components/EmailVerification';
 import { ForgotPasswordFlow } from '@/components/ForgotPassword';
 import { useAuth, cancelAddAccount, establishSession } from '@/hooks/useAuth';
-import { apiErrorMessage } from '@/lib/apiClient';
+import { apiErrorMessage, getAuthToken } from '@/lib/apiClient';
 import { checkIdentifierExists } from '@/lib/api/auth';
-import { listAccounts } from '@/lib/multiAccountStore';
+import { hasLiveSession, isSessionLive } from '@/lib/multiAccountStore';
 import { searchUsers } from '@/lib/api/users';
 import {
   completeOnboarding,
@@ -377,8 +377,13 @@ export default function Auth() {
       }
       // Same account already on this device? Multiple DIFFERENT accounts stay
       // supported — only a duplicate of one already present is blocked.
-      const already = listAccounts().some((a) => a.id === userId)
-        || (!!userId && currentUserId === userId);
+      //
+      // "Already logged in" means a LIVE session, never merely a remembered
+      // row: after the ~12–14 day token expiry the row outlives the session,
+      // and blocking on it locked the owner out of their own account with no
+      // way back but clearing site data.
+      const already = hasLiveSession(userId)
+        || (!!userId && currentUserId === userId && isSessionLive(getAuthToken()));
       if (already) {
         setLoginError('This account is already logged in on this device. Please switch to it or log out first.');
         return;

@@ -40,8 +40,6 @@ export type UserRow = {
   company_link: string | null;
   website: string | null;
   location: string | null;
-  open_to_work: number;
-  is_hiring: number;
   subscription_tier: 'free' | 'portfolio' | 'bureaucrat';
   subscription_started_at: number | null;
 };
@@ -102,8 +100,12 @@ export function publicUser(
     companyLink: row.company_link,
     website: row.website,
     location: row.location,
-    openToWork: !!row.open_to_work,
-    isHiring: !!row.is_hiring,
+    // migration 038 — Corporate View is opt-in. False until the user has
+    // professional content AND has explicitly published it, so a profile that
+    // never opted in shows no Corporate View tag at all. The clients gate on
+    // this; they must not infer "published" from the presence of a role or
+    // some skills, which is only a draft.
+    cvPublished: !!(row as { cv_published?: number }).cv_published,
     // migration 023 — pinned post + individual-profile fields.
     pinnedPostId: (row as { pinned_post_id?: string | null }).pinned_post_id ?? null,
     birthday: (row as { birthday?: string | null }).birthday ?? null,
@@ -160,7 +162,7 @@ export type PostRow = {
 
 export function publicPost(
   row: PostRow,
-  author: { name: string; username: string; avatar: string | null; openToWork?: boolean; isHiring?: boolean; subscriptionTier?: string } | null,
+  author: { name: string; username: string; avatar: string | null; subscriptionTier?: string } | null,
   counts: { likes: number; reposts: number; comments: number; shares: number; impressions: number },
   state: { isLiked: boolean; isReposted: boolean; isSaved: boolean } = {
     isLiked: false,
@@ -175,8 +177,6 @@ export function publicPost(
     authorName: author?.name ?? 'Unknown',
     authorHandle: author?.username ?? 'unknown',
     authorAvatar: author?.avatar ?? null,
-    authorOpenToWork: author?.openToWork ?? false,
-    authorIsHiring: author?.isHiring ?? false,
     authorSubscriptionTier: author?.subscriptionTier ?? 'free',
     content: row.content,
     media: safeParse<unknown[]>(row.media_json) ?? [],

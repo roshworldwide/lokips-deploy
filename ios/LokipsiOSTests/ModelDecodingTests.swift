@@ -44,8 +44,6 @@ final class ModelDecodingTests: XCTestCase {
           "companyLink": null,
           "website": null,
           "location": null,
-          "openToWork": false,
-          "isHiring": false,
           "subscriptionTier": "free",
           "subscriptionStartedAt": null,
           "followers": 0,

@@ -9,7 +9,7 @@ import { paymentProvider } from '../providers/payments.js';
 
 const CreateOrderBody = z
   .object({
-    kind: z.enum(['premium', 'job_credits', 'ads']),
+    kind: z.enum(['premium', 'ads']),
     ref: z.record(z.any()).default({}),
   })
   .strict();

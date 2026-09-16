@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * Order / payment types defined inside iOS `PaymentsService.swift` (mirror the
- * backend payment envelope). Shared by Premium, Job-credits, and Ads purchase
+ * backend payment envelope). Shared by Premium and Ads purchase
  * flows — all three go through `POST /payments/orders` (or their own buy
  * endpoint) and return an [OrderResponse].
  */
@@ -30,7 +30,7 @@ data class RazorpayHandoff(
 
 /**
  * Returned by the purchase endpoints (`/premium/subscribe`,
- * `/me/job-credits/buy`, `/payments/orders`). In dev (`PAYMENTS_ENABLED=false`)
+ * `/payments/orders`). In dev (`PAYMENTS_ENABLED=false`)
  * the order comes back already `paid` and `razorpay` is null.
  */
 @Serializable

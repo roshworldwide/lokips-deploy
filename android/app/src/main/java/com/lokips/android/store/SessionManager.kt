@@ -241,6 +241,9 @@ class SessionManager @Inject constructor(
         }
     }
 
+    /** The JWT backing the active session, if any (login's liveness check). */
+    fun activeToken(): String? = tokenStore.read()
+
     /** Clear local state without round-tripping (used on 401). */
     private fun forceSignOut() {
         // The active token is dead (401/revoked). If the switcher still holds a

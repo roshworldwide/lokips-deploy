@@ -373,12 +373,24 @@ struct ProfileView: View {
     /// The profile's route to the public Corporate View page — Android
     /// `CorporateViewRow`, same card, same copy, same destination.
     ///
+    /// Shown ONLY once the user has published a Corporate View (Bapu,
+    /// 12 Sep 2026). Until then the Lokips profile is 100% social: no tag, no
+    /// chip, no button, and no "Create Corporate View" upsell — least of all
+    /// on someone else's profile. `cvPublished` means content saved AND
+    /// explicitly turned on; a draft in Edit Profile is not a publication.
+    ///
     /// It opens `corporateview.lokips.com/@{username}` in the browser rather
     /// than pushing the native screen: that is the one page every platform
     /// points at, so a link shared off the profile and a tap inside the app
     /// land on the same thing.
     @ViewBuilder
     private func corporateViewRow(user: User) -> some View {
+        if user.cvPublished {
+            corporateViewButton(user: user)
+        }
+    }
+
+    private func corporateViewButton(user: User) -> some View {
         Button {
             if let url = URL(string: "\(Self.corporateViewBase)/@\(user.username)") {
                 Task { await Analytics.shared.track(.corporateViewOpened, ["viewed_user_id": .string(user.id)]) }

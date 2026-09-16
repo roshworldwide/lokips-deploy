@@ -1,6 +1,6 @@
 import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect } from 'react';
-import { Search, ArrowLeft, Users, Hash, Zap, Briefcase, MapPin, Clock, DollarSign } from 'lucide-react';
+import { Search, ArrowLeft, Users, Hash, Zap } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -51,7 +51,7 @@ const SearchResultsPage: React.FC = () => {
   
   // ✅ FIX: Default to 'posts' tab when query is a hashtag (starts with #)
   const isHashtagSearch = query.startsWith('#') || query.startsWith('%23');
-  const [activeTab, setActiveTab] = useState<'accounts' | 'posts' | 'aitools' | 'work' | 'whoToFollow'>(isHashtagSearch ? 'posts' : 'accounts');
+  const [activeTab, setActiveTab] = useState<'accounts' | 'posts' | 'aitools' | 'whoToFollow'>(isHashtagSearch ? 'posts' : 'accounts');
   const [searchQuery, setSearchQuery] = useState(query);
   const [filter, setFilter] = useState<'top' | 'latest'>('top');
 
@@ -63,7 +63,7 @@ const SearchResultsPage: React.FC = () => {
     }
   }, [query]);
 
-  // Fetch EVERYTHING (posts, people, tools, jobs) from the backend whenever
+  // Fetch EVERYTHING (posts, people, tools) from the backend whenever
   // the query changes — the tabs below render real results, not mocks.
   const [apiResults, setApiResults] = useState<SearchResults | null>(null);
   const [apiPosts, setApiPosts] = useState<Post[]>([]);
@@ -128,7 +128,6 @@ const SearchResultsPage: React.FC = () => {
     { id: 'accounts', label: 'People', icon: Users },
     { id: 'posts', label: 'Posts', icon: Hash },
     { id: 'aitools', label: 'Web Network', icon: Zap },
-    { id: 'work', label: 'Work', icon: Briefcase },
     { id: 'whoToFollow', label: 'Who to Follow', icon: Users }
   ];
 
@@ -295,64 +294,6 @@ const SearchResultsPage: React.FC = () => {
     </div>
   );
 
-  // ── Work / Jobs tab — real jobs from the backend search (was localStorage
-  // mocks, removed per the "no mock jobs" directive) ───────────────────────
-  const renderWork = () => {
-    if (apiPostsLoading) {
-      return <div className="text-center py-12 text-muted-foreground">Searching…</div>;
-    }
-    const jobs = apiResults?.jobs ?? [];
-
-    const modeColor = (mode: string | null) => {
-      if (mode === 'Remote') return 'bg-green-100 text-green-700';
-      if (mode === 'Hybrid') return 'bg-blue-100 text-blue-700';
-      return 'bg-gray-100 text-gray-700';
-    };
-
-    return (
-      <div className="space-y-3">
-        {jobs.length === 0 ? (
-          <div className="text-center py-12">
-            <Briefcase className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-            <p className="text-muted-foreground">No jobs found matching your search</p>
-          </div>
-        ) : (
-          jobs.map((job) => (
-            <div
-              key={job.id}
-              onClick={() => navigate('/work')}
-              className="bg-card border border-border rounded-2xl p-4 hover:bg-muted/30 transition-colors cursor-pointer"
-            >
-              <div className="flex items-start gap-3">
-                {/* Company icon */}
-                <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center flex-shrink-0">
-                  <Briefcase className="w-5 h-5 text-muted-foreground" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  {/* Title */}
-                  <h3 className="font-bold text-base mb-0.5 truncate">{job.title}</h3>
-                  {/* Company */}
-                  {job.company && <p className="text-sm font-medium text-muted-foreground mb-2">{job.company}</p>}
-                  {/* Meta row */}
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground mb-2">
-                    {job.location && <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{job.location}</span>}
-                    {job.type && <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{job.type}</span>}
-                  </div>
-                  {/* Footer */}
-                  {job.mode && (
-                    <div className="flex items-center justify-end mt-1">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${modeColor(job.mode)}`}>{job.mode}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    );
-  };
-
   const renderContent = () => {
     switch (activeTab) {
       case 'accounts':
@@ -361,8 +302,6 @@ const SearchResultsPage: React.FC = () => {
         return renderPosts();
       case 'aitools':
         return renderAITools();
-      case 'work':
-        return renderWork();
       case 'whoToFollow':
         return renderWhoToFollow();
       default:

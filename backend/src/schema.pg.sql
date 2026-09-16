@@ -320,6 +320,11 @@ CREATE TABLE IF NOT EXISTS tool_comments (
   created_at bigint NOT NULL
 );
 
+-- migration 038: Corporate View is opt-in. A Lokips profile shows no CV tag
+-- until the user has professional content AND has explicitly published it;
+-- the "has content" half is enforced on the write paths.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS cv_published integer NOT NULL DEFAULT 0;
+
 -- migration 023: structured professional details behind Corporate View.
 CREATE TABLE IF NOT EXISTS user_professional (
   user_id        text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

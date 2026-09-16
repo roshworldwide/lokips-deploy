@@ -26,7 +26,6 @@ import {
   Shield,
   Bookmark,
   Building2,
-  Briefcase,
   DollarSign,
   Lock,
 } from 'lucide-react';
@@ -280,23 +279,6 @@ export default function Profile() {
     return [pinned, ...base.slice(0, idx), ...base.slice(idx + 1)];
   })();
 
-  // Load jobs posted by this user/company from localStorage
-  const userJobs = useMemo(() => {
-    if (!profileUser?.id) return [];
-    try {
-      const allJobs = JSON.parse(localStorage.getItem('lokips_jobs') || '[]');
-      return allJobs
-        .filter((j: any) => j.publisherId === profileUser.id)
-        .sort((a: any, b: any) => {
-          // Hot jobs first, then by date
-          if (b.isHotJob && !a.isHotJob) return 1;
-          if (a.isHotJob && !b.isHotJob) return -1;
-          return b.createdAt - a.createdAt;
-        });
-    } catch { return []; }
-  }, [profileUser?.id, toolsKey]);
-
-
   // Bug 3 fix: Track profile view in dedicated useEffect with 1-hour cooldown
   useEffect(() => {
     if (!profileUser?.id) return;
@@ -383,9 +365,6 @@ export default function Profile() {
               alt={profileUser.name}
               fallback={profileUser.name}
               className="w-24 h-24 sm:w-32 sm:h-32 md:w-40 md:h-40 border-4 border-background shadow-xl rounded-2xl profile-avatar"
-              isHiring={(profileUser as any).isHiring || false}
-              openToWork={(profileUser as any).openToWork || false}
-              showOutline={true}
             />
             {(profileUser.isVerified || verifiedState) && (
               <div className="absolute bottom-2 right-2 bg-background rounded-full p-1">
@@ -509,16 +488,6 @@ export default function Profile() {
                 >
                   Verify
                 </button>
-              )}
-              {(profileUser as any).openToWork && (
-                <span className="px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-semibold flex items-center gap-1">
-                  🟢 Open to Work
-                </span>
-              )}
-              {(profileUser as any).isHiring && (
-                <span className="px-2 py-1 rounded-full bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 text-xs font-semibold flex items-center gap-1">
-                  🟣 Hiring
-                </span>
               )}
             </h1>
             <p className="text-muted-foreground">@{profileUser.username}</p>
@@ -673,20 +642,6 @@ export default function Profile() {
               <Users className="w-4 h-4 mr-1 md:mr-2" /> 
               <span className="text-sm md:text-base">Clubs</span>
             </TabsTrigger>
-
-            {/* Work tab - Only for company profiles (individuals can't post jobs) */}
-            {profileUser.type === 'company' && (
-            <TabsTrigger
-              value="work"
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
-            >
-              <Briefcase className="w-4 h-4 mr-1 md:mr-2" />
-              <span className="text-sm md:text-base">Work</span>
-              {userJobs.length > 0 && (
-                <span className="ml-1.5 text-xs bg-primary/15 text-primary rounded-full px-1.5 py-0.5 font-semibold">{userJobs.length}</span>
-              )}
-            </TabsTrigger>
-            )}
 
             {/* About Us tab - Only for company profiles */}
             {profileUser.type === 'company' && (
@@ -1046,136 +1001,6 @@ export default function Profile() {
                 )}
               </div>
             </TabsContent>
-
-            {/* Work Tab — shows jobs posted by this user/company. Company only. */}
-            {profileUser.type === 'company' && (
-            <TabsContent value="work" className="m-0">
-              <div className="space-y-4 max-w-2xl">
-                {userJobs.length > 0 ? (
-                  userJobs.map((job: any) => {
-                    const timeAgo = (ts: number) => {
-                      const s = Math.floor((Date.now() - ts) / 1000);
-                      if (s < 60) return 'Just now';
-                      if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-                      if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-                      return `${Math.floor(s / 86400)}d ago`;
-                    };
-                    const getInitials = (name: string) => name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
-                    const isOwnerJob = job.publisherId === currentUser?.id;
-
-                    return (
-                      <div
-                        key={job.id}
-                        onClick={() => navigate(`/work?openJob=${job.id}&fromProfile=${profileUser.username || username}`)}
-                        className={`border rounded-2xl p-5 cursor-pointer hover:shadow-md transition-shadow ${job.isHotJob ? 'border-orange-400 bg-orange-50/20 dark:bg-orange-950/10' : 'border-border'}`}
-                      >
-                        {/* HOT badge */}
-                        {job.isHotJob && (
-                          <div style={{ marginBottom: 8 }}>
-                            <span style={{
-                              display: 'inline-flex', alignItems: 'center', gap: 4,
-                              padding: '3px 10px', borderRadius: 999,
-                              background: 'linear-gradient(135deg, #FF6B35, #ef4444)',
-                              color: '#fff', fontSize: 11, fontWeight: 800, letterSpacing: '0.05em',
-                            }}>
-                              🔥 HOT JOB
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Header */}
-                        <div className="flex items-start gap-3 mb-3">
-                          <div className="w-11 h-11 rounded-lg bg-primary/10 flex items-center justify-center text-primary font-semibold flex-shrink-0">
-                            {job.companyLogo
-                              ? <img src={job.companyLogo} alt={job.company} className="w-full h-full rounded-lg object-cover" />
-                              : getInitials(job.company)
-                            }
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 text-sm flex-wrap">
-                              <span className="font-semibold truncate">{job.publisherName}</span>
-                              <span className="text-muted-foreground">·</span>
-                              <span className="text-muted-foreground">@{job.companyHandle}</span>
-                              <span className="text-muted-foreground">·</span>
-                              <span className="text-muted-foreground">{timeAgo(job.createdAt)}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Title */}
-                        <h3 className="text-lg font-bold mb-1">{job.title}</h3>
-
-                        {/* Description preview */}
-                        <p className="text-muted-foreground text-sm mb-3 line-clamp-2">{job.description}</p>
-
-                        {/* Meta */}
-                        <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground mb-3">
-                          <span className="flex items-center gap-1">
-                            <MapPin className="w-4 h-4" />
-                            {job.mode}{job.location ? ` · ${job.location}` : ''}
-                          </span>
-                          {job.type && (
-                            <span className="flex items-center gap-1">
-                              <Briefcase className="w-4 h-4" />
-                              {job.type}
-                            </span>
-                          )}
-                          {job.salary && (
-                            <span className="flex items-center gap-1">
-                              <DollarSign className="w-4 h-4" />
-                              {job.salary}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Tags */}
-                        {job.tags && job.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-2 mb-4">
-                            {job.tags.slice(0, 5).map((tag: string, idx: number) => (
-                              <span key={idx} className="px-3 py-1 bg-muted rounded-full text-xs font-medium">{tag}</span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Footer */}
-                        <div className="flex items-center justify-between">
-                          <div className="text-xs text-muted-foreground">
-                            {job.applicants?.length || 0} applicant{job.applicants?.length !== 1 ? 's' : ''}
-                          </div>
-                          {!isOwnerJob && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate(`/work?openJob=${job.id}&apply=true&fromProfile=${profileUser.username || username}`);
-                              }}
-                              className="px-5 py-2 bg-primary text-primary-foreground rounded-full text-sm font-semibold hover:bg-primary/90 transition-colors"
-                            >
-                              Apply Now →
-                            </button>
-                          )}
-                          {isOwnerJob && (
-                            <span className="px-3 py-1 bg-muted text-muted-foreground rounded-full text-xs font-medium">
-                              Your Listing
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="py-12 text-center border rounded-xl bg-muted/20">
-                    <Briefcase className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
-                    <p className="text-muted-foreground mb-1">No job listings yet.</p>
-                    {isMe && (
-                      <Button variant="link" onClick={() => navigate('/work')}>
-                        Post a job opportunity
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </TabsContent>
-            )}
 
             {/* About Us Tab - Only for company profiles */}
             {profileUser.type === 'company' && (

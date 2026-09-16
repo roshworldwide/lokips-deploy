@@ -407,24 +407,6 @@ export function XLayout({ children }: XLayoutProps) {
                   );
                 }
                 
-                // Handle "Work" - Navigate to /work
-                if (item.label === 'Work') {
-                  return (
-                    <NavLink
-                      key="work"
-                      to="/work"
-                      className={({ isActive }) =>
-                        `flex items-center gap-4 px-4 py-3 rounded-full transition-all hover:bg-accent/50 ${
-                          isActive ? 'font-bold bg-accent' : 'font-medium'
-                        }`
-                      }
-                    >
-                      <item.icon className="w-6 h-6" />
-                      <span className="text-xl">{item.label}</span>
-                    </NavLink>
-                  );
-                }
-                
                 // Handle "More" menu specially
                 if (item.isMore) {
                   return (

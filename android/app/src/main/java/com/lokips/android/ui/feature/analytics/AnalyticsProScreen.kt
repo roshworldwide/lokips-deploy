@@ -50,13 +50,11 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.AdCampaignType
 import com.lokips.android.data.model.AdStatus
-import com.lokips.android.data.model.JobApplicationStatus
 import com.lokips.android.data.model.ProfileVisit
 import com.lokips.android.data.model.UserType
 import com.lokips.android.data.repository.AdRepository
 import com.lokips.android.data.repository.AnalyticsRepository
 import com.lokips.android.data.repository.FollowRepository
-import com.lokips.android.data.repository.JobRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.data.repository.UserRepository
@@ -101,14 +99,13 @@ fun AnalyticsProScreen(
     onEditProfile: () -> Unit = {},
     onRaiseFunds: () -> Unit = {},
     onMessages: () -> Unit = {},
-    onPostJob: () -> Unit = {},
     onCreateAd: () -> Unit = {},
     vm: AnalyticsProViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
     var timeRange by remember { mutableIntStateOf(7) }
-    val quick = QuickActions(onNewPost, onPublishTool, onCreateClub, onEditProfile, onRaiseFunds, onMessages, onPostJob, onCreateAd)
+    val quick = QuickActions(onNewPost, onPublishTool, onCreateClub, onEditProfile, onRaiseFunds, onMessages, onCreateAd)
 
     AnalyticsProContent(
         ui = ui,
@@ -127,7 +124,6 @@ internal data class QuickActions(
     val onEditProfile: () -> Unit = {},
     val onRaiseFunds: () -> Unit = {},
     val onMessages: () -> Unit = {},
-    val onPostJob: () -> Unit = {},
     val onCreateAd: () -> Unit = {},
 )
 
@@ -165,15 +161,10 @@ internal fun AnalyticsProContent(
                 if (ui.isCompany) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
-                        StatCard("📨", "Applications", grp(ui.totalApplications), Modifier.weight(1f))
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatCard("✅", "Hires", grp(ui.totalHires), Modifier.weight(1f))
                         StatCard("👥", "Followers", grp(ui.followerCount), Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCard("👤", "Profile Views", grp(recentProfileViews.size), Modifier.weight(1f))
-                        StatCard("💼", "Jobs Posted", grp(ui.jobs.size), Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCard("🔧", "Tools Published", grp(ui.totalTools), Modifier.weight(1f))
@@ -353,50 +344,7 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
         }
     }
 
-    DashSection("💼", "Job Posting Performance") {
-        if (ui.jobs.isEmpty()) {
-            SectionEmpty("Post jobs to see hiring analytics.")
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                ui.jobs.forEach { j ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(j.title, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("📨 ${grp(j.applications)} applications", style = LokipsType.sans(12), color = colors.muted)
-                                Text("✅ ${grp(j.hired)} hired", style = LokipsType.sans(12), color = colors.muted)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
-    DashSection("📊", "Applicant Pipeline") {
-        val p = ui.pipeline
-        if (p.total == 0) {
-            SectionEmpty("No applications yet. Post jobs to start receiving applications.")
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PipelineBar("Applied", p.total, p.total, colors.muted)
-                PipelineBar("Reviewed", p.reviewed, p.total, DashBlue)
-                PipelineBar("Shortlisted", p.shortlisted, p.total, Color(0xFFF97316))
-                PipelineBar("Hired", p.hired, p.total, Color(0xFF2E7D32))
-                PipelineBar("Rejected", p.rejected, p.total, Color(0xFFDC2626))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.hover).padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Application to Hire rate", style = LokipsType.sans(13), color = colors.muted)
-                    Text(
-                        "${String.format(Locale.US, "%.1f", if (p.total > 0) p.hired * 100.0 / p.total else 0.0)}%",
-                        style = LokipsType.sans(13, FontWeight.Bold), color = colors.ink,
-                    )
-                }
-            }
-        }
-    }
 
     DashSection("👀", "Who's Checking Your Company") {
         val unique = recentProfileViews.filter { it.viewer != null }.distinctBy { it.viewer!!.id }
@@ -523,20 +471,6 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
     }
 }
 
-@Composable
-private fun PipelineBar(label: String, count: Int, total: Int, color: Color) {
-    val colors = LokipsTheme.colors
-    val pct = if (total > 0) (count.toFloat() / total).coerceIn(0f, 1f) else 0f
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = LokipsType.sans(13, FontWeight.Medium), color = colors.ink)
-            Text(grp(count), style = LokipsType.sans(13, FontWeight.Bold), color = color)
-        }
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.hover)) {
-            Box(Modifier.fillMaxWidth(maxOf(pct, 0.02f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(color))
-        }
-    }
-}
 
 @Composable
 private fun StatusPill(text: String, active: Boolean) {
@@ -685,13 +619,13 @@ private fun EngagementBreakdown(likes: Int, comments: Int, reposts: Int, saves: 
 private fun QuickActionsRow(isCompany: Boolean, quick: QuickActions) {
     val colors = LokipsTheme.colors
     val actions = if (isCompany) listOf(
-        "💼" to quick.onPostJob, "🔧" to quick.onPublishTool, "✏️" to quick.onNewPost,
+        "🔧" to quick.onPublishTool, "✏️" to quick.onNewPost,
         "💰" to quick.onRaiseFunds, "📢" to quick.onCreateAd, "🏢" to quick.onEditProfile,
     ) else listOf(
         "✏️" to quick.onNewPost, "🔧" to quick.onPublishTool, "👥" to quick.onCreateClub,
         "👤" to quick.onEditProfile, "💰" to quick.onRaiseFunds, "💬" to quick.onMessages,
     )
-    val labels = if (isCompany) listOf("Post Job", "Publish Tool", "New Post", "Raise Funds", "Create Ad", "Edit Profile")
+    val labels = if (isCompany) listOf("Publish Tool", "New Post", "Raise Funds", "Create Ad", "Edit Profile")
     else listOf("New Post", "Publish Tool", "Create Club", "Edit Profile", "Raise Funds", "Messages")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("QUICK ACTIONS", style = LokipsType.sans(11, FontWeight.Medium), color = colors.muted)
@@ -718,7 +652,6 @@ class AnalyticsProViewModel @Inject constructor(
     private val toolRepository: ToolRepository,
     private val userRepository: UserRepository,
     private val followRepository: FollowRepository,
-    private val jobRepository: JobRepository,
     private val adRepository: AdRepository,
     private val sessionManager: SessionManager,
 ) : ViewModel() {
@@ -726,12 +659,7 @@ class AnalyticsProViewModel @Inject constructor(
     data class PostStat(val id: String, val content: String, val impressions: Int, val likes: Int, val comments: Int, val reposts: Int)
     data class ToolStat(val id: String, val name: String, val likes: Int, val comments: Int)
     data class Bar(val label: String, val count: Int)
-    data class JobStat(val id: String, val title: String, val applications: Int, val hired: Int)
     data class CampaignStat(val id: String, val typeName: String, val total: Int, val active: Boolean)
-    data class Pipeline(
-        val total: Int = 0, val reviewed: Int = 0, val shortlisted: Int = 0,
-        val hired: Int = 0, val rejected: Int = 0,
-    )
 
     data class UiState(
         val isLoading: Boolean = false,
@@ -763,14 +691,10 @@ class AnalyticsProViewModel @Inject constructor(
         val topIndustries: List<Bar> = emptyList(),
         val topRoles: List<Bar> = emptyList(),
         // Company-only.
-        val jobs: List<JobStat> = emptyList(),
-        val pipeline: Pipeline = Pipeline(),
         val campaigns: List<CampaignStat> = emptyList(),
         val activeCampaigns: Int = 0,
         val totalAdSpend: Int = 0,
     ) {
-        val totalApplications: Int get() = jobs.sumOf { it.applications }
-        val totalHires: Int get() = jobs.sumOf { it.hired }
     }
 
     private val _ui = MutableStateFlow(UiState())
@@ -808,28 +732,11 @@ class AnalyticsProViewModel @Inject constructor(
             }
             val topRoles = roleMap.entries.sortedByDescending { it.value }.take(5).map { Bar(it.key, it.value) }
 
-            // Company hiring + ad data.
-            var jobStats = emptyList<JobStat>()
-            var pipeline = Pipeline()
+            // Company ad data.
             var campaignStats = emptyList<CampaignStat>()
             var activeCampaigns = 0
             var totalAdSpend = 0
             if (isCompany) {
-                val jobs = runCatching { jobRepository.list(publisherId = user.id, limit = 50) }.getOrDefault(emptyList())
-                val perJobApps = jobs.map { j ->
-                    j to runCatching { jobRepository.applications(j.id) }.getOrDefault(emptyList())
-                }
-                jobStats = perJobApps.map { (j, apps) ->
-                    JobStat(j.id, j.title, apps.size, apps.count { it.status == JobApplicationStatus.ACCEPTED })
-                }.sortedByDescending { it.applications }
-                val allApps = perJobApps.flatMap { it.second }
-                pipeline = Pipeline(
-                    total = allApps.size,
-                    reviewed = allApps.count { it.status != JobApplicationStatus.PENDING },
-                    shortlisted = allApps.count { it.status == JobApplicationStatus.SHORTLISTED },
-                    hired = allApps.count { it.status == JobApplicationStatus.ACCEPTED },
-                    rejected = allApps.count { it.status == JobApplicationStatus.REJECTED },
-                )
                 val campaigns = runCatching { adRepository.myCampaigns() }.getOrDefault(emptyList())
                 val typeNames = mapOf(
                     AdCampaignType.SOCIAL_FEED to "Social Feed",
@@ -887,8 +794,6 @@ class AnalyticsProViewModel @Inject constructor(
                     followerSample = followerUsers.size,
                     topIndustries = topIndustries,
                     topRoles = topRoles,
-                    jobs = jobStats,
-                    pipeline = pipeline,
                     campaigns = campaignStats,
                     activeCampaigns = activeCampaigns,
                     totalAdSpend = totalAdSpend,

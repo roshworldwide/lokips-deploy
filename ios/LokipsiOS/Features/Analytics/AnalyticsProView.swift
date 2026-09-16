@@ -838,7 +838,7 @@ private struct AnalyticsProContent: View {
             .prefix(5)
             .map { Bar(label: $0, count: roleMap[$0] ?? 0) }
 
-        // Company hiring + ad data.
+        // Company ad data.
         var campaignStats: [CampaignStat] = []
         var activeCampaigns = 0
         var totalAdSpend = 0

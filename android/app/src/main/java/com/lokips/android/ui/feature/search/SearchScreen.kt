@@ -113,7 +113,7 @@ enum class SearchTab(val label: String) {
 fun SearchScreen(
     /**
      * Set = open straight into submitted RESULTS for this query. Hashtag taps
-     * pass `#tag` so they land on the same Posts / Web Network / People / Work
+     * pass `#tag` so they land on the same Posts / Web Network / People
      * results a typed search gives (client 2026-08-10).
      */
     initialQuery: String? = null,
@@ -121,7 +121,6 @@ fun SearchScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
-    onOpenJob: (String) -> Unit = {},
     onOpenTool: (String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
@@ -168,7 +167,6 @@ fun SearchScreen(
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
         onOpenTool = onOpenTool,
-        onOpenJob = onOpenJob,
         cachePosts = { feedStore.cache(it) },
     )
 }
@@ -188,7 +186,6 @@ internal fun SearchContent(
     onSelectPostSort: (PostSort) -> Unit = {},
     onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit = {},
     onOpenTool: (String) -> Unit = {},
-    onOpenJob: (String) -> Unit = {},
     onClear: () -> Unit = {},
     onVoice: () -> Unit = {},
     onSelectTab: (SearchTab) -> Unit = {},
@@ -225,7 +222,7 @@ internal fun SearchContent(
             onVoice = onVoice,
         )
 
-        // ── RESULTS mode: Posts / Web Network / People / Work ───────────────
+        // ── RESULTS mode: Posts / Web Network / People ───────────────
         // The browse tabs (Trending / News / People) stay browse-only; a
         // submitted search shows its own sectioned results (desktop/iOS parity).
         if (ui.searchSubmitted) {
@@ -237,7 +234,6 @@ internal fun SearchContent(
                 onOpenProfile = onOpenProfile,
                 onOpenHashtag = onOpenHashtag,
                 onOpenTool = onOpenTool,
-                onOpenJob = onOpenJob,
                 onToggleToolLike = onToggleToolLike,
                 onToggleFollow = onToggleFollow,
                 cachePosts = cachePosts,
@@ -422,7 +418,7 @@ private fun SearchSuggestions(
     }
 }
 
-/** Sectioned results of a submitted search — Posts / Web Network / People / Work. */
+/** Sectioned results of a submitted search — Posts / Web Network / People. */
 @Composable
 private fun SearchResultsSection(
     ui: SearchViewModel.UiState,
@@ -432,7 +428,6 @@ private fun SearchResultsSection(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenTool: (String) -> Unit,
-    onOpenJob: (String) -> Unit,
     onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit,
     onToggleFollow: (String) -> Unit,
     cachePosts: (List<Post>) -> Unit,
@@ -561,32 +556,6 @@ private fun SearchResultsSection(
             }
         }
 
-        ResultTab.WORK -> {
-            val jobs = results.jobs ?: emptyList()
-            if (jobs.isEmpty()) {
-                ResultsEmpty("No jobs found for \"${ui.query.trim()}\"")
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(jobs, key = { it.id }) { job ->
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenJob(job.id) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(job.title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                            Text(
-                                listOfNotNull(job.company, job.location, job.mode).joinToString(" · "),
-                                style = LokipsType.sans(13),
-                                color = colors.muted,
-                            )
-                        }
-                        HorizontalDivider(color = colors.border)
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1013,7 +982,8 @@ private fun voiceIntent(): Intent =
     }
 
 /** Tabs of the submitted-search results view (desktop/iOS parity). */
-enum class ResultTab(val label: String) { POSTS("Posts"), WEB_NETWORK("Web Network"), PEOPLE("People"), WORK("Work") }
+/** Work was retired on 12 Sep 2026 — Posts | Web Network | People only. */
+enum class ResultTab(val label: String) { POSTS("Posts"), WEB_NETWORK("Web Network"), PEOPLE("People") }
 
 /** Sort for the Posts results: Top = most engaged, Latest = newest. */
 enum class PostSort(val label: String) { TOP("Top"), LATEST("Latest") }
@@ -1047,7 +1017,7 @@ class SearchViewModel @Inject constructor(
         val recents: List<String> = emptyList(),
         val error: ApiError? = null,
         // ── Submitted-search RESULTS mode (desktop/iOS parity) ──────────────
-        // Searching shows Posts / Web Network / People / Work sections; the
+        // Searching shows Posts / Web Network / People sections; the
         // browse tabs (Trending / News / People) never absorb search results.
         // ── Live autocomplete (desktop parity): suggestions appear AS YOU TYPE,
         // before submitting. Hashtags + people, debounced 300 ms.
@@ -1164,8 +1134,7 @@ class SearchViewModel @Inject constructor(
     }
 
     /**
-     * Run the submitted search → RESULTS mode (Posts / Web Network / People /
-     * Work), leaving the browse tabs untouched. Desktop/iOS parity.
+     * Run the submitted search → RESULTS mode (Posts / Web Network / People), leaving the browse tabs untouched. Desktop/iOS parity.
      */
     fun submitSearch() {
         val q = _ui.value.query.trim()

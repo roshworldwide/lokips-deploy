@@ -224,10 +224,19 @@ struct LoginView: View {
                 serverError = "This username/email is not registered. Please check and try again."
                 return
             }
-            if let userId = response.userId,
-               MultiAccountStore.accounts.contains(where: { $0.id == userId }) || userId == authStore.user?.id {
-                serverError = "This account is already logged in on this device. Please switch to it or log out first."
-                return
+            // "Already logged in" means a LIVE session, never merely a
+            // remembered row: after the ~12–14 day token expiry the row
+            // outlives the session, and blocking on it locked the owner out of
+            // their own account with no way back but reinstalling the app.
+            let activeToken = await TokenStore.shared.read()
+            if let userId = response.userId {
+                let liveElsewhere = MultiAccountStore.hasLiveSession(userId)
+                let liveAsActive = userId == authStore.user?.id
+                    && MultiAccountStore.isSessionLive(activeToken)
+                if liveElsewhere || liveAsActive {
+                    serverError = "This account is already logged in on this device. Please switch to it or log out first."
+                    return
+                }
             }
         } catch {
             // Never strand the user on a network hiccup — let them try the

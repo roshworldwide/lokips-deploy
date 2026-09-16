@@ -54,8 +54,12 @@ data class User(
     val website: String? = null,
     val location: String? = null,
 
-    val openToWork: Boolean = false,
-    val isHiring: Boolean = false,
+    /**
+     * Corporate View is published: professional content saved AND explicitly
+     * turned on. The ONLY thing the profile's Corporate View control may gate
+     * on — a saved role or a few skills is just a draft.
+     */
+    val cvPublished: Boolean = false,
 
     // migration 023 — pinned post + individual-profile fields.
     /** Post lifted to the top of this profile with the 📌 marker (one at a time). */

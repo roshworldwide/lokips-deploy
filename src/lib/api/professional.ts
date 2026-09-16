@@ -73,6 +73,10 @@ export interface ProfessionalResponse {
   resumeName: string | null;
   parsedAt: number | null;
   parsingAvailable: boolean;
+  /** Corporate View is live on the Lokips profile right now. */
+  published: boolean;
+  /** There is something to publish (a resume, or experience/education/skills). */
+  canPublish: boolean;
 }
 
 export async function fetchMyProfessional(): Promise<ProfessionalResponse> {
@@ -81,6 +85,17 @@ export async function fetchMyProfessional(): Promise<ProfessionalResponse> {
 
 export async function saveMyProfessional(data: ProfessionalData): Promise<void> {
   await apiPut('/professional/me', data);
+}
+
+/**
+ * Turn Corporate View on or off for this profile.
+ *
+ * Saving professional details is a DRAFT; this is the explicit publish the
+ * profile's Corporate View control waits for (Bapu, 12 Sep 2026). The API
+ * refuses to publish an empty record.
+ */
+export async function setCorporateViewPublished(published: boolean): Promise<void> {
+  await apiPut('/professional/me/publish', { published });
 }
 
 export interface ResumeParseResult {

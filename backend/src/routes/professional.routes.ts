@@ -114,6 +114,40 @@ const ProfessionalSchema = z
 
 const UsernameParam = z.object({ username: z.string().min(1).max(60) }).strict();
 
+const PublishBody = z.object({ published: z.boolean() }).strict();
+
+/**
+ * "Published" (Bapu, 12 Sep 2026) means BOTH of these:
+ *   - a resume is uploaded OR professional fields are saved
+ *     (experience or education or skills), AND
+ *   - the user explicitly turned Corporate View on.
+ *
+ * This is the first half — is there anything to publish? A draft in Edit
+ * Profile is not a publication, so `currentRole` alone does not count.
+ */
+function hasPublishableContent(row: ProRow | undefined): boolean {
+  if (!row) return false;
+  if (row.resume_url) return true;
+  const data = readData(row);
+  return (
+    (data.experiences?.length ?? 0) > 0 ||
+    (data.education?.length ?? 0) > 0 ||
+    (data.skills?.length ?? 0) > 0
+  );
+}
+
+/**
+ * Keep `users.cv_published` honest after a professional write: emptying the
+ * record un-publishes it, so a profile can never advertise a Corporate View
+ * with nothing behind it. Readers (`publicUser`) then trust the flag alone.
+ */
+async function syncPublishedFlag(userId: string): Promise<boolean> {
+  const stillHasContent = hasPublishableContent(await loadRow(userId));
+  if (stillHasContent) return true;
+  await getDb().prepare('UPDATE users SET cv_published = 0, updated_at = ? WHERE id = ?').run(Date.now(), userId);
+  return false;
+}
+
 interface ProRow {
   user_id: string;
   resume_url: string | null;
@@ -188,6 +222,13 @@ const routes: FastifyPluginAsync = async (app) => {
       resumeName: row?.resume_name ?? null,
       parsedAt: row?.parsed_at ?? null,
       parsingAvailable: resumeParsingEnabled(),
+      // Corporate View opt-in: whether the profile currently advertises a CV,
+      // and whether there is anything to advertise.
+      published: !!(
+        (await getDb().prepare('SELECT cv_published FROM users WHERE id = ?').get(me)) as
+          { cv_published?: number } | undefined
+      )?.cv_published,
+      canPublish: hasPublishableContent(row),
     };
   });
 
@@ -237,7 +278,26 @@ const routes: FastifyPluginAsync = async (app) => {
         Date.now(),
         me,
       );
+    // Clearing the record out un-publishes it (see syncPublishedFlag).
+    await syncPublishedFlag(me);
     return { ok: true, data };
+  });
+
+  /**
+   * The explicit Corporate View switch. Nothing on the Lokips profile shows a
+   * Corporate View tag until this has been turned on — and it can only be
+   * turned on once there is something to show.
+   */
+  app.put('/me/publish', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { published } = parseBody(req, PublishBody);
+    if (published && !hasPublishableContent(await loadRow(me))) {
+      throw BadRequest('Add a resume, experience, education or skills before publishing your Corporate View.');
+    }
+    await getDb()
+      .prepare('UPDATE users SET cv_published = ?, updated_at = ? WHERE id = ?')
+      .run(published ? 1 : 0, Date.now(), me);
+    return { ok: true, published };
   });
 
   app.post('/me/resume', { preHandler: requireUser }, async (req) => {
@@ -321,7 +381,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const row = await loadRow(me);
     if (row?.resume_url) await deleteObject(row.resume_url);
     await save(me, { resume_url: null, resume_name: null, parsed_at: null });
-    return { ok: true };
+    return { ok: true, published: await syncPublishedFlag(me) };
   });
 
   /** Public read for Corporate View. Respects blocks. */

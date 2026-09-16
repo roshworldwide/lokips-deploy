@@ -15,7 +15,7 @@ const FAKE_USER: Record<string, unknown> = {
   avatar: null, banner: null, bio: '', isVerified: false, isPrivate: false, isOnboarded: true,
   allowMessages: true, emailVerified: true, phone: null, phoneVerified: false, joinedDate: '2024',
   createdAt: 0, followers: 0, following: 0, interests: [], followingList: [], subscriptionTier: 'free',
-  subscriptionStartedAt: null, openToWork: false, isHiring: false, tagline: null, industry: null,
+  subscriptionStartedAt: null, tagline: null, industry: null,
   companySize: null, country: null, city: null, description: null, currentRole: null,
   professionalCompany: null, companyLink: null, website: null, location: null,
 };

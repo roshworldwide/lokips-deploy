@@ -50,8 +50,6 @@ class EditProfileViewModel @Inject constructor(
         val portfolio: String = "",
         val achievements: String = "",
         val certifications: List<Cert> = emptyList(),
-        val openToWork: Boolean = false,
-        val isHiring: Boolean = false,
 
         // Company-only fields
         val companyName: String = "",
@@ -94,8 +92,6 @@ class EditProfileViewModel @Inject constructor(
                 currentRole = u.currentRole.orEmpty(),
                 professionalCompany = u.professionalCompany.orEmpty(),
                 industry = u.industry.orEmpty(),
-                openToWork = u.openToWork,
-                isHiring = u.isHiring,
                 birthday = u.birthday.orEmpty(),
                 skills = u.skills.joinToString(", "),
                 // Company prefill
@@ -127,12 +123,6 @@ class EditProfileViewModel @Inject constructor(
     fun setEducation(v: String) = _ui.update { it.copy(education = v.take(100)) }
     fun setPortfolio(v: String) = _ui.update { it.copy(portfolio = v.take(100)) }
     fun setAchievements(v: String) = _ui.update { it.copy(achievements = v) }
-    fun setOpenToWork(v: Boolean) = _ui.update { it.copy(openToWork = v) }
-
-    // Web parity: enabling Hiring turns Open to Work off (mutually exclusive).
-    fun setHiring(v: Boolean) = _ui.update {
-        it.copy(isHiring = v, openToWork = if (v) false else it.openToWork)
-    }
 
     fun addCertification(name: String) {
         val trimmed = name.trim()
@@ -195,7 +185,6 @@ class EditProfileViewModel @Inject constructor(
                     country = s.country.ifEmpty { null },
                     city = s.city.ifEmpty { null },
                     address = s.address.ifEmpty { null },
-                    isHiring = s.isHiring,
                     // NOTE: company email is the account email (identity field) —
                     // not editable here. address round-trips as of backend v18.
                 )
@@ -211,8 +200,6 @@ class EditProfileViewModel @Inject constructor(
                     professionalCompany = s.professionalCompany.ifEmpty { null },
                     website = s.website.ifEmpty { null },
                     location = s.location.ifEmpty { null },
-                    openToWork = s.openToWork,
-                    isHiring = s.isHiring,
                     birthday = s.birthday.ifEmpty { null },
                     skills = s.skills.split(',').map { it.trim() }.filter { it.isNotEmpty() },
                     // NOTE: experience/education/portfolio/achievements/

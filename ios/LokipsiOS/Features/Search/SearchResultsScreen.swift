@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Submitted-search RESULTS for one query — the Posts / Web Network / People /
-/// Work tab set with Top·Latest sort pills for Posts. Owns its own fetch, so
+/// Submitted-search RESULTS for one query — the Posts / Web Network / People
+/// tab set with Top·Latest sort pills for Posts. Owns its own fetch, so
 /// it can back BOTH:
 ///   - `SearchView`'s results mode (query submitted from the search field), and
 ///   - `SearchResultsScreen`, the pushed destination a hashtag tap opens.
@@ -340,7 +340,7 @@ struct SearchResultsScreen: View {
         // Starting to scroll any results list exits the keyboard immediately
         // (issue 5) — covers all four tabs of the embedded pane.
         .scrollDismissesKeyboard(.immediately)
-        // Pushing a result (post / profile / hashtag / tool / job) takes the
+        // Pushing a result (post / profile / hashtag / tool) takes the
         // keyboard down with it.
         .onChange(of: path.count) { _, _ in searchFocused = false }
         // Drawer sliding open (edge swipe from this pushed screen) — the

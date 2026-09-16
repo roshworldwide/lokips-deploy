@@ -657,7 +657,6 @@ struct PremiumView: View {
         .init(feature: "Advertisement access", free: "—", portfolio: "✓", bureaucrat: "✓"),
         .init(feature: "Club ownerships", free: "0", portfolio: "2", bureaucrat: "Unlimited"),
         .init(feature: "Ad credits", free: "—", portfolio: "—", bureaucrat: "₹1,000"),
-        .init(feature: "Free Hot Application", free: "—", portfolio: "—", bureaucrat: "1"),
         .init(feature: "Dashboard analytics", free: "—", portfolio: "✓", bureaucrat: "✓"),
         .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
         .init(feature: "Support", free: "Standard", portfolio: "Quick", bureaucrat: "Quick + Call back"),
@@ -671,7 +670,6 @@ struct PremiumView: View {
         .init(feature: "Ads on feed & videos", free: "Shown", portfolio: "Hidden", bureaucrat: "Ad-free"),
         .init(feature: "Ask AI", free: "—", portfolio: "✓", bureaucrat: "✓"),
         .init(feature: "Startup consultation", free: "—", portfolio: "—", bureaucrat: "Free"),
-        .init(feature: "Recruitment support", free: "—", portfolio: "—", bureaucrat: "✓"),
         .init(feature: "Analytics", free: "Basic", portfolio: "Advanced", bureaucrat: "Advanced"),
         .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
         .init(feature: "Support", free: "Standard", portfolio: "Quick + Call back", bureaucrat: "Quick + Call back"),
@@ -846,7 +844,6 @@ struct PremiumView: View {
             "5 GB per project limit",
             "Unlimited collaboration requests",
             "3 Free Developer Consultation calls",
-            "1 Free Hot Application",
             "50% higher RPM (Get paid more per million impressions)",
             "Highest visibility on Lokips",
             "No ads on social page",
@@ -889,7 +886,6 @@ struct PremiumView: View {
             "Free Startup Consultation",
             "Advanced Dashboard Analytics",
             "Bureaucrat Crown icon at profile",
-            "Recruitment support",
         ]),
     ]
 

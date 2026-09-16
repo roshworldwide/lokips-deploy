@@ -9,14 +9,13 @@ import { makeId } from './paginate.js';
 import { BadRequest } from './errors.js';
 import { paymentProvider } from '../providers/payments.js';
 
-export type OrderKind = 'premium' | 'job_credits' | 'ads' | 'service_booking';
+export type OrderKind = 'premium' | 'ads' | 'service_booking';
 
-// Mirrors the pricing shown in src/pages/Premium.tsx and jobs.routes.ts.
+// Mirrors the pricing shown in src/pages/Premium.tsx.
 const PREMIUM_PRICES = {
   portfolio: { individual: { monthly: 499, yearly: 5499 }, group: { monthly: 7000, yearly: 84000 } },
   bureaucrat: { individual: { monthly: 999, yearly: 10999 }, group: { monthly: 12000, yearly: 144000 } },
 } as const;
-const JOB_CREDIT_PRICES = { hot_job: 499, hot_app: 199 } as const;
 
 // Server-side service price table (mirrors src/pages/Services.tsx). ₹0 = free.
 export const SERVICE_PRICES: Record<string, number> = {
@@ -58,12 +57,6 @@ async function computeAmount(
     const plan = ref.plan === 'group' ? 'group' : 'individual';
     const period = ref.period === 'yearly' ? 'yearly' : 'monthly';
     return { amount: PREMIUM_PRICES[tier][plan][period], normalizedRef: { tier, plan, period } };
-  }
-  if (kind === 'job_credits') {
-    const creditKind = ref.creditKind;
-    if (creditKind !== 'hot_job' && creditKind !== 'hot_app') throw BadRequest('invalid credit kind');
-    const quantity = Math.max(1, Math.min(50, Math.floor(Number(ref.quantity) || 1)));
-    return { amount: JOB_CREDIT_PRICES[creditKind] * quantity, normalizedRef: { creditKind, quantity } };
   }
   if (kind === 'ads') {
     const campaignId = String(ref.campaignId ?? '');
@@ -143,17 +136,6 @@ async function fulfill(db: Db, order: OrderRow): Promise<void> {
         'UPDATE users SET subscription_tier = ?, subscription_started_at = ?, updated_at = ? WHERE id = ?',
       )
       .run(ref.tier, now, now, order.user_id);
-  } else if (order.kind === 'job_credits') {
-    const col = ref.creditKind === 'hot_job' ? 'hot_jobs_remaining' : 'hot_apps_remaining';
-    await db
-      .prepare(
-        `INSERT INTO job_credits (user_id, hot_jobs_remaining, hot_apps_remaining, updated_at)
-         VALUES (?, 0, 0, ?) ON CONFLICT (user_id) DO NOTHING`,
-      )
-      .run(order.user_id, now);
-    await db
-      .prepare(`UPDATE job_credits SET ${col} = ${col} + ?, updated_at = ? WHERE user_id = ?`)
-      .run(Number(ref.quantity) || 1, now, order.user_id);
   } else if (order.kind === 'ads') {
     await db
       .prepare("UPDATE ad_campaigns SET status = 'active' WHERE id = ? AND owner_id = ?")

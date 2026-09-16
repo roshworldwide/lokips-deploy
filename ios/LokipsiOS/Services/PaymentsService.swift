@@ -20,7 +20,7 @@ struct RazorpayHandoff: Decodable, Sendable {
 }
 
 /// Returned by the purchase endpoints (`/premium/subscribe`,
-/// `/me/job-credits/buy`, `/payments/orders`). In dev (`PAYMENTS_ENABLED=false`)
+/// `/payments/orders`). In dev (`PAYMENTS_ENABLED=false`)
 /// the order comes back already `paid` and `razorpay` is nil.
 struct OrderResponse: Decodable, Sendable {
     let order: PaymentOrder

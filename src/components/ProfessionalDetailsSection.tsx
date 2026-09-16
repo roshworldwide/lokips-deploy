@@ -17,6 +17,7 @@ import {
   removeResume,
   reparseResume,
   saveMyProfessional,
+  setCorporateViewPublished,
   uploadResume,
   type ProfessionalData,
 } from '@/lib/api/professional';
@@ -42,14 +43,6 @@ const RESUME_ACCEPT = [
   'image/webp',
   ...RESUME_EXTS,
 ].join(',');
-
-interface Props {
-  /** Open to Work / Hiring live on the user row, so the parent owns them. */
-  openToWork: boolean;
-  isHiring: boolean;
-  onToggleOpenToWork: (v: boolean) => void;
-  onToggleHiring: (v: boolean) => void;
-}
 
 /** A titled card wrapper used for each experience / education / certification. */
 function EntryCard({ title, onRemove, children }: { title: string; onRemove: () => void; children: React.ReactNode }) {
@@ -132,12 +125,16 @@ function SkillsInput({ skills, onChange }: { skills: string[]; onChange: (next: 
  * editable here. Saving writes the structured document that powers the user's
  * Corporate View page.
  */
-export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenToWork, onToggleHiring }: Props) {
+export function ProfessionalDetailsSection() {
   const { toast } = useToast();
   const [data, setData] = useState<ProfessionalData>(EMPTY_PROFESSIONAL);
   const [resumeName, setResumeName] = useState<string | null>(null);
   const [parsingAvailable, setParsingAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
+  // Corporate View opt-in: saving details is a draft, this switch publishes.
+  const [published, setPublished] = useState(false);
+  const [canPublish, setCanPublish] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -152,6 +149,8 @@ export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenT
         setData({ ...EMPTY_PROFESSIONAL, ...r.data });
         setResumeName(r.resumeName);
         setParsingAvailable(r.parsingAvailable);
+        setPublished(!!r.published);
+        setCanPublish(!!r.canPublish);
       })
       .catch(() => {/* first-time users simply have nothing yet */})
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -300,16 +299,41 @@ export function ProfessionalDetailsSection({ openToWork, isHiring, onToggleOpenT
         )}
       </div>
 
-      {/* ── Availability toggles (kept from the old section) ───────────── */}
-      <div className="flex flex-wrap gap-6">
-        <label className="flex items-center gap-2">
-          <Switch checked={openToWork} onCheckedChange={onToggleOpenToWork} />
-          <span className="text-sm font-medium">Open to Work</span>
-        </label>
-        <label className="flex items-center gap-2">
-          <Switch checked={isHiring} onCheckedChange={onToggleHiring} />
-          <span className="text-sm font-medium">Hiring</span>
-        </label>
+      {/* ── Publish Corporate View ────────────────────────────────────────
+          The Open to Work / Hiring switches that used to sit here are gone:
+          hire status belongs to Corporate View, not to Lokips social. What
+          remains is the opt-in itself — until it is on, the Lokips profile
+          shows no Corporate View tag at all. */}
+      <div className="flex items-start justify-between gap-4 border border-border rounded-xl p-4">
+        <div className="min-w-0">
+          <div className="text-sm font-medium">Publish Corporate View</div>
+          <p className="text-xs text-muted-foreground mt-1">
+            {canPublish
+              ? 'Shows a Corporate View link on your Lokips profile. Off keeps your profile purely social.'
+              : 'Add a resume, experience, education or skills first — then you can publish.'}
+          </p>
+        </div>
+        <Switch
+          checked={published}
+          disabled={publishing || (!published && !canPublish)}
+          onCheckedChange={async (next) => {
+            setPublishing(true);
+            const previous = published;
+            setPublished(next);
+            try {
+              await setCorporateViewPublished(next);
+            } catch (e) {
+              setPublished(previous);
+              toast({
+                title: "Couldn't update Corporate View",
+                description: apiErrorMessage(e),
+                variant: 'destructive',
+              });
+            } finally {
+              setPublishing(false);
+            }
+          }}
+        />
       </div>
 
       {/* ── Headline ──────────────────────────────────────────────────── */}

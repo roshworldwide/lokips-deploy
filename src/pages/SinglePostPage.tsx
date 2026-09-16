@@ -33,25 +33,6 @@ export default function SinglePostPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<ApiError | null>(null);
 
-  // Hiring / open-to-work ring around the author avatar (mirrors the feed).
-  // For the current user use their live auth data so it's always fresh; for
-  // others fall back to the cached all-users store.
-  const authorStatus = useMemo(() => {
-    if (post && currentUser && post.userId === currentUser.id) {
-      return {
-        isHiring: (currentUser as any).isHiring || false,
-        openToWork: (currentUser as any).openToWork || false,
-      };
-    }
-    try {
-      const all = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-      const found = all.find((u: any) => u.id === post?.userId);
-      return { isHiring: found?.isHiring || false, openToWork: found?.openToWork || false };
-    } catch {
-      return { isHiring: false, openToWork: false };
-    }
-  }, [post, currentUser]);
-
   const load = useCallback(async () => {
     if (!postId) return;
     setIsLoading(true);

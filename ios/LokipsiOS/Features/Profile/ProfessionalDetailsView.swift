@@ -73,6 +73,12 @@ struct ProfessionalDetailsView: View {
     @State private var loadFailed = false
     @State private var parsing = false
     @State private var saving = false
+    /// Corporate View is live on the Lokips profile. Mirrors `cv_published`.
+    @State private var published = false
+    /// Enough is saved for publishing to be allowed (resume, experience,
+    /// education or skills). A headline alone is a draft, not a publication.
+    @State private var canPublish = false
+    @State private var publishing = false
     @State private var notice: String?
     /// Whether `notice` describes a failed import rather than a successful one.
     @State private var noticeIsWarning = false
@@ -107,6 +113,7 @@ struct ProfessionalDetailsView: View {
                         achievementsSection
                         linksSection
                     }
+                    publishSection
                     saveButton
                 }
                 .padding(20)
@@ -601,6 +608,40 @@ struct ProfessionalDetailsView: View {
         }
     }
 
+    /// The explicit Corporate View switch (Bapu, 12 Sep 2026).
+    ///
+    /// Everything above this is a DRAFT. Nothing appears on the Lokips profile
+    /// until this is on, and the backend refuses to turn it on over an empty
+    /// record — so the profile can never advertise a Corporate View that has
+    /// nothing in it.
+    private var publishSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { published },
+                set: { newValue in Task { await setPublished(newValue) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Publish Corporate View").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
+                    Text(published
+                         ? "Your profile shows a Corporate View link."
+                         : "Your profile stays social until you turn this on.")
+                        .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                }
+            }
+            .tint(.lokipsBlue)
+            .disabled(publishing || saving || parsing || loadFailed || (!published && !canPublish))
+
+            if !published && !canPublish {
+                Text("Add a resume, experience, education or skills first, then save.")
+                    .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+            }
+        }
+        .padding(16)
+        .background(Color.lokipsSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
+    }
+
     private var saveButton: some View {
         HStack {
             Spacer()
@@ -697,6 +738,8 @@ struct ProfessionalDetailsView: View {
             resumeName = r.resumeName
             parsedAt = r.parsedAt
             parsingAvailable = r.parsingAvailable
+            published = r.published
+            canPublish = r.canPublish
             loadFailed = false
         } catch {
             // NOT "first-time user with nothing yet" — see `loadFailed`.
@@ -871,6 +914,13 @@ struct ProfessionalDetailsView: View {
         do {
             let saved = try await service.save(payload)
             data = saved
+            // Saving can make publishing newly possible — or, if the user just
+            // emptied the record, the server will have un-published it. Re-read
+            // both flags so the switch never lies about what the profile shows.
+            if let fresh = try? await service.me() {
+                published = fresh.published
+                canPublish = fresh.canPublish
+            }
             ToastCenter.shared.show("Professional details saved",
                                     systemImage: "checkmark.circle.fill", tint: .green)
         } catch let err as APIError {
@@ -878,6 +928,29 @@ struct ProfessionalDetailsView: View {
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         } catch {
             ToastCenter.shared.show("Couldn't save professional details.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        }
+    }
+
+    /// Flip the Corporate View switch. The optimistic toggle is reverted on
+    /// failure so the control always reflects the server, not the tap.
+    private func setPublished(_ next: Bool) async {
+        guard !publishing else { return }
+        publishing = true
+        defer { publishing = false }
+        let previous = published
+        published = next
+        do {
+            published = try await service.setPublished(next)
+            ToastCenter.shared.show(published ? "Corporate View published" : "Corporate View hidden",
+                                    systemImage: "checkmark.circle.fill", tint: .green)
+        } catch let err as APIError {
+            published = previous
+            ToastCenter.shared.show(err.errorDescription ?? "Couldn't update Corporate View.",
+                                    systemImage: "exclamationmark.triangle.fill", tint: .red)
+        } catch {
+            published = previous
+            ToastCenter.shared.show("Couldn't update Corporate View.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
         }
     }

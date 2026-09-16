@@ -195,27 +195,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
     avatar: toolData.publisherAvatar || null,
   };
 
-  const getSellerStatus = (_sellerId: string) => {
-    try {
-      const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-      if (currentUser && currentUser.id === _sellerId) {
-        return { isHiring: currentUser.isHiring || false, openToWork: currentUser.openToWork || false };
-      }
-    } catch { /* ignore */ }
-    return { isHiring: false, openToWork: false };
-  };
-
-  const sellerId = (baseSeller as any).id;
-  const [sellerStatus, setSellerStatus] = useState(() => getSellerStatus(sellerId));
-
-  useEffect(() => {
-    setSellerStatus(getSellerStatus(sellerId));
-    const handler = () => setSellerStatus(getSellerStatus(sellerId));
-    window.addEventListener('lokips-profile-updated', handler);
-    return () => window.removeEventListener('lokips-profile-updated', handler);
-  }, [sellerId]);
-
-  const seller = { ...baseSeller, ...sellerStatus };
+  const seller = baseSeller;
   const [isTaglineExpanded, setIsTaglineExpanded] = useState(false);
   
   // Check if current user is the owner
@@ -378,9 +358,6 @@ export function AIToolCard({ tool }: { tool: AITool }) {
                   imageUrl={seller?.avatar}
                   size="sm"
                   className="border border-border"
-                  isHiring={(seller as any)?.isHiring || false}
-                  openToWork={(seller as any)?.openToWork || false}
-                  showOutline={true}
                 />
               </button>
               <div className="min-w-0 flex-1 overflow-hidden">
@@ -813,48 +790,12 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
     return () => observer.disconnect();
   }, [post.id]);
   
-  // ✅ Get latest user status (isHiring / openToWork) — reactive to profile updates
-  const getAuthorStatus = (userId: string) => {
-    try {
-      // Priority 1: current logged-in user → always freshest data
-      const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
-      if (currentUser && currentUser.id === userId) {
-        return {
-          isHiring: currentUser.isHiring || false,
-          openToWork: currentUser.openToWork || false,
-        };
-      }
-      // Priority 2: all_users store for other users
-      const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-      const found = allUsers.find((u: any) => u.id === userId);
-      return {
-        isHiring: found?.isHiring || false,
-        openToWork: found?.openToWork || false,
-      };
-    } catch {
-      return { isHiring: false, openToWork: false };
-    }
-  };
-
-  // Reactive state — re-reads when profile-updated event fires
-  const [authorStatus, setAuthorStatus] = useState(() => getAuthorStatus(post.userId));
-
-  useEffect(() => {
-    // Refresh on mount and whenever a profile update is dispatched
-    setAuthorStatus(getAuthorStatus(post.userId));
-    const handler = () => setAuthorStatus(getAuthorStatus(post.userId));
-    window.addEventListener('lokips-profile-updated', handler);
-    return () => window.removeEventListener('lokips-profile-updated', handler);
-  }, [post.userId]);
-
   const author = {
     id: post.userId,
     name: authorName,
     username: authorHandle,
     avatar: authorAvatar,
     isFollowing: false,
-    isHiring: authorStatus.isHiring,
-    openToWork: authorStatus.openToWork,
   };
   
   // Check if this is a club post and we're on a profile page
@@ -1115,9 +1056,6 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                 imageUrl={author?.avatar}
                 size="sm"
                 className="border border-border"
-                isHiring={author.isHiring}
-                openToWork={author.openToWork}
-                showOutline={true}
               />
             </button>
             <div className="flex flex-col flex-1 min-w-0">
@@ -1391,9 +1329,6 @@ export function UserCard({ user }: { user: User }) {
             name={user.name}
             imageUrl={user.avatar}
             size="md"
-            isHiring={(user as any)?.isHiring || false}
-            openToWork={(user as any)?.openToWork || false}
-            showOutline={true}
           />
           <div className="flex flex-col">
             <div className="flex items-center gap-1">

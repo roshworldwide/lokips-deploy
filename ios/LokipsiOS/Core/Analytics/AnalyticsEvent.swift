@@ -86,11 +86,8 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case resumeParseFailed              = "resume_parse_failed"
     case zadranQuerySent                = "zadran_query_sent"
 
-    // MARK: - P1 · Jobs, clubs, ads, creator
-    case jobViewed                      = "job_viewed"
-    case jobApplied                     = "job_applied"
-    case hotApplicationPurchased        = "hot_application_purchased"
-    case hotJobPurchased                = "hot_job_purchased"
+    // MARK: - P1 · Clubs, ads, creator
+    // The job_* / hot_* events retired with the Work section (12 Sep 2026).
     case clubOpened                     = "club_opened"
     case clubJoined                     = "club_joined"
     case clubPostCreated                = "club_post_created"
@@ -133,8 +130,7 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
              .searchResultClicked,
              .profileViewed, .corporateViewOpened, .resumeUploaded,
              .resumeParseSucceeded, .resumeParseFailed, .zadranQuerySent,
-             .jobViewed, .jobApplied, .hotApplicationPurchased,
-             .hotJobPurchased, .clubOpened, .clubJoined, .clubPostCreated,
+             .clubOpened, .clubJoined, .clubPostCreated,
              .adImpression, .adClicked, .toolPromoted,
              .creatorEligibilityReached, .payoutRequested:
             return .p1
