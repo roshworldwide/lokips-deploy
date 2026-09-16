@@ -8,9 +8,9 @@ beforeAll(() => {
     configurable: true,
     value: {
       getItem: (k: string) => mem.get(k) ?? null,
-      setItem: (k: string, v: string) => void mem.set(k, String(v)),
-      removeItem: (k: string) => void mem.delete(k),
-      clear: () => mem.clear(),
+      setItem: (k: string, v: string): void => void mem.set(k, String(v)),
+      removeItem: (k: string): void => void mem.delete(k),
+      clear: (): void => mem.clear(),
       key: (i: number) => [...mem.keys()][i] ?? null,
       get length() {
         return mem.size;

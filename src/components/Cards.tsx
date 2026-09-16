@@ -195,6 +195,7 @@ export function AIToolCard({ tool }: { tool: AITool }) {
     avatar: toolData.publisherAvatar || null,
   };
 
+  const sellerId = (baseSeller as { id?: string }).id;
   const seller = baseSeller;
   const [isTaglineExpanded, setIsTaglineExpanded] = useState(false);
   
