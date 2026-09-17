@@ -39,6 +39,15 @@ struct ToolsListView: View {
     // the whole lifecycle so the body has one switch to render.
     @State private var mediaItem: PhotosPickerItem?
     @State private var showMediaFileImporter = false
+    /// The photo library is opened with `.photosPicker(isPresented:)` on the
+    /// container, NOT with a `PhotosPicker` view inside the plus Menu: a
+    /// `PhotosPicker` used as a menu item never presents (menu rows are
+    /// UIKit `UIMenu` elements, and the picker needs to be a live view to
+    /// open its sheet), which is why the Photos / Videos entries were dead.
+    @State private var showPhotoPicker = false
+    /// Photos and Videos are separate entries in the plus menu; one picker,
+    /// filter set by whichever was tapped.
+    @State private var photoPickerFilter: PHPickerFilter = .images
     @State private var mediaState: MediaSearchState = .idle
     /// The attachment that passed the client gate, kept so "Try again" after
     /// a 502 can re-run analysis without another upload, a question typed
@@ -182,6 +191,10 @@ struct ToolsListView: View {
                 onCancel: { showVoiceSearch = false }
             )
         }
+        // Presented here, on the container that outlives the plus menu —
+        // see `showPhotoPicker`.
+        .photosPicker(isPresented: $showPhotoPicker, selection: $mediaItem,
+                      matching: photoPickerFilter, photoLibrary: .shared())
         .onChange(of: mediaItem) { _, item in
             guard let item else { return }
             // Reset so the same asset can be picked again — onChange doesn't
@@ -225,21 +238,29 @@ struct ToolsListView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                     }.buttonStyle(.plain)
                 }
-                // Attach an image or video for analysis. One picker for the
-                // photo library (images AND videos) and a Files entry for
-                // anything saved elsewhere — the same file lands in the same
-                // flow either way.
+                // Attach an image or video for analysis: Photos, Videos and
+                // Files, each landing in the same flow. Every entry is a plain
+                // Button that flips a presentation flag — see `showPhotoPicker`
+                // for why a PhotosPicker can't live in here — and the flip is
+                // deferred past the menu's dismissal, because a sheet
+                // requested while the menu is still animating away is
+                // sometimes dropped by SwiftUI (the intermittently dead
+                // Files entry).
                 Menu {
-                    PhotosPicker(selection: $mediaItem, matching: .any(of: [.images, .videos]),
-                                 photoLibrary: .shared()) {
-                        Label("Photo or Video", systemImage: "photo.on.rectangle")
-                    }
-                    Button { showMediaFileImporter = true } label: { Label("Browse Files", systemImage: "folder") }
+                    Button {
+                        presentAfterMenuDismiss { photoPickerFilter = .images; showPhotoPicker = true }
+                    } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                    Button {
+                        presentAfterMenuDismiss { photoPickerFilter = .videos; showPhotoPicker = true }
+                    } label: { Label("Videos", systemImage: "video") }
+                    Button {
+                        presentAfterMenuDismiss { showMediaFileImporter = true }
+                    } label: { Label("Files", systemImage: "folder") }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 17)).foregroundStyle(.lokipsInk)
                 }
                 .disabled(mediaInFlight)
-                .accessibilityLabel("Attach an image or video")
+                .accessibilityLabel("Attach a photo, video or file")
                 Button { showVoiceSearch = true } label: {
                     Image(systemName: "mic").font(.system(size: 16)).foregroundStyle(.lokipsInk)
                 }
@@ -868,6 +889,20 @@ struct ToolsListView: View {
 
     private static let unreadableFile = "Couldn't read that file. Try saving it to Files first, then attach it."
     private static let unreadableVideo = "Couldn't read that video. Try saving it to Files first, then attach it."
+
+    /// Run a presentation after the plus menu has finished dismissing.
+    ///
+    /// A Menu action fires while the menu is still animating out, and a
+    /// sheet / picker / file importer requested inside that window is
+    /// sometimes silently dropped — the user taps Files and nothing
+    /// happens. One short beat later the menu is gone and the presentation
+    /// always lands. The delay is well under what a tap feels as lag.
+    private func presentAfterMenuDismiss(_ present: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            present()
+        }
+    }
 
     /// Photo-library pick. The picker vends HEIC photos and HEVC .mov clips
     /// by default on a modern iPhone, and the server accepts neither HEIC nor
