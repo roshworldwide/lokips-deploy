@@ -1,0 +1,5 @@
+Fixes the attach menu in Web Network.
+
+• Tapping + in the Web Network search bar now offers Photos, Videos and
+  Files as separate options, and each one opens every time. Previously the
+  Photos and Videos entries did nothing and Files only worked intermittently.
