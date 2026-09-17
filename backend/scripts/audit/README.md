@@ -81,6 +81,19 @@ python3 02_apply_audit.py --skip-existing --skip-url-check --refresh-existing --
 
 ## Run order (production)
 
+**One command does all of the below**, stopping at the first error and
+printing the Section 11 numbers with what to expect next to each:
+
+```
+bash backend/scripts/audit/run_production.sh          # asks before applying
+bash backend/scripts/audit/run_production.sh --yes    # no prompt
+```
+
+It reads `DATABASE_URL` from `backend/.env.prod` (never echoed) and needs
+the venv from the prerequisites. Validated end to end on 2026-09-18 against
+a copy of production rebuilt from the backup table. The manual steps follow
+for reference.
+
 Prerequisites, from `backend/`:
 
 ```
