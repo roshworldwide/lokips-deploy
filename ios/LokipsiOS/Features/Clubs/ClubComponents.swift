@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Role pill shared by ClubDetailView / ClubAdminView member rows.
-/// Mirrors Android `RoleBadge` (ClubAdminScreen.kt): owner purple `#AF52DE`,
-/// admin brand blue, member hover/ink.
 struct ClubRoleBadge: View {
     let role: ClubRole
 
@@ -32,7 +29,6 @@ struct ClubRoleBadge: View {
     }
 }
 
-/// Activity dot color — mirrors Android `activityColor` (ClubsListScreen.kt).
 func clubActivityColor(_ level: String?) -> Color {
     switch level {
     case "high": return Color(hex: 0x22C55E)

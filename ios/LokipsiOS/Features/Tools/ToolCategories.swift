@@ -1,10 +1,5 @@
 import Foundation
 
-/// Lokips Web Network tool taxonomy — Swift port of the web
-/// `src/lib/toolCategories.ts` (mirrored on Android in `ToolCategories.kt`).
-/// Mirrors the TAAFT.com "tasks" taxonomy so uploaders + filters share one
-/// vocabulary. The leaf strings are what gets stored on the tool
-/// (`tool.category` is filtered/queried on equality) — keep them stable.
 struct ToolCategoryGroup {
     let group: String
     let tasks: [String]
@@ -89,21 +84,16 @@ let TOOL_CATEGORY_GROUPS: [ToolCategoryGroup] = [
     ),
 ]
 
-/// Flat list of every leaf category, in taxonomy order.
 let TOOL_CATEGORIES_FLAT: [String] = TOOL_CATEGORY_GROUPS.flatMap(\.tasks)
 
 private let TOOL_CATEGORIES_SET: Set<String> = Set(TOOL_CATEGORIES_FLAT)
 
-/// True when `value` is a known TAAFT leaf category.
 func isKnownToolCategory(_ value: String) -> Bool { TOOL_CATEGORIES_SET.contains(value) }
 
-/// Default category shown when the publish form first opens.
 let DEFAULT_TOOL_CATEGORY = "Code Assistant"
 
-/// Marketplace filter list: 'All' + flat taxonomy + 'Other' (web `AI_CATEGORIES`).
 let AI_CATEGORIES: [String] = ["All"] + TOOL_CATEGORIES_FLAT + ["Other"]
 
-/// The 8 fixed options the web Edit Tool page offers.
 let EDIT_TOOL_CATEGORIES: [String] = [
     "AI Tools", "Chatbots", "Code Assistants", "Image Generation",
     "Text Generation", "Data Analysis", "Productivity", "Other",

@@ -49,11 +49,6 @@ private val COMMON_EMOJIS = listOf(
     "💪", "🙌", "👏", "😍",
 )
 
-/**
- * New-idea form — port of web `Innovation` create modal (Innovation.tsx:213-276).
- * A single free-form content field (mapped to the idea title, matching web), an
- * emoji-picker toggle, a live n/1000 counter, and a "Post Idea" submit.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateInnovationIdeaSheet(
@@ -83,7 +78,6 @@ fun CreateInnovationIdeaSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Header — "Share Your Innovation" + inline submit (Innovation.tsx:228,270-272).
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Share Your Innovation", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink, modifier = Modifier.weight(1f))
                 if (ui.isSubmitting) {
@@ -121,7 +115,6 @@ fun CreateInnovationIdeaSheet(
                 }
             }
 
-            // Emoji toggle (left) + live character counter (right) — Innovation.tsx:242-258.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     Icon(

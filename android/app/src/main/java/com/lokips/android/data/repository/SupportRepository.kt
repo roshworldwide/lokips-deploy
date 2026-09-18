@@ -9,17 +9,14 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** `/support/` — port of iOS `SupportService`. */
 @Singleton
 class SupportRepository @Inject constructor(
     private val api: LokipsApi,
     private val json: Json,
 ) {
-    /** Files a ticket; returns the new ticket id. Public (no auth required). */
     suspend fun fileTicket(payload: CreateSupportTicketPayload): String =
         apiCall(json) { api.fileSupportTicket(payload).id }
 
-    /** Viewer's tickets, newest first. */
     suspend fun myTickets(): List<SupportTicket> =
         apiCall(json) { api.mySupportTickets().tickets }
 

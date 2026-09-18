@@ -1,7 +1,3 @@
-/**
- * Email provider abstraction. Dev impl logs; Resend impl sends real mail.
- * Selected by env: EMAIL_ENABLED + RESEND_API_KEY + EMAIL_FROM → Resend, else dev.
- */
 import { env } from '../env.js';
 
 export interface EmailMessage {
@@ -62,7 +58,6 @@ export function emailProvider(): EmailProvider {
   return _provider;
 }
 
-// ─── Plain, clean templates ────────────────────────────────────────────────
 const shell = (heading: string, body: string) => `<!doctype html><html><body style="margin:0;background:#f5f7fb;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <div style="max-width:480px;margin:0 auto;padding:32px 24px">
     <div style="background:#fff;border:1px solid #e6e9ef;border-radius:14px;padding:28px">
@@ -76,7 +71,7 @@ const shell = (heading: string, body: string) => `<!doctype html><html><body sty
 
 export function verificationEmail(code: string): EmailMessage & { to: string } {
   return {
-    to: '', // filled by caller
+    to: '',
     subject: 'Your Lokips verification code',
     html: shell(
       'Verify your email',
@@ -109,9 +104,6 @@ Team Lokips`,
 }
 
 export function passwordResetEmail(code: string): EmailMessage & { to: string } {
-  // OTP only (client 2026-08-17, issue 5): the old "Reset password" button
-  // linked to a hash route the web app no longer serves, so it 404'd for
-  // every recipient. The code is the entire flow now.
   return {
     to: '',
     subject: 'Reset your Lokips password',
@@ -125,9 +117,6 @@ export function passwordResetEmail(code: string): EmailMessage & { to: string } 
   };
 }
 
-// ─── Account lifecycle (deactivate / delete, client spec 2026-08-24) ────────
-
-/** Formats an epoch-ms instant as "24 September 2026" for email copy. */
 function longDate(epochMs: number): string {
   return new Date(epochMs).toLocaleDateString('en-GB', {
     day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata',

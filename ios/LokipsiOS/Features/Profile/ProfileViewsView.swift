@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Recent visitors to the signed-in user's profile (web "Profile Views").
-/// Backed by GET /users/:id/profile-views (owner-only).
 struct ProfileViewsView: View {
     let userId: String
     @Binding var path: NavigationPath
@@ -15,8 +13,6 @@ struct ProfileViewsView: View {
             if isLoading && views.isEmpty {
                 ProgressView().padding(40).frame(maxWidth: .infinity)
             } else if !views.contains(where: { $0.viewer != nil }) {
-                // Android parity: visits whose viewer row is gone count as
-                // nothing to show.
                 EmptyStateView(systemImage: "eye", title: "No profile views yet",
                                message: "People who view your profile will show up here.")
                     .padding(.top, 50)

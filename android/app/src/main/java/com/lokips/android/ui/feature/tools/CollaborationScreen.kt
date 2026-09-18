@@ -67,20 +67,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Collaboration project-management page — port of the web `CollaborationSection`.
- * Header ("Back to Project" · Collaboration · Project: {name} · owner-only Invite
- * Collaborator), a Main Library card (Version/Files/Last Updated/Owner + Download
- * and owner Update Main Library), and a "Collaborators (N)" list where each item
- * shows the collaborator + a Working-Library sub-card with status/visibility
- * badges, stats, and role-gated actions.
- *
- * The web page is a mock/preview: the "library files" concept is not backed by
- * the tools API, so each collaborator's working library is derived from their
- * latest version submission (status pending→Ready for Review, approved→Published)
- * and library/main-library management actions surface a "coming soon" toast to
- * mirror the web's non-functional buttons. See backendGaps for the missing fields.
- */
 @Composable
 fun CollaborationScreen(
     toolId: String,
@@ -97,10 +83,6 @@ fun CollaborationScreen(
     )
 }
 
-/**
- * STATELESS collaboration-management body — all data arrives via [ui] and the
- * single [onComingSoon] side-effect, so the screenshot test renders it directly.
- */
 @Composable
 internal fun CollaborationContent(
     ui: CollaborationViewModel.UiState,
@@ -111,7 +93,6 @@ internal fun CollaborationContent(
     val comingSoon = onComingSoon
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        // Header
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.clickable { onBack() },
@@ -231,7 +212,6 @@ private fun CollaboratorCard(
     onComingSoon: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    // Map the version submission status onto the web working-library statuses.
     val status = when (latestVersion?.status) {
         "approved" -> "published"
         "pending" -> "ready-for-review"
@@ -259,7 +239,6 @@ private fun CollaboratorCard(
             }
         }
 
-        // Working Library sub-card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -406,7 +385,6 @@ class CollaborationViewModel @Inject constructor(
     data class UiState(
         val tool: Tool? = null,
         val collaborators: List<ToolCollaborator> = emptyList(),
-        // Each collaborator's version submissions (most-recent first) → working library.
         val versionsByUser: Map<String, List<ToolVersion>> = emptyMap(),
         val mainVersion: String = "1.0",
         val isOwner: Boolean = false,
@@ -433,7 +411,6 @@ class CollaborationViewModel @Inject constructor(
             val collaborators = collabsDeferred.await()?.collaboratorsByTool?.get(toolId).orEmpty()
             val versions = versionsDeferred.await().sortedByDescending { it.createdAt }
             val byUser = versions.groupBy { it.uploaderId }
-            // Newest approved version drives the "main library" version number.
             val mainVersion = versions.firstOrNull { it.status == "approved" }?.version ?: "1.0"
 
             _ui.update {

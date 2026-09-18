@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 
-// Mock the auth API so /auth/me is a spy; keep all other exports real.
 vi.mock('@/lib/api/auth', async (orig) => {
   const actual = await orig<typeof import('@/lib/api/auth')>();
   return { ...actual, fetchMe: vi.fn() };
@@ -24,7 +23,6 @@ describe('useAuth hydrate dedupe', () => {
   it('coalesces concurrent /auth/me refreshes into a single request', async () => {
     setAuthToken('tok');
     vi.mocked(fetchMe).mockResolvedValue(FAKE_USER as never);
-    // Three components hydrating at once must produce exactly ONE network call.
     await Promise.all([refreshAuthUser(), refreshAuthUser(), refreshAuthUser()]);
     expect(vi.mocked(fetchMe)).toHaveBeenCalledTimes(1);
   });

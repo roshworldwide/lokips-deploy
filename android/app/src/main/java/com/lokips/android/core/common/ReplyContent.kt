@@ -1,22 +1,10 @@
 package com.lokips.android.core.common
 
-/**
- * Reply attachment encoding — a faithful port of the web app's
- * `src/lib/composer/attachments.ts`, so replies round-trip between platforms.
- *
- * The reply endpoint body is strict `{content, parentReplyId, mentionedUsers}`,
- * so attachments travel INSIDE `content`:
- *  - code snippets  → markdown fenced blocks  ```lang … ``` (fence widened to
- *    one more backtick than the longest run inside the code)
- *  - images/videos  → the hosted upload URL on a line of its own
- *  - parts joined by BLANK lines: prose first, then code blocks, then media URLs
- */
 object ReplyContent {
 
     data class CodeSnippet(val language: String, val code: String)
 
     data class Parsed(
-        /** The human-written prose, with attachment markup removed. */
         val text: String,
         val images: List<String>,
         val videos: List<String>,
@@ -45,7 +33,6 @@ object ReplyContent {
         return MEDIA_EXTENSIONS.containsMatchIn(candidate)
     }
 
-    /** Builds the `content` string sent to POST /posts/:id/replies. */
     fun build(
         text: String,
         images: List<String> = emptyList(),
@@ -59,8 +46,6 @@ object ReplyContent {
         for (snippet in codeSnippets) {
             val lang = snippet.language.trim()
             val code = snippet.code.trimEnd('\n')
-            // If the code itself contains a fence, widen ours so it still closes
-            // in the right place (standard markdown behaviour).
             val longest = BACKTICK_RUN.findAll(code).maxOfOrNull { it.value.length } ?: 0
             val fence = "`".repeat(maxOf(3, longest + 1))
             parts.add("$fence$lang\n$code\n$fence")
@@ -71,14 +56,11 @@ object ReplyContent {
         return parts.joinToString("\n\n")
     }
 
-    /** Inverse of [build] — used when rendering a reply. Tolerant: plain text passes through. */
     fun parse(content: String): Parsed {
         val images = mutableListOf<String>()
         val videos = mutableListOf<String>()
         val codeSnippets = mutableListOf<CodeSnippet>()
 
-        // Pull fenced code blocks out first so URLs inside them aren't treated
-        // as media. Blank runs left behind are collapsed at the end.
         val withoutCode = FENCED_BLOCK.replace(content) { m ->
             val lang = m.groupValues[2].ifBlank { "text" }.trim()
             codeSnippets.add(CodeSnippet(language = lang, code = m.groupValues[3].removeSuffix("\n")))

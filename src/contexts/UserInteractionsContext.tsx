@@ -12,32 +12,27 @@ interface UserInteractions {
   savedComments: string[];
   repostedPosts: string[];
   repostedComments: string[];
-  // Store reply data for profile display
   replyData: Record<string, any>;
 }
 
 interface UserInteractionsContextType {
   interactions: UserInteractions;
-  // Post functions
   likePost: (postId: string, postData?: any) => void;
   unlikePost: (postId: string) => void;
   savePost: (postId: string, postData?: any) => void;
   unsavePost: (postId: string) => void;
   repostPost: (postId: string, postData?: any) => void;
   unrepostPost: (postId: string) => void;
-  // Tool functions
   likeTool: (toolId: string) => void;
   unlikeTool: (toolId: string) => void;
   saveTool: (toolId: string) => void;
   unsaveTool: (toolId: string) => void;
-  // Comment functions
   likeComment: (commentId: string) => void;
   unlikeComment: (commentId: string) => void;
   saveComment: (commentId: string) => void;
   unsaveComment: (commentId: string) => void;
   repostComment: (commentId: string) => void;
   unrepostComment: (commentId: string) => void;
-  // State checkers
   isPostLiked: (postId: string) => boolean;
   isToolLiked: (toolId: string) => boolean;
   isCommentLiked: (commentId: string) => boolean;
@@ -46,17 +41,14 @@ interface UserInteractionsContextType {
   isCommentSaved: (commentId: string) => boolean;
   isPostReposted: (postId: string) => boolean;
   isCommentReposted: (commentId: string) => boolean;
-  // Combined getters (posts + tools together)
   getAllLikedItems: () => any[];
   getAllSavedItems: () => any[];
   getAllRepostedItems: () => any[];
-  // Individual getters (for backward compatibility)
   getLikedPosts: () => Post[];
   getLikedTools: () => AITool[];
   getSavedPosts: () => Post[];
   getSavedTools: () => AITool[];
   getRepostedPosts: () => Post[];
-  // Count getters
   getSavedCount: () => number;
   getLikedCount: () => number;
   getRepostedCount: () => number;
@@ -77,9 +69,7 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     replyData: {},
   });
 
-  // Load from localStorage on mount (per user)
   useEffect(() => {
-    // Get current user ID
     const currentUserJson = localStorage.getItem('lokips_current_user');
     if (!currentUserJson) return;
     
@@ -87,12 +77,10 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       const currentUser = JSON.parse(currentUserJson);
       const userId = currentUser.id;
       
-      // Load user-specific interactions
       const saved = localStorage.getItem(`userInteractions_${userId}`);
       if (saved) {
         setInteractions(JSON.parse(saved));
       } else {
-        // Initialize empty interactions for new user
         setInteractions({
           likedPosts: [],
           likedTools: [],
@@ -110,17 +98,15 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     }
   }, []);
 
-// Save to localStorage whenever interactions change (per user)
   useEffect(() => {
     const currentUserJson = localStorage.getItem('lokips_current_user');
     if (!currentUserJson) return;
     try {
       const currentUser = JSON.parse(currentUserJson);
       const userId = currentUser.id;
-      // Save only IDs + replyData (no large blobs) — quota-safe
       const compact = {
         ...interactions,
-        replyData: {} // never persist replyData — it may contain media
+        replyData: {}
       };
       safeLocalStorageSet(`userInteractions_${userId}`, compact);
       window.dispatchEvent(new CustomEvent('userInteractionsChanged', { detail: interactions }));
@@ -129,13 +115,11 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     }
   }, [interactions]);
 
-  // Post functions
   const likePost = (postId: string, postData?: any) => {
     setInteractions(prev => {
       const newInteractions = {
         ...prev,
         likedPosts: [...prev.likedPosts.filter(id => id !== postId), postId],
-        // Store reply data if provided
         replyData: postData ? { ...prev.replyData, [postId]: postData } : prev.replyData
       };
       console.log('❤️ Liked post:', postId, 'New liked count:', newInteractions.likedPosts.length);
@@ -159,7 +143,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
         replyData: postData ? { ...prev.replyData, [postId]: postData } : prev.replyData
       };
       
-// Save compact post object (media stripped) to localStorage for Saved page
       if (postData) {
         const savedPostsData = JSON.parse(localStorage.getItem('lokips_saved_posts') || '[]');
         const exists = savedPostsData.some((p: any) => p.id === postId);
@@ -189,7 +172,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
           console.log('💾 Saved post to localStorage:', postId);
         }
       } else {
-        // If no postData provided, try to find it from lokips_all_posts
         const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
         const foundPost = allPosts.find((p: any) => p.id === postId);
         if (foundPost) {
@@ -207,7 +189,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       
       console.log('💾 Saved post:', postId, 'New saved count:', newInteractions.savedPosts.length);
       
-      // Dispatch event to notify other components
       window.dispatchEvent(new CustomEvent('lokips-interaction-change', { detail: { postId } }));
       
       return newInteractions;
@@ -220,14 +201,12 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       savedPosts: prev.savedPosts.filter(id => id !== postId)
     }));
     
-// Also remove from localStorage
     const savedPostsData = JSON.parse(localStorage.getItem('lokips_saved_posts') || '[]');
     const updated = savedPostsData.filter((p: any) => p.id !== postId);
     safeLocalStorageSet('lokips_saved_posts', updated);
     
     console.log('🗑️ Unsaved post:', postId);
     
-    // Dispatch event to notify other components
     window.dispatchEvent(new CustomEvent('lokips-interaction-change', { detail: { postId } }));
   };
 
@@ -236,7 +215,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       const newInteractions = {
         ...prev,
         repostedPosts: [...prev.repostedPosts.filter(id => id !== postId), postId],
-        // Store reply data if provided
         replyData: postData ? { ...prev.replyData, [postId]: postData } : prev.replyData
       };
       console.log('🔁 Reposted post:', postId, 'New repost count:', newInteractions.repostedPosts.length);
@@ -252,16 +230,12 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     console.log('↩️ Unreposted post:', postId);
   };
 
-  // Tool functions
   const likeTool = (toolId: string) => {
     setInteractions(prev => ({
       ...prev,
       likedTools: [...prev.likedTools.filter(id => id !== toolId), toolId]
     }));
     
-    // Tool like counts + the owner notification are maintained by the backend
-    // (POST /tools/:id/like). The viewer's liked set above is the only client
-    // state — no localStorage tool source of truth.
   };
 
   const unlikeTool = (toolId: string) => {
@@ -270,7 +244,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       likedTools: prev.likedTools.filter(id => id !== toolId)
     }));
     
-    // Counts are backend-maintained; just nudge any tool list to refresh.
     window.dispatchEvent(new CustomEvent('tool-published'));
   };
 
@@ -293,7 +266,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     console.log('🗑️ Unsaved tool:', toolId);
   };
 
-  // Comment functions
   const likeComment = (commentId: string) => {
     setInteractions(prev => ({
       ...prev,
@@ -342,7 +314,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     console.log('↩️ Unreposted comment:', commentId);
   };
 
-  // State checkers
   const isPostLiked = (postId: string) => interactions.likedPosts.includes(postId);
   const isToolLiked = (toolId: string) => interactions.likedTools.includes(toolId);
   const isCommentLiked = (commentId: string) => interactions.likedComments.includes(commentId);
@@ -352,15 +323,11 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
   const isPostReposted = (postId: string) => interactions.repostedPosts.includes(postId);
   const isCommentReposted = (commentId: string) => interactions.repostedComments.includes(commentId);
 
-  // Individual getters
   const getLikedPosts = (): Post[] => {
-    // Load liked posts from localStorage
     const likedPostsData = JSON.parse(localStorage.getItem('lokips_liked_posts') || '[]');
     
-    // Also get posts from demoPosts that are liked
     const demoLikedPosts = demoPosts.filter((post: Post) => interactions.likedPosts.includes(post.id));
     
-    // Combine and deduplicate
     const allLikedPosts = [...likedPostsData, ...demoLikedPosts];
     const uniquePosts = allLikedPosts.filter((post, index, self) => 
       index === self.findIndex((p) => p.id === post.id)
@@ -370,19 +337,14 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
   };
 
   const getLikedTools = (): AITool[] => {
-    // Demo tools the viewer liked. (API tools are surfaced where they're listed
-    // — e.g. Marketplace/Saved — via the backend, not from localStorage here.)
     return demoAITools.filter((tool: AITool) => interactions.likedTools.includes(tool.id));
   };
 
   const getSavedPosts = (): Post[] => {
-    // Load complete post objects from localStorage
     const savedPostsData = JSON.parse(localStorage.getItem('lokips_saved_posts') || '[]');
     
-    // Also get posts from demoPosts that are saved
     const demoSavedPosts = demoPosts.filter((post: Post) => interactions.savedPosts.includes(post.id));
     
-    // Combine and deduplicate
     const allSavedPosts = [...savedPostsData, ...demoSavedPosts];
     const uniquePosts = allSavedPosts.filter((post, index, self) => 
       index === self.findIndex((p) => p.id === post.id)
@@ -392,16 +354,12 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
   };
 
   const getSavedTools = (): AITool[] => {
-    // Demo tools the viewer saved. (API tools surface via the backend
-    // GET /tools/saved where the saved list is shown, not from localStorage here.)
     return demoAITools.filter((tool: AITool) => interactions.savedTools.includes(tool.id));
   };
 
   const getRepostedPosts = (): Post[] => {
-    // Get actual posts from demoPosts
     const actualPosts = demoPosts.filter((post: Post) => interactions.repostedPosts.includes(post.id));
     
-    // Create virtual posts for reposted replies/comments that aren't in demoPosts
     const virtualPosts = interactions.repostedPosts
       .filter(id => !demoPosts.some(post => post.id === id))
       .map(id => {
@@ -424,13 +382,10 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     return [...actualPosts, ...virtualPosts];
   };
 
-  // Combined getters (posts + tools together)
   const getAllLikedItems = (): any[] => {
     const likedPosts = getLikedPosts().map(post => ({ ...post, itemType: 'post' }));
     const likedTools = getLikedTools().map(tool => ({ ...tool, itemType: 'tool' }));
-    // Sort by timestamp or ID (most recent first)
     return [...likedPosts, ...likedTools].sort((a, b) => {
-      // For demo, sort by ID (in real app, use timestamp)
       return b.id.localeCompare(a.id);
     });
   };
@@ -446,7 +401,6 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
     return repostedPosts.sort((a, b) => b.id.localeCompare(a.id));
   };
 
-  // Count getters
   const getSavedCount = () => interactions.savedPosts.length + interactions.savedTools.length + interactions.savedComments.length;
   const getLikedCount = () => interactions.likedPosts.length + interactions.likedTools.length + interactions.likedComments.length;
   const getRepostedCount = () => interactions.repostedPosts.length + interactions.repostedComments.length;
@@ -454,26 +408,22 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
   return (
     <UserInteractionsContext.Provider value={{
       interactions,
-      // Post functions
       likePost,
       unlikePost,
       savePost,
       unsavePost,
       repostPost,
       unrepostPost,
-      // Tool functions
       likeTool,
       unlikeTool,
       saveTool,
       unsaveTool,
-      // Comment functions
       likeComment,
       unlikeComment,
       saveComment,
       unsaveComment,
       repostComment,
       unrepostComment,
-      // State checkers
       isPostLiked,
       isToolLiked,
       isCommentLiked,
@@ -482,17 +432,14 @@ export function UserInteractionsProvider({ children }: { children: React.ReactNo
       isCommentSaved,
       isPostReposted,
       isCommentReposted,
-      // Combined getters
       getAllLikedItems,
       getAllSavedItems,
       getAllRepostedItems,
-      // Individual getters
       getLikedPosts,
       getLikedTools,
       getSavedPosts,
       getSavedTools,
       getRepostedPosts,
-      // Count getters
       getSavedCount,
       getLikedCount,
       getRepostedCount,

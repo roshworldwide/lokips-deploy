@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Edit an existing company profile. Mirrors Android `EditCompanyScreen`:
-/// three labelled sections (IDENTITY / LOCATION / DETAILS), each a bordered
-/// surface card, with every input carrying a visible label above it — a stock
-/// `Form` would leave populated fields unlabelled, and this screen hydrates
-/// every field from the injected `Company` at init.
 struct EditCompanyView: View {
     let company: Company
     var onUpdated: (Company) -> Void
@@ -95,8 +90,6 @@ struct EditCompanyView: View {
         }
     }
 
-    // MARK: - Field helpers (mirror Android's `Section` / `Labeled`)
-
     private func section<Content: View>(_ title: String,
                                         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -124,7 +117,6 @@ struct EditCompanyView: View {
         }
     }
 
-    /// Label + input; the placeholder repeats the label, as on Android.
     private func field(_ label: String, text: Binding<String>) -> some View {
         labeled(label) {
             TextField(label, text: text)

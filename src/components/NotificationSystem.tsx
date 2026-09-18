@@ -58,14 +58,13 @@ export function useNotifications() {
   return context;
 }
 
-// Mock notifications for demo
 const mockNotifications: Notification[] = [
   {
     id: 'n1',
     type: 'like',
     title: 'New Like',
     message: 'Sarah Chen liked your post about "The Future of AI Development"',
-    timestamp: new Date(Date.now() - 5 * 60 * 1000), // 5 minutes ago
+    timestamp: new Date(Date.now() - 5 * 60 * 1000),
     isRead: false,
     actionUrl: '/post/p1',
     avatar: '/api/placeholder/40/40',
@@ -77,7 +76,7 @@ const mockNotifications: Notification[] = [
     type: 'comment',
     title: 'New Comment',
     message: 'Marcus Thorne commented on your AI tool "GhostCoder Pro"',
-    timestamp: new Date(Date.now() - 15 * 60 * 1000), // 15 minutes ago
+    timestamp: new Date(Date.now() - 15 * 60 * 1000),
     isRead: false,
     actionUrl: '/tool/t1',
     avatar: '/api/placeholder/40/40',
@@ -89,7 +88,7 @@ const mockNotifications: Notification[] = [
     type: 'follow',
     title: 'New Follower',
     message: 'Alex Rivera started following you',
-    timestamp: new Date(Date.now() - 30 * 60 * 1000), // 30 minutes ago
+    timestamp: new Date(Date.now() - 30 * 60 * 1000),
     isRead: false,
     actionUrl: '/profile/alex-rivera',
     avatar: '/api/placeholder/40/40',
@@ -101,7 +100,7 @@ const mockNotifications: Notification[] = [
     type: 'tool_featured',
     title: 'Tool Featured',
     message: 'Your AI tool "DataMind Analytics" was featured in trending!',
-    timestamp: new Date(Date.now() - 60 * 60 * 1000), // 1 hour ago
+    timestamp: new Date(Date.now() - 60 * 60 * 1000),
     isRead: true,
     actionUrl: '/tool/t2',
     metadata: { toolId: 't2' }
@@ -111,28 +110,24 @@ const mockNotifications: Notification[] = [
     type: 'achievement',
     title: 'Achievement Unlocked',
     message: 'You\'ve reached 1,000 followers! 🎉',
-    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000), // 2 hours ago
+    timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000),
     isRead: true,
     metadata: { achievementType: 'followers_1k' }
   }
 ];
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
-  // Load notifications from localStorage on mount (per user)
   const [notifications, setNotifications] = useState<Notification[]>(() => {
     try {
-      // Get current user ID
       const currentUserJson = localStorage.getItem('lokips_current_user');
       if (!currentUserJson) return mockNotifications;
       
       const currentUser = JSON.parse(currentUserJson);
       const userId = currentUser.id;
       
-      // Load user-specific notifications
       const stored = localStorage.getItem(`lokips_notifications_${userId}`);
       if (stored) {
         const parsed = JSON.parse(stored);
-        // Convert timestamp strings back to Date objects
         return parsed.map((n: any) => ({
           ...n,
           timestamp: new Date(n.timestamp)
@@ -146,36 +141,30 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   
   const [unreadCount, setUnreadCount] = useState(0);
 
-  // Save notifications to localStorage whenever they change (per user)
   useEffect(() => {
     try {
-      // Get current user ID
       const currentUserJson = localStorage.getItem('lokips_current_user');
       if (!currentUserJson) return;
       
       const currentUser = JSON.parse(currentUserJson);
       const userId = currentUser.id;
       
-      // Save user-specific notifications
       localStorage.setItem(`lokips_notifications_${userId}`, JSON.stringify(notifications));
     } catch (error) {
       console.error('Error saving notifications:', error);
     }
   }, [notifications]);
 
-  // Calculate unread count
   useEffect(() => {
     const count = notifications.filter(n => !n.isRead).length;
     setUnreadCount(count);
   }, [notifications]);
 
-  // Listen for notification events from other components
   useEffect(() => {
     const handleNotificationAdded = (event: CustomEvent) => {
       const notification = event.detail as Notification;
       setNotifications(prev => [notification, ...prev]);
       showToastNotification(notification);
-      // Send browser push notification when tab is not focused
       PushNotifications.send(
         notification.title || 'New notification',
         notification.message || '',
@@ -191,15 +180,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Simulate real-time notifications (demo purposes - can be removed in production)
   useEffect(() => {
     const interval = setInterval(() => {
-      // Randomly add new notifications (demo purposes)
-      if (Math.random() < 0.1) { // 10% chance every 30 seconds
+      if (Math.random() < 0.1) {
         const newNotification = generateRandomNotification();
         addNotification(newNotification);
       }
-    }, 30000); // Check every 30 seconds
+    }, 30000);
 
     return () => clearInterval(interval);
   }, []);
@@ -214,10 +201,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     setNotifications(prev => [newNotification, ...prev]);
 
-    // Show toast notification
     showToastNotification(newNotification);
 
-    // Browser push notification (only when tab is in background)
     PushNotifications.send(
       newNotification.title || 'New notification',
       newNotification.message || '',
@@ -261,7 +246,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// Generate random notification for demo
 function generateRandomNotification(): Omit<Notification, 'id' | 'timestamp' | 'isRead'> {
   const types = ['like', 'comment', 'follow', 'share'] as const;
   const type = types[Math.floor(Math.random() * types.length)];
@@ -283,13 +267,10 @@ function generateRandomNotification(): Omit<Notification, 'id' | 'timestamp' | '
   };
 }
 
-// Toast notification component
 function showToastNotification(notification: Notification) {
-  // This would integrate with a toast library like react-hot-toast
   console.log('New notification:', notification.message);
 }
 
-// Notification icon component
 export function NotificationIcon({ className }: { className?: string }) {
   const { unreadCount } = useNotifications();
   
@@ -308,7 +289,6 @@ export function NotificationIcon({ className }: { className?: string }) {
   );
 }
 
-// Notification panel component
 export function NotificationPanel({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { notifications, markAsRead, markAllAsRead, removeNotification, clearAll } = useNotifications();
 
@@ -351,7 +331,6 @@ export function NotificationPanel({ isOpen, onClose }: { isOpen: boolean; onClos
         exit={{ opacity: 0, y: -10 }}
         className="absolute top-full right-0 mt-2 w-96 bg-card border border-border rounded-2xl shadow-2xl z-50 max-h-96 overflow-hidden"
       >
-        {/* Header */}
         <div className="p-4 border-b border-border">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-lg">Notifications</h3>
@@ -369,7 +348,6 @@ export function NotificationPanel({ isOpen, onClose }: { isOpen: boolean; onClos
           </div>
         </div>
 
-        {/* Notifications List */}
         <div className="max-h-80 overflow-y-auto">
           {notifications.length === 0 ? (
             <div className="p-8 text-center text-muted-foreground">
@@ -439,7 +417,6 @@ export function NotificationPanel({ isOpen, onClose }: { isOpen: boolean; onClos
           )}
         </div>
 
-        {/* Footer */}
         {notifications.length > 0 && (
           <div className="p-3 border-t border-border">
             <div className="flex justify-between">
@@ -457,7 +434,6 @@ export function NotificationPanel({ isOpen, onClose }: { isOpen: boolean; onClos
   );
 }
 
-// Helper function to create tool notifications (called from other components)
 export function createToolNotification(
   type: 'like' | 'comment',
   toolId: string,
@@ -468,17 +444,14 @@ export function createToolNotification(
   actorAvatar?: string
 ) {
   try {
-    // Don't notify if the actor is the owner (self-like/comment)
     if (actorId === toolOwnerId) {
       console.log('🔕 Skipping notification: user is the owner');
       return;
     }
     
-    // Load existing notifications for the OWNER (not current user)
     const stored = localStorage.getItem(`lokips_notifications_${toolOwnerId}`);
     const notifications: Notification[] = stored ? JSON.parse(stored) : [];
     
-    // Create new notification
     const newNotification: Notification = {
       id: `n-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       type,
@@ -494,16 +467,12 @@ export function createToolNotification(
       metadata: { toolId, userId: actorId }
     };
     
-    // Add to notifications
     notifications.unshift(newNotification);
     
-    // Keep only last 50 notifications
     const trimmedNotifications = notifications.slice(0, 50);
     
-    // Save back to localStorage for the OWNER
     localStorage.setItem(`lokips_notifications_${toolOwnerId}`, JSON.stringify(trimmedNotifications));
     
-    // Dispatch event to update UI (only if current user is the owner)
     const currentUserJson = localStorage.getItem('lokips_current_user');
     if (currentUserJson) {
       const currentUser = JSON.parse(currentUserJson);

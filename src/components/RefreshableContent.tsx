@@ -37,8 +37,8 @@ export function RefreshableContent({
         className
       )}
       style={{
-        WebkitOverflowScrolling: 'touch', // Smooth scrolling on iOS
-        overscrollBehavior: 'contain' // Prevent browser pull-to-refresh
+        WebkitOverflowScrolling: 'touch',
+        overscrollBehavior: 'contain'
       }}
     >
       <PullToRefreshIndicator

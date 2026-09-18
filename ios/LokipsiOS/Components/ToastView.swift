@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// Lightweight transient toast. Driven by a `ToastCenter` singleton attached
-/// at the App root so any view can call `ToastCenter.shared.show(...)`.
-///
-/// Usage:
-///   In any view: `ToastCenter.shared.show("Post deleted")`
-///   In RootView: `.overlay(alignment: .top) { ToastHost() }`
 @Observable
 @MainActor
 final class ToastCenter {
@@ -18,7 +12,6 @@ final class ToastCenter {
         let id = UUID()
         let message: String
         var systemImage: String?
-        /// Android's `shown.icon.tint ?: colors.ink` — ink unless a caller tints it.
         var tint: Color = .lokipsInk
     }
 
@@ -34,16 +27,12 @@ final class ToastCenter {
     }
 }
 
-/// Add this once near the top of the root view tree to render any active
-/// toast. Z-index above all content.
 struct ToastHost: View {
     @State private var center = ToastCenter.shared
 
     var body: some View {
         VStack {
             if let toast = center.current {
-                // Flat pill on the surface token — no blur, no shadow
-                // (Android `Toast.kt` chrome).
                 HStack(spacing: 10) {
                     if let icon = toast.systemImage {
                         Image(systemName: icon)

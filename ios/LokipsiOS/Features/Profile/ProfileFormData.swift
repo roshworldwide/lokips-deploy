@@ -1,9 +1,5 @@
 import Foundation
 
-/// Static reference lists for the Edit Profile form — ported 1:1 from the web
-/// (`src/data/industries.ts`, `src/data/companies.ts`) via the Android port
-/// (`ProfileFormData.kt`) so dropdown/autocomplete values match the web
-/// taxonomy exactly.
 enum ProfileFormData {
 
     static let industries: [String] = [

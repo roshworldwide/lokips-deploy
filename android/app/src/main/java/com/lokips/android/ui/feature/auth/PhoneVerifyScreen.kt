@@ -48,7 +48,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.text.input.KeyboardType
 import javax.inject.Inject
 
-/** Phone-verify steps — port of iOS `PhoneVerifyView.Step`. */
 enum class PhoneStep { PHONE, OTP, DONE }
 
 data class PhoneVerifyUiState(
@@ -66,8 +65,6 @@ class PhoneVerifyViewModel @Inject constructor(
     val state: StateFlow<PhoneVerifyUiState> = _state.asStateFlow()
 
     fun sendCode(e164: String, localLen: Int) {
-        // Android's PhoneCountry carries no per-country length, so apply a generic
-        // E.164 subscriber check (4–15 digits) — covers every dial code in the list.
         if (localLen < 4) {
             _state.value = _state.value.copy(error = "Enter a valid phone number")
             return
@@ -93,7 +90,7 @@ class PhoneVerifyViewModel @Inject constructor(
         _state.value = _state.value.copy(error = null, isSubmitting = true)
         viewModelScope.launch {
             try {
-                sessionManager.confirmPhoneOtp(e164, code) // updates phase → gate routes onward
+                sessionManager.confirmPhoneOtp(e164, code)
                 _state.value = _state.value.copy(isSubmitting = false, step = PhoneStep.DONE)
             } catch (e: ApiError) {
                 _state.value = _state.value.copy(isSubmitting = false, error = e.message)
@@ -112,12 +109,6 @@ class PhoneVerifyViewModel @Inject constructor(
     }
 }
 
-/**
- * Full-screen phone-verification gate — port of iOS `PhoneVerifyView`. Shown when
- * the signed-in user must verify phone after the 24h grace period. Three steps:
- * phone (📱) → OTP (🔐) → done (✅), blue buttons. On confirm, SessionManager
- * updates the user and the root gate routes onward.
- */
 @Composable
 fun PhoneVerifyScreen(
     onDone: () -> Unit = {},
@@ -143,10 +134,6 @@ fun PhoneVerifyScreen(
     )
 }
 
-/**
- * Stateless body of [PhoneVerifyScreen] — the phone → OTP → done step machine.
- * Extracted for headless rendering.
- */
 @Composable
 internal fun PhoneVerifyContent(
     state: PhoneVerifyUiState,

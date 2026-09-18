@@ -68,14 +68,11 @@ export function ReplyThread({
   const [likedReplies, setLikedReplies] = useState<Set<string>>(new Set());
   const [repostedReplies, setRepostedReplies] = useState<Set<string>>(new Set());
 
-  // Sort replies intelligently
   const sortedReplies = sortReplies(post.replies, post.userId, user?.id);
   const hiddenReplies = getHiddenReplies(post.replies);
   
-  // Check if user can reply
   const { canReply: canReplyToPost, reason } = canReply(post);
 
-  // Toggle reply expansion
   const toggleReplyExpansion = (replyId: string) => {
     setExpandedReplies(prev => {
       const newSet = new Set(prev);
@@ -88,7 +85,6 @@ export function ReplyThread({
     });
   };
 
-  // Handle reply actions
   const handleReplyLike = (replyId: string) => {
     setLikedReplies(prev => {
       const newSet = new Set(prev);
@@ -115,18 +111,15 @@ export function ReplyThread({
     onRepost(replyId);
   };
 
-  // Open reply composer
   const openReplyComposer = (parentReply?: Reply) => {
     setReplyComposer({ isOpen: true, parentReply });
   };
 
-  // Handle reply submission
   const handleReplySubmission = (content: string, mentionedUsers: string[]) => {
     onReplySubmit(content, replyComposer.parentReply?.id, mentionedUsers);
     setReplyComposer({ isOpen: false });
   };
 
-  // Get permission icon
   const getPermissionIcon = () => {
     switch (post.replySettings.permission) {
       case 'everyone':
@@ -142,7 +135,6 @@ export function ReplyThread({
     }
   };
 
-  // Render a single reply
   const renderReply = (reply: Reply, level: number = 0) => {
     const replyAuthor = demoUsers.find(u => u.id === reply.userId);
     const isExpanded = expandedReplies.has(reply.id);
@@ -169,12 +161,10 @@ export function ReplyThread({
           </Avatar>
           
           <div className="flex-1 min-w-0">
-            {/* Reply Header */}
             <div className="flex items-center gap-2 mb-1">
               <span className="font-medium text-sm">{replyAuthor?.name || 'User'}</span>
               <span className="text-xs text-muted-foreground">@{replyAuthor?.username || 'user'}</span>
               
-              {/* Badges */}
               {isPostAuthor && (
                 <Badge variant="secondary" className="text-xs px-1.5 py-0.5">
                   Author
@@ -195,7 +185,6 @@ export function ReplyThread({
                 {getRelativeTime(reply.timestamp)}
               </span>
               
-              {/* More options */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm" className="h-6 w-6 p-0 ml-auto">
@@ -216,12 +205,10 @@ export function ReplyThread({
               </DropdownMenu>
             </div>
             
-            {/* Reply Content */}
             <div className="text-sm text-foreground mb-3">
               {reply.content}
             </div>
             
-            {/* Reply Media */}
             {reply.media && reply.media.length > 0 && (
               <div className="mb-3 rounded-xl overflow-hidden">
                 <img 
@@ -232,9 +219,7 @@ export function ReplyThread({
               </div>
             )}
             
-            {/* Reply Actions */}
             <div className="flex items-center gap-1 text-muted-foreground">
-              {/* Reply Button */}
               <Button
                 variant="ghost"
                 size="sm"
@@ -245,7 +230,6 @@ export function ReplyThread({
                 <span className="text-xs">{reply.replies?.length || 0}</span>
               </Button>
               
-              {/* Like Button */}
               <Button
                 variant="ghost"
                 size="sm"
@@ -259,7 +243,6 @@ export function ReplyThread({
                 <span className="text-xs">{reply.likes + (isLiked ? 1 : 0)}</span>
               </Button>
               
-              {/* Repost Button */}
               <Button
                 variant="ghost"
                 size="sm"
@@ -273,7 +256,6 @@ export function ReplyThread({
                 <span className="text-xs">{reply.reposts + (isReposted ? 1 : 0)}</span>
               </Button>
               
-              {/* Share Button */}
               <Button
                 variant="ghost"
                 size="sm"
@@ -284,7 +266,6 @@ export function ReplyThread({
               </Button>
             </div>
             
-            {/* Show/Hide Nested Replies */}
             {hasNestedReplies && (
               <Button
                 variant="ghost"
@@ -305,7 +286,6 @@ export function ReplyThread({
           </div>
         </div>
         
-        {/* Nested Replies */}
         <AnimatePresence>
           {hasNestedReplies && isExpanded && (
             <motion.div
@@ -326,20 +306,17 @@ export function ReplyThread({
 
   return (
     <div className={cn("space-y-1", className)}>
-      {/* Reply Permission Info */}
       <div className="flex items-center gap-2 px-4 py-2 bg-muted/30 rounded-lg text-sm text-muted-foreground">
         {getPermissionIcon()}
         <span>{getReplyPermissionText(post.replySettings.permission)}</span>
       </div>
 
-      {/* Reply Count */}
       {post.replyCount > 0 && (
         <div className="px-4 py-2 text-sm font-medium text-muted-foreground">
           {formatCompactNumber(post.replyCount)} {post.replyCount === 1 ? 'reply' : 'replies'}
         </div>
       )}
 
-      {/* Main Reply Button */}
       {canReplyToPost ? (
         <div className="px-4 py-3 border-b">
           <Button
@@ -363,12 +340,10 @@ export function ReplyThread({
         </div>
       )}
 
-      {/* Replies List */}
       <div className="divide-y">
         {sortedReplies.map(reply => renderReply(reply))}
       </div>
 
-      {/* Hidden Replies Section */}
       {hiddenReplies.length > 0 && (
         <div className="px-4 py-3 border-t">
           <Button
@@ -396,7 +371,6 @@ export function ReplyThread({
         </div>
       )}
 
-      {/* Empty State */}
       {sortedReplies.length === 0 && hiddenReplies.length === 0 && (
         <div className="px-4 py-12 text-center text-muted-foreground">
           <MessageSquare className="w-16 h-16 mx-auto mb-4 opacity-30" />
@@ -407,7 +381,6 @@ export function ReplyThread({
         </div>
       )}
 
-      {/* Reply Composer Modal */}
       <ReplyComposer
         isOpen={replyComposer.isOpen}
         onClose={() => setReplyComposer({ isOpen: false })}
@@ -416,7 +389,6 @@ export function ReplyThread({
         onSubmit={handleReplySubmission}
       />
 
-      {/* Share Modal */}
       {shareModal.reply && (
         <ShareModal
           isOpen={shareModal.isOpen}

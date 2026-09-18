@@ -23,7 +23,6 @@ describe('profile tabs: reposts-by-user + clubs-by-member', () => {
     const posts = res.json().posts as { id: string }[];
     expect(posts.some((p) => p.id === post.id)).toBe(true);
 
-    // The author (who didn't repost) has none.
     const none = await app.inject({ method: 'GET', url: `${BASE}/posts/reposts-by-user/${author.user.id}` });
     expect(none.json().posts.length).toBe(0);
   });

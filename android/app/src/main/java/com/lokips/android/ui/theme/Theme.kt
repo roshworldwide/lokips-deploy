@@ -11,18 +11,12 @@ import androidx.compose.ui.graphics.Color
 
 private val LocalLokipsColors = staticCompositionLocalOf { LokipsLightColors }
 
-/** Accessor object so views read `LokipsTheme.colors.blue` etc. */
 object LokipsTheme {
     val colors: LokipsColors
         @Composable get() = LocalLokipsColors.current
     val shapes get() = LokipsShapes
 }
 
-/**
- * Re-themes Material 3 entirely onto Lokips tokens so no Material default
- * (purple primary, Roboto, default shapes) leaks through. Content reads tokens
- * via [LokipsTheme] or `MaterialTheme.colorScheme`.
- */
 @Composable
 fun LokipsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

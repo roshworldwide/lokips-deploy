@@ -40,11 +40,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * App-wide transient toast — the Android parallel of iOS `ToastCenter.shared`.
- * Injected as a Hilt singleton and also exposed via [LocalToastController] so any
- * composable can `LocalToastController.current.show(...)`.
- */
 @Singleton
 class ToastController @Inject constructor() {
 
@@ -73,13 +68,11 @@ val LocalToastController = staticCompositionLocalOf<ToastController> {
     error("ToastController not provided via LocalToastController")
 }
 
-/** Renders the active toast at the top of the screen. Place once at the app root. */
 @Composable
 fun ToastHost(controller: ToastController, modifier: Modifier = Modifier) {
     val toast by controller.current.collectAsStateWithLifecycle()
     val colors = LokipsTheme.colors
 
-    // Retain the last toast so it stays drawn through the exit animation.
     var last by remember { mutableStateOf<ToastController.Toast?>(null) }
     toast?.let { last = it }
     toast?.let { t -> LaunchedEffect(t.id) { delay(2000); controller.dismiss(t.id) } }

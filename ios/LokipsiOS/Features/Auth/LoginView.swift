@@ -1,13 +1,6 @@
 import SwiftUI
 
-/// Sign-in sheet — native rendering of the web "Sign in to Lokips" modal
-/// (`src/pages/Auth.tsx`). Two steps: identifier → "Next", then password →
-/// "Log in", with a back arrow on step 2.
 struct LoginView: View {
-    /// Host-supplied "open Signup" hook. Both references cross-link Login →
-    /// Signup (web swaps the modals, Android navigates); when a host owns the
-    /// Signup presentation it passes this so the two don't fight over the
-    /// presentation layer. Standalone, the local sheet below is the fallback.
     var onSignUp: (() -> Void)? = nil
 
     @Environment(\.authStore) private var authStore
@@ -21,10 +14,7 @@ struct LoginView: View {
     @State private var isLoading: Bool = false
     @State private var step: Int = 1
     @State private var localError: String?
-    /// Error from the identifier pre-check or the sign-in attempt itself —
-    /// held locally so a previous account's stale error never leaks in.
     @State private var serverError: String?
-    /// True while the step-1 identifier pre-check runs.
     @State private var isCheckingIdentifier = false
     @State private var showForgot: Bool = false
     @State private var showSignup: Bool = false
@@ -70,8 +60,6 @@ struct LoginView: View {
                                onCreateAccount: openSignup)
     }
 
-    // MARK: - Step 1: identifier
-
     private var step1: some View {
         VStack(alignment: .leading, spacing: 16) {
             socialButton("Sign in with Google") {
@@ -105,8 +93,6 @@ struct LoginView: View {
         }
     }
 
-    // MARK: - Step 2: password
-
     private var step2: some View {
         VStack(alignment: .leading, spacing: 16) {
             LokipsFloatingField(
@@ -122,7 +108,6 @@ struct LoginView: View {
                 )
             )
             .onChange(of: password) { _, _ in
-                // Editing clears the previous attempt's "password incorrect".
                 localError = nil
                 serverError = nil
             }
@@ -143,8 +128,6 @@ struct LoginView: View {
         }
     }
 
-    // MARK: - Shared pieces
-
     private var orDivider: some View {
         HStack(spacing: 8) {
             Rectangle().fill(Color.lokipsBorder).frame(height: 1)
@@ -159,8 +142,6 @@ struct LoginView: View {
         }
     }
 
-    // The identifier pre-check reports on step 1, so the server error renders
-    // on both steps (previously only step 2 showed one).
     private var displayError: String? { localError ?? serverError }
 
     private var signupFooter: some View {
@@ -173,14 +154,6 @@ struct LoginView: View {
         .padding(.top, 8)
     }
 
-    /// "Sign up" used to only `dismiss()`, dropping the user back on whatever
-    /// presented Login with nothing opened — both references open the Signup
-    /// screen from here.
-    ///
-    /// The host owns the sequencing when it supplied `onSignUp` (it may need to
-    /// close its own presentation of Login first), so this never calls
-    /// `dismiss()`: a full-screen add-account cover would tear itself down
-    /// instead of swapping to Signup.
     private func openSignup() {
         if let onSignUp { onSignUp() } else { showSignup = true }
     }
@@ -199,17 +172,10 @@ struct LoginView: View {
         }
     }
 
-    // MARK: - Actions
-
     private func back() {
         if step == 2 { step = 1; localError = nil; serverError = nil } else { dismiss() }
     }
 
-    /// Validate the identifier BEFORE asking for a password:
-    ///   1. is it a registered account at all?
-    ///   2. is that exact account already signed in on this device?
-    /// Step 2 opens only when both checks pass. Multiple DIFFERENT accounts
-    /// remain supported — only a duplicate of one already present is blocked.
     private func next() async {
         let ident = identifier.trimmingCharacters(in: .whitespaces)
         guard !ident.isEmpty else { localError = "Enter email or username"; return }
@@ -224,10 +190,6 @@ struct LoginView: View {
                 serverError = "This username/email is not registered. Please check and try again."
                 return
             }
-            // "Already logged in" means a LIVE session, never merely a
-            // remembered row: after the ~12–14 day token expiry the row
-            // outlives the session, and blocking on it locked the owner out of
-            // their own account with no way back but reinstalling the app.
             let activeToken = await TokenStore.shared.read()
             if let userId = response.userId {
                 let liveElsewhere = MultiAccountStore.hasLiveSession(userId)
@@ -239,8 +201,6 @@ struct LoginView: View {
                 }
             }
         } catch {
-            // Never strand the user on a network hiccup — let them try the
-            // password; login itself will report the real problem.
         }
         step = 2
     }
@@ -250,11 +210,6 @@ struct LoginView: View {
         localError = nil
         serverError = nil
         isLoading = true
-        // Judge success by the ACTIVE account changing, not "is anyone signed
-        // in": when adding an account while signed in as A, a failed sign-in
-        // (e.g. APIError.invalidCredentials) leaves the phase at signedIn(A),
-        // which an isSignedIn check would misread as success — and must never
-        // sign A out.
         let priorId = authStore.user?.id
         await authStore.signIn(identifier: identifier, password: password)
         isLoading = false

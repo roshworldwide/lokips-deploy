@@ -101,7 +101,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Web ToolDetail tabs — Overview · Libraries · Comments · Collaborators. */
 enum class ToolDetailTab(val label: String) {
     OVERVIEW("Overview"),
     LIBRARIES("Libraries"),
@@ -109,11 +108,6 @@ enum class ToolDetailTab(val label: String) {
     COLLABORATORS("Collaborators"),
 }
 
-/**
- * Tool detail — port of iOS `ToolDetailView`. VM-bound shell that collects state
- * and delegates to the stateless [ToolDetailContent] (which the screenshot test
- * renders directly with mock data).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolDetailScreen(
@@ -203,9 +197,6 @@ fun ToolDetailScreen(
                     }
                 },
                 onShare = {
-                    // Share the canonical web URL (issue 7) — recipients land on
-                    // the tool's page. Backend `/tools/:idOrSlug` accepts either;
-                    // the id is immutable, so prefer it.
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "Check out ${tool.name} on Lokips")
@@ -254,17 +245,12 @@ fun ToolDetailScreen(
     }
 }
 
-/**
- * STATELESS tool-detail body — every datum and event arrives as a param so the
- * screenshot test can render it directly. No VM / repo access.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ToolDetailContent(
     tool: Tool,
     comments: List<ToolComment>,
     collaborators: List<ToolCollaborator>,
-    /** Accepted collaborators (public endpoint) shown in the Collaborators tab. */
     publicCollaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic> = emptyList(),
     versions: List<ToolVersion>,
     selectedTab: ToolDetailTab,
@@ -315,12 +301,6 @@ internal fun ToolDetailContent(
     }
 }
 
-/**
- * 'Related Tools & Models' — tools sharing this tool's category (web section).
- *
- * Laid out with FlowRow, NOT LazyVerticalGrid: the parent Column already has a
- * verticalScroll, and nesting a lazy grid inside it crashes on infinite height.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RelatedToolsSection(
@@ -353,7 +333,6 @@ private fun RelatedToolsSection(
                     AIToolCard(tool = rt, onOpen = { onOpenRelated(rt.id) })
                 }
             }
-            // Keep a lone trailing card at half width instead of stretching it.
             if (tools.size % 2 == 1) Spacer(Modifier.weight(1f))
         }
         Box(Modifier.padding(top = 4.dp)) {
@@ -408,10 +387,6 @@ private fun OverviewTab(tool: Tool) {
     }
 }
 
-/**
- * Backend tools don't carry code-library metadata (web-only field), so this
- * mirrors the web's empty state rather than inventing libraries.
- */
 @Composable
 private fun LibrariesTab() {
     TabEmptyState(
@@ -426,13 +401,11 @@ private fun CollaboratorsTab(
     tool: Tool,
     isOwner: Boolean,
     versions: List<ToolVersion>,
-    /** Accepted collaborators — the same source Manage Projects reads. */
     collaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic>,
     collaborationStatus: String,
     onCollaborate: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    // A request that's pending or already accepted can't be sent again.
     val requestSent = collaborationStatus == "pending" || collaborationStatus == "accepted"
     Column(
         modifier = Modifier.padding(top = 12.dp),
@@ -545,7 +518,6 @@ private fun TabEmptyState(icon: ImageVector, title: String, message: String) {
     }
 }
 
-/** Banner on the left, title + tagline on the right (web header layout). */
 @Composable
 private fun HeaderSection(tool: Tool) {
     val colors = LokipsTheme.colors
@@ -591,14 +563,11 @@ private fun Banner(tool: Tool) {
     }
 }
 
-/** Read-only engagement counts — comments · likes · share. The like/save ACTIONS
- *  live once in [ActionSection]; this row is display-only and carries no save count. */
 @Composable
 private fun StatsRow(tool: Tool, onShare: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Stat(Icons.AutoMirrored.Outlined.Chat, tool.comments, colors.muted)
-        // Real, server-counted views (migration 024).
         Stat(Icons.Outlined.Visibility, tool.views, colors.muted)
         Stat(
             if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -617,7 +586,6 @@ private fun Stat(icon: ImageVector, count: Int, tint: Color, modifier: Modifier 
     }
 }
 
-/** Category + tags + #hashtags (web's badge row). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagsRow(tool: Tool) {
@@ -646,7 +614,6 @@ private fun TagsRow(tool: Tool) {
     }
 }
 
-/** Pricing card — price + a full-width Download/Purchase button (web pricing card). */
 @Composable
 private fun PricingCard(tool: Tool, onPurchase: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -667,13 +634,6 @@ private fun PricingCard(tool: Tool, onPurchase: () -> Unit) {
     }
 }
 
-/**
- * Publisher card — avatar, name, @handle, Tools-Published count, message.
- *
- * The Tools-Published count is fetched from ToolRepository (the publisher's public
- * tool list). BACKEND-GAP: the follower count needs the follows/users service
- * (out of scope for the tools feature), so that column is omitted.
- */
 @Composable
 private fun PublisherCard(
     tool: Tool,
@@ -726,7 +686,6 @@ private fun PublisherCard(
     }
 }
 
-/** Statistics card — published date, version, category. */
 @Composable
 private fun StatisticsCard(tool: Tool) {
     Card("Statistics") {
@@ -750,7 +709,6 @@ private fun StatRow(label: String, value: String) {
     }
 }
 
-/** Card container with a title — matches the web sidebar cards. */
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
     val colors = LokipsTheme.colors
@@ -769,7 +727,6 @@ private fun Card(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** Try Now (website) + Like/Save + Collaborate — uniform 46pt capsule buttons. */
 @Composable
 private fun ActionSection(
     tool: Tool,
@@ -819,7 +776,6 @@ private fun ActionButton(
     onClick: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    // Disabled: mute both the fill and the label so it reads as "already done".
     val fg = when {
         !enabled -> colors.muted
         filled -> Color.White
@@ -942,12 +898,10 @@ class ToolDetailViewModel @Inject constructor(
         val tool: Tool? = null,
         val comments: List<ToolComment> = emptyList(),
         val collaborators: List<ToolCollaborator> = emptyList(),
-        /** Accepted collaborators from GET /tools/:id/collaborators (public). */
         val publicCollaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic> = emptyList(),
         val versions: List<ToolVersion> = emptyList(),
         val relatedTools: List<Tool> = emptyList(),
         val publisherToolCount: Int = 0,
-        /** Viewer's own request state: "none" | "pending" | "accepted" | "rejected". */
         val collaborationStatus: String = "none",
         val isOwner: Boolean = false,
         val isLoading: Boolean = false,
@@ -983,16 +937,12 @@ class ToolDetailViewModel @Inject constructor(
                     error = if (tool == null) "Couldn't load tool" else null,
                 )
             }
-            // Count this visit (server dedups per viewer per hour, and skips
-            // the owner). Views used to be zero everywhere because nothing
-            // ever recorded them.
             if (tool != null) {
                 launch {
                     runCatching { toolRepository.recordView(tool.id) }
                         .onSuccess { fresh -> _ui.update { st -> st.copy(tool = st.tool?.copy(views = fresh)) } }
                 }
             }
-            // Related tools (same category) + publisher's published-tool count.
             if (tool != null) {
                 val related = runCatching {
                     toolRepository.list(category = tool.category, limit = 10)
@@ -1005,8 +955,6 @@ class ToolDetailViewModel @Inject constructor(
         }
     }
 
-    /** Flip to "pending" the moment the request sheet reports success, so the
-     *  button locks without waiting for a refetch. */
     fun markRequestSent() = _ui.update { it.copy(collaborationStatus = "pending") }
 
     fun toggleLike() {
@@ -1043,8 +991,6 @@ class ToolDetailViewModel @Inject constructor(
                     it.copy(
                         isPostingComment = false,
                         comments = refreshed ?: it.comments,
-                        // Keep the header/footer counter honest immediately —
-                        // it used to sit at 0 until a full reload.
                         tool = it.tool?.copy(comments = refreshed?.size ?: (it.tool.comments + 1)),
                     )
                 }

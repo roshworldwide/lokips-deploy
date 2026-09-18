@@ -41,27 +41,13 @@ import coil3.compose.AsyncImage
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * A post's media — port of iOS `PostMediaGallery`: single image (fit width,
- * 16dp corners, hairline border), a swipeable 4:3 carousel with a 1/N counter
- * for multiple images, or a 16:9 video area. The video area shows the clip's
- * real first frame as its poster (Coil's `coil-video` decoder, registered on
- * the app's ImageLoader) with a small play glyph; when the feed marks this
- * post as the active autoplay target it passes [inlinePlayer] and the poster
- * is swapped for a live, muted, looping ExoPlayer surface.
- */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PostMediaGallery(
     media: List<String>,
     isVideo: Boolean,
     modifier: Modifier = Modifier,
-    // Tapping the video area itself (not the rest of the card) — used by the
-    // feed to open the reels player positioned on this video. Null = inert.
     onVideoClick: (() -> Unit)? = null,
-    // Feed autoplay: the shared feed-level player, non-null ONLY while this
-    // post is the predominant visible video. Null (the default — previews,
-    // screenshot tests, detail screen) renders the poster frame instead.
     inlinePlayer: Player? = null,
 ) {
     val colors = LokipsTheme.colors
@@ -80,8 +66,6 @@ fun PostMediaGallery(
                 contentAlignment = Alignment.Center,
             ) {
                 if (inlinePlayer != null && !LocalInspectionMode.current) {
-                    // Live inline surface — controller-less; taps fall through to
-                    // the overlay below, which keeps the tap → Reels navigation.
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
@@ -95,7 +79,6 @@ fun PostMediaGallery(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    // Poster: the video's decoded first frame (coil-video).
                     AsyncImage(
                         model = media[0],
                         contentDescription = null,
@@ -107,9 +90,6 @@ fun PostMediaGallery(
                 if (onVideoClick != null) {
                     Box(Modifier.matchParentSize().clickable { onVideoClick() })
                 }
-                // Mute / unmute toggle — lower-right corner while this card is
-                // the live autoplaying video. Sits ABOVE the tap-through
-                // overlay so it toggles sound instead of opening Reels.
                 if (inlinePlayer != null && !LocalInspectionMode.current) {
                     var muted by remember { mutableStateOf(inlinePlayer.volume == 0f) }
                     Box(

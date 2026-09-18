@@ -19,7 +19,6 @@ type BillingCycle = 'monthly' | 'yearly';
 type SubscriptionType = 'individual' | 'group';
 type Tier = 'free' | 'portfolio' | 'bureaucrat';
 
-// Tier hierarchy: free < portfolio < bureaucrat
 const TIER_RANK: Record<Tier, number> = { free: 0, portfolio: 1, bureaucrat: 2 };
 
 function SubscriptionSuccessPopup({ tier, onClose }: { tier: 'portfolio' | 'bureaucrat'; onClose: () => void }) {
@@ -64,7 +63,6 @@ function SubscriptionSuccessPopup({ tier, onClose }: { tier: 'portfolio' | 'bure
   );
 }
 
-// Returns days remaining in current subscription period (0 if expired / no plan)
 function getDaysRemaining(startDate: number | null): number {
   if (!startDate) return 0;
   const elapsed = Date.now() - startDate;
@@ -84,7 +82,6 @@ export default function Premium() {
   const [subStartDate, setSubStartDate] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // paywall_viewed — the plans screen being shown, once per mount.
   useEffect(() => {
     track('paywall_viewed', {
       source: 'premium_page',
@@ -93,7 +90,6 @@ export default function Premium() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load subscription status from API on mount
   useEffect(() => {
     if (!user) return;
     fetchPremiumStatus()
@@ -101,18 +97,16 @@ export default function Premium() {
         setCurrentTier(s.tier as Tier);
         setSubStartDate(s.startedAt);
       })
-      .catch(() => {/* keep defaults */});
+      .catch(() => {});
   }, [user]);
 
   const daysRemaining = getDaysRemaining(subStartDate);
   const isWithinPeriod = daysRemaining > 0;
 
-  // ── Subscribe handler ──────────────────────────────────────────────────────
   const handleSubscribe = async (tier: 'portfolio' | 'bureaucrat') => {
     if (isSubmitting) return;
     setIsSubmitting(true);
     try {
-      // Creates a (server-priced) order; dev auto-settles, prod opens Razorpay.
       const order = await subscribeTier(tier, subscriptionType, billingCycle);
       const result = await completePayment(order, {
         name: user?.name,
@@ -123,17 +117,12 @@ export default function Premium() {
         const now = Date.now();
         track('subscription_started', {
           plan: tier,
-          // Server-priced, from the order the backend created — never the
-          // price rendered on the card, which is display-only.
           amount: order.razorpay?.amount ?? order.order.amountInr ?? 0,
           period: billingCycle,
         });
         setCurrentTier(tier);
         setSubStartDate(now);
         setSuccessTier(tier);
-        // Refresh the global auth user so the new subscriptionTier lands in the
-        // cache — otherwise the tier crown never appears next to the name until a
-        // full reload/re-login. (Issue 9.)
         await refreshAuthUser();
       }
     } catch (e) {
@@ -157,11 +146,9 @@ export default function Premium() {
     }
   };
 
-  // ── Button state logic ─────────────────────────────────────────────────────
   type BtnState = { label: string; disabled: boolean; note: string | null; action: (() => void) | null; style: React.CSSProperties };
   const getPortfolioButtonState = (): BtnState => {
     if (currentTier === 'portfolio') {
-      // Already on Portfolio
       if (isWithinPeriod) {
         return {
           label: 'Current Plan',
@@ -171,7 +158,6 @@ export default function Premium() {
           style: { background: '#F5A623', color: '#FFF', opacity: 1 },
         };
       } else {
-        // Period over — allow renewal
         return {
           label: 'Renew Portfolio',
           disabled: false,
@@ -182,7 +168,6 @@ export default function Premium() {
       }
     }
     if (currentTier === 'bureaucrat') {
-      // Already on higher tier — downgrade blocked while active
       if (isWithinPeriod) {
         return {
           label: 'Downgrade Unavailable',
@@ -201,7 +186,6 @@ export default function Premium() {
         };
       }
     }
-    // Free tier
     return {
       label: 'Upgrade to Portfolio',
       disabled: false,
@@ -232,7 +216,6 @@ export default function Premium() {
       }
     }
     if (currentTier === 'portfolio') {
-      // Can upgrade to bureaucrat
       return {
         label: 'Upgrade to Bureaucrat',
         disabled: false,
@@ -241,7 +224,6 @@ export default function Premium() {
         style: { background: '#E53935', color: '#FFF' },
       };
     }
-    // Free tier
     return {
       label: 'Upgrade to Bureaucrat',
       disabled: false,
@@ -254,17 +236,12 @@ export default function Premium() {
   const portfolioBtn = getPortfolioButtonState();
   const bureaucratBtn = getBureaucratButtonState();
 
-  // ── Feature lists per account kind (PDF specs) ─────────────────────────────
-  // `subscriptionType` is the *viewer choice*: an individual can still preview
-  // the Company plans (behind a blur prompting them to create a Company
-  // account). The benefits shown must match the chosen view, not the user.
   const accountKind: AccountKind = subscriptionType === 'group' ? 'company' : 'individual';
   const freeSpec = getTierSpec(accountKind, 'free');
   const portfolioSpec = getTierSpec(accountKind, 'portfolio');
   const bureaucratSpec = getTierSpec(accountKind, 'bureaucrat');
   const compareRows = COMPARE_ROWS[accountKind];
 
-  // ── Pricing helpers ────────────────────────────────────────────────────────
   const portfolioPricing = {
     individual: { monthly: 499, yearly: 5499, savings: 489 },
     group: { monthly: 7000, yearly: 84000 },
@@ -294,7 +271,6 @@ export default function Premium() {
         description="Choose the perfect subscription plan for your needs"
       />
 
-      {/* Header */}
       <div className="border-b border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="flex items-center gap-3 mb-2">
@@ -306,7 +282,6 @@ export default function Premium() {
           <p className="text-lg text-muted-foreground">
             Unlock the full potential of Lokips
           </p>
-          {/* Active subscription banner */}
           {currentTier !== 'free' && isWithinPeriod && (
             <div style={{
               marginTop: 12,
@@ -327,10 +302,8 @@ export default function Premium() {
         </div>
       </div>
 
-      {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
 
-        {/* Subscription Type Toggle */}
         {!isCompany && (
           <div className="flex justify-center gap-3 mb-8">
             <button
@@ -358,7 +331,6 @@ export default function Premium() {
           </div>
         )}
 
-        {/* Billing Cycle Toggle */}
         <div className="flex justify-center mb-12">
           <div className="inline-flex bg-muted rounded-lg p-1">
             <button
@@ -387,9 +359,7 @@ export default function Premium() {
           </div>
         </div>
 
-        {/* Pricing Cards */}
         <div style={{ position: 'relative' }}>
-          {/* Blur overlay for individual users viewing company plans */}
           {!isCompany && subscriptionType === 'group' && (
             <div style={{
               position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
@@ -414,7 +384,6 @@ export default function Premium() {
             style={{ filter: !isCompany && subscriptionType === 'group' ? 'blur(4px)' : 'none' }}
           >
 
-            {/* ── Basic (Free) Plan ── */}
             <div className="border border-border rounded-2xl p-8 bg-card hover:shadow-lg transition-shadow flex flex-col h-full">
               <div className="mb-6">
                 <h3 className="text-2xl font-bold mb-4">{freeSpec.label}</h3>
@@ -440,7 +409,6 @@ export default function Premium() {
               </div>
             </div>
 
-            {/* ── Portfolio Plan ── */}
             <div className="border-2 border-blue-500 rounded-2xl p-8 bg-card hover:shadow-xl transition-shadow relative flex flex-col h-full">
               {currentTier !== 'portfolio' && (
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-blue-500 text-white px-4 py-1.5 rounded-full text-sm font-semibold">
@@ -474,7 +442,6 @@ export default function Premium() {
                 </div>
               </div>
 
-              {/* Portfolio button */}
               <button
                 disabled={portfolioBtn.disabled || isSubmitting}
                 onClick={portfolioBtn.action || undefined}
@@ -508,7 +475,6 @@ export default function Premium() {
               </div>
             </div>
 
-            {/* ── Bureaucrat Plan ── */}
             <div className={`border rounded-2xl p-8 bg-card hover:shadow-lg transition-shadow flex flex-col h-full relative ${
               currentTier === 'bureaucrat' ? 'border-2 border-red-500' : 'border-border'
             }`}>
@@ -539,7 +505,6 @@ export default function Premium() {
                 </div>
               </div>
 
-              {/* Bureaucrat button */}
               <button
                 disabled={bureaucratBtn.disabled || isSubmitting}
                 onClick={bureaucratBtn.action || undefined}
@@ -575,12 +540,10 @@ export default function Premium() {
           </div>
         </div>
 
-        {/* Money-back Guarantee */}
         <div className="text-center text-sm text-muted-foreground mb-12">
           Cancel anytime. 30-day money-back guarantee.
         </div>
 
-        {/* Feature Comparison */}
         <div className="border border-border rounded-xl overflow-hidden">
           <div className="bg-muted px-6 py-4 flex items-center justify-between">
             <h3 className="font-semibold">
@@ -605,7 +568,6 @@ export default function Premium() {
         </div>
       </div>
 
-      {/* Subscription Success Popup */}
       {successTier && (
         <SubscriptionSuccessPopup tier={successTier} onClose={() => setSuccessTier(null)} />
       )}

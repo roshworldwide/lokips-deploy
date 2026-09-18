@@ -8,7 +8,6 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** `/innovation/ideas*` — port of iOS `InnovationService`. */
 @Singleton
 class InnovationRepository @Inject constructor(
     private val api: LokipsApi,
@@ -22,7 +21,6 @@ class InnovationRepository @Inject constructor(
     suspend fun create(payload: CreateInnovationIdeaPayload): InnovationIdea =
         apiCall(json) { api.createInnovationIdea(payload).idea }
 
-    /** Toggle save — returns the resulting `isSaved` state. */
     suspend fun toggleSaved(id: String): Boolean =
         apiCall(json) { api.toggleInnovationIdeaSaved(id).isSaved }
 }

@@ -28,17 +28,13 @@ export function useSwipeGesture({
       const deltaX = touch.clientX - startX.current;
       const deltaY = touch.clientY - startY.current;
       
-      // Must be more horizontal than vertical
       if (Math.abs(deltaX) < Math.abs(deltaY)) return;
       
-      // Must meet distance threshold
       if (Math.abs(deltaX) < threshold) return;
       
-      // For opening sidebar: must start from left edge (first 30px)
       if (deltaX > 0 && startX.current < 30 && onSwipeRight) {
         onSwipeRight();
       }
-      // For closing sidebar: can swipe left from anywhere
       else if (deltaX < 0 && onSwipeLeft) {
         onSwipeLeft();
       }

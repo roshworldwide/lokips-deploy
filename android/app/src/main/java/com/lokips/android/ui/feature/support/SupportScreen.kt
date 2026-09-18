@@ -45,11 +45,6 @@ import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Help & support hub — port of iOS `SupportView`. Two action rows (file a ticket,
- * request a callback) + the viewer's tickets. PUSHED → back arrow. The actions
- * navigate to their own pushed screens.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SupportScreen(
@@ -94,7 +89,6 @@ internal fun SupportContent(
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
         ) {
-            // Actions
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Column(Modifier.fillMaxWidth().lokipsCard(padding = 0.dp)) {
@@ -109,7 +103,6 @@ internal fun SupportContent(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                     )
 
-                    // Direct contacts — mirrors web ContactSupport.tsx:320-332.
                     Spacer(Modifier.size(8.dp))
                     Text(
                         "You can also reach us directly:",
@@ -137,7 +130,6 @@ internal fun SupportContent(
                 }
             }
 
-            // Tickets header
             item {
                 Text(
                     "YOUR TICKETS",

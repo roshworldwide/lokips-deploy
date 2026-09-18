@@ -24,12 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the notifications list (Phase 7) — populated with a mix of
- * notification types plus a pending follow-request strip — for side-by-side
- * review against iOS `NotificationsView`. Renders [NotificationsContent] directly
- * so no Hilt/VM host is required.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

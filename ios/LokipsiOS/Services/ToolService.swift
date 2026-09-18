@@ -7,7 +7,6 @@ struct ToolService {
         self.client = client
     }
 
-    /// GET /tools — public; filters out unpublished unless `ownerId` is set.
     func list(
         query: String? = nil,
         category: String? = nil,
@@ -17,9 +16,6 @@ struct ToolService {
         try await listPage(query: query, category: category, ownerId: ownerId, limit: limit).tools
     }
 
-    /// GET /tools with the full envelope: the browse path returns a keyset
-    /// `nextCursor`; the search path (`q` set) returns `nextCursor: null` plus
-    /// `searchMeta` (spell correction + LLM answer / AI insight).
     func listPage(
         query: String? = nil,
         category: String? = nil,
@@ -39,8 +35,6 @@ struct ToolService {
         return (env.tools, env.nextCursor, env.searchMeta)
     }
 
-    /// GET /tools/saved — viewer's saved tools, ordered by saved_at DESC.
-    /// Returns up to 200 server-side; no cursor pagination in v1.
     func savedByMe() async throws -> [Tool] {
         let env = try await client.request(
             Endpoint(path: "/tools/saved", method: .GET),
@@ -77,8 +71,6 @@ struct ToolService {
         try await client.request(Endpoint(path: "/tools/\(id)", method: .DELETE))
     }
 
-    // MARK: - Engagement
-
     func like(_ id: String) async throws {
         try await client.request(Endpoint(path: "/tools/\(id)/like", method: .POST))
     }
@@ -95,8 +87,6 @@ struct ToolService {
         try await client.request(Endpoint(path: "/tools/\(id)/save", method: .DELETE))
     }
 
-    /// POST /tools/:id/view — record a tool view (deduped server-side to one
-    /// per viewer per hour). Returns the fresh view count.
     @discardableResult
     func recordView(_ id: String) async throws -> ToolViewResponse {
         try await client.request(
@@ -105,8 +95,6 @@ struct ToolService {
         )
     }
 
-    /// GET /tools/:id/collaborators — accepted collaborators; public, powers
-    /// the tool page's Collaborators tab.
     func collaborators(toolId: String) async throws -> [ToolCollaboratorPublic] {
         let env = try await client.request(
             Endpoint(path: "/tools/\(toolId)/collaborators", method: .GET, requiresAuth: false),
@@ -120,14 +108,11 @@ struct ToolService {
         try await client.request(
             Endpoint(path: "/tools/\(id)/report", method: .POST, body: Body(reason: reason))
         )
-        // reason is a picked category, not free text.
         await Analytics.shared.track(.reportSubmitted, [
             "target_type": .string("tool"),
             "reason": .string(reason),
         ])
     }
-
-    // MARK: - Comments
 
     func comments(for id: String) async throws -> [ToolComment] {
         let env = try await client.request(
@@ -147,8 +132,6 @@ struct ToolService {
         )
         return r.id
     }
-
-    // MARK: - Collaboration
 
     func requestCollaboration(toolId: String, message: String? = nil) async throws -> String {
         struct Body: Encodable { var message: String? }
@@ -179,22 +162,14 @@ struct ToolService {
         )
     }
 
-    // MARK: - Collaboration management + versions (web ManageProjects)
-
-    /// GET /tools/collaborations/me — incoming requests, tools I collaborate on,
-    /// and accepted collaborators per owned tool.
     func myCollaborations() async throws -> MyCollaborations {
         try await client.request(Endpoint(path: "/tools/collaborations/me", method: .GET), as: MyCollaborations.self)
     }
 
-    /// GET /tools/:id/versions — owner sees all; a collaborator sees only theirs.
     func versions(toolId: String) async throws -> [ToolVersion] {
         try await versionsPage(toolId: toolId).versions
     }
 
-    /// Same call with the full envelope: a viewer with no version access gets
-    /// `{ versions: [], locked: true }` — surface `locked` so the UI can show
-    /// the lock state instead of an empty list.
     func versionsPage(toolId: String) async throws -> (versions: [ToolVersion], locked: Bool) {
         let env = try await client.request(
             Endpoint(path: "/tools/\(toolId)/versions", method: .GET),
@@ -203,7 +178,6 @@ struct ToolService {
         return (env.versions, env.locked)
     }
 
-    /// POST /tools/:id/versions — a collaborator submits a new version.
     func uploadVersion(toolId: String, version: String, notes: String?, fileUrl: String?) async throws -> ToolVersion {
         struct Body: Encodable { let version: String; let notes: String?; let fileUrl: String? }
         return try await client.request(

@@ -7,9 +7,6 @@ struct ReplyService {
         self.client = client
     }
 
-    /// Paginated thread for a post. ONE level per call (X.com model):
-    /// no `parent` → the post's direct replies; `parent: <replyId>` → that
-    /// reply's direct children.
     func replies(for postId: String, parent: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> (replies: [Reply], nextCursor: String?) {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
@@ -21,8 +18,6 @@ struct ReplyService {
         return (env.replies, env.nextCursor)
     }
 
-    /// GET /replies/:id — a single reply, letting the client open any reply
-    /// as a full post.
     func fetch(_ replyId: String) async throws -> Reply {
         let env = try await client.request(
             Endpoint(path: "/replies/\(replyId)", method: .GET, requiresAuth: false),
@@ -39,7 +34,6 @@ struct ReplyService {
         return env.reply
     }
 
-    /// Toggle endpoint — server returns the resulting state.
     func toggleLike(_ replyId: String) async throws -> Bool {
         struct R: Decodable { let isLiked: Bool }
         let result = try await client.request(
@@ -58,7 +52,6 @@ struct ReplyService {
         return result.isReposted
     }
 
-    /// POST /replies/:id/save — toggle; server returns the resulting state.
     func toggleSave(_ replyId: String) async throws -> Bool {
         struct R: Decodable { let isSaved: Bool }
         let result = try await client.request(

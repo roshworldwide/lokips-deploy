@@ -2,11 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/**
- * Client 2026-08-18, issue 4: thread posting. Continuations were rendered as
- * standalone feed posts and NOTHING ever served the thread back, so the
- * x.com-style thread view was impossible on every client.
- */
 describe('thread posting — head-only feeds + GET /posts/:id/thread', () => {
   let app: FastifyInstance;
   let author: TestUser;
@@ -17,8 +12,6 @@ describe('thread posting — head-only feeds + GET /posts/:id/thread', () => {
     app = await makeApp();
     author = await signup(app);
 
-    // Post exactly the way the mobile clients do: head first (no threadId),
-    // then continuations with threadId = head.id and parentId chaining.
     const head = (
       await app.inject({
         method: 'POST', url: '/api/v1/posts', headers: author.auth,
@@ -71,7 +64,6 @@ describe('thread posting — head-only feeds + GET /posts/:id/thread', () => {
   });
 });
 
-/** Client 2026-08-18, issue 7: the requester must hear about an acceptance. */
 describe('collaboration accept notifies the requester', () => {
   it('creates a collaboration_accepted notification', async () => {
     const app = await makeApp();
@@ -105,8 +97,6 @@ describe('collaboration accept notifies the requester', () => {
       expect(hit.toolId).toBe(tool.id);
       expect(hit.payload.toolName).toBe(tool.name);
 
-      // And "Request Sent" persistence (issue 7 part 1): the tool now reports
-      // accepted status to the requester on a fresh read.
       const fresh = (
         await app.inject({ method: 'GET', url: `/api/v1/tools/${tool.id}`, headers: requester.auth })
       ).json().tool;

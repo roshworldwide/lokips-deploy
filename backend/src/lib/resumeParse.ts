@@ -1,13 +1,3 @@
-/**
- * Resume → structured professional details, via the OpenAI API.
- *
- * The user uploads a PDF once; we extract its text and ask the model to return
- * STRICT JSON matching {@link ProfessionalData} — the shape that powers each
- * user's Corporate View page. Everything is best-effort by design: a field the
- * model can't find confidently is left empty for the user to fill in, and any
- * failure (no API key, bad PDF, model error, timeout) surfaces as a typed
- * result rather than an exception, so the upload itself never fails hard.
- */
 import OpenAI from 'openai';
 import { inflateRawSync } from 'node:zlib';
 import { env } from '../env.js';
@@ -15,9 +5,9 @@ import { env } from '../env.js';
 export interface WorkExperience {
   company: string;
   title: string;
-  employmentType: string; // Full-time · Contract · Internship …
-  startDate: string;   // "Jan 2022" — free text, as printed on the resume
-  endDate: string;     // "Present" when current
+  employmentType: string;
+  startDate: string;
+  endDate: string;
   current: boolean;
   location: string;
   description: string[];
@@ -46,7 +36,6 @@ export interface Certification {
   noExpiry: boolean;
 }
 
-/** A skill plus how well it is held. */
 export interface SkillLevel {
   skill: string;
   proficiency: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
@@ -140,25 +129,10 @@ function getClient(): OpenAI {
   return client;
 }
 
-/**
- * Pull readable text out of a PDF buffer without a native dependency.
- *
- * Handles the common case: FlateDecode content streams whose text is drawn
- * with Tj / TJ operators. Plenty of resumes (especially LaTeX/Word exports)
- * fall into this bucket. When extraction yields too little text to be a real
- * resume we say so, and the caller reports "couldn't read this PDF" rather
- * than sending garbage to the model.
- */
-/**
- * The upload kinds the resume pipeline understands. `image` is read by the
- * vision model; everything else is turned into text first.
- */
 export type ResumeKind = 'pdf' | 'docx' | 'rtf' | 'text' | 'image';
 
-/** Vision payloads are billed by the image; keep a hard ceiling on them. */
 const VISION_MAX_BYTES = 8 * 1024 * 1024;
 
-/** Map a filename extension to how the file should be read. */
 export function resumeKindForExtension(ext: string): ResumeKind | null {
   switch (ext.toLowerCase()) {
     case '.pdf': return 'pdf';
@@ -174,21 +148,10 @@ export function resumeKindForExtension(ext: string): ResumeKind | null {
   }
 }
 
-/**
- * Pull the document text out of a .docx.
- *
- * A .docx is a ZIP whose `word/document.xml` holds the body. Rather than take a
- * dependency for one file, this walks the ZIP central directory — the same
- * hand-rolled, zlib-only approach `extractPdfText` already uses below. The
- * central directory (not the local headers) is the authority on sizes and
- * offsets, because Word may write local headers with zeroed sizes and a
- * trailing data descriptor.
- */
 export function extractDocxText(buf: Buffer): string {
   const EOCD_SIG = 0x06054b50;
   const CD_SIG = 0x02014b50;
 
-  // The end-of-central-directory record lives in the last 64KB (comment max).
   let eocd = -1;
   const from = Math.max(0, buf.length - 66_000);
   for (let i = buf.length - 22; i >= from; i -= 1) {
@@ -210,8 +173,6 @@ export function extractDocxText(buf: Buffer): string {
     const name = buf.subarray(ptr + 46, ptr + 46 + nameLen).toString('latin1');
 
     if (name === 'word/document.xml') {
-      // Data starts after the LOCAL header, whose own name/extra lengths differ
-      // from the central directory's.
       if (localOff + 30 > buf.length) return '';
       const lNameLen = buf.readUInt16LE(localOff + 26);
       const lExtraLen = buf.readUInt16LE(localOff + 28);
@@ -230,7 +191,6 @@ export function extractDocxText(buf: Buffer): string {
   return '';
 }
 
-/** Turn WordprocessingML into plain text, keeping paragraph breaks. */
 function docxXmlToText(xml: string): string {
   return xml
     .replace(/<w:tab\b[^>]*\/?>/g, '\t')
@@ -246,17 +206,9 @@ function docxXmlToText(xml: string): string {
     .trim();
 }
 
-/**
- * Strip RTF control words down to readable text. Deliberately crude — the model
- * only needs the words, not the formatting.
- */
 export function extractRtfText(buf: Buffer): string {
   let rtf = buf.toString('latin1');
 
-  // Drop destination groups whose contents are metadata, not prose. These nest
-  // ({\fonttbl{\f0 Times;}}), so a non-greedy regex stops at the first brace
-  // and leaks the inner text — scan for the matching close brace instead.
-  // `{\fonttbl`, and the ignorable form `{\*\themedata`.
   const DESTINATIONS =
     /\{\\(?:\*\\)?(?:fonttbl|colortbl|stylesheet|info|pict|listtable|rsidtbl|generator|themedata|datastore)\b/;
   for (;;) {
@@ -266,7 +218,7 @@ export function extractRtfText(buf: Buffer): string {
     let i = at;
     for (; i < rtf.length; i += 1) {
       const ch = rtf[i];
-      if (ch === '\\') { i += 1; continue; } // skip escaped brace
+      if (ch === '\\') { i += 1; continue; }
       if (ch === '{') depth += 1;
       else if (ch === '}') {
         depth -= 1;
@@ -277,7 +229,6 @@ export function extractRtfText(buf: Buffer): string {
   }
 
   return rtf
-    // Escaped hex characters, e.g. \'e9
     .replace(/\\'([0-9a-fA-F]{2})/g, (_m, h) => String.fromCharCode(parseInt(h, 16)))
     .replace(/\\par[d]?\b/g, '\n')
     .replace(/\\tab\b/g, '\t')
@@ -293,7 +244,6 @@ export async function extractPdfText(buf: Buffer): Promise<string> {
   const raw = buf.toString('latin1');
   const chunks: string[] = [];
 
-  // Each `stream ... endstream` section may be Flate-compressed.
   const streamRe = /stream\r?\n?([\s\S]*?)endstream/g;
   let m: RegExpExecArray | null;
   while ((m = streamRe.exec(raw)) !== null) {
@@ -304,17 +254,15 @@ export async function extractPdfText(buf: Buffer): Promise<string> {
         text = inflate(body).toString('latin1');
         break;
       } catch {
-        /* not this encoding — try the next */
       }
     }
-    if (text === null) text = m[1]; // uncompressed stream
+    if (text === null) text = m[1];
     chunks.push(text);
   }
 
   const content = chunks.length > 0 ? chunks.join('\n') : raw;
   const out: string[] = [];
 
-  // `(literal) Tj` and `[(a) -20 (b)] TJ` are how PDF draws text runs.
   const tjRe = /\((?:\\.|[^\\()])*\)\s*Tj|\[(?:[^\][]|\\.)*\]\s*TJ/g;
   const litRe = /\((?:\\.|[^\\()])*\)/g;
   let t: RegExpExecArray | null;
@@ -329,7 +277,6 @@ export async function extractPdfText(buf: Buffer): Promise<string> {
         .replace(/\\n/g, ' ')
         .replace(/\\r/g, ' ')
         .replace(/\\t/g, ' ')
-        // Octal escapes (\251 etc.) — drop rather than mangle.
         .replace(/\\[0-9]{1,3}/g, '');
     }
     if (line.trim()) out.push(line);
@@ -378,7 +325,6 @@ const LANGUAGE_PROFICIENCIES: SpokenLanguage['proficiency'][] = [
   'Native', 'Fluent', 'Professional', 'Intermediate', 'Beginner',
 ];
 
-/** Coerce whatever the model returned into a complete, well-typed object. */
 function normalize(raw: unknown): ProfessionalData {
   const o = (raw ?? {}) as Record<string, unknown>;
   const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -398,8 +344,6 @@ function normalize(raw: unknown): ProfessionalData {
           employmentType: str(e?.employmentType),
           startDate: str(e?.startDate),
           endDate: str(e?.endDate),
-          // Resumes write "Present"/"Current" rather than a boolean; honour an
-          // explicit flag when the model emits one, else infer from endDate.
           current:
             typeof e?.current === 'boolean'
               ? (e.current as boolean)
@@ -432,8 +376,6 @@ function normalize(raw: unknown): ProfessionalData {
               ? (str(k?.proficiency) as SkillLevel['proficiency'])
               : ('Intermediate' as const),
           }))
-          // The schema requires a non-empty skill; drop blanks rather than
-          // handing the route a document its own validator would reject.
           .filter((k) => k.skill.length > 0)
       : [],
     certifications: Array.isArray(o.certifications)
@@ -491,10 +433,6 @@ function normalize(raw: unknown): ProfessionalData {
   };
 }
 
-/**
- * Ask the model for the structured document. `content` is either the resume
- * text or a vision payload (text instruction + inline image).
- */
 async function completeParse(
   content: string | Array<Record<string, unknown>>,
 ): Promise<ParseOutcome> {
@@ -529,21 +467,12 @@ async function completeParse(
   }
 }
 
-/**
- * Parse an uploaded resume of any supported kind.
- *
- * Text-bearing formats (PDF, DOCX, RTF, plain text) are extracted locally and
- * sent as text. Images have no text layer at all, so they go to the model as an
- * image and are read visually — which is also the fallback for a PDF that turns
- * out to be a scan, the single most common reason auto-fill used to fail.
- */
 export async function parseResumeFile(buf: Buffer, kind: ResumeKind, mime: string): Promise<ParseOutcome> {
   if (!resumeParsingEnabled()) {
     return { ok: false, reason: 'disabled', message: 'Resume parsing is not configured on this server.' };
   }
 
   if (kind === 'image') {
-    // Bounds the vision bill on a pathological upload; the route caps earlier too.
     if (buf.length > VISION_MAX_BYTES) {
       return {
         ok: false,
@@ -569,13 +498,7 @@ export async function parseResumeFile(buf: Buffer, kind: ResumeKind, mime: strin
   }
 
   if (text.trim().length < 120) {
-    // A PDF with no text layer is a scan. Rather than telling the user to go
-    // find a different file, read it the same way we read a photo.
     if (kind === 'pdf' && buf.length <= VISION_MAX_BYTES) {
-      // A PDF must go up as a `file` part, not `image_url`: the latter accepts
-      // image types only and answered every scanned resume with
-      //   400 Invalid MIME type. Only image types are supported.
-      // so the scan fallback never once succeeded.
       return completeParse([
         { type: 'text', text: 'Extract the structured professional profile from this scanned resume.' },
         {
@@ -597,4 +520,3 @@ export async function parseResumeFile(buf: Buffer, kind: ResumeKind, mime: strin
 
   return completeParse(text.slice(0, 24_000));
 }
-

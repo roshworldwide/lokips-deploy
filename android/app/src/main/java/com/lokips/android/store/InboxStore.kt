@@ -18,11 +18,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Shared inbox state — port of iOS `InboxStore`. Holds the conversation list +
- * the total-unread badge, polling `/conversations` every 10s in the foreground.
- * Per-conversation messages live in the conversation screen's own state.
- */
 @Singleton
 class InboxStore @Inject constructor(
     private val messageRepository: MessageRepository,
@@ -37,7 +32,6 @@ class InboxStore @Inject constructor(
     private val _lastError = MutableStateFlow<ApiError?>(null)
     val lastError: StateFlow<ApiError?> = _lastError.asStateFlow()
 
-    /** Sum of per-conversation unread counts — drives the drawer/messages badge. */
     val totalUnread: StateFlow<Int> = _conversations
         .map { list -> list.sumOf { it.unreadCount } }
         .stateIn(scope, SharingStarted.Eagerly, 0)
@@ -67,7 +61,7 @@ class InboxStore @Inject constructor(
     }
 
     suspend fun refresh() {
-        _isLoading.value = _conversations.value.isEmpty() // shimmer only on first load
+        _isLoading.value = _conversations.value.isEmpty()
         try {
             _conversations.value = messageRepository.conversations()
             _lastError.value = null
@@ -78,7 +72,6 @@ class InboxStore @Inject constructor(
         }
     }
 
-    /** Optimistically zero a conversation's unread count after the user opens it. */
     fun optimisticallyMarkRead(conversationId: String) {
         _conversations.value = _conversations.value.map {
             if (it.id == conversationId) it.copy(unreadCount = 0) else it

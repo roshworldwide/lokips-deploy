@@ -14,28 +14,22 @@ export interface UseToolsResult {
   tools: ApiTool[];
   isLoading: boolean;
   isRefreshing: boolean;
-  /** True while a `loadMore()` page fetch is in flight. */
   isLoadingMore: boolean;
-  /** True when the server reported another page is available. */
   hasMore: boolean;
   error: ApiError | null;
   query: ToolListQuery;
   setQuery: (q: Partial<ToolListQuery>) => void;
   refresh: () => Promise<void>;
-  /** Fetch the next cursor page and APPEND (deduped by id). No-op when a load is in flight or there are no more pages. */
   loadMore: () => Promise<void>;
   prependTool: (tool: ApiTool) => void;
   patchTool: (id: string, updates: Partial<ApiTool>) => void;
   removeTool: (id: string) => void;
-  /** Optimistic like toggle — mirrors the save-post pattern. */
   toggleLike: (id: string) => Promise<void>;
-  /** Optimistic save toggle. */
   toggleSave: (id: string) => Promise<void>;
 }
 
 const DEFAULT_LIMIT = 50;
 
-/** Merge a new page onto the accumulated list, dropping any id already present. */
 function appendDeduped(prev: ApiTool[], next: ApiTool[]): ApiTool[] {
   if (next.length === 0) return prev;
   const seen = new Set(prev.map((t) => t.id));
@@ -51,15 +45,12 @@ export function useTools(initialQuery: ToolListQuery = {}): UseToolsResult {
   const [error, setError] = useState<ApiError | null>(null);
   const [query, setQueryState] = useState<ToolListQuery>({ limit: DEFAULT_LIMIT, ...initialQuery });
   const inFlightRef = useRef<AbortController | null>(null);
-  // Cursor + in-flight guards live in refs so loadMore can read the latest
-  // values without being torn down/recreated on every state change.
   const nextCursorRef = useRef<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const loadingRef = useRef(false);
 
   const load = useCallback(
     async (refreshing = false) => {
-      // A fresh page-1 load: cancel anything in flight and RESET pagination.
       inFlightRef.current?.abort();
       inFlightRef.current = new AbortController();
       loadingRef.current = true;
@@ -96,7 +87,6 @@ export function useTools(initialQuery: ToolListQuery = {}): UseToolsResult {
   const refresh = useCallback(() => load(true), [load]);
 
   const loadMore = useCallback(async () => {
-    // Guard: never run concurrently with another load, and stop at the end.
     if (loadingRef.current) return;
     const cursor = nextCursorRef.current;
     if (cursor == null) return;
@@ -138,7 +128,6 @@ export function useTools(initialQuery: ToolListQuery = {}): UseToolsResult {
       const tool = tools.find((t) => t.id === id);
       if (!tool) return;
       const wasLiked = tool.isLiked;
-      // Optimistic update
       patchTool(id, {
         isLiked: !wasLiked,
         likesCount: wasLiked ? tool.likesCount - 1 : tool.likesCount + 1,
@@ -147,7 +136,6 @@ export function useTools(initialQuery: ToolListQuery = {}): UseToolsResult {
         if (wasLiked) await unlikeTool(id);
         else await likeTool(id);
       } catch {
-        // Rollback
         patchTool(id, { isLiked: wasLiked, likesCount: tool.likesCount });
       }
     },
@@ -159,7 +147,6 @@ export function useTools(initialQuery: ToolListQuery = {}): UseToolsResult {
       const tool = tools.find((t) => t.id === id);
       if (!tool) return;
       const wasSaved = tool.isSaved;
-      // Optimistic update
       patchTool(id, {
         isSaved: !wasSaved,
         savesCount: wasSaved ? tool.savesCount - 1 : tool.savesCount + 1,
@@ -168,7 +155,6 @@ export function useTools(initialQuery: ToolListQuery = {}): UseToolsResult {
         if (wasSaved) await unsaveTool(id);
         else await saveTool(id);
       } catch {
-        // Rollback
         patchTool(id, { isSaved: wasSaved, savesCount: tool.savesCount });
       }
     },

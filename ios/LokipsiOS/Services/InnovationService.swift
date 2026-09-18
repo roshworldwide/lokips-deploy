@@ -7,7 +7,6 @@ struct InnovationService {
         self.client = client
     }
 
-    /// GET /innovation/ideas
     func list(query: String? = nil, limit: Int = 50) async throws -> [InnovationIdea] {
         var items: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
         if let query, !query.isEmpty { items.append(.init(name: "q", value: query)) }
@@ -26,7 +25,6 @@ struct InnovationService {
         return env.idea
     }
 
-    /// Toggle save endpoint. Returns the resulting state.
     func toggleSaved(_ id: String) async throws -> Bool {
         let r = try await client.request(
             Endpoint(path: "/innovation/ideas/\(id)/save", method: .POST),

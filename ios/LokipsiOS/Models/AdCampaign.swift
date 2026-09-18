@@ -1,13 +1,12 @@
 import Foundation
 
-/// Mirrors `decorateCampaign(...)` from `backend/src/routes/ads.routes.ts`.
 struct AdCampaign: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let userId: String
     var type: AdCampaignType
     var subType: String?
     var contentId: String?
-    var amount: Int        // Budget in paisa.
+    var amount: Int
     var durationDays: Int
     var goal: AdGoal?
     var websiteUrl: String?
@@ -21,7 +20,6 @@ struct AdCampaign: Codable, Identifiable, Hashable, Sendable {
         var gst: String?
     }
 
-    // The ads decorate() serializer sends `ownerId`, not `userId`.
     enum CodingKeys: String, CodingKey {
         case id, type, subType, contentId, amount, durationDays, goal, websiteUrl, status, billing, createdAt
         case userId = "ownerId"
@@ -55,9 +53,8 @@ struct UpdateAdCampaignPayload: Encodable {
     var status: AdStatus?
 }
 
-/// `GET /ads/campaigns/:id/summary` — analytics roll-up.
 struct AdCampaignSummary: Decodable, Sendable {
     let impressions: Int
     let clicks: Int
-    let ctr: Double   // 0...1
+    let ctr: Double
 }

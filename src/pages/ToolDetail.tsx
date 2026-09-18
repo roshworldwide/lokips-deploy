@@ -69,7 +69,6 @@ import {
 } from '@/lib/api/tools';
 import { uploadFile as uploadFileToServer } from '@/lib/api/users';
 
-// ─── Report Tool Modal ────────────────────────────────────────────────────────
 function ReportToolModal({ tool, onClose }: { tool: any; onClose: () => void }) {
   const [selectedReason, setSelectedReason] = useState('');
   const [additionalInfo, setAdditionalInfo] = useState('');
@@ -219,7 +218,7 @@ export default function ToolDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
-  const { tools: allTools } = useRefresh(); // Get all tools (demo + user-published + refresh)
+  const { tools: allTools } = useRefresh();
   const { isToolLiked, isToolSaved, likeTool, unlikeTool, saveTool, unsaveTool } = useUserInteractions();
 
 const [showShareModal, setShowShareModal] = useState(false);
@@ -229,16 +228,13 @@ const [showShareModal, setShowShareModal] = useState(false);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadDescription, setUploadDescription] = useState('');
 const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | null>(null);
-  // ── tick to force-recompute collaborationStatus after sending a request ──
   const [collaborationTick, setCollaborationTick] = useState(0);
-  // ── API-sourced collaboration + version state ──
   const [apiTool, setApiTool] = useState<ApiTool | null>(null);
   const [myVersions, setMyVersions] = useState<ApiToolVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
   const [amAcceptedCollaborator, setAmAcceptedCollaborator] = useState(false);
   const [requestSentThisSession, setRequestSentThisSession] = useState(false);
 
-  // Fallback fetch for a freshly-published tool not yet in the RefreshContext list.
   React.useEffect(() => {
     if (!id) return;
     let cancelled = false;
@@ -246,20 +242,14 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
     return () => { cancelled = true; };
   }, [id]);
 
-  // My version submissions (owner sees all; collaborators see only their own) +
-  // whether I'm an accepted collaborator. Re-runs after a request/upload (tick).
   React.useEffect(() => {
     if (!id) { setMyVersions([]); setAmAcceptedCollaborator(false); return; }
-    // Approved libraries are public now, so this runs signed-out too — the
-    // Libraries tab used to be blank for everyone but the uploader.
     setVersionsLoading(true);
     fetchToolVersions(id).then(setMyVersions).catch(() => setMyVersions([])).finally(() => setVersionsLoading(false));
     if (!currentUser) { setAmAcceptedCollaborator(false); return; }
     fetchMyCollaborations().then((c) => setAmAcceptedCollaborator(c.collaborating.some((t) => t.id === id))).catch(() => {});
   }, [id, currentUser, collaborationTick]);
 
-  // Accepted collaborators — public endpoint so the tab matches Manage
-  // Projects. Previously there was no endpoint and the tab always read zero.
   const [collaborators, setCollaborators] = useState<ToolCollaborator[]>([]);
   const [collaboratorsLoading, setCollaboratorsLoading] = useState(false);
   React.useEffect(() => {
@@ -273,12 +263,10 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
     return () => { cancelled = true; };
   }, [id, collaborationTick]);
 
-  // 'none' | 'pending' | 'accepted'
   const collaborationStatus = React.useMemo(() => {
     if (!currentUser || !id) return 'none';
     if (amAcceptedCollaborator) return 'accepted';
     if (requestSentThisSession) return 'pending';
-    // Server-persisted state, so a reload still shows "Request Sent".
     if (apiTool?.myCollaborationStatus === 'pending') return 'pending';
     if (apiTool?.myCollaborationStatus === 'accepted') return 'accepted';
     return 'none';
@@ -286,13 +274,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
 
   const collaborationRequested = collaborationStatus !== 'none';
 
-  // Whether I already have a PENDING upload for this tool.
   const hasAlreadyUploaded = React.useMemo(
     () => myVersions.some((v) => v.status === 'pending'),
     [myVersions],
   );
 
-  // My versions grouped by uploader, in the upload shape the render expects.
   const versionsByUploader = React.useMemo(() => {
     const map: Record<string, any[]> = {};
     for (const v of myVersions) {
@@ -307,15 +293,12 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
     }
     return map;
   }, [myVersions]);
-  // CRITICAL: Scroll to top when tool detail opens
-  // ── One-time fingerprint migration for legacy projects ──
   React.useEffect(() => {
-    try { FileFingerprint.migrateExistingFingerprints(); } catch (e) { /* ignore */ }
+    try { FileFingerprint.migrateExistingFingerprints(); } catch (e) { }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   React.useEffect(() => {
-    // Scroll the XLayout scroll container to top (it's the real scroll container, not window)
     const scrollContainer = document.getElementById('main-scroll-container');
     if (scrollContainer) {
       scrollContainer.scrollTop = 0;
@@ -324,29 +307,22 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
     }
-  }, [id]); // Re-run when tool ID changes
+  }, [id]);
   const [showContactInfo, setShowContactInfo] = useState(false);
 
-  // Find the tool by ID - search in all tools (demo + user-published + refresh)
   const tool = useMemo(() => {
-    // Search in allTools from RefreshContext (includes demo + API tools).
     const foundTool = allTools.find(t => t.id === id);
     if (foundTool) return foundTool;
-    // Fallback to the directly-fetched API tool (e.g. freshly published, not yet
-    // in the RefreshContext list).
     if (apiTool && apiTool.id === id) return adaptApiTool(apiTool) as typeof foundTool;
     return null;
   }, [id, allTools, apiTool]);
 
-  // Find the seller/publisher - check both demoUsers and localStorage users
   const seller = useMemo(() => {
     if (!tool) return null;
     
-    // First try to find in demoUsers (for demo tools)
     const demoSeller = demoUsers.find(u => u.id === tool.sellerId || u.id === tool.publisherId || u.id === tool.userId);
     if (demoSeller) return demoSeller;
     
-    // Then try to find in localStorage users (for user-published tools)
     const allUsersJson = localStorage.getItem('lokips_all_users');
     if (allUsersJson) {
       try {
@@ -360,33 +336,28 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
       }
     }
     
-    // Fallback: create a basic user object from tool data
     return {
       id: tool.sellerId || tool.publisherId || tool.userId || 'unknown',
       name: tool.publisherName || 'Unknown Publisher',
       username: tool.publisherHandle || 'unknown',
       avatar: tool.publisherAvatar || null,
       bio: '',
-      followers: 0, // Real follower count, not random
+      followers: 0,
       following: 0,
       isVerified: false,
     } as User;
   }, [tool]);
 
-  // Check if this is an offline project (Profile only)
   const isOfflineProject = tool?.listingType === 'offline';
 
-  // Find related tools based on tags, hashtags, and category
   const relatedTools = useMemo(() => {
     if (!tool) return [];
     
     return allTools
-      .filter(t => t.id !== tool.id) // Exclude current tool
+      .filter(t => t.id !== tool.id)
       .filter(t => {
-        // Match by category
         if (t.category === tool.category) return true;
         
-        // Match by tags - ✅ Check if tags exist first
         if (tool.tags && Array.isArray(tool.tags) && t.tags && Array.isArray(t.tags)) {
           const hasMatchingTags = tool.tags.some(tag => 
             t.tags.some(tTag => tTag.toLowerCase().includes(tag.toLowerCase()))
@@ -394,7 +365,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
           if (hasMatchingTags) return true;
         }
         
-        // Match by hashtags
         if (tool.hashtags && Array.isArray(tool.hashtags) && t.hashtags && Array.isArray(t.hashtags)) {
           const hasMatchingHashtags = tool.hashtags.some(hashtag => 
             t.hashtags!.some(tHashtag => tHashtag.toLowerCase() === hashtag.toLowerCase())
@@ -404,11 +374,9 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         
         return false;
       })
-      .slice(0, 6); // Limit to 6 related tools
+      .slice(0, 6);
   }, [tool, allTools]);
   
-  // Like/save state comes from the SHARED server-truth store, so the number
-  // here and the number on the Web Network card are the same value.
   const { get: getEngagement, toggleLike: toggleToolLike, toggleSave: toggleToolSave, seed: seedEngagement, recordView } = useToolInteractions();
   const engagement = getEngagement({
     id: tool?.id ?? '',
@@ -419,7 +387,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
   const isLiked = engagement.isLiked;
   const isBookmarked = engagement.isSaved;
 
-  // Seed the store from the server payload, and count this visit once.
   React.useEffect(() => {
     if (apiTool) seedEngagement(apiTool, { force: true });
   }, [apiTool, seedEngagement]);
@@ -427,13 +394,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
     if (id) recordView(id);
   }, [id, recordView]);
 
-  // Handle like toggle
   const handleLikeToggle = () => {
     if (!tool) return;
     void toggleToolLike(tool.id);
   };
   
-  // Handle bookmark toggle
   const handleBookmarkToggle = () => {
     if (!tool) return;
     void toggleToolSave(tool.id);
@@ -450,8 +415,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
     }
 
     try {
-      // 1) upload the file to /uploads, 2) create a pending version submission.
-      // The backend notifies the owner; approval/rejection happens in Manage Projects.
       const fileUrl = await uploadFileToServer(uploadFile);
       await createToolVersion(tool.id, {
         version: `rev-${Date.now().toString(36)}`,
@@ -459,7 +422,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         fileUrl,
       });
 
-      // Local anti-plagiarism fingerprint (kept; not a source of truth).
       FileFingerprint.registerCollaborationFile(
         tool.id,
         tool.publisherId || tool.userId,
@@ -469,9 +431,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
       setUploadFile(null);
       setUploadDescription('');
       setShowUploadModal(false);
-      setCollaborationTick((t) => t + 1); // refresh myVersions / hasAlreadyUploaded
-      // Owner uploads are auto-approved server-side and appear in Libraries
-      // immediately; collaborator uploads await the owner's review.
+      setCollaborationTick((t) => t + 1);
       const uploaderIsOwner = currentUser?.id === (tool.sellerId || tool.publisherId || tool.userId);
       alert(uploaderIsOwner
         ? 'File uploaded! It now appears in this tool\'s Libraries tab.'
@@ -504,16 +464,12 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         keywords={`${tool?.name}, AI tool, ${tool?.category}, artificial intelligence, ${tool?.type}`}
         canonical={`${window.location.origin}/tool/${id}`}
       />
-      {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 tool-detail-layout">
           
-          {/* Main Content Area */}
           <div className="lg:col-span-2 space-y-6">
             
-            {/* Tool Header */}
             <div className="space-y-4">
-              {/* Back Button and Actions */}
               <div className="flex items-center justify-between mb-4">
                 <Button 
                   variant="ghost" 
@@ -551,7 +507,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                 </div>
               </div>
               
-              {/* Tool Image and Basic Info */}
               <div className="flex flex-col md:flex-row gap-6">
                 <div className="flex-shrink-0">
                   <img 
@@ -577,14 +532,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     <p className="linkedin-body-lg text-muted-foreground">{tool.tagline}</p>
                   </div>
                   
-                  {/* Interactive Engagement Stats */}
                   <div className="flex items-center gap-8 flex-wrap">
-                    {/* Comments - Hide for offline projects */}
                     {!isOfflineProject && (
                       <button 
                         className="flex items-center gap-1.5 text-muted-foreground hover:text-primary transition-colors group"
                         onClick={() => {
-                          // Scroll to comments section
                           const commentsSection = document.getElementById('comments-section');
                           if (commentsSection) {
                             commentsSection.scrollIntoView({ behavior: 'smooth' });
@@ -596,13 +548,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                       </button>
                     )}
                     
-                    {/* Impressions */}
                     <div className="flex items-center gap-1.5 text-muted-foreground">
                       <BarChart3 className="w-5 h-5" />
                       <span className="text-sm font-medium">{tool.impressions || 0}</span>
                     </div>
                     
-                    {/* Likes - Hide for offline projects */}
                     {!isOfflineProject && (
                       <button 
                         className={`flex items-center gap-1.5 transition-colors group ${
@@ -619,7 +569,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                       </button>
                     )}
                     
-                    {/* Share - Icon only, no count */}
                     <button 
                       className="flex items-center gap-1.5 text-muted-foreground hover:text-green-600 transition-colors group"
                       onClick={() => setShowShareModal(true)}
@@ -629,7 +578,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </button>
                   </div>
                   
-                  {/* Tags and Category */}
                   <div className="flex flex-wrap gap-2.5">
                     <Badge variant="default" className="bg-primary/10 text-primary px-3 py-1">
                       {tool.category}
@@ -649,9 +597,7 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
               </div>
               
               
-              {/* Action Buttons */}
               <div className="flex flex-wrap gap-4">
-                {/* Try Now Button - Always show if websiteUrl exists, or show appropriate text */}
                 <Button size="lg" className="px-8" asChild={!!tool.websiteUrl}>
                   {tool.websiteUrl ? (
                     <a 
@@ -696,7 +642,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                   </Button>
                 )}
                 
-                {/* Like Button - Hide for offline projects */}
                 {!isOfflineProject && (
                   <Button 
                     variant="outline" 
@@ -711,15 +656,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
               </div>
             </div>
 
-            {/* Detailed Information Tabs */}
             <div>
               <Tabs
                 defaultValue="overview"
                 className="w-full"
                 onValueChange={(v) => {
-                  // Code libraries are collaborator-only (client 2026-08-04):
-                  // opening the tab as a non-collaborator prompts the
-                  // collaboration request instead of showing the files.
                   const ownerView = currentUser?.id === tool.sellerId || currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
                   if (v === 'codes' && !ownerView && collaborationStatus !== 'accepted' && !collaborationRequested) {
                     setShowCollaborationModal(true);
@@ -729,7 +670,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                 <TabsList className="w-full overflow-x-auto flex justify-start gap-1 tool-tabs" style={{ flexWrap: 'nowrap' }}>
                   <TabsTrigger value="overview" className="flex-shrink-0 px-4 py-2 text-sm">Overview</TabsTrigger>
                   <TabsTrigger value="codes" className="flex-shrink-0 px-4 py-2 text-sm">Libraries</TabsTrigger>
-                  {/* Comments Tab - Hide for offline projects */}
                   {!isOfflineProject && (
                     <TabsTrigger value="comments" className="flex-shrink-0 px-4 py-2 text-sm">Comments</TabsTrigger>
                   )}
@@ -737,7 +677,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                 </TabsList>
                 
                 <TabsContent value="overview" className="space-y-4 mt-4">
-                  {/* Description */}
                   <Card>
                     <CardHeader>
                       <h3 className="text-lg font-semibold">Description</h3>
@@ -747,7 +686,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </CardContent>
                   </Card>
                   
-                  {/* Use Cases */}
                   {tool.useCases && (
                     <Card>
                       <CardHeader>
@@ -766,7 +704,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </Card>
                   )}
                   
-                  {/* Links */}
                   {(tool.documentation || tool.githubUrl || tool.demoUrl) && (
                     <Card>
                       <CardHeader>
@@ -808,8 +745,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                   {(() => {
                     const ownerView = currentUser?.id === tool.sellerId || currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
                     if (!ownerView && collaborationStatus !== 'accepted') {
-                      // Locked: files are for the owner + ACCEPTED collaborators
-                      // only. Everyone else is invited to request collaboration.
                       return (
                         <Card>
                           <CardContent className="py-12 text-center">
@@ -833,9 +768,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     return null;
                   })()}
                   {(currentUser?.id === tool.sellerId || currentUser?.id === tool.publisherId || currentUser?.id === tool.userId || collaborationStatus === 'accepted') && (<>
-                  {/* Uploaded libraries (tool_versions). This tab used to read a
-                      client-only `tool.libraries` field that never existed on
-                      API tools, so it rendered blank however many were up. */}
                   <Card>
                     <CardHeader>
                       <h3 className="text-lg font-semibold flex items-center gap-2">
@@ -894,7 +826,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </CardContent>
                   </Card>
 
-                  {/* Legacy client-side library payloads + GitHub links */}
                   {(tool.libraries && tool.libraries.length > 0) || tool.githubUrl || tool.repositoryUrl || tool.hasCodeLibrary ? (
                     <Card>
                       <CardHeader>
@@ -905,7 +836,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                       </CardHeader>
                       <CardContent>
                         <div className="space-y-4">
-                          {/* Uploaded Libraries */}
                           {tool.libraries && tool.libraries.length > 0 && (
                             <div className="space-y-4">
                               <h4 className="font-medium flex items-center gap-2">
@@ -914,7 +844,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                               </h4>
                               {tool.libraries.map((lib: any, libIndex: number) => (
                                 <div key={libIndex} className="border border-border rounded-lg overflow-hidden">
-                                  {/* Extracted Files List */}
                                   {lib.extractedFiles && lib.extractedFiles.length > 0 ? (
                                     <div className="max-h-[400px] overflow-y-auto">
                                       {lib.extractedFiles
@@ -945,7 +874,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                                     </div>
                                   )}
                                   
-                                  {/* Download Zip Button at Bottom */}
                                   <div className="p-3 bg-muted/20 border-t border-border flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                       <Code className="w-4 h-4 text-muted-foreground" />
@@ -958,12 +886,10 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                                       variant="outline" 
                                       size="sm"
                                       onClick={() => {
-                                        // Check if user is publisher or collaborator
                                         const isPublisher = currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
                                         const isCollaborator = tool.collaborators?.includes(currentUser?.id || '');
                                         
                                         if (isPublisher || isCollaborator) {
-                                          // Download the zip file
                                           if (lib.zipFileData) {
                                             const link = document.createElement('a');
                                             link.href = lib.zipFileData;
@@ -988,7 +914,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                             </div>
                           )}
                           
-                          {/* GitHub/Repository URL */}
                           {(tool.githubUrl || tool.repositoryUrl) && (
                             <div className="flex items-center gap-3 p-4 rounded-lg bg-accent/20">
                               <Github className="w-6 h-6 text-primary" />
@@ -1017,7 +942,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                   ) : null}
                   
                   
-                  {/* Performance Metrics */}
                   {(tool.accuracy || tool.performance || tool.modelSize) && (
                     <Card>
                       <CardHeader>
@@ -1051,7 +975,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </Card>
                   )}
                   
-                  {/* System Requirements */}
                   {tool.requirements && (
                     <Card>
                       <CardHeader>
@@ -1068,15 +991,9 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                 </>)}
                 </TabsContent>
                 
-                {/* Comments Tab Content - Hide for offline projects */}
                 {!isOfflineProject && (
                   <TabsContent value="comments" className="mt-4" id="comments-section">
-                    {/* X.com-Style Threaded Comments - Exact Same as Social Posts */}
                     <div className="border border-border rounded-lg p-4 bg-card">
-                      {/* Server-backed comments (GET/POST /tools/:id/comments).
-                          The old CommentThread stored them in localStorage, so a
-                          desktop comment never reached the backend and the count
-                          stayed 0 for everyone else. */}
                       <ToolComments toolId={tool.id} />
                     </div>
                   </TabsContent>
@@ -1088,7 +1005,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                       <h3 className="text-lg font-semibold">Comments ({tool.commentsCount})</h3>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      {/* Sample Comments */}
                       {[
                         {
                           id: '1',
@@ -1149,14 +1065,11 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                           <Users className="w-5 h-5" />
                           Collaborators
                         </h3>
-                        {/* Show different buttons based on ownership */}
                         {(() => {
                           const isOwner = currentUser?.id === tool.publisherId || currentUser?.id === tool.userId;
-                          // Support both old format (string[]) and new format ({userId, userName, ...}[])
                           const isCollaborator = collaborationStatus === 'accepted';
                           
                           if (isOwner) {
-                            // Owner: Show "Invite Collaboration" button
                             return (
                               <Button 
                                 variant="outline" 
@@ -1168,7 +1081,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                               </Button>
                             );
                           } else if (!isCollaborator) {
-                            // Non-owner, non-collaborator: Check if company publisher has no libraries
                             const publisherJson = localStorage.getItem('lokips_all_users') || '[]';
                             let publisherUsers: any[] = [];
                             try { publisherUsers = JSON.parse(publisherJson); } catch {}
@@ -1183,7 +1095,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                                 </span>
                               );
                             }
-                            // (accepted is handled by the isCollaborator branch)
                             return (
                               <Button
                                 variant="outline"
@@ -1199,7 +1110,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                               </Button>
                             );
                           } else {
-                            // Collaborator: Show "Upload Update" button — but only if no pending upload
                             return (
                               <Button
                                 variant="default"
@@ -1225,11 +1135,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </CardHeader>
                     <CardContent>
                       <div className="space-y-4">
-                        {/* Current Collaborators — SERVER truth (GET
-                            /tools/:id/collaborators), the same source Manage
-                            Projects reads. One section only (client 2026-08-04:
-                            the page briefly showed two, one saying "no
-                            collaborators yet" while the other listed them). */}
                         {collaborators.length > 0 ? (
                           <div className="space-y-3">
                             <h4 className="font-medium text-sm text-muted-foreground">Current Collaborators</h4>
@@ -1240,7 +1145,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                               const displayUsername = entry.username || collabId;
                               const userData: any = undefined;
 
-                              // This collaborator's uploads, from the versions API.
                               const collabUploads = versionsByUploader[collabId] || [];
                               const isExpanded = expandedCollaboratorId === collabId;
 
@@ -1294,7 +1198,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                             })}
                           </div>
                         ) : (() => {
-                          // Check if this is a company tool with no libraries
                           const pJson = localStorage.getItem('lokips_all_users') || '[]';
                           let pUsers: any[] = [];
                           try { pUsers = JSON.parse(pJson); } catch {}
@@ -1311,7 +1214,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                           );
                         })()}
 
-                        {/* Collaboration Info - only show if collaboration is possible */}
                         {(() => {
                           const pJson = localStorage.getItem('lokips_all_users') || '[]';
                           let pUsers: any[] = [];
@@ -1341,10 +1243,8 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
             </div>
           </div>
           
-          {/* Right Sidebar */}
           <div className="lg:col-span-1 space-y-4 tool-pricing-section">
             
-            {/* Pricing Card */}
             <div>
               <Card className="sticky top-20">
                 <CardHeader>
@@ -1375,7 +1275,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     className="w-full" 
                     size="lg"
                     onClick={() => {
-                      // Use websiteUrl as the primary purchase/download link
                       const purchaseUrl = tool.websiteUrl || (tool as any).purchaseUrl || (tool as any).subscriptionUrl || (tool as any).externalUrl;
                       console.log('Purchase clicked - URL:', purchaseUrl, 'tool.websiteUrl:', tool.websiteUrl);
                       if (purchaseUrl) {
@@ -1392,7 +1291,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
               </Card>
             </div>
             
-            {/* Publisher Info */}
             <div>
               <Card>
                 <CardHeader>
@@ -1429,7 +1327,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     <div className="text-center">
                       <p className="text-lg font-bold">
                         {(() => {
-                          // Count this user's tools from the loaded tool list (API + demo).
                           const sellerId = tool.publisherId || tool.userId || (tool as any).sellerId;
                           return allTools.filter((t: any) =>
                             t.publisherId === sellerId || t.userId === sellerId || t.sellerId === sellerId,
@@ -1440,7 +1337,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                     </div>
                   </div>
                   
-                  {/* Contact Options */}
                   <div className="space-y-2 pt-4 border-t border-border">
                     {tool.contactEmail && (
                       <Button variant="outline" size="sm" className="w-full justify-start" asChild>
@@ -1469,10 +1365,8 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                             return;
                           }
                           
-                          // Start conversation
                           const convos = JSON.parse(localStorage.getItem('lokips_conversations') || '[]');
                           
-                          // Check if conversation already exists
                           let existing = convos.find((c: any) =>
                             c.participants.includes(currentUser.id) && c.participants.includes(tool.sellerId)
                           );
@@ -1501,10 +1395,8 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
                             localStorage.setItem('lokips_conversations', JSON.stringify(convos));
                           }
                           
-                          // Store the conversation ID to open it automatically
                           localStorage.setItem('lokips_open_conversation', existing.id);
                           
-                          // Navigate to messages
                           navigate('/messages');
                         }}
                       >
@@ -1517,7 +1409,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
               </Card>
             </div>
             
-            {/* Tool Stats */}
             <div>
               <Card>
                 <CardHeader>
@@ -1553,7 +1444,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         </div>
         
         
-        {/* Related Tools Section - Hide for offline projects */}
         {!isOfflineProject && relatedTools.length > 0 && (
           <div className="mt-8">
             <div className="flex items-center gap-3 mb-6">
@@ -1580,7 +1470,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         )}
       </div>
       
-      {/* Share Modal */}
       <UniversalShareModal 
         isOpen={showShareModal}
         onClose={() => setShowShareModal(false)}
@@ -1589,7 +1478,6 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         title={tool?.name || 'AI Tool'}
       />
 
-      {/* Collaboration Modal - Invite or Request based on ownership */}
       <CollaborationRequestModal
         show={showCollaborationModal}
         onClose={() => setShowCollaborationModal(false)}
@@ -1599,14 +1487,12 @@ const [expandedCollaboratorId, setExpandedCollaboratorId] = useState<string | nu
         mode={currentUser?.id === tool?.publisherId || currentUser?.id === tool?.userId ? 'invite' : 'request'}
 onSendRequest={() => {
           const isOwner = currentUser?.id === tool?.publisherId || currentUser?.id === tool?.userId;
-          // A collaborator just sent a request → reflect "pending" immediately.
           if (!isOwner) setRequestSentThisSession(true);
           setCollaborationTick(t => t + 1);
           setShowCollaborationModal(false);
         }}
       />
 
-      {/* File Upload Modal */}
       {showUploadModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <Card className="w-full max-w-lg">
@@ -1633,7 +1519,6 @@ onSendRequest={() => {
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* File Input */}
               <div>
                 <label className="text-sm font-medium mb-2 block">Select File</label>
                 <input
@@ -1649,7 +1534,6 @@ onSendRequest={() => {
                 )}
               </div>
 
-              {/* Description */}
               <div>
                 <label className="text-sm font-medium mb-2 block">Description (Optional)</label>
                 <textarea
@@ -1660,7 +1544,6 @@ onSendRequest={() => {
                 />
               </div>
 
-              {/* Action Buttons */}
               <div className="flex gap-3 pt-4">
                 <Button
                   variant="outline"
@@ -1686,7 +1569,6 @@ onSendRequest={() => {
         </div>
       )}
 
-      {/* Report Tool Modal */}
       {showReportModal && tool && (
         <ReportToolModal tool={tool} onClose={() => setShowReportModal(false)} />
       )}
@@ -1694,7 +1576,6 @@ onSendRequest={() => {
   );
 }
 
-// Helper: Get icon based on file extension
 function getFileIcon(filename: string): string {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   const icons: Record<string, string> = {
@@ -1712,7 +1593,6 @@ function getFileIcon(filename: string): string {
   return icons[ext] || '📄';
 }
 
-// Helper: Format file size
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';

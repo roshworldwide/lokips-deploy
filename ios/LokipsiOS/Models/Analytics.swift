@@ -1,6 +1,5 @@
 import Foundation
 
-/// `GET /analytics/dashboard`.
 struct AnalyticsDashboard: Decodable, Sendable {
     let overview: Overview
     let topPosts: [TopPost]
@@ -23,8 +22,6 @@ struct AnalyticsDashboard: Decodable, Sendable {
     }
 }
 
-/// `GET /analytics/revenue`.
-/// Backend's revenue rate: 0.15 per post impression + 0.50 per ad impression.
 struct RevenueSummary: Decodable, Sendable {
     let posts: ImpressionsBlock
     let ads: ImpressionsBlock

@@ -48,12 +48,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * The signed-in user's owned companies — port of iOS `CompaniesListView`.
- * Backend has no global companies-browse endpoint; this scope is intentionally
- * "yours" only ([CompanyRepository.mine]). SECTION header (hamburger), trailing
- * "create company" action. Tap a row → CompanyProfile.
- */
 @Composable
 fun CompaniesListScreen(
     onOpenCompany: (String) -> Unit,
@@ -72,11 +66,6 @@ fun CompaniesListScreen(
     )
 }
 
-/**
- * Stateless companies-list body. Takes the owned-companies list + event lambdas
- * as params — zero VM/repo access — so it can be Roborazzi-rendered with mock
- * [Company] rows.
- */
 @Composable
 internal fun CompaniesListContent(
     companies: List<Company>,

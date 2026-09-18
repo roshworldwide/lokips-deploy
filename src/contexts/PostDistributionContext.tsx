@@ -13,23 +13,6 @@ import { completeOnboarding } from '@/lib/api/auth';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiError, isOfflineError } from '@/lib/apiClient';
 
-/**
- * PostDistributionContext — backend-backed.
- *
- * The previous implementation kept the entire feed in memory + localStorage and
- * computed personalization client-side. The backend now owns:
- *   - personalized feed: GET /api/v1/feed (cursor-paginated)
- *   - hashtag feed:      GET /api/v1/posts/by-hashtag/:tag
- *   - post creation:     POST /api/v1/posts
- *   - post deletion:     DELETE /api/v1/posts/:id
- *   - follow / unfollow: POST | DELETE /api/v1/follows/:userId
- *   - onboarding:        POST /api/v1/auth/onboarding
- *
- * The public surface of this context is unchanged so existing consumers keep
- * compiling without edits. Internally `posts` is sourced from the feed API
- * with cursor pagination exposed through `loadMore` and `hasMore`.
- */
-
 export const INTEREST_CATEGORIES = [
   'Technology', 'AI & Machine Learning', 'Web Development', 'Mobile Development',
   'Data Science', 'Cybersecurity', 'Cloud Computing', 'DevOps',
@@ -73,37 +56,28 @@ interface PostDistributionContextType {
   trendingHashtags: string[];
   trendingKeywords: string[];
 
-  // Feed lifecycle
   isLoading: boolean;
   isLoadingMore: boolean;
   isRefreshing: boolean;
   error: ApiError | null;
-  /** True when the last call failed because the API was unreachable. */
   isOffline: boolean;
   hasMore: boolean;
   refreshPosts: () => Promise<void>;
   loadMore: () => Promise<void>;
 
-  // Background "someone else posted" updates
-  /** Posts fetched by the background poller that the user hasn't seen yet. */
   newPostsCount: number;
-  /** Prepend the buffered posts to the top of the feed (called by the pill). */
   applyNewPosts: () => void;
-  /** Poll once for new posts without disturbing the current scroll position. */
   checkForNewPosts: () => Promise<void>;
 
-  // CRUD
   addPost: (payload: Post | CreatePostPayload) => Promise<Post | null>;
   updatePost: (postId: string, updates: Partial<Post>) => void;
   deletePost: (postId: string) => Promise<void>;
 
-  // Filters / lookups (kept for backwards compatibility)
   getPostsForUser: (userId: string) => Post[];
   getPostsByHashtag: (hashtag: string) => Post[];
   getPostsByKeyword: (keyword: string) => Post[];
   notifyFollowers: (post: Post, authorId: string) => void;
 
-  // Profile
   userProfile: UserProfile | null;
   setUserInterests: (interests: string[]) => void;
   followUser: (userId: string) => Promise<void> | void;
@@ -121,13 +95,6 @@ const PostDistributionContext = createContext<PostDistributionContextType | unde
 
 const PAGE_SIZE = 20;
 
-/**
- * How often we ask the API whether anyone else has posted. The backend has no
- * "posts since <t>" endpoint (see backend/src/routes/posts.routes.ts — the only
- * `since` there is the 48h window inside /feed/trending), so we poll page 1 of
- * /feed and diff it against what we already hold. That's a single cheap,
- * already-cursor-paginated request.
- */
 const POLL_INTERVAL_MS = 45_000;
 
 function extractHashtags(content: string): string[] {
@@ -139,7 +106,6 @@ function extractHashtags(content: string): string[] {
 }
 
 function extractKeywords(content: string): string[] {
-  // Keep this intentionally simple: split on whitespace, lowercase, drop short tokens.
   return Array.from(
     new Set(
       content
@@ -161,7 +127,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  // Local engagement-history keyed by userId, used by `updateEngagement`.
   const [engagementByUser, setEngagementByUser] = useState<Record<string, Record<string, number>>>({});
 
   const refreshInflight = useRef<boolean>(false);
@@ -207,16 +172,11 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     }
   }, [cursor, hasMore, isLoadingMore]);
 
-  // Initial load + reload-on-auth-change.
   useEffect(() => {
     void refreshPosts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
-  // ── Background "someone else posted" polling ──────────────────────────────
-  // New posts are buffered rather than spliced straight in, so the feed never
-  // jumps under the user's thumb. Social renders a "N new posts" pill that
-  // calls `applyNewPosts()`.
   const [pendingPosts, setPendingPosts] = useState<Post[]>([]);
   const postsRef = useRef<Post[]>(posts);
   postsRef.current = posts;
@@ -233,8 +193,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
       const fresh = page.posts.map((p) => p);
       const byId = new Map(fresh.map((p) => [p.id, p]));
 
-      // 1. Refresh the engagement counters of posts we already show, so reply /
-      //    like counts stay truthful without a disruptive full reload.
       setPosts((prev) =>
         prev.map((p) => {
           const server = byId.get(p.id);
@@ -258,8 +216,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
         }),
       );
 
-      // 2. Buffer genuinely new posts. Our own posts are already prepended by
-      //    `addPost`, so they'd only produce a bogus "1 new post" pill.
       const known = new Set([
         ...postsRef.current.map((p) => p.id),
         ...pendingRef.current.map((p) => p.id),
@@ -273,7 +229,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
       }
       setError(null);
     } catch (err) {
-      // Background poll — surface offline state but never a blocking error.
       if (err instanceof ApiError && err.status === 0) setError(err);
     } finally {
       pollInflight.current = false;
@@ -290,8 +245,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     setPendingPosts([]);
   }, []);
 
-  // Poll on an interval, and immediately whenever the tab regains focus or
-  // becomes visible again (covers the "left the app for 10 minutes" case).
   useEffect(() => {
     if (!isAuthenticated) return;
     const tick = () => {
@@ -313,12 +266,10 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     };
   }, [isAuthenticated, checkForNewPosts]);
 
-  // Clear the buffer on sign-in/out — it belongs to the previous session.
   useEffect(() => {
     setPendingPosts([]);
   }, [isAuthenticated, user?.id]);
 
-  // Trending — derived locally from the feed we already have.
   const trendingHashtags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const p of posts) {
@@ -344,7 +295,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
       .map(([w]) => w);
   }, [posts]);
 
-  // CRUD —
   const addPost = useCallback(async (payload: Post | CreatePostPayload): Promise<Post | null> => {
     const isLegacyPost = typeof (payload as Post).timestamp === 'string';
     const body: CreatePostPayload = isLegacyPost
@@ -366,14 +316,11 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
       : (payload as CreatePostPayload);
 
     if (!body.content || body.content.trim().length === 0) {
-      // The backend will also reject this, but bail early so we don't spam errors.
       console.warn('[PostDistributionContext] addPost called with empty content');
       return null;
     }
     try {
       const created = await createPost(body);
-      // Scheduled posts aren't live yet — keep them out of the visible feed.
-      // They'll surface automatically once due (the backend filters by time).
       if (!created.isScheduled) {
         setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
       }
@@ -390,7 +337,7 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
 
   const deletePost = useCallback(async (postId: string) => {
     const snapshot = posts;
-    setPosts((prev) => prev.filter((p) => p.id !== postId)); // optimistic
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
     try {
       await deletePostApi(postId);
     } catch (err) {
@@ -399,7 +346,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     }
   }, [posts]);
 
-  // Lookups — kept identical-by-shape to the legacy implementation.
   const getPostsForUser = useCallback(
     (_userId: string): Post[] => posts.filter((p) => p.isThreadHead !== false && !p.clubId),
     [posts],
@@ -433,13 +379,9 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     [posts],
   );
 
-  // Notifications are now created by the backend on like/repost/follow/etc.
-  // This is kept as a no-op so any straggling caller doesn't crash.
   const notifyFollowers = useCallback((_post: Post, _authorId: string) => {
-    /* backend handles notifications */
   }, []);
 
-  // Profile + onboarding — derived from useAuth's user.
   const userProfile = useMemo<UserProfile | null>(() => {
     if (!user) return null;
     return {
@@ -461,8 +403,6 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
 
   const setUserInterests = useCallback(
     (_interests: string[]) => {
-      // Persisting interests now lives behind PATCH /users/me. Kept as a no-op
-      // hook; the Settings page will call the API directly when wired.
     },
     [],
   );
@@ -514,12 +454,9 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
   );
 
   const markOnboardingComplete = useCallback((_userId: string) => {
-    /* The backend marks the user onboarded as part of POST /auth/onboarding. */
   }, []);
 
   const resetOnboarding = useCallback((_userId: string) => {
-    // No client-side onboarding flag exists anymore; this is a noop. We keep
-    // the method so testing scripts (`window.resetOnboarding()`) don't break.
     console.log('[PostDistributionContext] resetOnboarding is a noop on the API-backed provider');
   }, []);
 
@@ -573,10 +510,6 @@ export function usePostDistribution() {
   return context;
 }
 
-/**
- * Optional helper for places that already need server-side hashtag results
- * (rather than filtering the in-memory feed). Not part of the context.
- */
 export async function fetchHashtagPostsRemote(hashtag: string, limit = 50): Promise<Post[]> {
   return fetchPostsByHashtag(hashtag, { limit });
 }

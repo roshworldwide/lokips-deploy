@@ -25,8 +25,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
   const { user } = useAuth();
   const { toast } = useToast();
   const [content, setContent] = useState('');
-  // Media + code snippets live in the shared composer hook so the post composer
-  // and the reply composer can never drift apart.
   const media = useComposerMedia();
   const [showPoll, setShowPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(['', '']);
@@ -34,7 +32,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [location, setLocation] = useState<string>('');
   const [showLocationPicker, setShowLocationPicker] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false); // Guard against double submission
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [replyPermission, setReplyPermission] = useState<ReplyPermission>('everyone');
   const [showReplySettings, setShowReplySettings] = useState(false);
@@ -47,13 +45,11 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
   const isNearLimit = remainingChars <= 20 && remainingChars >= 0;
 
   const handleSubmit = () => {
-    // Guard against double submission
     if (isSubmitting) {
       console.warn('⚠️ Submission already in progress, ignoring duplicate submit');
       return;
     }
 
-    // Don't submit while media is still uploading — the URLs aren't ready yet.
     if (media.uploading > 0) {
       toast({ title: 'Please wait', description: 'Media is still uploading.' });
       return;
@@ -68,9 +64,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
           images: media.images,
           videos: media.videos,
           poll: showPoll ? pollOptions.filter(opt => opt.trim()) : null,
-          // Epoch millis UTC the post should go live (null = post now).
           scheduledAt: schedule?.epochMs ?? null,
-          // Human label ("24 Jul, 9:30 PM IST") for the confirmation toast.
           scheduledAtLabel: schedule ? formatScheduleLabel(schedule.epochMs, schedule.timeZone) : null,
           codeSnippets: media.codeSnippets.length > 0 ? media.codeSnippets : undefined,
           threadPosts: threadPosts.length > 0 ? threadPosts : null,
@@ -87,17 +81,14 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
         });
         
         onSubmit(postData);
-        // Reset composer after successful submission (skip confirmation)
         handleReset(true);
       } finally {
-        // Reset submission guard after a short delay
         setTimeout(() => setIsSubmitting(false), 500);
       }
     }
   };
   
   const handleReset = (skipConfirmation: boolean = false) => {
-    // Show confirmation if there's content or thread posts (unless skipping)
     if (!skipConfirmation && (content.trim() || threadPosts.length > 0) && threadPosts.length > 0) {
       const confirmed = window.confirm('Discard thread? Your posts won\'t be saved.');
       if (!confirmed) return;
@@ -105,7 +96,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
     
     console.log('🧹 Clearing composer after post submission');
     
-    // Clear all content
     setContent('');
     media.reset();
     setShowPoll(false);
@@ -114,11 +104,9 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
     setLocation('');
     setIsSubmitting(false);
 
-    // Clear thread posts
     setThreadPosts([]);
     setFocusedPostIndex(0);
     
-    // Reset any text area heights
     setTimeout(() => {
       const textAreas = document.querySelectorAll('.thread-post-textarea');
       textAreas.forEach((ta: Element) => {
@@ -129,7 +117,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
       });
     }, 0);
     
-    // Don't call onCancel to keep the interface expanded
   };
   
   const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -143,19 +130,17 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
   };
 
   const handleAddThreadPost = () => {
-    // Only add if current content or last thread post has content
     if (threadPosts.length === 0 && !content.trim()) {
-      return; // Don't add if first post is empty
+      return;
     }
     
     if (threadPosts.length > 0) {
       const lastPost = threadPosts[threadPosts.length - 1];
       if (!lastPost.content.trim()) {
-        return; // Don't add if last thread post is empty
+        return;
       }
     }
     
-    // Max 10 posts total (1 main + 9 thread posts)
     if (threadPosts.length >= 9) {
       return;
     }
@@ -209,9 +194,7 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
         </Avatar>
         
         <div className="flex-1">
-          {/* Top Row: Textarea + Buttons */}
           <div className="flex items-start gap-3">
-            {/* Text Input */}
             <div className="flex-1" style={{ position: 'relative' }}>
               <MentionInput
                 value={content}
@@ -224,7 +207,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               />
             </div>
             
-            {/* Cancel and Post Buttons (Top Right) */}
             <div className="flex items-center gap-2 flex-shrink-0">
               {onCancel && (
                 <Button
@@ -247,7 +229,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
             </div>
           </div>
 
-          {/* Attachment previews — shared with the reply composer */}
           <ComposerAttachments media={media} />
 
           {showPoll && (
@@ -283,7 +264,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
             </div>
           )}
 
-          {/* Metadata Labels */}
           {(schedule || location) && (
             <div className="mt-3 space-y-1">
               {schedule && (
@@ -320,13 +300,10 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
         </div>
       </div>
       
-      {/* Thread Posts */}
       {threadPosts.map((post, index) => (
         <div key={post.id}>
-          {/* Thread Connector Line */}
           <div className="thread-connector" />
           
-          {/* Thread Post Item */}
           <div className="flex gap-3">
             <Avatar className="w-12 h-12">
               <AvatarImage src={user?.avatar} alt={user?.name} />
@@ -345,7 +322,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               />
             </div>
             
-            {/* Remove Button */}
             <button
               onClick={() => handleRemoveThreadPost(index)}
               className="thread-remove-post"
@@ -357,12 +333,8 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
         </div>
       ))}
       
-      {/* Actions Bar - Toolbar */}
       <div className="mt-4 pt-3 border-t border-border">
         <div className="flex items-center justify-between gap-3">
-          {/* Media / emoji / code / thread come from the shared toolbar; the
-              post-only controls (poll, schedule, location, reply permission)
-              are passed through as children. */}
           <ComposerToolbar
             media={media}
             onEmoji={handleEmojiSelect}
@@ -370,7 +342,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
             addToThreadDisabled={threadPosts.length >= 9}
             addToThreadTitle={threadPosts.length >= 9 ? 'Maximum 10 posts per thread' : 'Add to thread'}
           >
-            {/* Poll */}
             <button
               type="button"
               onClick={() => setShowPoll(!showPoll)}
@@ -383,7 +354,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               <BarChart3 className="w-5 h-5" />
             </button>
 
-            {/* Schedule */}
             <div className="relative">
               <button
                 type="button"
@@ -416,7 +386,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               )}
             </div>
 
-            {/* Location */}
             <div className="relative">
               <button
                 type="button"
@@ -443,7 +412,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
               )}
             </div>
 
-            {/* Reply Permission */}
             <ReplyPermissionIndicator
               permission={replyPermission}
               onClick={() => setShowReplySettings(true)}
@@ -453,7 +421,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
             />
           </ComposerToolbar>
 
-          {/* Character Count */}
           <div className="flex items-center gap-3 ml-auto">
             {content.length > 0 && (
               <div className="flex items-center gap-2">
@@ -491,7 +458,6 @@ export function InlinePostCreator({ onSubmit, onCancel, isExpanded, onExpand }: 
         </div>
       </div>
       
-      {/* Reply Settings Modal */}
       <ReplySettingsModal
         isOpen={showReplySettings}
         onClose={() => setShowReplySettings(false)}

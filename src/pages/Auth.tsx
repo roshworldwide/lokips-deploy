@@ -102,24 +102,16 @@ export default function Auth() {
   const { signIn, signUp, user: currentAuthUser } = useAuth();
   const currentUserId = currentAuthUser?.id ?? null;
 
-  // Helper: navigate to saved destination after login, or fall back to /social.
-  // This is the single choke-point for "auth is done" — clear the add-account
-  // flag here so the new account B is finally promoted and normal redirects
-  // resume.
   const navigateAfterAuth = () => {
     try {
       sessionStorage.removeItem('lokips_adding_account');
     } catch {
-      /* ignore */
     }
     const redirect = sessionStorage.getItem('lokips_redirect_after_login');
     sessionStorage.removeItem('lokips_redirect_after_login');
     navigate(redirect || '/social', { replace: true });
   };
 
-  // Check URL parameters to open specific modals. Depends on location.search so
-  // entering the add-account flow (which navigates to /auth?action=…) re-opens
-  // the correct modal even if the Auth page was already mounted.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const action = params.get('action');
@@ -130,21 +122,18 @@ export default function Auth() {
     }
   }, [location.search]);
 
-  // Modal states
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showSignupModal, setShowSignupModal] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showSocialAuthMessage, setShowSocialAuthMessage] = useState(false);
   const [socialAuthType, setSocialAuthType] = useState('');
 
-  // Onboarding states
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardingStep, setOnboardingStep] = useState(1);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [followedUsers, setFollowedUsers] = useState<string[]>([]);
   const [suggestedUsers, setSuggestedUsers] = useState<{ id: string; name: string; username: string; bio: string; avatar?: string | null }[]>([]);
 
-  // Pull a fresh list of suggested accounts the moment the user enters step 2.
   useEffect(() => {
     if (!(showOnboarding && onboardingStep === 2)) return;
     let cancelled = false;
@@ -166,31 +155,23 @@ export default function Auth() {
     };
   }, [showOnboarding, onboardingStep, currentAuthUser?.id]);
 
-  // Step states
   const [loginStep, setLoginStep] = useState(1);
   const [signupStep, setSignupStep] = useState(1);
 
-  // Form state
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loginId, setLoginId] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  // The email the backend reserved for the pending signup. The OTP step used to
-  // read the address off the (already signed-in) user; there is no user until
-  // the code is confirmed now, so it has to be carried through the wizard.
   const [pendingEmail, setPendingEmail] = useState('');
   const [isCreatingAccount, setIsCreatingAccount] = useState(false);
 
-  // DOB state
   const [dobMonth, setDobMonth] = useState('');
   const [dobDay, setDobDay] = useState('');
   const [dobYear, setDobYear] = useState('');
 
-  // Error states for inline validation
   const [loginError, setLoginError] = useState('');
-  /** True while the identifier pre-check (exists? already on device?) runs. */
   const [checkingIdentifier, setCheckingIdentifier] = useState(false);
   const [passwordError, setPasswordError] = useState('');
   const [emailError, setEmailError] = useState('');
@@ -198,7 +179,6 @@ export default function Auth() {
   const [dobError, setDobError] = useState('');
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
 
-  // Clear login errors when user starts typing
   useEffect(() => {
     setLoginError('');
   }, [loginId]);
@@ -206,7 +186,6 @@ export default function Auth() {
     setPasswordError('');
   }, [password]);
 
-  // Clear signup errors when user starts typing
   useEffect(() => {
     setEmailError('');
   }, [email]);
@@ -217,14 +196,12 @@ export default function Auth() {
     setDobError('');
   }, [dobMonth, dobDay, dobYear]);
 
-  // Real-time username availability check
   useEffect(() => {
     if (!username || username.length < 3) {
       setUsernameStatus('idle');
       return;
     }
 
-    // Validate format
     const regex = /^[a-z][a-z0-9_]{2,19}$/;
     if (!regex.test(username)) {
       setUsernameStatus('invalid');
@@ -239,7 +216,7 @@ export default function Auth() {
         const taken = users.some((u) => u.username.toLowerCase() === username.toLowerCase());
         setUsernameStatus(taken ? 'taken' : 'available');
       } catch {
-        if (!cancelled) setUsernameStatus('available'); // assume free; real signup will reject if not
+        if (!cancelled) setUsernameStatus('available');
       }
     }, 300);
 
@@ -249,68 +226,47 @@ export default function Auth() {
     };
   }, [username]);
   useEffect(() => {
-    // Check if user wants to create new account or login (URL params)
     const params = new URLSearchParams(location.search);
     const action = params.get('action');
 
-    // While the add-account flow is active, never bounce to the feed — the
-    // flow deliberately (re)authenticates and we must let it run to completion
-    // (onboarding for a new account, login for an existing one). navigateAfterAuth
-    // clears this flag when auth genuinely finishes.
     let addingAccount = false;
     try {
       addingAccount = sessionStorage.getItem('lokips_adding_account') === '1';
     } catch {
-      /* ignore */
     }
     if (addingAccount) {
       return;
     }
 
-    // Onboarding runs *after* the session exists (a signup's session is only
-    // issued once the email code is confirmed). Without this guard the freshly
-    // broadcast user would immediately bounce us to the feed and the
-    // interests/follow steps would never render.
     if (showOnboarding) {
       return;
     }
 
-    // If action is specified, don't redirect - show the modal
     if (action === 'signup' || action === 'login') {
       return;
     }
     if (currentAuthUser) {
-      // The backend marks `isOnboarded` on the API user; useAuth maps the public
-      // fields, so we re-fetch via /auth/me when needed. For now, trust the cache:
-      // if a token + cached user exist, send the user straight to the feed.
       window.dispatchEvent(new Event('lokips-user-ready'));
       navigateAfterAuth();
     }
   }, [navigate, currentAuthUser, location.search, showOnboarding]);
 
-  // Helper to close modal and navigate back if user came from another page
   const handleCloseModal = () => {
     const params = new URLSearchParams(location.search);
     const action = params.get('action');
 
-    // If we're mid add-account, the active session was parked/cleared. Restore
-    // the previous account instead of dumping the user on an unauthenticated
-    // page. cancelAddAccount reloads on success, so bail out here.
     let addingAccount = false;
     try {
       addingAccount = sessionStorage.getItem('lokips_adding_account') === '1';
     } catch {
-      /* ignore */
     }
     if (addingAccount && cancelAddAccount()) {
       return;
     }
 
-    // If user came via URL params (from another page), navigate back
     if (action) {
-      navigate(-1); // Go back to previous page
+      navigate(-1);
     } else {
-      // Just close the modal
       setShowLoginModal(false);
       setShowSignupModal(false);
       setLoginStep(1);
@@ -321,8 +277,6 @@ export default function Auth() {
       setUsername('');
       setEmail('');
       setPendingEmail('');
-      // Never let an old attempt's error ("password incorrect") reappear the
-      // next time the auth modal opens — for any account.
       setLoginError('');
       setPasswordError('');
     }
@@ -354,13 +308,6 @@ export default function Auth() {
     return { valid: true } as const;
   };
 
-  // Login Handlers
-  //
-  // Validate the identifier BEFORE asking for a password:
-  //   1. does the account exist at all?
-  //   2. is that exact account already signed in on this device?
-  // Either way the user gets a precise message at the step where they can act
-  // on it, instead of a generic failure after typing a password.
   const handleLoginNext = async () => {
     const identifier = loginId.trim().replace(/^@/, '');
     if (!identifier) {
@@ -375,13 +322,6 @@ export default function Auth() {
         setLoginError('This username/email is not registered. Please check and try again.');
         return;
       }
-      // Same account already on this device? Multiple DIFFERENT accounts stay
-      // supported — only a duplicate of one already present is blocked.
-      //
-      // "Already logged in" means a LIVE session, never merely a remembered
-      // row: after the ~12–14 day token expiry the row outlives the session,
-      // and blocking on it locked the owner out of their own account with no
-      // way back but clearing site data.
       const already = hasLiveSession(userId)
         || (!!userId && currentUserId === userId && isSessionLive(getAuthToken()));
       if (already) {
@@ -390,7 +330,6 @@ export default function Auth() {
       }
       setLoginStep(2);
     } catch (e) {
-      // Never strand the user on a network hiccup — let them try the password.
       console.warn('identifier pre-check failed', e);
       setLoginStep(2);
     } finally {
@@ -415,13 +354,10 @@ export default function Auth() {
         navigateAfterAuth();
       }
     } catch (err) {
-      // The backend answers wrong credentials with "invalid credentials" —
-      // say it in plain words instead (and never as "session expired").
       const msg = apiErrorMessage(err);
       setPasswordError(/invalid credentials/i.test(msg) ? 'Your password is incorrect. Please try again.' : msg);
     }
   };
-  // Signup Handlers
   const handleSignupNext1 = () => {
     if (!fullName.trim()) {
       setEmailError('Name is required');
@@ -453,13 +389,6 @@ export default function Auth() {
     }
     setSignupStep(3);
   };
-  /**
-   * Step 3 → 4. This now *starts* the signup: the backend reserves the
-   * username/email for 24 h and emails the code, but creates nothing. Only
-   * advance to the OTP step if that succeeded — a 409 ("username already
-   * taken" / "email already registered") has to land back on the offending
-   * step with the server's own wording.
-   */
   const handleSignUp = async () => {
     const policyError = validatePassword(password);
     if (policyError) {
@@ -481,7 +410,6 @@ export default function Auth() {
       setSignupStep(4);
     } catch (err) {
       const msg = apiErrorMessage(err);
-      // Surface to the closest matching field; otherwise stay on the password step.
       if (/username/i.test(msg)) {
         setUsernameError(msg);
         setSignupStep(2);
@@ -497,17 +425,10 @@ export default function Auth() {
     }
   };
 
-  /**
-   * The OTP was accepted — which is the moment the account actually gets
-   * created server-side, so this response carries the very first token + user
-   * for it. Throwing here bubbles back into the OTP step's error line.
-   */
   const handleEmailVerified = async (result: EmailVerifyConfirmResponse) => {
     if (!result.token || !result.user) {
       throw new Error('Verified, but no session was returned. Please sign in.');
     }
-    // Flip into onboarding BEFORE publishing the session, so the redirect
-    // effect never sees an authenticated user without `showOnboarding` set.
     setShowOnboarding(true);
     setOnboardingStep(1);
     setShowSignupModal(false);
@@ -543,13 +464,11 @@ export default function Auth() {
     setShowSocialAuthMessage(true);
   }
 
-  // If onboarding is active - show onboarding UI instead of auth landing page
   if (showOnboarding) {
     const TOPICS = ['AI & ML', 'Web Dev', 'Mobile Dev', 'Blockchain', 'Data Science', 'Design', 'DevOps', 'Security', 'Open Source', 'Startups', 'Gaming', 'Finance', 'Science', 'Education', 'Photography', 'Technology', 'Business', 'News', 'Creative', 'Lifestyle'];
     return <div className="min-h-screen flex items-center justify-center bg-[#FFFFFF] p-4 text-[#0F1419]">
         <div className="bg-[#FFFFFF] border border-[#CFD9DE] rounded-2xl p-8 w-full max-w-[500px] shadow-sm">
           
-          {/* STEP 1: Select Topics */}
           {onboardingStep === 1 && <>
               <h2 className="text-2xl font-bold mb-2 text-[#0F1419]">What are you interested in?</h2>
               <p className="text-[#536471] mb-6">Select topics to personalize your feed</p>
@@ -596,7 +515,6 @@ export default function Auth() {
               </div>
             </>}
           
-          {/* STEP 2: Follow Accounts */}
           {onboardingStep === 2 && <>
               <h2 className="text-2xl font-bold mb-2 text-[#0F1419]">Suggested accounts to follow</h2>
               <p className="text-[#536471] mb-6">Follow at least 3 accounts</p>
@@ -686,7 +604,6 @@ export default function Auth() {
       </div>;
   }
   return <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#0F1419] items-center justify-center p-4 relative">
-      {/* Company Account Button - Top Right */}
       <button 
         onClick={() => navigate('/create-company')}
         className="absolute top-4 right-4 flex items-center gap-2 px-4 py-2 rounded-full border border-[#CFD9DE] hover:bg-[#EFF3F4] transition-colors text-sm sm:text-base font-medium"
@@ -697,22 +614,17 @@ export default function Auth() {
 
       <div className="flex-1 flex flex-col items-center justify-center w-full max-w-[400px] text-center">
         
-        {/* Lokips Logo */}
         <div style={{ width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', marginBottom: 8, flexShrink: 0 }}>
           <img src="/lokips-logo.jpg" alt="Lokips" style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.2)', transformOrigin: 'center', display: 'block' }} />
         </div>
         
-        {/* Company Name */}
         <p className="text-xl font-semibold mb-8 text-[#0F1419]">Lokips</p>
         
-        {/* Tagline */}
         <h1 className="text-4xl sm:text-5xl font-extrabold leading-tight mb-4 tracking-tight text-[#0F1419]">It Starts Here</h1>
         
-        {/* Subtitle */}
         <h2 className="text-2xl font-bold mb-8 text-[#0F1419]">Join Now.</h2>
         
         <div className="w-full flex flex-col items-center">
-          {/* Google Sign Up */}
           <button onClick={() => handleSocialAuth('google')} style={{
           width: '100%',
           maxWidth: 300,
@@ -734,7 +646,6 @@ export default function Auth() {
             Sign up with Google
           </button>
           
-          {/* Apple Sign Up */}
           <button onClick={() => handleSocialAuth('apple')} style={{
           width: '100%',
           maxWidth: 300,
@@ -756,14 +667,12 @@ export default function Auth() {
             Sign up with Apple
           </button>
           
-          {/* Divider */}
           <div className="flex items-center gap-2 w-full max-w-[300px] mb-4">
             <div className="flex-1 h-px bg-[#CFD9DE]"></div>
             <span className="text-[#536471] text-sm">or</span>
             <div className="flex-1 h-px bg-[#CFD9DE]"></div>
           </div>
           
-          {/* Create Account */}
           <button onClick={() => setShowSignupModal(true)} style={{
           width: '100%',
           maxWidth: 300,
@@ -780,12 +689,10 @@ export default function Auth() {
             Create account
           </button>
           
-          {/* Terms */}
           <p className="text-[11px] text-[#536471] leading-tight mb-12 max-w-[300px]">
             By signing up, you agree to the Terms of Service and Privacy Policy, including Cookie Use.
           </p>
           
-          {/* Already have account */}
           <h3 className="text-[17px] font-bold mb-4 text-[#0F1419]">Already have an account?</h3>
           
           <button onClick={() => setShowLoginModal(true)} style={{
@@ -806,7 +713,6 @@ export default function Auth() {
         </div>
       </div>
       
-      {/* Footer */}
       <div className="w-full flex flex-wrap justify-center gap-x-4 gap-y-2 p-4 text-[13px] text-[#536471] mt-auto">
         <span className="hover:underline cursor-pointer" onClick={() => window.open('https://about.lokips.com', '_blank', 'noopener,noreferrer')}>About</span>
         <span className="hover:underline cursor-pointer" onClick={() => openLegal('terms')}>Terms of Service</span>
@@ -814,7 +720,6 @@ export default function Auth() {
         <span className="hover:underline cursor-pointer" onClick={() => openLegal('guidelines')}>Community Guidelines</span>
         <span>© 2026 Lokips</span>
       </div>
-      {/* SIGN IN MODAL */}
       {showLoginModal && <Modal onClose={handleCloseModal}>
           <div className="max-w-[300px] mx-auto w-full flex flex-col h-full">
             <h2 className="text-3xl font-bold mb-8 text-[#0F1419]">Sign in to Lokips</h2>
@@ -939,7 +844,6 @@ export default function Auth() {
               </>}
           </div>
         </Modal>}
-      {/* SIGN UP MODAL */}
       {showSignupModal && <Modal onClose={handleCloseModal} onBack={() => setSignupStep(signupStep - 1)} showBack={signupStep > 1}>
           <div className="max-w-[400px] mx-auto w-full flex flex-col h-full">
             {signupStep === 1 && <>
@@ -1005,7 +909,6 @@ export default function Auth() {
                 
                 <FloatingInput label="@ username" value={username} onChange={(e: any) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} error={usernameError} />
                 
-                {/* Username availability status */}
                 {usernameStatus === 'checking' && <div style={{
             color: '#536471',
             fontSize: 13,
@@ -1063,7 +966,6 @@ export default function Auth() {
                 <FloatingInput label="Password" type={showPassword ? "text" : "password"} value={password} onChange={(e: any) => setPassword(e.target.value)} error={passwordError} rightElement={<button type="button" onClick={() => setShowPassword(!showPassword)} className="text-[#536471] hover:text-[#0F1419]">
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>} />
-                {/* State the rule up front rather than only on rejection. */}
                 {!passwordError && (
                   <p className="mt-2 text-[13px] text-[#536471]">{PASSWORD_HINT}</p>
                 )}
@@ -1096,7 +998,6 @@ export default function Auth() {
           </div>
         </Modal>}
 
-      {/* FORGOT PASSWORD MODAL */}
       {showForgotPassword && <Modal onClose={() => setShowForgotPassword(false)}>
           <div className="max-w-[400px] mx-auto w-full flex flex-col h-full">
             <ForgotPasswordFlow
@@ -1109,7 +1010,6 @@ export default function Auth() {
           </div>
         </Modal>}
 
-      {/* SOCIAL AUTH MESSAGE MODAL */}
       {showSocialAuthMessage && <Modal onClose={() => setShowSocialAuthMessage(false)}>
           <div className="max-w-[400px] mx-auto w-full flex flex-col h-full items-center text-center pt-8">
             <div className="w-16 h-16 bg-[#FFFFFF] border border-[#CFD9DE] rounded-full flex items-center justify-center mb-6 shadow-sm">

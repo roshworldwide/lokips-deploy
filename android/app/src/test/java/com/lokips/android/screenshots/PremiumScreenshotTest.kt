@@ -18,11 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the Premium tier table for side-by-side review — shown in
- * the v1 read-only state (purchasesEnabled = false, App/Play 3.1.1), which still
- * displays the current tier and the tier comparison.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -1,7 +1,3 @@
-/**
- * Server-side session tracking so JWTs can be revoked. Each issued token embeds
- * a `sid`; requireUser checks the session row is still active on every request.
- */
 import { getDb } from '../db.js';
 import { makeId } from './paginate.js';
 
@@ -28,7 +24,6 @@ export async function revokeAllSessions(userId: string): Promise<void> {
     .run(Date.now(), userId);
 }
 
-/** Hot path: runs on every authenticated request via requireUser. */
 export async function isSessionActive(sid: string): Promise<boolean> {
   const row = await getDb()
     .prepare('SELECT revoked_at FROM sessions WHERE id = ?')

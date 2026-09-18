@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// User's owned companies. Tap → CompanyProfileView. Toolbar + → Create.
-/// Backend has no global companies-browse endpoint; this scope is
-/// intentionally "yours" only.
 struct CompaniesListView: View {
     @Binding var path: NavigationPath
 

@@ -7,7 +7,6 @@ export default function EditProfilePage() {
   const { user: currentUser } = useAuth();
 
   const handleBack = () => {
-    // Replace edit-profile with profile in history so back-from-profile goes to social
     const username = (currentUser as any)?.username;
     if (username) {
       navigate(`/profile/${username}`, { replace: true });

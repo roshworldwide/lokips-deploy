@@ -25,7 +25,6 @@ import { ROUTE_PATHS } from '@/lib/index';
 import { useToast } from '@/hooks/use-toast';
 
 export default function Signup() {
-  // signup_started — the create-account flow being opened.
   useEffect(() => {
     track('signup_started', { method: 'email' });
   }, []);
@@ -54,7 +53,6 @@ export default function Signup() {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    // Validate email format if using email signup
     if (signupMethod === 'email') {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(formData.email)) {
@@ -62,7 +60,6 @@ export default function Signup() {
         return;
       }
       
-      // Check for valid TLD (top-level domain)
       const validTLDs = ['com', 'net', 'org', 'edu', 'gov', 'mil', 'co', 'io', 'ai', 'app', 'dev', 'tech', 'info', 'biz', 'me', 'us', 'uk', 'ca', 'au', 'de', 'fr', 'jp', 'cn', 'in', 'br', 'ru', 'it', 'es', 'nl', 'se', 'no', 'dk', 'fi', 'pl', 'be', 'at', 'ch', 'nz', 'sg', 'hk', 'kr', 'tw', 'mx', 'ar', 'cl', 'co.uk', 'co.in', 'co.jp', 'co.nz', 'co.za', 'com.au', 'com.br', 'com.cn', 'com.mx', 'com.ar'];
       const domain = formData.email.split('@')[1];
       const tld = domain.split('.').slice(-1)[0].toLowerCase();
@@ -86,14 +83,11 @@ export default function Signup() {
     
     setIsLoading(true);
     
-    // Simulate signup process
     await new Promise(resolve => setTimeout(resolve, 2000));
     
-    // For demo purposes, always succeed
     console.log('Signup attempt:', formData);
     setIsLoading(false);
     
-    // Redirect to home page
     navigate(ROUTE_PATHS.HOME);
   };
 
@@ -127,7 +121,6 @@ export default function Signup() {
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20 flex items-center justify-center p-4">
       <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
         
-        {/* Left Side - Branding */}
         <motion.div
           initial={{ opacity: 0, x: -50 }}
           animate={{ opacity: 1, x: 0 }}
@@ -199,7 +192,6 @@ export default function Signup() {
           </div>
         </motion.div>
 
-        {/* Right Side - Signup Form */}
         <motion.div
           initial={{ opacity: 0, x: 50 }}
           animate={{ opacity: 1, x: 0 }}
@@ -225,7 +217,6 @@ export default function Signup() {
                 Join thousands of AI innovators and creators.
               </p>
 
-              {/* Signup Method Toggle */}
               <div className="flex bg-muted rounded-lg p-1">
                 <Button
                   variant={signupMethod === 'email' ? 'default' : 'ghost'}
@@ -250,7 +241,6 @@ export default function Signup() {
 
             <CardContent className="space-y-6">
               <form onSubmit={handleSignup} className="space-y-4">
-                {/* Name Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Full Name</label>
                   <div className="relative">
@@ -266,7 +256,6 @@ export default function Signup() {
                   </div>
                 </div>
 
-                {/* Username Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Username</label>
                   <div className="relative">
@@ -287,7 +276,6 @@ export default function Signup() {
                   )}
                 </div>
 
-                {/* Email/Phone Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">
                     {signupMethod === 'email' ? 'Email Address' : 'Phone Number'}
@@ -309,7 +297,6 @@ export default function Signup() {
                   </div>
                 </div>
 
-                {/* Password Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Password</label>
                   <div className="relative">
@@ -337,7 +324,6 @@ export default function Signup() {
                     </Button>
                   </div>
                   
-                  {/* Password Strength Indicator */}
                   {formData.password && (
                     <div className="space-y-2">
                       <div className="flex items-center gap-2">
@@ -369,7 +355,6 @@ export default function Signup() {
                   )}
                 </div>
 
-                {/* Confirm Password Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Confirm Password</label>
                   <div className="relative">
@@ -401,7 +386,6 @@ export default function Signup() {
                   )}
                 </div>
 
-                {/* Terms Agreement */}
                 <div className="flex items-start gap-3">
                   <input 
                     type="checkbox" 
@@ -433,7 +417,6 @@ export default function Signup() {
                   </label>
                 </div>
 
-                {/* Signup Button */}
                 <Button
                   type="submit"
                   className="w-full h-12 text-base font-semibold"
@@ -460,7 +443,6 @@ export default function Signup() {
                   </div>
                 </div>
 
-                {/* Social Signup Options */}
                 <div className="grid grid-cols-2 gap-3">
                   <Button type="button" variant="outline" className="h-12 gap-2" onClick={() => notifyComingSoon('Google')}>
                     <svg className="w-4 h-4" viewBox="0 0 24 24">
@@ -480,7 +462,6 @@ export default function Signup() {
                 </div>
               </div>
 
-              {/* Login Link */}
               <div className="text-center">
                 <p className="text-sm text-muted-foreground">
                   Already have an account?{' '}
@@ -495,7 +476,6 @@ export default function Signup() {
             </CardContent>
           </Card>
 
-          {/* Mobile Branding */}
           <div className="lg:hidden mt-8 text-center">
             <div className="flex items-center justify-center gap-2 mb-4">
               <div style={{width:32,height:32,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>

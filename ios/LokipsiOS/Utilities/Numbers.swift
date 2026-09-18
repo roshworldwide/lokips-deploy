@@ -1,7 +1,5 @@
 import Foundation
 
-/// Compact number formatting for engagement counts. 12 → "12", 1230 → "1.2K",
-/// 1_500_000 → "1.5M". Matches the web's `formatCompactNumber`.
 enum CompactNumber {
     private static let formatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -27,7 +25,6 @@ enum CompactNumber {
 
     private static func formatScale(_ n: Int, divisor: Int, suffix: String) -> String {
         let scaled = Double(n) / Double(divisor)
-        // Drop the decimal when it's exactly an integer (e.g. 5K not 5.0K).
         if scaled.truncatingRemainder(dividingBy: 1) == 0 {
             return "\(Int(scaled))\(suffix)"
         }

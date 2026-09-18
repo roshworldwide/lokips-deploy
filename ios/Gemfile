@@ -1,8 +1,3 @@
 source "https://rubygems.org"
 
-# Lokips iOS — Gemfile-pinned fastlane so CI gets exactly the same
-# version as local devs.
-#
-# Bootstrap: cd ios && bundle install
-
 gem "fastlane", "~> 2.220"

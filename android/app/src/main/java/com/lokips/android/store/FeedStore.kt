@@ -15,14 +15,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Shared feed cache + engagement state — the Android parallel of iOS `FeedStore`.
- *
- * THE single source of truth for any post: [postsById]. An optimistic like in the
- * feed updates this map so Profile, PostDetail, Saved, and HashtagFeed all reflect
- * it. Per-tab order lives in separate [TabState] flows; counts are authoritative
- * from the server on merge while viewer-state (liked/reposted/saved) is preserved.
- */
 @Singleton
 class FeedStore @Inject constructor(
     private val postRepository: PostRepository,
@@ -50,8 +42,6 @@ class FeedStore @Inject constructor(
     fun post(id: String): Post? = _postsById.value[id]
     fun posts(kind: FeedKind): List<Post> =
         tabs.getValue(kind).value.postIds.mapNotNull { _postsById.value[it] }
-
-    // MARK: - Fetching
 
     suspend fun refresh(kind: FeedKind) {
         updateTab(kind) { it.copy(isRefreshing = true, error = null) }
@@ -92,8 +82,6 @@ class FeedStore @Inject constructor(
         }
     }
 
-    // MARK: - Optimistic mutations
-
     fun toggleLike(id: String) {
         val current = _postsById.value[id] ?: return
         val next = !current.isLiked
@@ -103,7 +91,7 @@ class FeedStore @Inject constructor(
             try {
                 if (next) postRepository.like(id) else postRepository.unlike(id)
             } catch (_: ApiError) {
-                putPost(current) // rollback
+                putPost(current)
             }
         }
     }
@@ -135,12 +123,6 @@ class FeedStore @Inject constructor(
         }
     }
 
-    /**
-     * Poll page 1 WITHOUT touching tab order/scroll: fetches the newest page,
-     * merges it into the SSOT cache, and returns the posts not already in the
-     * tab. Used by the feed's background "new posts" poll — the caller buffers
-     * them behind a pill instead of yanking the list.
-     */
     suspend fun peekNewPosts(kind: FeedKind): List<Post> {
         val page = postRepository.feed(kind, cursor = null, limit = 20)
         mergePosts(page.items)
@@ -148,7 +130,6 @@ class FeedStore @Inject constructor(
         return page.items.filter { it.id !in known }
     }
 
-    /** Prepend a batch of posts (buffered "new posts"), preserving their order. */
     fun prependAll(posts: List<Post>, kind: FeedKind = FeedKind.FOR_YOU) {
         if (posts.isEmpty()) return
         mergePosts(posts)
@@ -157,19 +138,16 @@ class FeedStore @Inject constructor(
         updateTab(kind) { it.copy(postIds = ids + it.postIds.filter { id -> id !in idSet }) }
     }
 
-    /** Insert a freshly created post at the top of a tab (after ComposePost). */
     fun prepend(post: Post, kind: FeedKind = FeedKind.FOR_YOU) {
         putPost(post)
         updateTab(kind) { it.copy(postIds = listOf(post.id) + it.postIds.filter { id -> id != post.id }) }
     }
 
-    /** Remove a post from every tab (after a successful delete). */
     fun remove(id: String) {
         _postsById.update { it - id }
         tabs.values.forEach { flow -> flow.update { it.copy(postIds = it.postIds.filter { x -> x != id }) } }
     }
 
-    /** Delete on the server, then remove locally. [onResult] reports success for a toast. */
     fun deletePost(id: String, onResult: (Boolean) -> Unit = {}) {
         scope.launch {
             val ok = try {
@@ -181,16 +159,6 @@ class FeedStore @Inject constructor(
         }
     }
 
-    /**
-     * Seed posts into the single-source-of-truth cache without assigning them to
-     * a tab. Used by PostDetail / HashtagFeed / Profile so their cards read the
-     * same authoritative [postsById] (keeping engagement in sync everywhere).
-     */
-    /**
-     * Move a post's reply counter. A post counts EVERY reply in its
-     * conversation, so this fires for nested replies too — otherwise the number
-     * only caught up on a refetch ("count not real time", client 2026-08-05).
-     */
     fun bumpComments(postId: String, delta: Int) {
         if (delta == 0) return
         val current = _postsById.value[postId] ?: return
@@ -199,13 +167,10 @@ class FeedStore @Inject constructor(
 
     fun cache(posts: List<Post>) = mergePosts(posts)
 
-    /** Idempotent per session — logs one impression as a post scrolls into view. */
     fun recordImpression(id: String) {
         if (!loggedImpressions.add(id)) return
         scope.launch { postRepository.logImpression(id) }
     }
-
-    // MARK: - Internals
 
     private fun mergePosts(posts: List<Post>) {
         _postsById.update { map ->
@@ -213,7 +178,6 @@ class FeedStore @Inject constructor(
             for (p in posts) {
                 val existing = merged[p.id]
                 merged[p.id] = if (existing != null) {
-                    // Server is authoritative on counts; keep local viewer-state.
                     p.copy(isLiked = existing.isLiked, isReposted = existing.isReposted, isSaved = existing.isSaved)
                 } else {
                     p

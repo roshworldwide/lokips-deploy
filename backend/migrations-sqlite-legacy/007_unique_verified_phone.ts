@@ -1,11 +1,5 @@
 import type { Migration } from './helpers.js';
 
-/**
- * Enforce uniqueness of VERIFIED phone numbers via a partial unique index.
- * Unverified/null phones are unconstrained. Before creating the index we demote
- * any pre-existing duplicate verified phones (keep the earliest signup) so the
- * migration is safe on existing data.
- */
 export const m007UniqueVerifiedPhone: Migration = {
   version: 7,
   name: 'unique_verified_phone',

@@ -1,18 +1,9 @@
 import SwiftUI
 
-/// Renders post body text with `#hashtag` and `@mention` tokens linkified
-/// inline. Taps fire `onHashtag` / `onMention` callbacks — the parent view
-/// is responsible for navigation (e.g., NavigationPath.append).
-///
-/// We use AttributedString rather than overlapping per-segment Text views
-/// so the layout flows naturally inside the post card.
 struct HashtagText: View {
     let content: String
     var onHashtag: ((String) -> Void)?
     var onMention: ((String) -> Void)?
-    /// Body point size. `#hashtag`/`@mention` tokens stay blue at this size.
-    /// (The AttributedString font wins over `.font(...)`, so callers that want a
-    /// larger body — e.g. the post-detail header — must pass `fontSize` here.)
     var fontSize: CGFloat = 15
 
     private static let linkColor = Color.lokipsBlue

@@ -14,14 +14,6 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object AppModule {
 
-    /**
-     * The one shared JSON codec. Mirrors the tolerances iOS relies on:
-     * - ignoreUnknownKeys: backend may add fields the app doesn't model.
-     * - coerceInputValues: unknown enum values fall back to a default (e.g.
-     *   NotificationType.UNKNOWN) instead of throwing.
-     * - explicitNulls = false: unset optional payload fields aren't sent (matches
-     *   iOS optional-encoding for PATCH /users/me etc.).
-     */
     @Provides
     @Singleton
     fun provideJson(): Json = Json {
@@ -31,7 +23,6 @@ object AppModule {
         isLenient = true
     }
 
-    /** App-lifetime scope for the singleton stores' polling loops + event collectors. */
     @Provides
     @Singleton
     @ApplicationScope

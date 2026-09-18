@@ -1,6 +1,5 @@
 import Foundation
 
-/// Mirrors `decorateCompany(...)` from `backend/src/routes/companies.routes.ts`.
 struct Company: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let ownerId: String

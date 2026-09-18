@@ -1,8 +1,3 @@
-/**
- * Order pipeline. Amounts are computed SERVER-SIDE from a fixed price table —
- * never taken from the client. Entitlements are applied only when an order is
- * paid (auto in dev / free, via verified webhook in production).
- */
 import type { Db } from '../db.js';
 import { getDb } from '../db.js';
 import { makeId } from './paginate.js';
@@ -11,24 +6,21 @@ import { paymentProvider } from '../providers/payments.js';
 
 export type OrderKind = 'premium' | 'ads' | 'service_booking';
 
-// Mirrors the pricing shown in src/pages/Premium.tsx.
 const PREMIUM_PRICES = {
   portfolio: { individual: { monthly: 499, yearly: 5499 }, group: { monthly: 7000, yearly: 84000 } },
   bureaucrat: { individual: { monthly: 999, yearly: 10999 }, group: { monthly: 12000, yearly: 144000 } },
 } as const;
 
-// Server-side service price table (mirrors src/pages/Services.tsx). ₹0 = free.
 export const SERVICE_PRICES: Record<string, number> = {
-  'srv-1': 199, // Developer Consultation
-  'srv-2': 0, // Incorporation Certificate (free)
-  'srv-3': 3999, // Startup Consultation
-  'srv-4': 4999, // AI for Everyone
-  'srv-5': 1499, // Mock Startup Pitch
-  // 'srv-6' (A Day Before Interview) retired 2026-07-29 — no longer offered.
-  'srv-7': 4999, // Pitch Your Project
-  'srv-8': 4999, // Full Stack Web Development
-  'srv-9': 7999, // Android/iOS Development
-  'srv-10': 10, // Mental Health Consultation
+  'srv-1': 199,
+  'srv-2': 0,
+  'srv-3': 3999,
+  'srv-4': 4999,
+  'srv-5': 1499,
+  'srv-7': 4999,
+  'srv-8': 4999,
+  'srv-9': 7999,
+  'srv-10': 10,
 };
 
 export interface OrderRow {
@@ -103,14 +95,12 @@ export async function createOrder(
     )
     .run(id, userId, kind, JSON.stringify(normalizedRef), amount, provider.name, providerOrderId, now);
 
-  // Free orders and the dev provider (no real charge) settle immediately.
   if (isFree || !provider.requiresConfirmation) await markPaidAndFulfill(id);
 
   const order = (await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)) as OrderRow;
   return { order, keyId };
 }
 
-/** Transition created → paid and apply the entitlement. Idempotent. */
 export async function markPaidAndFulfill(orderId: string): Promise<boolean> {
   const db = getDb();
   const order = (await db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId)) as

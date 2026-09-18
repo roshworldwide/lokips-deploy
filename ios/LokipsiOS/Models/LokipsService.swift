@@ -1,33 +1,26 @@
 import Foundation
 
-/// A big-number stat on the service detail hero (web `ServiceStat`).
 struct ServiceStat: Hashable {
     let value: String
     let label: String
 }
 
-/// A numbered "How It Works" step (web `ServiceStep`).
 struct ServiceStep: Hashable {
     let title: String
     let desc: String
 }
 
-/// "Why Lokips?" Others-vs-Lokips comparison (web `ServiceComparison`).
 struct ServiceComparison: Hashable {
     let others: [String]
     let lokips: [String]
 }
 
-/// A bookable Lokips service (web `Services.tsx`, hardcoded client list). These
-/// are physical/in-person services — payment is allowed under App Store 3.1.5(a).
-///
-/// Not decoded from the backend — this is a hardcoded client-side catalog.
 struct LokipsService: Identifiable, Hashable {
     let id: String
     let name: String
     let icon: String
     let category: String
-    let price: Int          // INR; 0 = free
+    let price: Int
     let priceNote: String
     let responseTime: String
     let tagline: String
@@ -46,16 +39,10 @@ struct LokipsService: Identifiable, Hashable {
         return price <= 0 ? "Get Started →" : "Book Now →"
     }
 
-    /// "AI for Everyone" (srv-4) is a redirect, not an in-app detail: every
-    /// entry point opens this external site in the browser. Centralized here
-    /// so the destination is trivially changeable.
     static let EDUCATION_URL = "https://education.lokips.com"
 
-    /// "Developer Help" (srv-1) is a redirect like srv-4: every entry point
-    /// opens this external site in the browser.
     static let DEVELOPER_HELP_URL = "https://developerhelp.lokips.com"
 
-    /// Plain thousands grouping (e.g. 4999 → "4,999"), locale-independent.
     private static func groupThousands(_ value: Int) -> String {
         let digits = String(value)
         guard digits.count > 3 else { return digits }
@@ -75,7 +62,6 @@ struct LokipsService: Identifiable, Hashable {
         return out
     }
 
-    /// The exact services from the web (mirrors Android `LokipsService.all`).
     static let all: [LokipsService] = [
         LokipsService(
             id: "srv-1",

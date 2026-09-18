@@ -1,26 +1,5 @@
-# Fly.io deploy config for the Lokips backend (Fastify + Postgres/Supabase).
-#
-# First time:
-#   cd backend
-#   fly launch --no-deploy --copy-config --name lokips-api   # reuses this file
-#   fly secrets set \
-#     DATABASE_URL="postgresql://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres" \
-#     JWT_SECRET="$(openssl rand -hex 32)" \
-#     BANKING_ENC_KEY="$(openssl rand -hex 32)" \
-#     CORS_ORIGIN="https://lokips.com,https://www.lokips.com" \
-#     APP_BASE_URL="https://lokips.com" \
-#     SUPABASE_URL="https://<ref>.supabase.co" \
-#     SUPABASE_SERVICE_ROLE_KEY="<service-role-key>" \
-#     SUPABASE_STORAGE_BUCKET="media"
-#   fly deploy
-#
-# Custom domain (api.lokips.com):
-#   fly certs add api.lokips.com     # then add the shown CNAME/A records
-#
-# The server applies the Postgres schema (schema.pg.sql) idempotently on boot.
-
 app = "lokips-api"
-primary_region = "bom" # Mumbai — closest to the India-first audience
+primary_region = "bom"
 
 [build]
   dockerfile = "Dockerfile"
@@ -35,7 +14,7 @@ primary_region = "bom" # Mumbai — closest to the India-first audience
   force_https = true
   auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 1 # keep 1 warm: APNs provider + rate-limit store are in-process
+  min_machines_running = 1
 
   [[http_service.checks]]
     method = "GET"

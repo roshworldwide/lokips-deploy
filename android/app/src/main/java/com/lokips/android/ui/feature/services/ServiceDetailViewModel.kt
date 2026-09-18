@@ -11,11 +11,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Drives service booking — port of the submit path in iOS `ServiceBookingView`.
- * Booking a real-world service ([ServicesRepository.book]) is allowed and never
- * gated; nothing is charged in-app (paid offline with the expert).
- */
 @HiltViewModel
 class ServiceDetailViewModel @Inject constructor(
     private val servicesRepository: ServicesRepository,
@@ -23,14 +18,12 @@ class ServiceDetailViewModel @Inject constructor(
 
     data class UiState(
         val isSubmitting: Boolean = false,
-        /** One-shot banner text the screen shows as a toast, then clears. */
         val toast: String? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    /** Submit the booking form; [onBooked] fires on success (after the toast). */
     fun book(serviceId: String, form: Map<String, String>, onBooked: () -> Unit) {
         if (_ui.value.isSubmitting) return
         viewModelScope.launch {

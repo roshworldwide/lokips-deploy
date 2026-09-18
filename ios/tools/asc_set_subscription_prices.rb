@@ -1,15 +1,3 @@
-# Re-runnable: sets the INR base prices (499 / 5,499 / 999 / 10,999) on the
-# four Lokips subscription products, plus localizations + availability (both
-# already succeeded and are idempotent-ish; re-posting them may 409 harmlessly).
-#
-# The price step fails with Apple's opaque "error occurred while processing
-# the pricing information" 409 until the PAID APPLICATIONS AGREEMENT has been
-# accepted in App Store Connect (Business → Agreements). Accept it, then:
-#   cd ios && set -a && source .env.testflight && set +a
-#   bundle exec ruby tools/asc_set_subscription_prices.rb
-#
-# Product ids were created 2026-08-21 via the API (group 'Lokips Premium
-# Plans' = 22313576); their ASC ids are inlined below.
 require 'spaceship'
 require 'net/http'
 require 'json'
@@ -44,7 +32,6 @@ created = {
   'com.lokips.bureaucrat.yearly'  => '6802085549',
 }
 
-# ≤55 chars, checked below.
 SHORT = {
   'com.lokips.portfolio.monthly'  => 'Gold crown, advanced analytics. Renews monthly.',
   'com.lokips.portfolio.yearly'   => 'Gold crown, advanced analytics. Renews yearly.',
@@ -59,7 +46,6 @@ NAMES = {
 }
 SHORT.each { |k, v| raise "#{k} desc #{v.length}" if v.length > 55 }
 
-# All territory ids once.
 territories = []
 url = 'territories?limit=200'
 loop do
@@ -88,7 +74,6 @@ created.each do |pid, sid|
   err = out.is_a?(Hash) ? out['errors']&.first&.dig('detail') : nil
   puts "#{pid} loc: #{code} #{err}"
 
-  # price: retry with exact IND point
   target = TARGET_INR[pid]
   best = nil
   url = "subscriptions/#{sid}/pricePoints?filter[territory]=IND&limit=200"

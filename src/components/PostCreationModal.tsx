@@ -30,7 +30,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
   const isOverLimit = remainingChars < 0;
   const isNearLimit = remainingChars <= 20 && remainingChars >= 0;
 
-  // Prevent body scroll when modal is open
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
@@ -45,7 +44,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      // Detect if it's a video or image
       const isVideo = file.type.startsWith('video/');
       setMediaType(isVideo ? 'video' : 'image');
       
@@ -59,7 +57,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
 
   const handlePost = () => {
     if ((content.trim() || codeSnippets.length > 0) && !isOverLimit && user) {
-      // Build the new post object
       const newPost = {
         id: `p-new-${Date.now()}`,
         userId: user.id,
@@ -89,14 +86,11 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
 
       console.log('📤 Submitting post via PostCreationModal:', newPost.id);
 
-      // ✅ Use addPost from PostDistributionContext so the Social feed updates immediately
       addPost(newPost);
 
-      // Dispatch event so Social feed and TrendingTopics re-render
       window.dispatchEvent(new CustomEvent('lokips-post-created'));
       window.dispatchEvent(new CustomEvent('lokips-posts-changed'));
 
-      // Reset form and close
       setContent('');
       setSelectedImage(null);
       setMediaType(null);
@@ -122,7 +116,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
         exit={{ opacity: 0, scale: 0.95 }}
         className="bg-background border border-border rounded-2xl w-full max-w-2xl mx-2 lg:mx-4 shadow-2xl max-h-[90vh] lg:max-h-none overflow-hidden"
       >
-        {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-border">
           <button
             onClick={onClose}
@@ -133,16 +126,13 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
           <span className="text-sm text-muted-foreground">Drafts</span>
         </div>
 
-        {/* Content */}
         <div className="p-4 lg:p-6 overflow-y-auto max-h-[calc(90vh-120px)] lg:max-h-none">
           <div className="flex gap-4">
-            {/* User Avatar */}
             <div className="w-12 h-12 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold text-lg flex-shrink-0">
               {user?.name?.charAt(0) || 'U'}
             </div>
             
             <div className="flex-1 space-y-4">
-              {/* Text Area */}
               <div className="relative">
                 <MentionInput
                   value={content}
@@ -155,7 +145,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                 />
               </div>
               
-              {/* Who Can Reply */}
               <div className="flex items-center gap-2 p-3 bg-muted/30 rounded-lg border border-border">
                 <Globe className="w-4 h-4 text-primary" />
                 <span className="text-sm font-medium">Who can reply:</span>
@@ -186,7 +175,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                 </Select>
               </div>
 
-              {/* Selected Image Preview */}
               {selectedImage && (
                 <div className="relative rounded-xl overflow-hidden border border-border">
                   <img 
@@ -203,11 +191,8 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                 </div>
               )}
 
-              {/* Bottom Section */}
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-4 border-t border-border">
-                {/* Media Options */}
                 <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide">
-                  {/* Photo Upload */}
                   <button
                     onClick={() => fileInputRef.current?.click()}
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
@@ -223,7 +208,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     className="hidden"
                   />
 
-                  {/* GIF */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
                     title="GIF"
@@ -231,7 +215,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     <FileImage className="w-5 h-5" />
                   </button>
 
-                  {/* Poll */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
                     title="Poll"
@@ -239,7 +222,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     <BarChart3 className="w-5 h-5" />
                   </button>
 
-                  {/* Emoji */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
                     title="Emoji"
@@ -247,7 +229,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     <Smile className="w-5 h-5" />
                   </button>
 
-                  {/* Schedule */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
                     title="Schedule"
@@ -255,7 +236,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     <Calendar className="w-5 h-5" />
                   </button>
 
-                  {/* Location */}
                   <button
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
                     title="Location"
@@ -263,7 +243,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                     <MapPin className="w-5 h-5" />
                   </button>
 
-                  {/* Code snippet */}
                   <button
                     onClick={() => setShowCodeEditor(true)}
                     className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary flex-shrink-0"
@@ -274,7 +253,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   </button>
                 </div>
 
-                {/* Character Count and Post Button */}
                 <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
                   <div className="flex flex-col items-end">
                     <span className={`text-sm font-medium ${
@@ -301,7 +279,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                 </div>
               </div>
 
-              {/* Code snippet previews */}
               {codeSnippets.length > 0 && (
                 <div style={{ marginTop: 8 }}>
                   {codeSnippets.map((snippet, i) => (
@@ -318,7 +295,6 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
         </div>
       </motion.div>
 
-      {/* Code Editor Modal */}
       {showCodeEditor && (
         <CodeEditorModal
           onSubmit={(snippet) => {

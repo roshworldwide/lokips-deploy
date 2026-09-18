@@ -1,19 +1,6 @@
 import React, { useState } from 'react';
 import { apiPost, apiErrorMessage } from '@/lib/apiClient';
 
-/**
- * Deactivate / delete / reactivate account (client spec 2026-08-24).
- *
- * The Settings control used to be a browser `confirm()` in front of
- * `DELETE /users/me` — irreversible, with no reason and no password. These are
- * the real flows: a consequence list, a required reason, password
- * re-confirmation, and (for delete) a second confirmation.
- *
- * Styling follows the spec's own markup — dark panel, amber for the reversible
- * action, red for the permanent one — so the modals read as part of the
- * existing theme rather than a new design.
- */
-
 export const DEACTIVATE_REASONS: [string, string][] = [
   ['taking_break', 'Just taking a break'],
   ['too_many_notifications', 'Too many notifications'],
@@ -66,7 +53,6 @@ function ConsequenceBox({ tint, title, items }: { tint: string; title: string; i
   );
 }
 
-/** Shared body: reason (required, with "Other" free text) + password. */
 function ReasonAndPassword({
   reasons, reason, setReason, otherText, setOtherText, password, setPassword, prompt,
 }: {
@@ -217,7 +203,6 @@ export function DeleteAccountModal({ onClose, onDone }: { onClose: () => void; o
   const [reason, setReason] = useState('');
   const [otherText, setOtherText] = useState('');
   const [password, setPassword] = useState('');
-  // Two confirmations, as the spec requires: one tap is never enough here.
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -299,16 +284,10 @@ export function DeleteAccountModal({ onClose, onDone }: { onClose: () => void; o
   );
 }
 
-/** Long-form date for the lifecycle copy ("26 September 2026"). */
 export function formatLifecycleDate(ms: number): string {
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-/**
- * Raised after login when the account is deactivated or inside its deletion
- * grace period (Flow 3). The user IS signed in at this point — that is what
- * lets them restore — so this covers the app until they choose.
- */
 export function ReactivationModal({
   status, deactivatedAt, deletionScheduledAt, onRestored, onLogout,
 }: {

@@ -1,12 +1,9 @@
 import Foundation
 
-/// Account lifecycle — deactivate, schedule deletion, and the two ways back
-/// (client spec 2026-08-24). Backed by `/account/*`.
 struct AccountService {
     let client: HTTPClient
     init(client: HTTPClient = .shared) { self.client = client }
 
-    /// Server-side lifecycle state, used to raise the reactivation gate.
     struct Status: Decodable {
         var status: String = "active"
         var deactivatedAt: Int64?
@@ -15,8 +12,6 @@ struct AccountService {
 
         enum CodingKeys: String, CodingKey { case status, deactivatedAt, deletionScheduledAt, daysRemaining }
 
-        /// Built from a `User` when the login payload already carries the
-        /// state, so the gate renders without a second round trip.
         init(status: String, deactivatedAt: Int64?, deletionScheduledAt: Int64?, daysRemaining: Int? = nil) {
             self.status = status
             self.deactivatedAt = deactivatedAt
@@ -24,8 +19,6 @@ struct AccountService {
             self.daysRemaining = daysRemaining ?? Self.days(until: deletionScheduledAt)
         }
 
-        /// Whole days until the scheduled instant, so the gate can show the
-        /// countdown even when it was built from the login payload.
         private static func days(until ms: Int64?) -> Int? {
             guard let ms else { return nil }
             let seconds = Double(ms) / 1000 - Date().timeIntervalSince1970
@@ -55,7 +48,6 @@ struct AccountService {
         try await client.request(Endpoint(path: "/account/status", method: .GET), as: Status.self)
     }
 
-    /// Reversible. The server revokes every session, so the caller signs out.
     func deactivate(password: String, reason: String, otherText: String?) async throws {
         try await client.request(
             Endpoint(path: "/account/deactivate", method: .POST,
@@ -63,7 +55,6 @@ struct AccountService {
         )
     }
 
-    /// Schedules permanent deletion; returns the instant it will run.
     @discardableResult
     func scheduleDeletion(password: String, reason: String, otherText: String?) async throws -> Int64? {
         let res = try await client.request(
@@ -83,8 +74,6 @@ struct AccountService {
     }
 }
 
-/// The reasons offered before each action. Values match what the backend
-/// stores, so the analytics read the same on every client.
 enum AccountLeaveReason {
     static let deactivate: [(value: String, label: String)] = [
         ("taking_break", "Just taking a break"),

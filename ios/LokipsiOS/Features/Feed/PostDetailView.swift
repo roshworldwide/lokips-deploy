@@ -3,25 +3,13 @@ import SwiftUI
 import PhotosUI
 #endif
 
-/// Pushes a reply open as its own detail page (pure X.com threading). Declared
-/// as its own route type (not a `FeedTabView.Route` case) and registered by
-/// `PostDetailView` itself, so reply threads open on EVERY stack that can show
-/// a post (Feed, Search, Notifications, Profile) without touching those hosts.
 struct ReplyThreadRoute: Hashable {
     let postId: String
     let replyId: String
 }
 
-/// Full post + replies — pure X.com reply model (one level per screen).
-///
-/// - No `focusReplyId`: the post with its DIRECT replies.
-/// - `focusReplyId` set: the same post header on top, the focused reply
-///   rendered like a post under it, and the reply's DIRECT children below.
-///   Going deeper is always a tap that opens the next reply as its own page —
-///   no "Show replies", no nesting rails.
 struct PostDetailView: View {
     let postId: String
-    /// Set = show this reply as the "post" (X-style reply thread view).
     var focusReplyId: String? = nil
     @Binding var path: NavigationPath
 
@@ -29,35 +17,24 @@ struct PostDetailView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.scenePhase) private var scenePhase
 
-    // Post load.
-    @State private var fallbackPost: Post?  // Backup if not in feed cache
+    @State private var fallbackPost: Post?
     @State private var notFound = false
     @State private var loadError: String?
-    /// Full-post view only: the post's FULL thread, head first (GET
-    /// /posts/:id/thread) — empty when the post isn't part of one. Client
-    /// 2026-08-18, issue 4: threads existed in the data but the post page
-    /// never rendered them.
     @State private var threadPosts: [Post] = []
-    // Replies (ONE level: children of `focusReplyId`, or the post's direct replies).
     @State private var replies: [Reply] = []
     @State private var focusedReply: Reply?
-    /// The conversation ABOVE the focused reply, oldest first — the chain of
-    /// ancestor replies between the root post and the focused one. The post
-    /// itself is rendered separately.
     @State private var ancestors: [Reply] = []
     @State private var isLoadingReplies = false
     @State private var isLoadingMoreReplies = false
     @State private var hasMoreReplies = false
     @State private var repliesCursor: String?
     @State private var repliesError: String?
-    // Composer.
     @State private var replyText: String = ""
     @State private var bottomDraft = ReplyDraft()
     @State private var isSubmitting = false
     @State private var pendingReplyIds: Set<String> = []
     @State private var failedReplyIds: Set<String> = []
 
-    /// Detail hero video autoplays (feed parity) through its own controller.
     @State private var heroVideoController = FeedVideoPlayerController()
 
     private let postService = PostService()
@@ -72,7 +49,6 @@ struct PostDetailView: View {
         .navigationTitle("Post")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: ReplyThreadRoute.self) { route in
-            // An empty replyId opens the post itself (the root ancestor row).
             PostDetailView(
                 postId: route.postId,
                 focusReplyId: route.replyId.isEmpty ? nil : route.replyId,
@@ -96,10 +72,6 @@ struct PostDetailView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if focusReplyId == nil {
-                        // Full-post view: the POST is the hero, with the rest
-                        // of its thread (if any) connected DIRECTLY under it,
-                        // x.com style; the stats row + actions — and then the
-                        // replies — follow the LAST thread segment.
                         postHero(p)
                         let continuations = threadContinuations
                         ForEach(Array(continuations.enumerated()), id: \.element.id) { index, segment in
@@ -111,11 +83,6 @@ struct PostDetailView: View {
                         }
                         postEngagement(p)
                     } else {
-                        // REPLY-AS-POST view (X model): the focused REPLY is
-                        // the hero, with the conversation that led to it above
-                        // as tappable context. Previously the original post
-                        // stayed the hero and the reply was just another row,
-                        // so a reply-to-a-reply had nowhere to live.
                         ancestorRow(
                             name: p.authorName,
                             handle: p.authorHandle,
@@ -183,11 +150,6 @@ struct PostDetailView: View {
 
     private var currentUserId: String? { authStore.user?.id }
 
-    // MARK: - Header
-
-    /// The hero half of the post header: author row, content, media,
-    /// timestamp + views, reply-audience pill. Thread segments (when the post
-    /// has a thread) slot in right after this; `postEngagement` follows them.
     private func postHero(_ p: Post) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -226,15 +188,11 @@ struct PostDetailView: View {
             .padding(.horizontal, 16)
 
             if !p.media.isEmpty {
-                // Feed parity on the detail page: the video AUTOPLAYS (mute
-                // toggle lower-right, inside PostMediaGallery) and tapping it
-                // opens the reels player; back returns here.
                 let isVideo = p.mediaType == .video
                 PostMediaGallery(
                     media: p.media,
                     isVideo: isVideo,
                     onVideoTap: isVideo ? {
-                        // VideosView consumes .lokipsOpenVideos (startPostId).
                         NotificationCenter.default.post(
                             name: .lokipsOpenVideos, object: nil, userInfo: ["postId": p.id]
                         )
@@ -244,7 +202,6 @@ struct PostDetailView: View {
                 )
             }
 
-            // Timestamp + views.
             HStack(spacing: 16) {
                 Text(RelativeTime.fullDateTime(fromUnixMs: p.createdAt))
                     .font(LokipsFont.sans(14))
@@ -257,7 +214,6 @@ struct PostDetailView: View {
             }
             .padding(.horizontal, 16)
 
-            // Reply-audience pill (web "Everyone can reply").
             HStack(spacing: 6) {
                 Image(systemName: "globe").font(LokipsFont.sans(13))
                 Text(replyAudienceLabel(p.replySettings.permission)).font(LokipsFont.sans(13, .medium))
@@ -269,23 +225,16 @@ struct PostDetailView: View {
             .clipShape(Capsule())
             .padding(.horizontal, 16)
         }
-        // Preserves the old intra-header spacing at the hero/engagement seam
-        // (and breathes before the first thread segment when one follows).
         .padding(.bottom, 10)
     }
 
-    /// The engagement half of the post header: stats row + actions bar. Kept
-    /// separate from `postHero` so thread segments can render between them.
     private func postEngagement(_ p: Post) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Divider().overlay(Color.lokipsBorder).padding(.horizontal, 16).padding(.vertical, 4)
 
-            // Engagement stats — order matches web: Reposts, Likes, Replies.
             HStack(spacing: 24) {
                 stat(label: p.reposts == 1 ? "Repost" : "Reposts", value: p.reposts)
                 stat(label: p.likes == 1 ? "Like" : "Likes", value: p.likes)
-                // Wire field stays `comments`; the LABEL is "Replies" — a
-                // response to a post is a reply in this product.
                 stat(label: p.comments == 1 ? "Reply" : "Replies", value: p.comments)
                 Spacer()
             }
@@ -316,20 +265,11 @@ struct PostDetailView: View {
         }
     }
 
-    // MARK: - Thread segments (full-post view)
-
-    /// The thread members rendered UNDER the hero: everything after the viewed
-    /// post in thread order. On the head's page that is every continuation;
-    /// opening a mid-thread member shows the remainder of the thread below it.
     private var threadContinuations: [Post] {
         guard let idx = threadPosts.firstIndex(where: { $0.id == postId }) else { return [] }
         return Array(threadPosts.dropFirst(idx + 1))
     }
 
-    /// One continuation of the post's thread — a connected x.com-style segment:
-    /// rail-linked avatar, author row (same author as the head), rich content
-    /// (code blocks via the shared renderer, media via the existing gallery),
-    /// timestamp. Tapping opens that post's own detail page.
     private func threadSegmentRow(_ segment: Post, isFirst: Bool, isLast: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
             UserAvatar(name: segment.authorName, imageURL: segment.authorAvatar, size: 40)
@@ -348,15 +288,12 @@ struct PostDetailView: View {
                     Text(RelativeTime.short(fromUnixMs: segment.createdAt))
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)
-                    // Authors see their own still-scheduled continuations.
                     if segment.isScheduled {
                         Text("· scheduled")
                             .font(LokipsFont.sans(12, .semibold))
                             .foregroundStyle(.lokipsBlue)
                     }
                 }
-                // Prose, hashtags/mentions and fenced ```code``` blocks through
-                // the same rich renderer the reply rows use.
                 ReplyRichContentView(
                     content: segment.content,
                     onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) },
@@ -364,8 +301,6 @@ struct PostDetailView: View {
                     fontSize: 16
                 )
                 if !segment.media.isEmpty {
-                    // The gallery carries its own 16pt horizontal padding —
-                    // cancel it so media aligns with the segment's text column.
                     PostMediaGallery(media: segment.media, isVideo: segment.mediaType == .video)
                         .padding(.horizontal, -16)
                 }
@@ -375,8 +310,6 @@ struct PostDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        // Rail down from this avatar toward the next segment's (same geometry
-        // as `ancestorRow`: avatar column centered at x = 16 + 20).
         .background(alignment: .topLeading) {
             if !isLast {
                 Rectangle()
@@ -386,7 +319,6 @@ struct PostDetailView: View {
                     .padding(.top, 6 + 40 + 4)
             }
         }
-        // Rail up to the previous segment's avatar, closing the row gap.
         .background(alignment: .topLeading) {
             if !isFirst {
                 Rectangle()
@@ -397,18 +329,10 @@ struct PostDetailView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            // ReplyThreadRoute is registered by PostDetailView itself, so this
-            // works on every stack; an empty replyId opens the post itself.
             path.append(ReplyThreadRoute(postId: segment.id, replyId: ""))
         }
     }
 
-    // MARK: - Ancestor strip (reply-as-post view)
-
-    /// One compact row of the conversation ABOVE the focused reply (the root
-    /// post or an ancestor reply). Tapping it opens that node as the hero.
-    /// A rail runs from the avatar down to the next node so the context above
-    /// the hero reads as the same conversation, not a footnote.
     private func ancestorRow(
         name: String,
         handle: String,
@@ -430,10 +354,6 @@ struct PostDetailView: View {
                             .foregroundStyle(.lokipsMuted)
                             .lineLimit(1)
                     }
-                    // Context snippet: the PARSED prose, never the raw content
-                    // — a media reply's embedded upload URL used to print as
-                    // text here (client 2026-08-16, issue 9). Attachments
-                    // collapse to compact markers.
                     Text(ancestorSnippet(from: content))
                         .font(LokipsFont.sans(15))
                         .foregroundStyle(.lokipsInk)
@@ -446,8 +366,6 @@ struct PostDetailView: View {
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .background(alignment: .topLeading) {
-                // Thread rail: from just under the avatar to the row's bottom
-                // edge, centered on the avatar (x = 16 + 20).
                 Rectangle()
                     .fill(Color.lokipsBorder)
                     .frame(width: 2)
@@ -459,8 +377,6 @@ struct PostDetailView: View {
         .buttonStyle(.plain)
     }
 
-    /// One-line-style context text for an ancestor row: the parsed prose with
-    /// any attachments reduced to compact markers instead of raw URLs/fences.
     private func ancestorSnippet(from content: String) -> String {
         let parsed = ReplyContent.parse(content)
         var parts: [String] = []
@@ -469,11 +385,8 @@ struct PostDetailView: View {
         if !parsed.images.isEmpty { parts.append("📷 Photo") }
         if !parsed.videos.isEmpty { parts.append("🎬 Video") }
         if !parsed.codeSnippets.isEmpty { parts.append("💻 Code") }
-        // Unparseable/plain content round-trips unchanged (parse is tolerant).
         return parts.isEmpty ? content : parts.joined(separator: "  ")
     }
-
-    // MARK: - Replies (one level, X.com model)
 
     @ViewBuilder
     private func repliesSection(_ p: Post) -> some View {
@@ -544,8 +457,6 @@ struct PostDetailView: View {
         )
     }
 
-    // MARK: - Loading
-
     private func loadAll() async {
         loadError = nil
         notFound = false
@@ -571,9 +482,6 @@ struct PostDetailView: View {
         await loadReplies()
     }
 
-    /// Full-post view only: fetch the post's thread (best-effort — a failure
-    /// just renders no thread, and the endpoint returns `[]` for a non-thread
-    /// post). Members are cached so tapping a segment opens instantly.
     private func loadThread() async {
         guard focusReplyId == nil else {
             threadPosts = []
@@ -585,11 +493,6 @@ struct PostDetailView: View {
     }
 
     private func startHeroVideoIfNeeded() {
-        // Only the full-post view mounts `postHeader` (and therefore the only
-        // PostMediaGallery that hosts this controller). In the reply-as-post
-        // view Android never even constructs the player, so nothing plays;
-        // without this guard AVPlayer would happily emit the post's audio at
-        // full volume, looping, with no visible surface and no mute toggle.
         guard focusReplyId == nil else { heroVideoController.release(); return }
         guard let p = visiblePost, p.mediaType == .video,
               let first = p.media.first, let url = URL(string: first) else { return }
@@ -599,14 +502,9 @@ struct PostDetailView: View {
     private func loadReplies() async {
         isLoadingReplies = true
         repliesError = nil
-        // Reply-as-post view: fetch the focused reply itself so deep links work
-        // even when it's nested levels below anything previously loaded.
         if let focusReplyId {
             if let focused = try? await replyService.fetch(focusReplyId) {
                 focusedReply = focused
-                // Walk up the parent chain so the reply-as-post view can show
-                // the conversation that led here (X parity). Depth is small; a
-                // broken link just shortens the context.
                 var chain: [Reply] = []
                 var cursor = focused.parentReplyId
                 var hops = 0
@@ -647,16 +545,9 @@ struct PostDetailView: View {
             repliesCursor = nextCursor
             hasMoreReplies = nextCursor != nil
         } catch {
-            // best-effort
         }
     }
 
-    // MARK: - Submit
-
-    /// Post a reply. `parentReplyId` threads it under another reply. A reply
-    /// belongs in the visible list only when it targets this screen's container
-    /// (`focusReplyId` / nil); replying to some other reply instead bumps that
-    /// reply's own count on its row.
     private func submitReply(content: String, parentReplyId: String?) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -684,16 +575,11 @@ struct PostDetailView: View {
             replies.append(optimistic)
             pendingReplyIds.insert(tempId)
         } else if let parentReplyId {
-            // Nested reply: bump its parent's count instead of appearing in the
-            // wrong list.
             bumpRepliesCount(parentReplyId, by: 1)
         }
-        // Replying INSIDE a reply-as-post view: the hero's own counter moves.
         if belongsHere, let parentReplyId {
             bumpRepliesCount(parentReplyId, by: 1)
         }
-        // The POST counts every reply at any depth — move it immediately
-        // (optimistic), and roll back on failure.
         store.adjustComments(postId, by: 1)
         isSubmitting = true
         Task {
@@ -714,7 +600,6 @@ struct PostDetailView: View {
                 pendingReplyIds.remove(tempId)
                 failedReplyIds.insert(tempId)
                 isSubmitting = false
-                // Roll back the optimistic count bumps.
                 if let parentReplyId {
                     bumpRepliesCount(parentReplyId, by: -1)
                 }
@@ -723,19 +608,12 @@ struct PostDetailView: View {
         }
     }
 
-    // MARK: - Reply mutations (optimistic, server-backed)
-
-    /// A reply shows up in THREE places on this screen: the listed `replies`,
-    /// the `focusedReply` hero when a reply is opened as a post, and the
-    /// `ancestors` strip above it. Every toggle goes through here so tapping
-    /// like on the hero or an ancestor works too.
     private func findReply(_ id: String) -> Reply? {
         replies.first(where: { $0.id == id })
             ?? (focusedReply?.id == id ? focusedReply : nil)
             ?? ancestors.first(where: { $0.id == id })
     }
 
-    /// Apply `transform` to that reply wherever it appears on screen.
     private func updateReply(_ id: String, _ transform: (inout Reply) -> Void) {
         if let i = replies.firstIndex(where: { $0.id == id }) {
             transform(&replies[i])
@@ -773,7 +651,6 @@ struct PostDetailView: View {
         }
     }
 
-    /// Repost a reply — backend-backed (`POST /replies/:id/repost`), optimistic.
     private func toggleReplyRepost(_ id: String) {
         guard !id.hasPrefix("temp-"), let current = findReply(id) else { return }
         updateReply(id) {
@@ -790,7 +667,6 @@ struct PostDetailView: View {
         }
     }
 
-    /// Save a reply — backend-backed (`POST /replies/:id/save`, single toggle).
     private func toggleReplySave(_ id: String) {
         guard !id.hasPrefix("temp-"), let current = findReply(id) else { return }
         updateReply(id) {
@@ -820,15 +696,12 @@ struct PostDetailView: View {
         }
     }
 
-    // MARK: - Bottom composer
-
     private var canReply: Bool {
         (!replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || bottomDraft.hasAny)
             && !bottomDraft.uploading && !isSubmitting
     }
 
     private func replyComposer(_ p: Post) -> some View {
-        // In a focused thread the bottom composer replies to the focused reply.
         let replyToHandle = focusReplyId != nil
             ? (focusedReply?.authorHandle ?? p.authorHandle)
             : p.authorHandle
@@ -877,11 +750,6 @@ struct PostDetailView: View {
     }
 }
 
-// MARK: - Reply hero (reply-as-post view)
-
-/// A REPLY RENDERED AS A POST — the hero of the reply-as-post view (X model).
-/// Same anatomy as the post header: large avatar, name/handle, body, timestamp,
-/// an engagement row and an action bar — because a reply IS a post.
 private struct ReplyHeroView: View {
     let reply: Reply
     var onOpenProfile: (String) -> Void
@@ -917,10 +785,6 @@ private struct ReplyHeroView: View {
             }
             .padding(.horizontal, 16)
 
-            // Rich rendering (ReplyContent.parse) — a media reply's embedded
-            // upload URL renders as the image/video/code block itself, exactly
-            // like reply rows. Rendering `reply.content` raw here showed the
-            // storage URL as text (client 2026-08-16, issue 9).
             ReplyRichContentView(
                 content: reply.content,
                 onOpenHashtag: onOpenHashtag,
@@ -947,9 +811,6 @@ private struct ReplyHeroView: View {
             .padding(.vertical, 12)
             Divider().overlay(Color.lokipsBorder)
 
-            // Identical atoms, order and sizing to PostActionsBar — reply,
-            // repost, like, share, save, each WITH its count (the reply bar
-            // used to be three bare icons with no numbers).
             HStack(spacing: 0) {
                 heroAction(icon: "bubble.left", label: "Reply", count: reply.repliesCount, tint: .lokipsMuted) {}
                 Spacer(minLength: 0)
@@ -969,8 +830,6 @@ private struct ReplyHeroView: View {
                     action: onLike
                 )
                 Spacer(minLength: 0)
-                // Share the canonical thread URL, not the raw content (which
-                // for a media reply is a storage URL — issue 9).
                 ShareLink(
                     item: ShareLinks.replyThread(postId: reply.postId, replyId: reply.id),
                     subject: Text("Reply by @\(reply.authorHandle) on Lokips")
@@ -1013,8 +872,6 @@ private struct ReplyHeroView: View {
             heroLabel(icon: icon, count: count, tint: tint)
         }
         .buttonStyle(.plain)
-        // The explicit label replaces the merged child text, so the count comes
-        // back as the element's value ("Like, 12").
         .accessibilityLabel(label)
         .accessibilityValue(count.map { CompactNumber.format($0) } ?? "")
     }
@@ -1032,19 +889,12 @@ private struct ReplyHeroView: View {
     }
 }
 
-// MARK: - Reply row
-
-/// One flat, single-level reply row (pure X.com model — no nesting rails).
-/// Going deeper into the conversation = tapping the row, which opens this
-/// reply as its own post. Full first-class action bar: reply · repost · like ·
-/// share · save · (delete).
 private struct ReplyRowView: View {
     let reply: Reply
     let isPending: Bool
     let isFailed: Bool
     let isAuthor: Bool
     let canDelete: Bool
-    /// True when this reply IS the one opened as a post (header row).
     let isFocused: Bool
     var onOpenProfile: (String) -> Void
     var onOpenHashtag: (String) -> Void
@@ -1052,17 +902,13 @@ private struct ReplyRowView: View {
     var onRepost: () -> Void
     var onSave: () -> Void
     var onDelete: () -> Void
-    /// Receives the FULL content (prose + fenced code + media URLs, web format).
     var onSubmitNested: (String) -> Void
-    /// Opens this reply as its own thread (X.com behaviour); nil = disabled.
     var onOpenThread: (() -> Void)?
 
     @State private var showReplyBox = false
     @State private var nestedText = ""
     @State private var nestedDraft = ReplyDraft()
 
-    /// Any reply can be replied to at any depth — every reply is an
-    /// independent post (X.com threading).
     private var canReplyHere: Bool { !isPending && !isFailed }
     private var canOpenThread: Bool { onOpenThread != nil && !isPending && !isFailed && !isFocused }
 
@@ -1078,9 +924,6 @@ private struct ReplyRowView: View {
                         onOpenProfile: onOpenProfile
                     )
                     actionBar
-                    // No "View N replies" link: the whole row already opens
-                    // this reply as its own post, and its reply count sits in
-                    // the action row above (client 2026-08-10).
                     if showReplyBox {
                         nestedReplyBox
                     }
@@ -1131,12 +974,8 @@ private struct ReplyRowView: View {
         }
     }
 
-    /// Mirrors the post's own PostActionsBar (web UniversalPostActions):
-    /// comment · repost · like · share · save · (delete). Compact icons + counts.
     private var actionBar: some View {
         HStack(spacing: 0) {
-            // Comment — this reply's OWN direct-reply count (a reply is a full
-            // post); toggles the inline composer.
             replyAction(
                 icon: "bubble.left",
                 label: "Reply",
@@ -1145,7 +984,6 @@ private struct ReplyRowView: View {
                 enabled: canReplyHere
             ) { showReplyBox.toggle() }
             Spacer(minLength: 0)
-            // Repost — backend-backed (POST /replies/:id/repost).
             replyAction(
                 icon: "arrow.2.squarepath",
                 label: "Repost",
@@ -1155,7 +993,6 @@ private struct ReplyRowView: View {
                 action: onRepost
             )
             Spacer(minLength: 0)
-            // Like — backend-backed (POST /replies/:id/like).
             replyAction(
                 icon: reply.isLiked ? "heart.fill" : "heart",
                 label: "Like",
@@ -1165,9 +1002,6 @@ private struct ReplyRowView: View {
                 action: onLike
             )
             Spacer(minLength: 0)
-            // Share — native share sheet with the canonical thread URL
-            // (ShareLinks; the old hash-route link dumped recipients on the
-            // generic social feed).
             ShareLink(
                 item: ShareLinks.replyThread(postId: reply.postId, replyId: reply.id),
                 subject: Text("Reply by @\(reply.authorHandle) on Lokips")
@@ -1181,7 +1015,6 @@ private struct ReplyRowView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Share")
             Spacer(minLength: 0)
-            // Save / bookmark — backend-backed (POST /replies/:id/save).
             replyAction(
                 icon: reply.isSaved ? "bookmark.fill" : "bookmark",
                 label: "Save",
@@ -1190,7 +1023,6 @@ private struct ReplyRowView: View {
                 enabled: !isPending,
                 action: onSave
             )
-            // Delete — reply owner or post author only.
             if canDelete && !isPending {
                 Spacer(minLength: 0)
                 replyAction(icon: "trash", label: "Delete", count: nil, tint: .lokipsMuted, action: onDelete)
@@ -1280,17 +1112,10 @@ private struct ReplyRowView: View {
     }
 }
 
-// MARK: - Rich reply content
-
-/// Renders a reply's content in the web's rich format: fenced code → monospace
-/// blocks, image URLs → inline images, video URLs → tappable dark placeholders,
-/// remaining prose → the usual hashtag/mention text. Unparseable content simply
-/// renders as text (`ReplyContent.parse` is tolerant).
 private struct ReplyRichContentView: View {
     let content: String
     var onOpenHashtag: (String) -> Void
     var onOpenProfile: (String) -> Void
-    /// Prose size — 14 in reply rows, 16 when a reply is the hero.
     var fontSize: CGFloat = 14
 
     @Environment(\.openURL) private var openURL
@@ -1331,9 +1156,6 @@ private struct ReplyRichContentView: View {
                 }
                 ForEach(parsed.images, id: \.self) { urlString in
                     CachedImage(url: URL(string: urlString)) { phase in
-                        // `scaledToFit` = Android's ContentScale.FillWidth:
-                        // scaled to the row width with its natural height, only
-                        // CAPPED at 280 — not cropped to it.
                         switch phase {
                         case .success(let img): img.resizable().scaledToFit()
                         default: Color.lokipsHover
@@ -1363,10 +1185,6 @@ private struct ReplyRichContentView: View {
     }
 }
 
-// MARK: - Draft attachments (web-format — see Utilities/ReplyContent)
-
-/// Per-composer attachment draft: one image, one video, any number of code
-/// snippets. Encoded INTO the reply `content` via `ReplyContent.build`.
 struct ReplyDraft {
     var imageURL: String?
     var videoURL: String?
@@ -1376,7 +1194,6 @@ struct ReplyDraft {
 
     var hasAny: Bool { imageURL != nil || videoURL != nil || !codeSnippets.isEmpty }
 
-    /// Prose + fenced code + media URLs joined by blank lines — the web's exact format.
     func buildContent(text: String) -> String {
         ReplyContent.build(
             text: text,
@@ -1395,10 +1212,6 @@ struct ReplyDraft {
     }
 }
 
-/// Attach toolbar — image · video · code snippet · emoji. Images are resized
-/// (≤2048px long edge, JPEG .85) before upload; videos get the 50 MB pre-check.
-/// Internal (not file-private): PostCardView's XReplyModal-style sheet reuses
-/// it, mirroring the web's shared ComposerToolbar.
 struct ReplyAttachToolbar: View {
     @Binding var draft: ReplyDraft
     var onEmoji: (String) -> Void
@@ -1409,7 +1222,6 @@ struct ReplyAttachToolbar: View {
     @State private var codeLang = "swift"
     @State private var codeText = ""
 
-    /// Keep in sync with the backend multipart fileSize cap.
     private let maxVideoBytes = 50 * 1024 * 1024
 
     var body: some View {
@@ -1451,9 +1263,6 @@ struct ReplyAttachToolbar: View {
         }
     }
 
-    /// Tints by its OWN `enabled` flag, not by `draft.uploading` — only the two
-    /// pickers are disabled during an upload, so greying the code/emoji icons
-    /// too made them look dead while they still worked (Android parity).
     private func toolbarIcon(_ name: String, label: String, enabled: Bool = true) -> some View {
         Image(systemName: name)
             .font(.system(size: 16))
@@ -1475,7 +1284,6 @@ struct ReplyAttachToolbar: View {
             return
         }
         do {
-            // Downscale ≤2048px long edge + JPEG 0.85 happens inside uploadImage.
             let resp = try await UploadService().uploadImage(image)
             draft.imageURL = resp.url
         } catch let err as APIError {
@@ -1495,8 +1303,6 @@ struct ReplyAttachToolbar: View {
             draft.error = "Couldn't read video"
             return
         }
-        // Reject oversize videos up front instead of uploading for minutes only
-        // to have the server truncate + reject them.
         guard data.count <= maxVideoBytes else {
             draft.error = "Video is too large (max \(maxVideoBytes / (1024 * 1024)) MB)."
             return
@@ -1512,9 +1318,6 @@ struct ReplyAttachToolbar: View {
     }
 }
 
-/// Draft previews — attached image/video thumbnails, code chips, upload error.
-/// Internal (not file-private): shared with PostCardView's reply modal, like
-/// the web's ComposerAttachments.
 struct ReplyDraftPreviews: View {
     @Binding var draft: ReplyDraft
 

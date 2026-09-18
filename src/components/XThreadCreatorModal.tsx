@@ -56,7 +56,6 @@ export function XThreadCreatorModal({ isOpen, onClose, onThreadSubmit }: XThread
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-start justify-center pt-16">
-        {/* Backdrop */}
         <motion.div 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -65,14 +64,12 @@ export function XThreadCreatorModal({ isOpen, onClose, onThreadSubmit }: XThread
           onClick={onClose}
         />
         
-        {/* Modal */}
         <motion.div 
           initial={{ opacity: 0, scale: 0.95, y: -20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: -20 }}
           className="relative bg-background rounded-2xl shadow-2xl w-full max-w-2xl mx-4 max-h-[80vh] overflow-hidden"
         >
-          {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-border">
             <div className="flex items-center gap-3">
               <Button
@@ -95,23 +92,19 @@ export function XThreadCreatorModal({ isOpen, onClose, onThreadSubmit }: XThread
             </Button>
           </div>
 
-          {/* Content */}
           <div className="p-4 max-h-[60vh] overflow-y-auto">
             <div className="flex gap-3">
-              {/* User Avatar */}
               <Avatar className="w-12 h-12 flex-shrink-0">
                 <AvatarImage src={user?.avatar} />
                 <AvatarFallback>{user?.name?.[0] || 'U'}</AvatarFallback>
               </Avatar>
 
-              {/* Thread Content */}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-2">
                   <span className="font-semibold">{user?.name}</span>
                   <span className="text-muted-foreground text-sm">@{user?.username}</span>
                 </div>
 
-                {/* Thread Textarea */}
                 <Textarea
                   placeholder="Start a thread..."
                   value={threadContent}
@@ -121,10 +114,8 @@ export function XThreadCreatorModal({ isOpen, onClose, onThreadSubmit }: XThread
                   autoFocus
                 />
 
-                {/* Character Count */}
                 <div className="flex items-center justify-between mt-4">
                   <div className="flex items-center gap-4">
-                    {/* Action Buttons */}
                     <button className="p-2 hover:bg-primary/10 rounded-full transition-colors text-primary">
                       <Image className="w-5 h-5" />
                     </button>
@@ -142,7 +133,6 @@ export function XThreadCreatorModal({ isOpen, onClose, onThreadSubmit }: XThread
                     </button>
                   </div>
 
-                  {/* Character Counter */}
                   <div className="flex items-center gap-3">
                     <ReplyPermissionIndicator permission="everyone" />
                     <div className={cn(
@@ -156,7 +146,6 @@ export function XThreadCreatorModal({ isOpen, onClose, onThreadSubmit }: XThread
                   </div>
                 </div>
 
-                {/* Thread Indicator */}
                 <div className="flex items-center gap-2 mt-4 text-sm text-muted-foreground">
                   <Plus className="w-4 h-4" />
                   <span>Add another post to this thread</span>

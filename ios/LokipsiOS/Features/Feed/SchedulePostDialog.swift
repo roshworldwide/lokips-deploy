@@ -1,15 +1,11 @@
 import SwiftUI
 
-/// One selectable timezone in the schedule dialog.
 struct ScheduleZone: Identifiable, Hashable {
     let zone: TimeZone
     let label: String
     var id: String { zone.identifier }
 }
 
-/// Curated timezone list — device default first, then ~15 majors. The full
-/// `TimeZone.knownTimeZoneIdentifiers` set (600+) is deliberately not offered.
-/// Mirrors Android `scheduleZones()`.
 func scheduleZones(device: TimeZone = .current) -> [ScheduleZone] {
     let majors: [(String, String)] = [
         ("Asia/Kolkata", "India Standard Time"),
@@ -37,8 +33,6 @@ func scheduleZones(device: TimeZone = .current) -> [ScheduleZone] {
     return [deviceEntry] + rest
 }
 
-/// "MMM d, yyyy, h:mm a" in the device locale/zone — used by chip + toast.
-/// Android `formatScheduledAt` parity (MEDIUM date, SHORT time).
 func formatScheduledAt(_ millis: Int64) -> String {
     let date = Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
     let formatter = DateFormatter()
@@ -47,10 +41,6 @@ func formatScheduledAt(_ millis: Int64) -> String {
     return formatter.string(from: date)
 }
 
-/// Schedule-post dialog — date + time + curated timezone menu. Confirms with
-/// the chosen local date-time in the chosen zone converted to UTC epoch
-/// millis; past instants are rejected with an inline error. Port of Android
-/// `SchedulePostDialog`.
 struct SchedulePostDialog: View {
     let initialMillis: Int64?
     var onConfirm: (Int64) -> Void
@@ -59,8 +49,6 @@ struct SchedulePostDialog: View {
 
     private let zones = scheduleZones()
     @State private var zone: ScheduleZone
-    /// Wall-clock selection (interpreted in the DEVICE zone by the pickers,
-    /// then re-anchored into the chosen zone on confirm).
     @State private var wallClock: Date
     @State private var error: String?
 
@@ -69,7 +57,6 @@ struct SchedulePostDialog: View {
         self.onConfirm = onConfirm
         let all = scheduleZones()
         _zone = State(initialValue: all[0])
-        // Default: an hour from now, rounded to the top of the hour (device zone).
         if let initialMillis {
             _wallClock = State(initialValue: Date(timeIntervalSince1970: TimeInterval(initialMillis) / 1000))
         } else {
@@ -84,7 +71,6 @@ struct SchedulePostDialog: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                // Date row.
                 HStack(spacing: 8) {
                     Image(systemName: "calendar")
                         .font(.system(size: 16))
@@ -95,7 +81,6 @@ struct SchedulePostDialog: View {
                     Spacer()
                 }
 
-                // Time row.
                 HStack(spacing: 8) {
                     Image(systemName: "clock")
                         .font(.system(size: 16))
@@ -106,7 +91,6 @@ struct SchedulePostDialog: View {
                     Spacer()
                 }
 
-                // Timezone menu — device default first, then the majors.
                 Menu {
                     ForEach(zones) { z in
                         Button(z.label) {
@@ -159,7 +143,6 @@ struct SchedulePostDialog: View {
         .onChange(of: wallClock) { _, _ in error = nil }
     }
 
-    /// The picked wall-clock date-time re-anchored in the chosen zone → epoch millis.
     private func confirm() {
         var deviceCal = Calendar.current
         deviceCal.timeZone = .current

@@ -59,11 +59,7 @@ import {
   type ApiClubMember,
 } from '@/lib/api/clubs';
 
-/** Bridge the backend ApiClub + members to the legacy ClubDetails shape used by the UI. */
 function adaptClub(api: ApiClub, members: ApiClubMember[]): ClubDetails {
-  // Defence in depth: the server already returns only ACTIVE members in the
-  // `members` array (pending requests live in a separate admin-only array),
-  // but never render non-active entries even if one slips through.
   const activeMembers = members.filter((m) => m.status === 'active');
   const adminMembers: ClubMember[] = activeMembers
     .filter((m) => m.role === 'owner' || m.role === 'admin')
@@ -113,10 +109,6 @@ function adaptClub(api: ApiClub, members: ApiClubMember[]): ClubDetails {
   };
 }
 
-// Interfaces now imported from clubsData.ts
-
-// Mock club data removed - now using clubsData.ts
-
 export default function ClubDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -134,13 +126,11 @@ export default function ClubDetail() {
   const [showClubComposer, setShowClubComposer] = useState(false);
   const [showPostSuccessToast, setShowPostSuccessToast] = useState(false);
 
-  // Check if current user is admin/owner
   const isAdmin =
     (apiClub && user && (apiClub.ownerId === user.id || apiClub.adminIds.includes(user.id))) ||
     club?.admins.some((a) => a.id === user?.id || a.username === user?.username) ||
     false;
   
-  // NEW: Check if we're in manage mode
   const [clubSearchParams] = useSearchParams();
   const isManageMode = clubSearchParams.get('manage') === 'true';
   const initialTab = clubSearchParams.get('tab') || 'members';
@@ -152,7 +142,6 @@ export default function ClubDetail() {
   console.log('🔍 ClubDetail - isAdmin:', isAdmin);
   console.log('🔍 ClubDetail - club:', club);
   
-  // If manage mode but NOT admin → remove the query param and show normal page
   useEffect(() => {
     if (id) track('club_opened', { club_id: id });
   }, [id]);
@@ -233,8 +222,6 @@ export default function ClubDetail() {
           ? { ...prev, isJoined: false, memberStatus: null, memberCount: Math.max(0, prev.memberCount - 1) }
           : prev);
       } else {
-        // Also covers re-requesting after a declined request — the server
-        // flips 'declined' back to 'pending'.
         const result = await apiJoinClub(id);
         const joined = result.status === 'active';
         setClub((prev) => prev
@@ -245,14 +232,11 @@ export default function ClubDetail() {
           : prev);
       }
     } catch {
-      /* server state unchanged — leave the UI as it was */
     } finally {
       setIsJoining(false);
     }
   };
 
-  // The viewer's server-persisted relationship with this club. Sourced from the
-  // fetched club object (not ephemeral UI state) so it survives navigation.
   const memberStatus = apiClub?.memberStatus ?? null;
 
   const handlePostAction = (postId: string, action: 'like' | 'repost') => {
@@ -319,7 +303,6 @@ export default function ClubDetail() {
       isClubPost: true,
     };
 
-    // Optimistically prepend to club posts and also broadcast
     setClubPosts((prev) => [newPost, ...prev]);
     addPost(newPost);
 
@@ -354,7 +337,6 @@ export default function ClubDetail() {
     );
   }
 
-  // If manage mode AND admin → show admin dashboard instead of normal club page
   if (isManageMode && isAdmin && club) {
     return <ClubAdminDashboard club={club} initialTab={initialTab} />;
   }
@@ -368,10 +350,8 @@ export default function ClubDetail() {
         canonical={`${window.location.origin}/club/${club.id}`}
       />
       
-      {/* Post Detail View - Inline */}
       {selectedPost && (
         <div className="relative z-30">
-          {/* Header */}
           <div className="sticky top-0 z-20 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border">
             <div className="flex items-center gap-4 p-4">
               <Button
@@ -386,7 +366,6 @@ export default function ClubDetail() {
             </div>
           </div>
           
-          {/* Post Detail Content */}
           <InlinePostDetail
             post={{
               id: selectedPost.id,
@@ -413,7 +392,6 @@ export default function ClubDetail() {
             }}
             onShare={() => {
               console.log('📤 Share:', selectedPost.id);
-              // Add visual feedback
               const shareBtn = document.querySelector('[data-action="share"]');
               if (shareBtn) {
                 shareBtn.classList.add('text-blue-500');
@@ -422,7 +400,6 @@ export default function ClubDetail() {
             }}
             onComment={(content: string) => {
               console.log('💬 Comment:', content);
-              // Clear the comment input after posting
               const commentInput = document.querySelector('textarea[placeholder*="reply"]') as HTMLTextAreaElement;
               if (commentInput) {
                 commentInput.value = '';
@@ -433,11 +410,9 @@ export default function ClubDetail() {
         </div>
       )}
 
-      {/* Main Club Content */}
       <div className={`min-h-screen bg-background ${
         selectedPost ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
       }`}>
-      {/* Header */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border">
         <div className="flex items-center gap-4 p-4">
           <Button
@@ -469,7 +444,6 @@ export default function ClubDetail() {
             </p>
           </div>
           
-          {/* Post Button - Only visible if user has joined */}
           {club.isJoined && (
             <Button
               onClick={() => setShowClubComposer(true)}
@@ -480,7 +454,6 @@ export default function ClubDetail() {
             </Button>
           )}
           
-          {/* Admin Settings Gear Icon - Only visible to admin */}
           {isAdmin && (
             <Button
               variant="ghost"
@@ -519,9 +492,7 @@ export default function ClubDetail() {
         </div>
       </div>
 
-      {/* Club Banner & Info */}
       <div className="relative">
-        {/* Cover Image */}
         <div className="h-48 bg-gradient-to-r from-blue-500 to-purple-600 relative overflow-hidden">
           <img 
             src={club.coverImage} 
@@ -531,7 +502,6 @@ export default function ClubDetail() {
           <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
         </div>
         
-        {/* Club Info */}
         <div className="px-4 pb-4">
           <div className="flex flex-col gap-4 -mt-8 relative z-10">
             <div className="flex items-end gap-4">
@@ -581,7 +551,6 @@ export default function ClubDetail() {
               </div>
             </div>
 
-            {/* Declined request notice — re-requesting flips the status back to pending */}
             {!club.isJoined && memberStatus === 'declined' && (
               <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
                 <p className="text-sm font-medium text-destructive mb-3">
@@ -657,7 +626,6 @@ export default function ClubDetail() {
         </div>
       </div>
 
-      {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="w-full justify-start rounded-none border-b border-border bg-transparent h-auto p-0">
           <TabsTrigger 
@@ -697,7 +665,6 @@ export default function ClubDetail() {
         <TabsContent value="announcements" className="mt-0">
           <div className="divide-y divide-border">
             {(() => {
-              // Load announcements from localStorage
               const announcements = JSON.parse(
                 localStorage.getItem(`club_announcements_${id}`) || '[]'
               );
@@ -757,7 +724,6 @@ export default function ClubDetail() {
 
         <TabsContent value="about" className="mt-0 p-4">
           <div className="space-y-6">
-            {/* Club Rules */}
             <div>
               <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
                 <Shield className="w-5 h-5" />
@@ -775,7 +741,6 @@ export default function ClubDetail() {
               </div>
             </div>
 
-            {/* Admins */}
             <div>
               <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
                 <Crown className="w-5 h-5" />
@@ -808,7 +773,6 @@ export default function ClubDetail() {
               </div>
             </div>
 
-            {/* Recent Members */}
             <div>
               <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
                 <Users className="w-5 h-5" />
@@ -833,7 +797,6 @@ export default function ClubDetail() {
               </div>
             </div>
 
-            {/* Club Details */}
             <div>
               <h3 className="text-lg font-semibold mb-3 flex items-center gap-2">
                 <Clock className="w-5 h-5" />
@@ -883,7 +846,6 @@ export default function ClubDetail() {
         </TabsContent>
       </Tabs>
       
-      {/* Universal Share Modal */}
       <UniversalShareModal 
         isOpen={showShareModal}
         onClose={() => setShowShareModal(false)}
@@ -892,7 +854,6 @@ export default function ClubDetail() {
         title={club.name}
       />
 
-      {/* Club Post Composer */}
       {showClubComposer && (
         <ClubPostComposer
           clubId={club.id}
@@ -902,7 +863,6 @@ export default function ClubDetail() {
         />
       )}
 
-      {/* Success Toast */}
       {showPostSuccessToast && (
         <div className="fixed bottom-20 left-1/2 transform -translate-x-1/2 z-[4000] animate-in fade-in slide-in-from-bottom-4">
           <div className="bg-primary text-primary-foreground px-6 py-3 rounded-full shadow-lg flex items-center gap-2">

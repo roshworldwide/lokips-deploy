@@ -2,10 +2,6 @@ package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
 
-/**
- * Author block nested inside an [InnovationIdea]. decorateIdea() sends this as
- * `author: { id, name, username, avatar } | null`.
- */
 @Serializable
 data class InnovationAuthor(
     val id: String,
@@ -14,14 +10,6 @@ data class InnovationAuthor(
     val avatar: String? = null,
 )
 
-/**
- * Mirrors `decorateIdea(...)` from `backend/src/routes/innovation.routes.ts`.
- *
- * decorate() nests the author as `author: { id, name, username, avatar } | null`.
- * We hold it as a nested [InnovationAuthor] and expose the flattened author*
- * accessors the views read. When the backend sends `author: null`, the
- * accessors fall back to the same defaults the iOS decoder used.
- */
 @Serializable
 data class InnovationIdea(
     val id: String,
@@ -29,7 +17,6 @@ data class InnovationIdea(
     val body: String,
     val tags: List<String>,
     val createdAt: Long,
-    /** Viewer-aware: whether the signed-in user has saved this idea. */
     val isSaved: Boolean = false,
     val author: InnovationAuthor? = null,
 ) {
@@ -55,5 +42,3 @@ data class CreateInnovationIdeaPayload(
     val body: String = "",
     val tags: List<String> = emptyList(),
 )
-
-// `ToggleSavedResponse` ({ isSaved }) lives in the centralized Responses.kt.

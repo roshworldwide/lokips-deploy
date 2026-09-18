@@ -5,13 +5,6 @@ import { EmojiPicker } from '@/components/EmojiPicker';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import type { ComposerMediaState } from './useComposerMedia';
 
-/**
- * The attachment previews + attachment toolbar shared by the post composer and
- * every reply composer. Keeping them in one place is what stops the reply
- * composer drifting behind the post composer's capabilities.
- */
-
-/** Previews for whatever is currently attached (images, video, code). */
 export function ComposerAttachments({ media }: { media: ComposerMediaState }) {
   return (
     <>
@@ -81,21 +74,14 @@ export function ComposerAttachments({ media }: { media: ComposerMediaState }) {
 
 interface ComposerToolbarProps {
   media: ComposerMediaState;
-  /** Called with the chosen emoji so the caller can insert it at the caret. */
   onEmoji: (emoji: string) => void;
-  /** Optional "add another post/reply to this thread" button. */
   onAddToThread?: () => void;
   addToThreadDisabled?: boolean;
   addToThreadTitle?: string;
-  /** Extra controls (poll / schedule / location) appended after the shared ones. */
   children?: React.ReactNode;
   className?: string;
 }
 
-/**
- * Media + emoji + code-snippet + (optional) thread controls.
- * Surfaces that need more (polls, scheduling, location) pass them as children.
- */
 export function ComposerToolbar({
   media,
   onEmoji,
@@ -111,7 +97,6 @@ export function ComposerToolbar({
 
   return (
     <div className={`flex items-center gap-2 overflow-x-auto mobile-action-icons ${className}`}>
-      {/* Images + video, uploaded to /uploads immediately */}
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
@@ -128,13 +113,11 @@ export function ComposerToolbar({
         multiple
         onChange={(e) => {
           void media.handleFiles(e.target.files);
-          // Reset so re-selecting the same file fires onChange again.
           e.target.value = '';
         }}
         className="hidden"
       />
 
-      {/* Emoji */}
       <button
         type="button"
         onClick={() => setShowEmojiPicker(true)}
@@ -145,7 +128,6 @@ export function ComposerToolbar({
         <Smile className="w-5 h-5" />
       </button>
 
-      {/* Code snippet */}
       <button
         type="button"
         onClick={() => setShowCodeEditor(true)}
@@ -157,7 +139,6 @@ export function ComposerToolbar({
         &lt;/&gt;
       </button>
 
-      {/* Thread */}
       {onAddToThread && (
         <button
           type="button"

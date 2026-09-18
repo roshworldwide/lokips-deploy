@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// Hashtag search results — port of web `HashtagSearch` / Android
-/// `HashtagFeedScreen`. Back arrow + editable "Search Lokips" field, three
-/// tabs (Posts / AI Tools / People), Top·Latest sort pills for the Posts and
-/// AI Tools tabs, and per-tab empty states.
-///
-/// `GET /posts/by-hashtag/:tag` has no cursor, so "pagination" grows the
-/// requested limit and refetches until a short page comes back.
 struct HashtagFeedView: View {
     let tag: String
     @Binding var path: NavigationPath
@@ -48,7 +41,6 @@ struct HashtagFeedView: View {
         self._query = State(initialValue: tag)
     }
 
-    /// The query rendered with a single leading '#'.
     private var display: String {
         "#" + query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
     }
@@ -96,8 +88,6 @@ struct HashtagFeedView: View {
         .task(id: tag) { await load(tag) }
     }
 
-    // MARK: - Header (back arrow + editable search field)
-
     private var header: some View {
         HStack(spacing: 8) {
             Button {
@@ -137,8 +127,6 @@ struct HashtagFeedView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
     }
-
-    // MARK: - Tabs + sort pills
 
     private var tabBar: some View {
         HStack(spacing: 0) {
@@ -193,8 +181,6 @@ struct HashtagFeedView: View {
         }
         .buttonStyle(.plain)
     }
-
-    // MARK: - Content
 
     private var content: some View {
         ScrollView {
@@ -280,8 +266,6 @@ struct HashtagFeedView: View {
         }
     }
 
-    // MARK: - Rows
-
     private func toolRow(_ tool: Tool) -> some View {
         Button { path.append(MoreRoute.tool(tool.id)) } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -366,10 +350,6 @@ struct HashtagFeedView: View {
         .padding(16)
     }
 
-    // MARK: - Data
-
-    /// Load all three result sets for one query. `force` re-runs even for the
-    /// already-loaded term (header field re-submit).
     private func load(_ term: String, force: Bool = false) async {
         let clean = term.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
         guard !clean.isEmpty else { return }
@@ -394,8 +374,6 @@ struct HashtagFeedView: View {
         if fetched.count < postsLimit { postsExhausted = true }
     }
 
-    /// No cursor on the backend — grow the limit and refetch until a short
-    /// page signals the end.
     private func loadMorePosts() async {
         guard !postsExhausted, !postsLoadingMore, !postsLoading, let clean = loadedTag else { return }
         postsLoadingMore = true
@@ -422,7 +400,6 @@ struct HashtagFeedView: View {
             .filter { $0.id != selfId }
     }
 
-    /// Optimistic follow/unfollow with rollback on failure.
     private func toggleFollow(_ user: User) {
         let wasFollowing = followed.contains(user.id)
         if wasFollowing { followed.remove(user.id) } else { followed.insert(user.id) }

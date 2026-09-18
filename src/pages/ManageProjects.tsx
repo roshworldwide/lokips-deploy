@@ -61,7 +61,6 @@ import {
   type ApiToolCollaborator,
 } from '@/lib/api/tools';
 
-// ── API → UI-shape adapters (the render below is unchanged) ──────────────────
 function adaptManagedTool(t: ApiTool, collaborators: ApiToolCollaborator[] = []) {
   return {
     id: t.id,
@@ -92,14 +91,11 @@ function adaptVersion(v: ApiToolVersion) {
   return {
     id: v.id,
     toolId: v.toolId,
-    status: v.status, // 'pending' | 'approved' | 'rejected'
+    status: v.status,
     uploadedBy: v.uploaderId,
     uploadedByName: v.uploaderName || 'Collaborator',
     uploadedAt: v.createdAt,
     fileName: v.fileUrl ? fileNameFromUrl(v.fileUrl) : `Version ${v.version}`,
-    // The owner has to SEE what they're approving. This was dropped here, so
-    // the approve/decline card could only print a filename with nothing behind
-    // it (client 2026-08-10).
     fileUrl: v.fileUrl,
     fileSize: '',
     description: v.notes || '',
@@ -116,7 +112,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   const [offlineTools, setOfflineTools] = useState<any[]>([]);
   const [collaborationRequests, setCollaborationRequests] = useState<any[]>([]);
   const [versionUpdates, setVersionUpdates] = useState<any[]>([]);
-  // The submitted file the owner is inspecting before approving/declining.
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
   const [myCollaboratedProjects, setMyCollaboratedProjects] = useState<any[]>([]);
   const [deleteDialog, setDeleteDialog] = useState<{ open: boolean; tool: any | null }>({ open: false, tool: null });
@@ -126,7 +121,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
     direction: null
   });
 
-  // Single source of truth: load everything from the backend tools API.
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,11 +153,9 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         })),
       );
 
-      // Version submissions across all owned tools (owner sees every submission).
       const ownedVersions = await Promise.all(tools.map((t) => fetchToolVersions(t.id).catch((): ApiToolVersion[] => [])));
       setVersionUpdates(ownedVersions.flat().map(adaptVersion));
 
-      // Tools I collaborate on, each with my own uploads (collaborators see only theirs).
       const myUploadLists = await Promise.all(collabs.collaborating.map((t) => fetchToolVersions(t.id).catch((): ApiToolVersion[] => [])));
       setMyCollaboratedProjects(
         collabs.collaborating.map((t, i) => ({
@@ -177,7 +169,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   };
 
   const handleAcceptCollaboration = async (request: any) => {
-    // The backend records acceptance + notifies the requester.
     try {
       await acceptCollaboration(request.projectId, request.id);
       await loadAll();
@@ -199,7 +190,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   const handleRemoveCollaborator = async (tool: any, collaboratorId: string) => {
     if (!confirm('Are you sure you want to remove this collaborator?')) return;
-    // Removing = rejecting their (previously accepted) collaboration request.
     const entry = (tool.collaborators || []).find((c: any) => c.userId === collaboratorId);
     if (!entry?.requestId) return;
     try {
@@ -217,7 +207,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   const handleApproveUpdate = async (update: any) => {
     if (!confirm('Are you sure you want to approve this update? This will replace the current version.')) return;
-    // Backend records approval + notifies the uploader.
     try {
       await approveToolVersion(update.toolId, update.id);
       await loadAll();
@@ -247,11 +236,10 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
     const tool = deleteDialog.tool;
     try {
       await deleteTool(tool.id);
-      // Clean up the local anti-plagiarism fingerprints for the deleted tool.
       try {
         const fps = JSON.parse(localStorage.getItem('lokips_file_fingerprints') || '[]');
         localStorage.setItem('lokips_file_fingerprints', JSON.stringify(fps.filter((f: any) => f.toolId !== tool.id)));
-      } catch { /* ignore */ }
+      } catch { }
       window.dispatchEvent(new CustomEvent('tool-deleted', { detail: { toolId: tool.id } }));
       await loadAll();
       toast.success('Project deleted');
@@ -267,7 +255,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   const confirmMove = async () => {
     if (!moveDialog.tool || !moveDialog.direction) return;
-    // live ↔ offline is just isPublished on the backend.
     try {
       await updateTool(moveDialog.tool.id, { isPublished: moveDialog.direction === 'live' });
       window.dispatchEvent(new CustomEvent('tool-published', { detail: { toolId: moveDialog.tool.id } }));
@@ -281,8 +268,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   const handleView = (toolId: string) => {
     navigate(`${ROUTE_PATHS.AI_NETWORK}/${toolId}`);
   };
-
-  // Removed custom ToolCard - now using AIToolCard from Cards.tsx
 
   if (!isAuthenticated) {
     return (
@@ -305,12 +290,10 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   return (
     <div className="min-h-screen">
-      {/* Header */}
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
-              {/* Back Button */}
               <Button
                 variant="ghost"
                 size="icon"
@@ -338,7 +321,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </div>
       </div>
 
-      {/* Content */}
       <div className="container mx-auto px-4 py-8">
         <Tabs defaultValue="live" className="w-full">
           <TabsList className="inline-flex h-12 items-center justify-center rounded-full bg-muted p-1 text-muted-foreground w-full max-w-3xl">
@@ -417,7 +399,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                       </div>
                     </CardHeader>
                     <CardContent>
-                      {/* Collaborators Section */}
                       {tool.collaborators && tool.collaborators.length > 0 && (
                         <div className="border-t pt-4">
                           <h4 className="font-semibold mb-3 flex items-center gap-2">
@@ -426,7 +407,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                           </h4>
                           <div className="space-y-2">
                             {tool.collaborators.map((entry: any) => {
-                              // Support both string IDs and {userId, userName, userAvatar} objects
                               const collabId = typeof entry === 'string' ? entry : entry.userId;
                               const collabNameFallback = typeof entry === 'string' ? null : entry.userName;
                               const collabAvatarFallback = typeof entry === 'string' ? null : entry.userAvatar;
@@ -436,7 +416,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                 try {
                                   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
                                   userData = allUsers.find((u: any) => u.id === collabId);
-                                } catch { /* ignore */ }
+                                } catch { }
                               }
 
                               const displayName = userData?.name || collabNameFallback || 'Unknown User';
@@ -544,7 +524,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                       </div>
                     </CardHeader>
                     <CardContent>
-                      {/* Collaborators Section */}
                       {tool.collaborators && tool.collaborators.length > 0 && (
                         <div className="border-t pt-4">
                           <h4 className="font-semibold mb-3 flex items-center gap-2">
@@ -562,7 +541,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                 try {
                                   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
                                   userData = allUsers.find((u: any) => u.id === collabId);
-                                } catch { /* ignore */ }
+                                } catch { }
                               }
 
                               const displayName = userData?.name || collabNameFallback || 'Unknown User';
@@ -619,7 +598,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
             )}
           </TabsContent>
 
-          {/* Collaboration Requests Tab */}
           <TabsContent value="collaboration" className="mt-6">
             {collaborationRequests.length > 0 ? (
               <div className="space-y-4">
@@ -695,14 +673,12 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
             )}
           </TabsContent>
 
-          {/* Version Control Tab */}
           <TabsContent value="versions" className="mt-6">
             {versionUpdates.filter(u => u.status === 'pending').length > 0 ? (
               <div className="space-y-4">
                 {versionUpdates
                   .filter(u => u.status === 'pending')
                   .map((update) => {
-                    // Find the tool
                     const allTools = [...liveTools, ...offlineTools];
                     const tool = allTools.find(t => t.id === update.toolId);
                     
@@ -726,9 +702,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                   Uploaded new version for <span className="font-medium">{tool?.name || 'Unknown Tool'}</span>
                                 </p>
                                 <div className="space-y-1 text-sm">
-                                  {/* You cannot judge an update you cannot open:
-                                      the filename is a link and the file can be
-                                      viewed or downloaded before deciding. */}
                                   <div className="flex flex-wrap items-center gap-2">
                                     <FileCode className="w-4 h-4 text-muted-foreground" />
                                     {update.fileUrl ? (
@@ -827,7 +800,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
               </Card>
             )}
 
-            {/* Version History Section */}
             {versionUpdates.filter(u => u.status !== 'pending').length > 0 && (
               <div className="mt-8">
                 <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -866,13 +838,11 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
             )}
           </TabsContent>
 
-          {/* My Collaboration Tasks Tab */}
           <TabsContent value="my-collabs" className="mt-6">
             {myCollaboratedProjects.length > 0 ? (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">Projects you are collaborating on:</p>
                 {myCollaboratedProjects.map((tool) => {
-                  // My uploads for this tool come pre-loaded from the versions API.
                   const myUploads = tool.myUploads || [];
                   const hasPendingUpload = myUploads.some((u: any) => u.status === 'pending');
 
@@ -904,7 +874,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                         </div>
                       </CardHeader>
                       <CardContent>
-                        {/* My uploads for this project */}
                         {myUploads.length > 0 && (
                           <div className="border-t pt-4">
                             <h4 className="font-semibold mb-3 flex items-center gap-2 text-sm">
@@ -960,7 +929,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </Tabs>
       </div>
 
-      {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialog.open} onOpenChange={(open) => setDeleteDialog({ open, tool: null })}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -978,7 +946,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Move Confirmation Dialog */}
       <AlertDialog open={moveDialog.open} onOpenChange={(open) => setMoveDialog({ open, tool: null, direction: null })}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1008,8 +975,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Submitted-file viewer. Images, PDFs and text/code render inline;
-          anything the browser can't display falls back to a download. */}
       {previewFile && (
         <div
           className="fixed inset-0 z-[100] bg-black/70 flex items-center justify-center p-4"
@@ -1052,12 +1017,6 @@ const TEXT_EXT = [
   '.cpp', '.css', '.html', '.yml', '.yaml', '.csv', '.sh', '.kt', '.swift', '.ipynb',
 ];
 
-/**
- * Renders a submitted version file so the owner can actually read it before
- * approving. Text and code are fetched and shown verbatim rather than handed to
- * the browser, which would otherwise download most of these extensions instead
- * of displaying them.
- */
 function FilePreview({ url, name }: { url: string; name: string }) {
   const lower = name.toLowerCase();
   const isImage = IMAGE_EXT.some((e) => lower.endsWith(e));
@@ -1074,7 +1033,6 @@ function FilePreview({ url, name }: { url: string; name: string }) {
     setTextError(false);
     fetch(url)
       .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      // Very large files would freeze the dialog — show the head and say so.
       .then((t) => { if (!cancelled) setText(t.length > 200_000 ? `${t.slice(0, 200_000)}\n\n… truncated` : t); })
       .catch(() => { if (!cancelled) setTextError(true); });
     return () => { cancelled = true; };

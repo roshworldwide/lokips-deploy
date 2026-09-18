@@ -1,8 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { initAnalytics } from '@/lib/analytics/analytics'
 import App from './App.tsx'
-// Self-hosted fonts (bundled, no external CDN request). Inter for UI text,
-// JetBrains Mono for code. Replaces the Google Fonts @import in index.css.
 import '@fontsource/inter/latin-300.css'
 import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-500.css'
@@ -12,12 +10,10 @@ import '@fontsource/jetbrains-mono/latin-400.css'
 import '@fontsource/jetbrains-mono/latin-500.css'
 import './index.css'
 
-// Suppress third-party cross-origin errors (Google, YouTube, Stripe, etc.)
 const originalError = console.error;
 console.error = (...args) => {
   const errorMessage = args[0]?.toString() || '';
   
-  // Suppress known third-party errors
   const suppressedErrors = [
     'postMessage',
     'target origin',
@@ -31,13 +27,12 @@ console.error = (...args) => {
   ];
   
   if (suppressedErrors.some(msg => errorMessage.includes(msg))) {
-    return; // Suppress these errors
+    return;
   }
   
   originalError.apply(console, args);
 };
 
-// Apply theme on initial load
 const applyInitialTheme = () => {
   const settings = JSON.parse(localStorage.getItem('lokips_settings') || '{}');
   const theme = settings.theme || 'light';
@@ -58,8 +53,6 @@ const applyInitialTheme = () => {
 
 applyInitialTheme();
 
-// Restores anything a previous page load could not deliver and starts the
-// session before the first screen renders.
 initAnalytics();
 
 createRoot(document.getElementById("root")!).render(<App />);

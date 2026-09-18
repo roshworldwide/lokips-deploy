@@ -35,11 +35,6 @@ import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 
-/**
- * Web-style floating-label input — port of iOS `LokipsFloatingField`. Label
- * floats up on focus/fill; border goes #CFD9DE → #1D9BF0 (focus) / #F4212E
- * (error). 56dp tall, 4dp corners.
- */
 @Composable
 fun LokipsFloatingField(
     label: String,

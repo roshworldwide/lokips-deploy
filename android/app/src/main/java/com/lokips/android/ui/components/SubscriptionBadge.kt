@@ -16,16 +16,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lokips.android.data.model.SubscriptionTier
 
-/**
- * Tier insignia — one seal, two metals (design "lokips-tier-badges-v3",
- * Aug 2026). An identical hexagon + crown on both tiers, distinguished only by
- * colourway: crimson for Bureaucrat, cobalt for Portfolio.
- *
- * Replaces `Icons.Filled.WorkspacePremium`, which carried a standing
- * TODO(design) because Material has no crown glyph and the medal metaphor read
- * as something else entirely. Drawn on a Canvas from the design's 24x24
- * artboard, so it is crisp at any dp and matches iOS/web path-for-path.
- */
 @Composable
 fun SubscriptionBadge(
     tier: SubscriptionTier,
@@ -42,17 +32,12 @@ fun SubscriptionBadge(
             .size(size)
             .semantics { contentDescription = ink.label },
     ) {
-        // Everything below is authored on the 24x24 artboard; one uniform
-        // scale maps it onto whatever dp size the caller asked for.
         val s = this.size.minDimension / 24f
         drawSeal(ink, s)
     }
 }
 
 private fun DrawScope.drawSeal(ink: TierInk, s: Float) {
-    // Coordinates are transcribed literally from the 24x24 artboard and scaled
-    // as they are laid down — simpler and cheaper than building at unit scale
-    // and applying a matrix afterwards.
     fun path(build: PathBuilder.() -> Unit): Path =
         Path().also { PathBuilder(it, s).build() }
 
@@ -64,7 +49,6 @@ private fun DrawScope.drawSeal(ink: TierInk, s: Float) {
         moveTo(7.3f, 15.2f); lineTo(7.3f, 8f); lineTo(10.15f, 10.9f)
         lineTo(12f, 6.8f); lineTo(13.85f, 10.9f); lineTo(16.7f, 8f)
         lineTo(16.7f, 15.2f); close()
-        // Base bar beneath the crown.
         moveTo(7.3f, 16.4f); lineTo(16.7f, 16.4f)
         lineTo(16.7f, 18.1f); lineTo(7.3f, 18.1f); close()
     }
@@ -86,14 +70,12 @@ private fun DrawScope.drawSeal(ink: TierInk, s: Float) {
     )
 }
 
-/** Writes artboard coordinates into a [Path], scaling each one on the way in. */
 private class PathBuilder(private val path: Path, private val s: Float) {
     fun moveTo(x: Float, y: Float) = path.moveTo(x * s, y * s)
     fun lineTo(x: Float, y: Float) = path.lineTo(x * s, y * s)
     fun close() = path.close()
 }
 
-/** Per-tier colourway, lifted verbatim from the design. */
 private enum class TierInk(
     val stops: List<Color>,
     val edge: Color,

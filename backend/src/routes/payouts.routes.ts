@@ -74,8 +74,6 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare('SELECT * FROM banking_details WHERE user_id = ?')
       .get(userId)) as any | undefined;
     if (!row) return { banking: null };
-    // SECURITY: never return the full account number. `accountNumber` carries a
-    // masked value only; the full number is write-only (stored AES-256-GCM).
     return {
       banking: {
         holderName: row.holder_name,
@@ -94,7 +92,6 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const body = parseBody(req, SaveBankingBody);
     const last4 = body.accountNumber.slice(-4);
-    // Encrypt PII at rest (AES-256-GCM). last4 stays plaintext for display/masking.
     const encAccount = encryptField(body.accountNumber);
     const encPan = body.pan ? encryptField(body.pan) : null;
     await getDb()

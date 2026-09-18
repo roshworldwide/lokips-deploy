@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Sheet to send a collaboration request to a tool owner.
 struct CollaborationRequestView: View {
     let tool: Tool
     var onSent: (String) -> Void = { _ in }
@@ -56,10 +55,6 @@ struct CollaborationRequestView: View {
         defer { isSubmitting = false }
         do {
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            // The endpoint is idempotent: a repeat request returns 200 with
-            // `alreadyRequested: true`, so this still lands in onSent and the
-            // caller flips the button to "Request Sent".
-            // Fires after the server accepts the request, below.
             let requestId = try await service.requestCollaboration(
                 toolId: tool.id,
                 message: trimmed.isEmpty ? nil : trimmed
@@ -77,7 +72,6 @@ struct CollaborationRequestView: View {
     }
 }
 
-/// Predefined report reasons — mirrors web `reportReasons` (ToolDetail.tsx:71-78).
 private let REPORT_REASONS = [
     "Spam or misleading",
     "Inappropriate content",
@@ -167,7 +161,6 @@ struct ReportToolView: View {
         let isCopyright = reason == "Copyrighted Content"
         return Button { selectedReason = reason } label: {
             HStack(alignment: .top, spacing: 10) {
-                // Radio dot.
                 Circle()
                     .stroke(isSelected ? Color.lokipsBlue : Color.lokipsBorder,
                             lineWidth: isSelected ? 5 : 2)

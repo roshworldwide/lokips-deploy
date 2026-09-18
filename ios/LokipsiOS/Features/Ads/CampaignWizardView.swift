@@ -2,7 +2,6 @@ import SwiftUI
 
 private let wizardBlue = Color(hex: 0x1D9BF0)
 
-// ─── Pricing config — mirrors web CPM_CONFIG (src/pages/AdsOffice.tsx:25-31). ───
 private struct Cpm {
     let rate: Int
     let min: Int
@@ -16,18 +15,16 @@ private func cpmFor(_ type: AdCampaignType) -> Cpm {
     case .videos: return Cpm(rate: 170, min: 800, max: 1000)
     case .clubs: return Cpm(rate: 40, min: 800, max: 1400)
     case .financeOffice: return Cpm(rate: 200, min: 800, max: 1000)
-    case .profile: return Cpm(rate: 55, min: 800, max: 1400) // boost — CPM unused
+    case .profile: return Cpm(rate: 55, min: 800, max: 1400)
     }
 }
 
-/// Group-separated rupees, e.g. 12,500.
 private func grouped(_ n: Int) -> String {
     let f = NumberFormatter()
     f.numberStyle = .decimal
     return f.string(from: NSNumber(value: n)) ?? "\(n)"
 }
 
-// Boost pricing (Spring Boost per-minute / Profile per-hour).
 private func boostRate(_ type: AdCampaignType) -> Int { type == .profile ? 40 : 8 }
 private func boostMin(_ type: AdCampaignType) -> Int { type == .profile ? 4 : 30 }
 private func boostUnit(_ type: AdCampaignType) -> String { type == .profile ? "hours" : "minutes" }
@@ -35,16 +32,6 @@ private func boostCost(_ type: AdCampaignType, _ duration: Int) -> Int {
     Int((Double(max(duration, boostMin(type))) * Double(boostRate(type))).rounded(.up))
 }
 
-/// Ad-campaign creation wizard — parity port of the web Ads Office flow
-/// (mirrors the Android `CampaignWizardScreen`). Dynamic step count: Web
-/// Network skips the Goal step (4 steps), everything else has 5 (Placement /
-/// Content / Budget / Goal / Review). Spring Boost & Profile use a
-/// per-minute/per-hour boost pricing model.
-///
-/// Digital-goods gating (App Store 3.1.1): funding a campaign triggers a
-/// payment order, so when `BuildConfig.purchasesEnabled` is false the review
-/// step shows a read-only "Fund campaigns on the web" note instead of an
-/// active Pay button.
 struct CampaignWizardView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authStore) private var authStore
@@ -108,7 +95,6 @@ struct CampaignWizardView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Progress bar + "Step X of Y — Label" (only during the wizard).
             if step > 0 {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 4) {
@@ -181,8 +167,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Step 0: Placement / Type ─────────────────────────────────────────────
-
     private var typeStep: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Where do you want to advertise?")
@@ -218,8 +202,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Step 1 (placement-specific) ──────────────────────────────────────────
-
     @ViewBuilder
     private var stepOne: some View {
         if let t = type {
@@ -232,8 +214,6 @@ struct CampaignWizardView: View {
             }
         }
     }
-
-    // ─── Step 1a: Web Network sub-type ────────────────────────────────────────
 
     private struct SubTypeOption {
         let id: String
@@ -314,8 +294,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Step 1b: Profile promotion ───────────────────────────────────────────
-
     private var profileStep: some View {
         let userName = authStore.user.map { $0.name.isEmpty ? $0.username : $0.name } ?? ""
         let userHandle = authStore.user?.username ?? ""
@@ -348,8 +326,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Step 1c: Content picker ──────────────────────────────────────────────
-
     @ViewBuilder
     private func contentStep(_ t: AdCampaignType) -> some View {
         let label = contentLabel(t)
@@ -379,7 +355,6 @@ struct CampaignWizardView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
-                // No Next button — cannot proceed without content.
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -494,8 +469,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Step 2: Budget ───────────────────────────────────────────────────────
-
     @ViewBuilder
     private var budgetStep: some View {
         if let t = type {
@@ -553,7 +526,6 @@ struct CampaignWizardView: View {
     }
 
     private func cpmBudgetBody(_ t: AdCampaignType) -> some View {
-        // CPM: daily budget × duration days.
         let cpm = cpmFor(t)
         let daily = max(amount, 200)
         let days = max(duration, 1)
@@ -665,8 +637,6 @@ struct CampaignWizardView: View {
         .frame(maxWidth: expand ? .infinity : nil, alignment: .leading)
     }
 
-    // ─── Step 3: Goal ─────────────────────────────────────────────────────────
-
     private struct GoalOption {
         let goal: AdGoal
         let name: String
@@ -734,8 +704,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Step 4: Review & Pay ─────────────────────────────────────────────────
-
     @ViewBuilder
     private var billingStep: some View {
         if let t = type {
@@ -749,7 +717,6 @@ struct CampaignWizardView: View {
                     .font(LokipsFont.sans(18, .bold))
                     .foregroundStyle(.lokipsInk)
 
-                // Invoice card
                 VStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("CAMPAIGN INVOICE")
@@ -874,9 +841,6 @@ struct CampaignWizardView: View {
         Task { await submit(t, totalCost: totalCost, effDuration: effDuration) }
     }
 
-    /// Create the campaign (server creates it as a draft), then fund it through
-    /// the order flow — it activates only when the ads order is paid (dev
-    /// auto-settles). Only invoked when `purchasesEnabled` is true.
     private func submit(_ t: AdCampaignType, totalCost: Int, effDuration: Int) async {
         isSubmitting = true
         defer { isSubmitting = false }
@@ -911,8 +875,6 @@ struct CampaignWizardView: View {
             self.error = "Couldn't create campaign."
         }
     }
-
-    // ─── Success dialog ───────────────────────────────────────────────────────
 
     private var successDialog: some View {
         ZStack {
@@ -950,8 +912,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    // ─── Shared widgets ───────────────────────────────────────────────────────
-
     private func pillAction(
         _ text: String,
         enabled: Bool,
@@ -977,9 +937,6 @@ struct CampaignWizardView: View {
         .disabled(!enabled)
     }
 
-    // ─── Display helpers ──────────────────────────────────────────────────────
-
-    /// Wizard type-picker names — mirror web StepTypeSelect (AdsOffice.tsx:70-77).
     private func wizardTypeName(_ type: AdCampaignType) -> String {
         switch type {
         case .socialFeed: return "Social Feed"
@@ -1000,7 +957,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    /// Goal label — mirrors web GOAL_NAMES (src/pages/AdsOffice.tsx:43-47).
     private func prettyGoalName(_ goal: AdGoal) -> String {
         switch goal {
         case .profileVisit: return "Profile Visits"
@@ -1009,8 +965,6 @@ struct CampaignWizardView: View {
         }
     }
 
-    /// Loose web-URL check (Android uses `Patterns.WEB_URL`, which accepts
-    /// scheme-less domains).
     private func isValidUrl(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, !trimmed.contains(" ") else { return false }
@@ -1019,17 +973,12 @@ struct CampaignWizardView: View {
         return host.contains(".")
     }
 
-    // ─── Content loading ──────────────────────────────────────────────────────
-
-    /// Load promotable content when entering the content step (skip web-network
-    /// sub-type selection and profile, which don't list content).
     private func maybeLoadContent() {
         guard let t = type, step == 1, t != .profile,
               !(t == .webNetwork && subType == nil) else { return }
         Task { await loadContent(t) }
     }
 
-    /// Load the user's promotable items for the chosen campaign type.
     private func loadContent(_ type: AdCampaignType) async {
         let uid = authStore.user?.id
         content = ContentState(loading: true)
@@ -1082,8 +1031,6 @@ struct CampaignWizardView: View {
                 }
             }
         case .financeOffice:
-            // No iOS data source for funding listings — renders the
-            // "No content found" empty state (backend gap, mirrors Android).
             items = []
         case .profile:
             items = []

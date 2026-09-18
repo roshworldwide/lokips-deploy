@@ -33,7 +33,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
   const isOverLimit = remainingChars < 0;
   const isNearLimit = remainingChars <= 20 && remainingChars >= 0;
 
-  // ✅ FIX 2B: Add Escape key handler to close composer
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -43,7 +42,7 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
 
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [content]); // Include content in deps for confirmation check
+  }, [content]);
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
     if (files) {
@@ -105,24 +104,19 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
 
   return (
     <>
-      {/* Overlay - Click to close */}
       <div 
         className="fixed inset-0 bg-black/60 z-[3000] flex items-center justify-center p-4"
         onClick={(e) => {
-          // ✅ FIX 2B: Only close if clicking the overlay itself, not the modal content
           if (e.target === e.currentTarget) {
             handleClose();
           }
         }}
       >
-        {/* Modal */}
         <div 
           className="bg-card rounded-2xl w-full max-w-[560px] max-h-[80vh] overflow-y-auto shadow-2xl border border-border"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-border sticky top-0 bg-card z-10">
-            {/* ✅ FIX 2B: Close button with proper event handling */}
             <button
               onClick={(e) => {
                 e.preventDefault();
@@ -148,10 +142,8 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
             </button>
           </div>
 
-          {/* Body */}
           <div className="p-4">
             <div className="flex gap-3">
-              {/* Avatar */}
               <div className="flex-shrink-0">
                 <img
                   src={user?.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=default'}
@@ -160,7 +152,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
                 />
               </div>
 
-              {/* Content */}
               <div className="flex-1">
                 <textarea
                   value={content}
@@ -170,7 +161,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
                   autoFocus
                 />
 
-                {/* Image Previews */}
                 {selectedImages.length > 0 && (
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     {selectedImages.map((img, index) => (
@@ -191,7 +181,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
                   </div>
                 )}
 
-                {/* Video Preview */}
                 {selectedVideos.length > 0 && (
                   <div className="mt-3 relative group">
                     <video
@@ -208,7 +197,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
                   </div>
                 )}
 
-                {/* Poll */}
                 {showPoll && (
                   <div className="mt-3 space-y-2">
                     {pollOptions.map((option, index) => (
@@ -236,7 +224,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
                   </div>
                 )}
 
-                {/* Location */}
                 {location && (
                   <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
                     <MapPin className="h-4 w-4" />
@@ -253,7 +240,6 @@ export function ClubPostComposer({ clubId, clubName, onClose, onPost }: ClubPost
             </div>
           </div>
 
-          {/* Toolbar */}
           <div className="flex items-center gap-2 px-4 py-3 border-t border-border">
             <input
               ref={fileInputRef}

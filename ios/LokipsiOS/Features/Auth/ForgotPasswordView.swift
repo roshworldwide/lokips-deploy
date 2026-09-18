@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Password reset — a native rendering of the web `ForgotPassword` flow
-/// (src/components/ForgotPassword.tsx). Four centered steps: find → code →
-/// new password → done, with emoji headers, six code boxes and the web's
-/// black primary button.
 struct ForgotPasswordView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -37,8 +33,6 @@ struct ForgotPasswordView: View {
         .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
     }
 
-    // MARK: - Steps
-
     private var findStep: some View {
         VStack(spacing: 0) {
             EmojiCircle(emoji: "🔑").padding(.bottom, 16)
@@ -47,8 +41,6 @@ struct ForgotPasswordView: View {
             TextField("Email or phone number", text: $identifier)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .textFieldStyle(LokipsTextFieldStyle())
-                // Editing any field clears the previous error (web clears it on
-                // every onChange; Android calls clearError from all four setters).
                 .onChange(of: identifier) { _, _ in error = nil }
                 .padding(.bottom, 8)
             errorText
@@ -68,7 +60,6 @@ struct ForgotPasswordView: View {
             heading("Enter reset code")
             subtitle("We sent a code to your email and phone number")
             OTPBoxesField(code: $code, hasError: error != nil)
-                // Retyping the code drops the error line AND the red boxes.
                 .onChange(of: code) { _, _ in error = nil }
                 .padding(.bottom, 16)
             errorText
@@ -109,8 +100,6 @@ struct ForgotPasswordView: View {
         }
     }
 
-    // MARK: - Pieces
-
     private func heading(_ t: String) -> some View {
         Text(t).font(LokipsFont.sans(22, .heavy)).foregroundStyle(.lokipsInk).padding(.bottom, 4)
     }
@@ -122,8 +111,6 @@ struct ForgotPasswordView: View {
         if let error { Text(error).font(LokipsFont.sans(13)).foregroundStyle(.lokipsError).padding(.bottom, 12) }
     }
 
-    /// Web ForgotPassword uses a black primary button (#0F1419 enabled, #CFD9DE
-    /// disabled); rendered adaptively so it stays legible in dark mode.
     private func blackButton(_ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -138,16 +125,12 @@ struct ForgotPasswordView: View {
         .disabled(!enabled || isLoading)
     }
 
-    // MARK: - Actions
-
     private func find() async {
         error = nil; isLoading = true
         defer { isLoading = false }
         do {
             try await service.requestPasswordReset(identifier: identifier)
             step = .code
-            // The identifier may be an email or a phone; report which channel
-            // the code went out on, never the identifier itself.
             await Analytics.shared.track(.passwordResetRequested, [
                 "channel": .string(identifier.contains("@") ? "email" : "phone"),
             ])

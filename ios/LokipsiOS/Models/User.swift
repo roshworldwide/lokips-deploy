@@ -1,18 +1,5 @@
 import Foundation
 
-/// Mirrors the backend `publicUser(...)` serializer in
-/// `backend/src/lib/serializers.ts`. Fields whose default on the backend is
-/// "null" are Optional here.
-///
-/// Backend sends `joinedDate` as an ISO8601 string AND `createdAt` as a
-/// Unix-ms number. We keep both — `joinedDate` for display, `createdAt` for
-/// math (e.g., 24-hour grace window).
-///
-/// Decoding is TOLERANT: `GET /users/:username` returns a TRIMMED user
-/// (id/username/name[/avatar] only) when that account has blocked the viewer
-/// or is private and the viewer doesn't follow it. Every field beyond the
-/// identity triple therefore decodes with a default so those responses don't
-/// throw (mirrors the Android `User` defaults).
 struct User: Codable, Identifiable, Hashable, Sendable {
     let id: String
     var name: String
@@ -34,8 +21,8 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     var phone: String?
     var phoneVerified: Bool = false
 
-    var joinedDate: String = ""   // ISO8601
-    var createdAt: Int64 = 0      // Unix ms
+    var joinedDate: String = ""
+    var createdAt: Int64 = 0
 
     var tagline: String?
     var industry: String?
@@ -50,36 +37,23 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     var website: String?
     var location: String?
 
-    /// Account lifecycle (client spec 2026-08-24). `status` drives the
-    /// reactivation gate after login and the "account not available" state.
     var status: String = "active"
     var deactivatedAt: Int64?
     var deletionScheduledAt: Int64?
-    /// True when the server collapsed this profile to the anonymous
-    /// placeholder because the owner deactivated or scheduled deletion.
     var isUnavailable: Bool = false
 
 
-    // migration 023 — pinned post + individual-profile fields.
-    /// Post lifted to the top of this profile with the 📌 marker (one at a time).
     var pinnedPostId: String?
     var birthday: String?
     var skills: [String] = []
-    var isPrivate: Bool?   // optional for backward-compatible decode of cached users
+    var isPrivate: Bool?
 
-    /// Who may open a DM with this user: "everyone" | "following" | "followers".
     var whoCanMessage: String?
 
-    /// migration 038 — Corporate View is published: professional content saved
-    /// AND explicitly turned on. The ONLY thing the profile's Corporate View
-    /// control may gate on; a saved role or a few skills is just a draft.
     var cvPublished: Bool = false
 
-    /// True when THIS account has blocked the viewer (profile lookups only).
     var hasBlockedYou: Bool = false
-    /// True when the VIEWER has blocked this account (profile lookups only).
     var blockedByMe: Bool = false
-    /// True when this private account is hidden from the viewer (not a follower).
     var isLocked: Bool = false
 
     var subscriptionTier: SubscriptionTier = .free
@@ -90,10 +64,6 @@ struct User: Codable, Identifiable, Hashable, Sendable {
     var interests: [String] = []
     var followingList: [String] = []
 
-    /// Only set by `GET /users/suggested`: why this account was recommended —
-    /// `internal` (a Lokips account), `interest` (shared interests) or `random`
-    /// (fallback fill). Lets the signup screen split the fixed Lokips accounts
-    /// from the interest-based "Recommended accounts" below them.
     var suggestionReason: String?
 
     enum CodingKeys: String, CodingKey {
@@ -169,42 +139,25 @@ extension User {
 }
 
 extension User {
-    /// Hours since signup (used by the phone-verify 24h grace gate).
     var hoursSinceSignup: Double {
         let now = Date().timeIntervalSince1970 * 1000
         return (now - Double(createdAt)) / 1000 / 3600
     }
 
-    /// Whether the 24h phone-verify grace period has lapsed.
-    ///
-    /// No longer gates the app — `RootView` sends everyone straight in and phone
-    /// verification is voluntary from Settings (matching Android). Kept so the
-    /// gate can be restored by reinstating the branch in `RootView`.
     var mustVerifyPhone: Bool {
         !phoneVerified && hoursSinceSignup >= 24
     }
 }
 
-/// Slimmer user shape returned in some embedded contexts (e.g., a notification
-/// actor or a club member). Decode-only.
 struct UserStub: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let username: String
     var avatar: String?
-    /// Tier insignia, so a stub can be badged like a full user. Absent on
-    /// older payloads, in which case nothing renders.
     var subscriptionTier: SubscriptionTier?
-    /// Only on DM-thread participants: epoch-ms of their last inbox/thread
-    /// fetch — the "delivered" watermark for messages sent TO them.
     var lastDeliveredAt: Int64?
 }
 
-/// `GET /users/:username`. Same `{ user }` envelope as `UserEnvelope` but the
-/// backend ALSO repeats the gate flags at the top level when the profile is
-/// withheld — `hasBlockedYou` (that account blocked the viewer) and `isLocked`
-/// (private account the viewer doesn't follow). `UserService.byUsername` folds
-/// them onto the user so call sites read one place.
 struct UserProfileEnvelope: Decodable {
     let user: User
     var hasBlockedYou: Bool = false

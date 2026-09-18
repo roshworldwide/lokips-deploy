@@ -13,7 +13,6 @@ describe('rate limiting', () => {
     await app.close();
   });
 
-  // 127.0.0.1 is in the rate-limit allowlist, so drive these from a public IP.
   const IP = '203.0.113.10';
 
   it('rate-limit headers are present on a per-route limited endpoint', async () => {

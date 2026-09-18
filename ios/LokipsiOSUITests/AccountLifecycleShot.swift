@@ -1,7 +1,5 @@
 import XCTest
 
-/// Client spec 2026-08-24: the danger zone must offer BOTH actions, each
-/// behind a reason + password + confirmation. Skips without the harness.
 final class AccountLifecycleShot: XCTestCase {
     private func shot(_ name: String) {
         try? FileManager.default.createDirectory(atPath: "/tmp/acct", withIntermediateDirectories: true)
@@ -24,7 +22,6 @@ final class AccountLifecycleShot: XCTestCase {
         guard settings.waitForExistence(timeout: 5) else { throw XCTSkip("settings row not found") }
         settings.tap(); sleep(3)
 
-        // Danger zone lives at the bottom of the Account tab.
         let deactivate = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Deactivate Account")).firstMatch
         for _ in 0..<12 { if deactivate.exists && deactivate.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(deactivate.exists, "Settings must offer Deactivate Account")
@@ -32,19 +29,16 @@ final class AccountLifecycleShot: XCTestCase {
                       "Settings must offer Delete Account")
         shot("1-danger-zone")
 
-        // Deactivate sheet: explanation, required reason, password.
         deactivate.tap(); sleep(2)
         shot("2-deactivate-sheet")
         XCTAssertTrue(app.staticTexts["Just taking a break"].exists, "reason options must render")
         XCTAssertTrue(app.secureTextFields.firstMatch.exists, "password confirmation must be required")
-        // The action stays disabled until a reason AND a password are supplied.
         let confirmButton = app.buttons["Deactivate"].firstMatch
         XCTAssertTrue(confirmButton.exists)
         XCTAssertFalse(confirmButton.isEnabled, "must not be actionable with no reason or password")
 
         app.buttons["Cancel"].firstMatch.tap(); sleep(1)
 
-        // Delete sheet: the 31-day warning and its own reason set.
         let del = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Delete Account")).firstMatch
         for _ in 0..<10 { if del.exists && del.isHittable { break }; app.swipeUp() }
         del.tap(); sleep(2)

@@ -69,12 +69,6 @@ import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Left navigation drawer — port of iOS `NavDrawer` (web `LogoDropdownMenu`): logo
- * + close header, a profile row, the 10 nav items in web order, a "More" submenu
- * popup (Clubs/Ads/Innovation/Dashboard/Help Centre), Settings & Privacy, and Log
- * out. This is the app's primary navigation (no bottom tab bar).
- */
 @Composable
 fun NavDrawer(
     userName: String,
@@ -91,7 +85,6 @@ fun NavDrawer(
     val colors = LokipsTheme.colors
     Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(320.dp)) {
         Column(Modifier.fillMaxHeight()) {
-            // Header: logo + close
             Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -103,7 +96,6 @@ fun NavDrawer(
             }
             HorizontalDivider(color = colors.border)
 
-            // Profile row + account-management menu (web: LogoDropdownMenu profile section)
             ProfileSection(
                 userName = userName,
                 userHandle = userHandle,
@@ -145,11 +137,6 @@ fun NavDrawer(
     }
 }
 
-/**
- * Profile row with a trailing MoreHoriz toggle that expands an account-management
- * menu — mirrors web `LogoDropdownMenu` (mobile drawer): other signed-in accounts
- * (tap to switch), 'Add an existing account', and 'Create a new account'.
- */
 @Composable
 private fun ProfileSection(
     userName: String,
@@ -190,7 +177,6 @@ private fun ProfileSection(
         if (showAccountMenu) {
             HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 12.dp))
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Other signed-in accounts — tap to switch (SessionManager.switchAccount)
                 otherAccounts.forEach { account ->
                     Row(
                         modifier = Modifier
@@ -263,7 +249,6 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MoreItem(Icons.Outlined.Groups, "Clubs") { open = false; onNavigate(ClubsRoute) }
             MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
-            // MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) } // temporarily hidden
             MoreItem(Icons.Outlined.WorkOutline, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }
             MoreItem(Icons.Outlined.BarChart, "Revenue") { open = false; onNavigate(RevenueAnalyticsRoute) }
             MoreItem(Icons.AutoMirrored.Outlined.HelpOutline, "Help Centre") { open = false; onNavigate(HelpCentreRoute) }

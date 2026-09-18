@@ -30,7 +30,6 @@ const Home: React.FC = () => {
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [showPublishOptions, setShowPublishOptions] = useState(false);
   
-  // Filter featured content
   const featuredTools = demoAITools.slice(0, 3);
   const recentPosts = demoPosts.slice(0, 4);
   const recommendedUsers = demoUsers.slice(0, 3);
@@ -43,15 +42,12 @@ const Home: React.FC = () => {
 
   return (
     <div className="flex flex-col min-h-screen">
-      {/* Main Content */}
       <div className="w-full">
         <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             
-            {/* Left Sidebar - Desktop Only */}
             <aside className="hidden lg:block lg:col-span-3 space-y-6">
               <div className="sticky top-28">
-                {/* User Quick Stats */}
                 <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
                   <h3 className="font-bold mb-4 flex items-center gap-2">
                     <TrendingUp size={18} className="text-primary" />
@@ -82,7 +78,6 @@ const Home: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Quick Actions */}
                 <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
                   <h3 className="font-bold mb-4 flex items-center gap-2">
                     <Zap className="w-5 h-5 text-primary" />
@@ -119,10 +114,8 @@ const Home: React.FC = () => {
               </div>
             </aside>
 
-            {/* Main Content Area */}
             <div className="lg:col-span-6 space-y-12">
             
-            {/* Web Network Highlights */}
             <section>
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
@@ -139,7 +132,6 @@ const Home: React.FC = () => {
                 {featuredTools.map((tool) => (
                   <AIToolCard key={tool.id} tool={tool} />
                 ))}
-                {/* Special Promotional Card */}
                 <div className="relative group overflow-hidden rounded-xl border border-dashed border-primary/40 bg-primary/5 flex flex-col items-center justify-center p-8 text-center">
                   <Zap className="w-12 h-12 text-primary mb-4 animate-pulse" />
                   <h3 className="text-xl font-bold mb-2">Have an AI Model?</h3>
@@ -153,7 +145,6 @@ const Home: React.FC = () => {
               </div>
             </section>
 
-            {/* Social Feed Highlights */}
             <section>
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
@@ -174,10 +165,8 @@ const Home: React.FC = () => {
             </section>
           </div>
 
-            {/* Right Sidebar - Desktop Only */}
             <aside className="hidden lg:block lg:col-span-3 space-y-6">
               <div className="sticky top-28">
-                {/* Trending Models */}
                 <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
                   <h3 className="font-bold mb-4">Trending Models</h3>
                   <div className="space-y-4">
@@ -193,7 +182,6 @@ const Home: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Who to Follow */}
                 <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
                   <h3 className="font-bold mb-4">Who to Follow</h3>
                   <div className="space-y-4">
@@ -206,7 +194,6 @@ const Home: React.FC = () => {
                   </button>
                 </div>
 
-                {/* API Access Promo */}
                 <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-primary/60 text-primary-foreground p-6">
                   <div className="relative z-10">
                     <Code2 className="w-8 h-8 mb-3" />
@@ -226,7 +213,6 @@ const Home: React.FC = () => {
         </div>
       </div>
       
-      {/* Publish Options Modal */}
       {showPublishOptions && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/30 backdrop-blur-[2px]">
           <motion.div
@@ -235,7 +221,6 @@ const Home: React.FC = () => {
             exit={{ opacity: 0, scale: 0.9 }}
             className="bg-card border border-border rounded-2xl w-full max-w-lg mx-4 shadow-2xl"
           >
-            {/* Modal Header */}
             <div className="flex items-center justify-between p-6 border-b border-border">
               <h2 className="text-xl font-bold">What would you like to publish?</h2>
               <button 
@@ -246,7 +231,6 @@ const Home: React.FC = () => {
               </button>
             </div>
             
-            {/* Modal Content */}
             <div className="p-6 space-y-4">
               <button 
                 onClick={() => {
@@ -285,7 +269,6 @@ const Home: React.FC = () => {
       )}
 
       
-      {/* Post Creation Modal */}
       <PostCreationModal 
         isOpen={showCreatePost}
         onClose={() => setShowCreatePost(false)}

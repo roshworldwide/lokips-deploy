@@ -3,16 +3,6 @@ import Foundation
 import KeychainAccess
 #endif
 
-/// Persists the Lokips JWT in the iOS Keychain (`.afterFirstUnlock`).
-///
-/// Keychain requires the app to carry an `application-identifier` entitlement,
-/// which is present in any signed build (TestFlight / App Store / a dev build
-/// with a team). Unsigned/ad-hoc simulator builds have **no** entitlements, so
-/// Keychain returns `errSecMissingEntitlement (-34018)` and the token can't be
-/// saved — which silently logged users out on the next authed request. To keep
-/// dev sign-in working we fall back to `UserDefaults` whenever the Keychain is
-/// unavailable; signed builds always use the Keychain and never touch the
-/// fallback.
 actor TokenStore {
     static let shared = TokenStore()
 
@@ -37,7 +27,7 @@ actor TokenStore {
     func read() async -> String? {
         #if canImport(KeychainAccess)
         if let token = try? keychain.get(key), !token.isEmpty { return token }
-        return defaults.string(forKey: fallbackKey)   // Keychain unavailable
+        return defaults.string(forKey: fallbackKey)
         #else
         return memoryToken
         #endif
@@ -49,7 +39,6 @@ actor TokenStore {
             try keychain.set(token, key: key)
             defaults.removeObject(forKey: fallbackKey)
         } catch {
-            // Keychain denied (unsigned build) — persist so sign-in survives.
             defaults.set(token, forKey: fallbackKey)
         }
         #else

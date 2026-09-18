@@ -3,12 +3,6 @@ package com.lokips.android.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/**
- * Account lifecycle — deactivate / scheduled deletion / restore
- * (client spec 2026-08-24). Mirrors the account endpoints.
- */
-
-/** Body for both destructive actions: password re-confirmation + a reason. */
 @Serializable
 data class AccountActionRequest(
     val password: String,
@@ -31,10 +25,6 @@ data class AccountActionResponse(
     @SerialName("deletionScheduledAt") val deletionScheduledAt: Long? = null,
 )
 
-/**
- * Reasons offered before each action. The stored VALUES match web and iOS, so
- * the retention analytics read the same regardless of where someone left from.
- */
 object AccountLeaveReasons {
     val deactivate: List<Pair<String, String>> = listOf(
         "taking_break" to "Just taking a break",

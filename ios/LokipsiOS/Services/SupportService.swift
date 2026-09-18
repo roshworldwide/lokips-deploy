@@ -17,7 +17,6 @@ struct SupportService {
         return r.id
     }
 
-    /// GET /support/tickets/me — viewer's tickets, newest first.
     func myTickets() async throws -> [SupportTicket] {
         let env = try await client.request(
             Endpoint(path: "/support/tickets/me", method: .GET),

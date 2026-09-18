@@ -15,8 +15,6 @@ struct FileTicketView: View {
 
     private let service = SupportService()
 
-    /// The five selectable request types, matching web `ticketOptions`
-    /// (ContactSupport.tsx:27-33). SUPPORT is intentionally excluded.
     private let ticketOptions: [(SupportTicketType, String)] = [
         (.general, "General Support"),
         (.bug, "Report a Bug"),
@@ -58,8 +56,6 @@ struct FileTicketView: View {
         .navigationTitle("New ticket")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            // Seed the reply address from the signed-in account (Android
-            // SupportViewModels.kt:63 `prefillEmail`).
             if email.isEmpty { email = authStore.user?.email ?? "" }
         }
         .toolbar {
@@ -75,15 +71,10 @@ struct FileTicketView: View {
         }
     }
 
-    /// Destination inbox — business@ for a Business Enquiry, otherwise
-    /// support@ (Android `SupportTicketType.destinationEmail()`,
-    /// web ContactSupport.tsx:27-33).
     private func destinationEmail(_ t: SupportTicketType) -> String {
         t == .business ? "business@lokips.com" : "support@lokips.com"
     }
 
-    /// Client-side only — `CreateSupportTicketPayload` doesn't transmit the
-    /// address on any client; both references still block submission on it.
     private var isEmailValid: Bool {
         let t = email.trimmingCharacters(in: .whitespaces)
         return t.contains("@") && t.contains(".")
@@ -106,7 +97,6 @@ struct FileTicketView: View {
                 message: message.trimmingCharacters(in: .whitespaces)
             )
             let id = try await service.fileTicket(payload)
-            // Reconstruct a local ticket for the list (server doesn't echo).
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             let ticket = SupportTicket(
                 id: id,

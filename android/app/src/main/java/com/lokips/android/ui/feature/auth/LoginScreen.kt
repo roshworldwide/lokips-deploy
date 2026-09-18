@@ -55,12 +55,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** State the Login VM owns: the in-flight flag and the last server error message. */
 data class LoginUiState(
     val isLoading: Boolean = false,
     val serverError: String? = null,
     val signedIn: Boolean = false,
-    /** True while the identifier pre-check runs (step 1 → 2). */
     val isCheckingIdentifier: Boolean = false,
 )
 
@@ -74,22 +72,12 @@ class LoginViewModel @Inject constructor(
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
-    /** Drop any error from a previous attempt (or a previous account's attempt)
-     *  so stale "password incorrect" / "session expired" text never re-appears
-     *  when the login sheet is reopened or the user edits the password. */
     fun clearError() {
         if (_state.value.serverError != null) {
             _state.value = _state.value.copy(serverError = null)
         }
     }
 
-    /**
-     * Validate the identifier BEFORE asking for a password:
-     *   1. is it a registered account at all?
-     *   2. is that exact account already signed in on this device?
-     * [onProceed] runs only when both checks pass. Multiple DIFFERENT accounts
-     * remain supported — only a duplicate of one already present is blocked.
-     */
     fun checkIdentifier(identifier: String, onProceed: () -> Unit) {
         val ident = identifier.trim().removePrefix("@")
         if (ident.isEmpty()) {
@@ -100,11 +88,6 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { authRepository.exists(ident) }
                 .onSuccess { (exists, userId) ->
-                    // "Already logged in" means a LIVE session, never merely a
-                    // remembered row: after the ~12-14 day token expiry the row
-                    // outlives the session, and blocking on it locked the owner
-                    // out of their own account with no way back but clearing
-                    // app data.
                     val activeId = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id
                     val err = when {
                         !exists ->
@@ -120,8 +103,6 @@ class LoginViewModel @Inject constructor(
                     if (err == null) onProceed()
                 }
                 .onFailure {
-                    // Never strand the user on a network hiccup — let them try
-                    // the password; login itself will report the real problem.
                     _state.value = _state.value.copy(isCheckingIdentifier = false)
                     onProceed()
                 }
@@ -130,9 +111,6 @@ class LoginViewModel @Inject constructor(
 
     fun login(identifier: String, password: String) {
         _state.value = _state.value.copy(isLoading = true, serverError = null)
-        // Judge success by the active account changing, not "is anyone signed in":
-        // when adding an account while signed in as A, a failed sign-in leaves the
-        // phase at SignedIn(A), which the old check misread as success.
         val priorId = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id
         viewModelScope.launch {
             sessionManager.signIn(identifier, password)
@@ -148,11 +126,6 @@ class LoginViewModel @Inject constructor(
     }
 }
 
-/**
- * Sign-in screen — port of iOS `LoginView`. Two steps: identifier → "Next", then
- * password → "Log in", with a back arrow on step 2 and an X (close) on step 1.
- * Google/Apple buttons surface a "coming soon" message.
- */
 @Composable
 fun LoginScreen(
     onClose: () -> Unit,
@@ -170,15 +143,11 @@ fun LoginScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     var socialProvider by remember { mutableStateOf<String?>(null) }
 
-    // The gate (RootView parallel) routes away on sign-in; close the sheet too.
     LaunchedEffect(state.signedIn) { if (state.signedIn) onClose() }
 
-    // Fresh sheet, fresh slate — never show a previous attempt's error.
     LaunchedEffect(Unit) { viewModel.clearError() }
 
     val identifierTrimmed = identifier.trim()
-    // The identifier pre-check reports on step 1, so surface serverError there
-    // as well — previously only step 2 rendered it.
     val displayError = localError ?: state.serverError
 
     fun back() {
@@ -205,8 +174,6 @@ fun LoginScreen(
                 localError = "Enter email or username"
             } else {
                 localError = null
-                // Verify the account exists AND isn't already on this device
-                // before asking for a password.
                 viewModel.checkIdentifier(identifierTrimmed) { step = 2 }
             }
         },
@@ -248,11 +215,6 @@ fun LoginScreen(
     }
 }
 
-/**
- * Stateless body of [LoginScreen] — the two-step identifier → password form.
- * Extracted for headless rendering; social buttons invoke [onSocial] with the
- * provider name.
- */
 @Composable
 internal fun LoginContent(
     step: Int,

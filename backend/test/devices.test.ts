@@ -4,8 +4,6 @@ import { makeApp, signup } from './helpers.js';
 
 const BASE = '/api/v1';
 
-// Regression guard: /devices/register used better-sqlite3 named params (@userId…),
-// which the Postgres wrapper doesn't translate — it must use positional placeholders.
 describe('devices: push-token registration', () => {
   let app: FastifyInstance;
   beforeAll(async () => {

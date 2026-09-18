@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Reusable empty-state view. Used by Saved, Notifications, Inbox, Search,
-/// etc. — anywhere a list is empty.
 struct EmptyStateView: View {
     let systemImage: String
     let title: String
@@ -26,8 +24,6 @@ struct EmptyStateView: View {
                     .padding(.horizontal, 32)
             }
             if let action {
-                // Brand-outlined pill, not a filled system button — matches
-                // EmptyState.kt's `PillKind.OUTLINE_BRAND` + 48/4 insets.
                 Button(action: action.perform) {
                     Text(action.label)
                 }

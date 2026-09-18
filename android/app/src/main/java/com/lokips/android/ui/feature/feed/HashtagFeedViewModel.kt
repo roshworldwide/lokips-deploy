@@ -21,11 +21,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Hashtag search results — port of web `HashtagSearch`. Surfaces three tabs for
- * one query: Posts (by hashtag), AI Tools (tools matching the term), and People
- * (users relevant to the term). Posts read from the SSOT [FeedStore].
- */
 @HiltViewModel
 class HashtagFeedViewModel @Inject constructor(
     val feedStore: FeedStore,

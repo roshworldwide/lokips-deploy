@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Edit your interest topics (web Settings → Content → Your Interests).
-/// Persists to the backend via PATCH /users/me { interests }.
 struct InterestsEditView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
@@ -61,8 +59,6 @@ struct InterestsEditView: View {
     }
 }
 
-/// Muted words manager (web Settings → Content → Muted Words). Client-side, like
-/// the web (localStorage); used to hide posts containing these words.
 struct MutedWordsView: View {
     @State private var words: [String] = MutedWords.all
     @State private var newWord = ""
@@ -99,7 +95,6 @@ struct MutedWordsView: View {
     }
 }
 
-/// Persistent muted-words list (UserDefaults `lokips_muted_words`).
 enum MutedWords {
     private static let key = "lokips_muted_words"
     static var all: [String] {

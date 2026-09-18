@@ -1,37 +1,16 @@
 import SwiftUI
 
-// Web palette (Premium.tsx button/badge styles) — mirrors Android PremiumScreen.
-private let blue500 = Color(hex: 0x3B82F6)   // portfolio card border
-private let blue600 = Color(hex: 0x2563EB)   // portfolio price + upgrade-from-free button
-private let gold = Color(hex: 0xF5A623)      // portfolio crown / active button
-private let red = Color(hex: 0xE53935)       // bureaucrat crown / active button
-private let darkInk = Color(hex: 0x0F1419)   // bureaucrat upgrade-from-free button
-private let green600 = Color(hex: 0x16A34A)  // savings hint
+private let blue500 = Color(hex: 0x3B82F6)
+private let blue600 = Color(hex: 0x2563EB)
+private let gold = Color(hex: 0xF5A623)
+private let red = Color(hex: 0xE53935)
+private let darkInk = Color(hex: 0x0F1419)
+private let green600 = Color(hex: 0x16A34A)
 private let createCompanyBlue = Color(hex: 0x1D9BF0)
 private let disabledBg = Color(hex: 0xE0E0E0)
 private let disabledFg = Color(hex: 0x9E9E9E)
 
-/// Premium subscription screen — port of web `Premium.tsx` (mirrors the Android
-/// `PremiumScreen`). An Individual/Company subscription-type toggle drives both
-/// the three pricing cards (Basic / Portfolio / Bureaucrat) and the comparison
-/// table; a Monthly/Yearly billing toggle drives the prices. Individual users
-/// can preview Company plans behind a blur with a "Create Company Account"
-/// prompt.
-///
-/// Purchasing (App Store 3.1.1): INDIVIDUAL Portfolio/Bureaucrat plans are
-/// bought in-app through StoreKit 2 (`SubscriptionStore`) — Apple's own
-/// billing, which is exactly what 3.1.1 requires for digital goods. Cards show
-/// the real localized `displayPrice` once products load (hardcoded ₹ fallback
-/// otherwise), and a Restore Purchases button covers the App Review
-/// requirement. `BuildConfig.purchasesEnabled` only gates the LEGACY
-/// Razorpay/web checkout, which still backs Company/group plans — no group
-/// products exist in App Store Connect, so those stay web-managed (simulated
-/// activation dialog + "managed on the web" note). Web-purchased entitlements
-/// still display (current tier highlighted).
 struct PremiumView: View {
-    /// The stack Premium lives on — so a company created from the company-plan
-    /// preview can push straight onto its new profile, the way Android's
-    /// `CreateCompanyRoute` `onCreated` navigates to `CompanyProfileRoute`.
     @Binding var path: NavigationPath
 
     @Environment(\.authStore) private var authStore
@@ -41,22 +20,15 @@ struct PremiumView: View {
     @State private var status: PremiumStatus?
     @State private var isLoading = false
     @State private var processingTier: SubscriptionTier?
-    /// Tier shown in the activation dialog — real purchase or simulated
-    /// (digital-goods gating).
     @State private var successTier: SubscriptionTier?
 
     @State private var yearly = false
-    /// Explicit toggle choice, nil until the user picks one. The effective
-    /// value is derived below so a company account renders Company pricing on
-    /// the FIRST frame (Android seeds `subscriptionType` at composition);
-    /// flipping it inside `.task` flashed Individual tiers first.
     @State private var subscriptionTypeOverride: String?
     @State private var showCreateCompany = false
 
     private let service = PremiumService()
 
     private var isCompany: Bool { authStore.user?.type == .company }
-    /// "individual" | "group".
     private var subscriptionType: String { subscriptionTypeOverride ?? (isCompany ? "group" : "individual") }
     private var currentTier: SubscriptionTier { status?.tier ?? .free }
     private var daysRemaining: Int { Self.daysRemaining(startedAt: status?.startedAt) }
@@ -69,17 +41,12 @@ struct PremiumView: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
 
-                // Subscription type toggle (individual users only)
                 if !isCompany {
                     iconSegmentedToggle
                 }
 
-                // Billing period toggle (with yearly savings hint)
                 billingToggle
 
-                // Proactive notice when the App Store hasn't made the products
-                // purchasable yet — otherwise the buttons render (on fallback
-                // prices) and every tap just errors.
                 if subscriptionType == "individual" && subscriptionStore.productsUnavailable {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "clock.badge.exclamationmark")
@@ -97,7 +64,6 @@ struct PremiumView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
-                // Pricing cards (blur + create-company prompt for company preview)
                 VStack(spacing: 14) {
                     ForEach(specs, id: \.tier) { spec in
                         tierCard(spec)
@@ -122,18 +88,12 @@ struct PremiumView: View {
                     }
                 }
 
-                // "Cancel anytime" only — the 30-day money-back guarantee was
-                // removed (client 2026-08-21): Apple issues every in-app
-                // purchase refund, so it could not be honoured through
-                // StoreKit, and it contradicted the renewal terms below.
                 Text("Cancel anytime.")
                     .font(LokipsFont.sans(13))
                     .foregroundStyle(.lokipsMuted)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
 
-                // Restore Purchases (App Review requirement) + Apple-managed
-                // cancellation for StoreKit-backed subscriptions.
                 VStack(spacing: 10) {
                     Button {
                         Task { await restore() }
@@ -153,8 +113,6 @@ struct PremiumView: View {
 
                     if currentTier != .free && isWithinPeriod {
                         Button {
-                            // Apple-billed subscriptions are cancelled through
-                            // Apple, not a Lokips endpoint.
                             openURL(URL(string: "https://apps.apple.com/account/subscriptions")!)
                         } label: {
                             Text("Manage Subscription")
@@ -166,21 +124,14 @@ struct PremiumView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                // Auto-renewable subscription disclosure + the Terms of Use and
-                // Privacy Policy links Apple requires on any paywall
-                // (Guideline 3.1.2 / Schedule 2). Their absence is a routine
-                // first-round rejection, and neither was present before.
                 if subscriptionType == "group" && !BuildConfig.purchasesEnabled {
                     Text("Company subscriptions are managed on the web. Plans you already have stay active here.")
                         .font(LokipsFont.sans(13))
                         .foregroundStyle(.lokipsMuted)
                 }
 
-                // Comparison table
                 comparisonTable
 
-                // Renewal terms + Terms of Service / Privacy Policy, at the
-                // very bottom of the page (client 2026-08-21).
                 subscriptionLegalFooter
             }
             .padding(20)
@@ -205,10 +156,6 @@ struct PremiumView: View {
             NavigationStack {
                 CreateCompanyView { created in
                     showCreateCompany = false
-                    // Land on the company that was just created instead of
-                    // silently dropping back on Premium (Android's
-                    // `onCreated` navigates to CompanyProfileRoute). Deferred
-                    // one turn so the push doesn't race the sheet dismissal.
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         path.append(MoreRoute.company(created.id))
@@ -221,9 +168,6 @@ struct PremiumView: View {
         }
     }
 
-    /// Tier-activated celebration — crown badge, tier-coloured Continue pill.
-    /// A stock `.alert` rendered Portfolio and Bureaucrat identically; both
-    /// references show `SubscriptionBadge` + a gold/red action.
     private func successDialog(_ tier: SubscriptionTier) -> some View {
         ZStack {
             Color.black.opacity(0.4).ignoresSafeArea()
@@ -261,13 +205,8 @@ struct PremiumView: View {
 
     private func dismissSuccess() {
         successTier = nil
-        // Refresh the signed-in user so a new tier lands in the session
-        // immediately — this is what makes the crown appear next to the
-        // username on the profile and in feed author rows after upgrade.
         Task { await authStore.refreshMe(silently: true) }
     }
-
-    // MARK: - Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -286,7 +225,6 @@ struct PremiumView: View {
                 .font(LokipsFont.sans(15))
                 .foregroundStyle(.lokipsMuted)
 
-            // Active subscription banner
             if currentTier != .free && isWithinPeriod {
                 let accent = currentTier == .bureaucrat ? red : gold
                 let bannerBg = currentTier == .bureaucrat ? Color(hex: 0xFFF0F0) : Color(hex: 0xFFF8E7)
@@ -308,8 +246,6 @@ struct PremiumView: View {
             }
         }
     }
-
-    // MARK: - Toggles
 
     private var iconSegmentedToggle: some View {
         HStack(spacing: 2) {
@@ -378,8 +314,6 @@ struct PremiumView: View {
         .clipShape(RoundedRectangle(cornerRadius: 9))
     }
 
-    // MARK: - Tier card
-
     private struct TierSpec {
         let tier: SubscriptionTier
         let label: String
@@ -400,11 +334,9 @@ struct PremiumView: View {
             default: return .lokipsBorder
             }
         }()
-        // Portfolio always outlined; Bureaucrat outlined only when current; Basic plain.
         let outlined = spec.tier == .portfolio || (spec.tier == .bureaucrat && isCurrent)
 
         VStack(alignment: .leading, spacing: 14) {
-            // Badge row (POPULAR / ACTIVE)
             if spec.tier == .portfolio && isCurrent && isWithinPeriod {
                 tierBadge("ACTIVE", gold, crown: true)
             } else if spec.tier == .portfolio {
@@ -413,13 +345,8 @@ struct PremiumView: View {
                 tierBadge("ACTIVE", red, crown: true)
             }
 
-            // Title + price
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    // The tier's own hexagon seal, matching web. The crown and
-                    // sparkles glyphs pre-dated the "one seal, two metals"
-                    // insignia; this was the last spot still using them.
-                    // SubscriptionBadge renders nothing for the free tier.
                     SubscriptionBadge(tier: spec.tier, size: 18)
                     Text(spec.label)
                         .font(LokipsFont.sans(22, .bold))
@@ -451,7 +378,6 @@ struct PremiumView: View {
                 }
             }
 
-            // Action button
             if spec.tier == .free {
                 disabledButton(currentTier == .free ? "Current Plan" : "Free Plan")
             } else {
@@ -479,7 +405,6 @@ struct PremiumView: View {
                 }
             }
 
-            // Feature bullets
             ForEach(spec.features, id: \.self) { f in
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "checkmark")
@@ -519,8 +444,6 @@ struct PremiumView: View {
         .clipShape(Capsule())
     }
 
-    // MARK: - Button state (getPortfolioButtonState / getBureaucratButtonState)
-
     private struct BtnState {
         let label: String
         let disabled: Bool
@@ -532,14 +455,6 @@ struct PremiumView: View {
 
     private static func daysText(_ n: Int) -> String { "\(n) \(n != 1 ? "days" : "day")" }
 
-    /// StoreKit returned no products, so there is nothing to hand `purchase()`.
-    /// Leaving the button live meant a tap fell through to the "Subscription is
-    /// unavailable right now" error — the failure announced itself only after
-    /// the user had committed to it. Disable it up front and say why instead.
-    ///
-    /// Only subscribe actions are rewritten: "Current Plan" and "Downgrade
-    /// Unavailable" are already disabled and describe real account state, which
-    /// stays true whether or not the products have loaded.
     private static func applyAvailability(_ state: BtnState, unpurchasable: Bool) -> BtnState {
         guard unpurchasable, state.isSubscribe else { return state }
         return BtnState(
@@ -610,11 +525,6 @@ struct PremiumView: View {
             .overlay(Capsule().stroke(Color.lokipsBorder, lineWidth: 1))
     }
 
-    // MARK: - Comparison table (web COMPARE_ROWS)
-
-    /// Apple's required auto-renewal terms, stated in plain language, with
-    /// tappable Terms of Use and Privacy Policy links. Kept deliberately quiet
-    /// visually — it is legal copy, not a selling point.
     private var subscriptionLegalFooter: some View {
         VStack(spacing: 10) {
             Text("Payment is charged to your Apple Account at confirmation of purchase. "
@@ -684,7 +594,6 @@ struct PremiumView: View {
                 .foregroundStyle(.lokipsInk)
                 .padding(.top, 12)
 
-            // Header — feature slot blank, then the three tier column labels.
             HStack(spacing: 4) {
                 Spacer()
                 Text("Basic")
@@ -729,8 +638,6 @@ struct PremiumView: View {
             .multilineTextAlignment(.center)
     }
 
-    // MARK: - Pricing (Premium.tsx portfolioPricing / bureaucratePricing)
-
     private struct Pricing {
         let monthly: Int
         let yearly: Int
@@ -751,10 +658,6 @@ struct PremiumView: View {
         return table[type] ?? table["individual"]!
     }
 
-    /// Largest yearly saving on offer, for the tier-agnostic billing toggle.
-    /// This used to read a hardcoded "Save ₹500", which matched neither tier —
-    /// Portfolio actually saves ₹489 and Bureaucrat ₹989 — so the toggle
-    /// contradicted the figure on the card right beneath it.
     private static func maxSavings(_ type: String) -> Int {
         max(savings(.portfolio, type), savings(.bureaucrat, type))
     }
@@ -772,16 +675,10 @@ struct PremiumView: View {
         type == "individual" ? pricingFor(tier, type).savings : 0
     }
 
-    /// Card headline price. Individual plans show the REAL StoreKit product's
-    /// localized price once products have loaded (yearly → the per-month
-    /// equivalent, matching the "per month" caption); hardcoded ₹ fallback
-    /// when loading failed (offline / products not configured) and for
-    /// Company plans, which have no StoreKit products.
     private func priceText(_ tier: SubscriptionTier) -> String {
         if subscriptionType == "individual",
            let product = subscriptionStore.product(for: tier, yearly: yearly) {
             if yearly {
-                // ₹5,499 / 12 → "₹458", mirroring the hardcoded rounding.
                 return (product.price / 12)
                     .formatted(product.priceFormatStyle.precision(.fractionLength(0)))
             }
@@ -790,8 +687,6 @@ struct PremiumView: View {
         return "₹\(Self.price(tier, subscriptionType, yearly: yearly))"
     }
 
-    /// "Billed … annually" line under a yearly price — real product price when
-    /// available, hardcoded fallback otherwise.
     private func billedAnnuallyText(_ tier: SubscriptionTier) -> String {
         if subscriptionType == "individual",
            let product = subscriptionStore.product(for: tier, yearly: true) {
@@ -800,9 +695,6 @@ struct PremiumView: View {
         return "Billed ₹\(Self.yearlyTotal(tier, subscriptionType).formatted(.number.grouping(.automatic))) annually"
     }
 
-    // MARK: - Helpers
-
-    /// Days left in the 30-day period (0 if expired / no plan) — web getDaysRemaining.
     private static func daysRemaining(startedAt: Int64?) -> Int {
         guard let startedAt else { return 0 }
         let elapsed = Date().timeIntervalSince1970 * 1000 - Double(startedAt)
@@ -813,8 +705,6 @@ struct PremiumView: View {
     private func tierLabel(_ tier: SubscriptionTier) -> String {
         tier.rawValue.capitalized
     }
-
-    // MARK: - Feature specs (subscriptionTiers.ts TIER_BENEFITS)
 
     private static let individualTiers: [TierSpec] = [
         TierSpec(tier: .free, label: "Basic", features: [
@@ -889,19 +779,12 @@ struct PremiumView: View {
         ]),
     ]
 
-    // MARK: - Actions
-
     private func triggerSubscribe(_ tier: SubscriptionTier) {
         if subscriptionType == "individual" {
-            // Individual plans: real Apple In-App Purchase (StoreKit 2) —
-            // Apple's own billing, so `purchasesEnabled` (which gates the
-            // legacy Razorpay path) does not apply.
             Task { await purchaseWithApple(tier) }
         } else if BuildConfig.purchasesEnabled {
-            // Legacy Razorpay/web checkout — Company/group plans only.
             Task { await subscribe(to: tier) }
         } else {
-            // Simulated activation (digital-goods gating, Company plans).
             successTier = tier
         }
     }
@@ -912,17 +795,11 @@ struct PremiumView: View {
         status = try? await service.status()
     }
 
-    /// Apple In-App Purchase for an individual plan: StoreKit purchase →
-    /// on-device verification → backend redemption (`POST /premium/apple`) →
-    /// `finish()`, all inside `SubscriptionStore.purchase`. On success the
-    /// screen refreshes and shows the tier-activated dialog.
     private func purchaseWithApple(_ tier: SubscriptionTier) async {
         processingTier = tier
         defer { processingTier = nil }
         switch await subscriptionStore.purchase(tier: tier, yearly: yearly) {
         case .success:
-            // Amount comes from the StoreKit product actually purchased, not
-            // the fallback price the card renders when products fail to load.
             let product = subscriptionStore.product(for: tier, yearly: yearly)
             await Analytics.shared.track(.subscriptionStarted, [
                 "plan": .string(tier.rawValue),
@@ -930,17 +807,12 @@ struct PremiumView: View {
                 "period": .string(yearly ? "yearly" : "monthly"),
             ])
             await load()
-            // Refresh the signed-in user so the new tier lands in the session
-            // immediately — this is what makes the crown appear next to the
-            // username on the profile and in feed author rows after upgrade.
             await authStore.refreshMe(silently: true)
             Haptics.lightTap()
             successTier = tier
         case .cancelled:
-            break // User backed out of the payment sheet — stay silent.
+            break
         case .pending:
-            // Ask to Buy etc. — the transaction listener redeems it when the
-            // approval lands.
             ToastCenter.shared.show("Purchase is pending approval.",
                                     systemImage: "clock.fill")
         case .failed(let message):
@@ -949,8 +821,6 @@ struct PremiumView: View {
         }
     }
 
-    /// Restore Purchases (App Review requirement): App Store sync + redeem the
-    /// newest active entitlement with the backend.
     private func restore() async {
         switch await subscriptionStore.restorePurchases() {
         case .restored(let tier):
@@ -966,11 +836,6 @@ struct PremiumView: View {
         }
     }
 
-    /// LEGACY Razorpay checkout: create the (server-priced) subscription
-    /// order, then run it through checkout (dev auto-settles). Only reachable
-    /// for Company/group plans with `purchasesEnabled` — individual plans go
-    /// through StoreKit in `purchaseWithApple`. On success the screen shows
-    /// the tier-activated dialog.
     private func subscribe(to tier: SubscriptionTier) async {
         processingTier = tier
         defer { processingTier = nil }
@@ -985,9 +850,6 @@ struct PremiumView: View {
                 return
             }
             await load()
-            // Refresh the signed-in user so the new tier lands in the session
-            // immediately — this is what makes the crown appear next to the
-            // username on the profile and in feed author rows after upgrade.
             await authStore.refreshMe(silently: true)
             Haptics.lightTap()
             successTier = tier

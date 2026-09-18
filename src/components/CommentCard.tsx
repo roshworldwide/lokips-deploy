@@ -58,22 +58,18 @@ export function CommentCard({
 
   return (
     <div className="relative">
-      {/* Connecting Line for Nested Replies */}
       {depth > 0 && (
         <div className="absolute left-0 top-0 bottom-0 w-0.5 bg-border" />
       )}
 
       <div className={`${depth > 0 ? 'ml-8' : ''} mb-3`}>
         <div className="flex gap-3 group">
-          {/* Avatar */}
           <Avatar className="w-10 h-10 flex-shrink-0">
             <AvatarImage src={comment.author.avatar} />
             <AvatarFallback>{comment.author.name[0]}</AvatarFallback>
           </Avatar>
 
-          {/* Comment Content */}
           <div className="flex-1 min-w-0">
-            {/* Header */}
             <div className="flex items-center gap-2 mb-1">
               <span className="font-semibold text-sm hover:underline cursor-pointer">
                 {comment.author.name}
@@ -84,7 +80,6 @@ export function CommentCard({
               <span className="text-sm text-muted-foreground">·</span>
               <span className="text-sm text-muted-foreground">{timeAgo}</span>
 
-              {/* More Menu */}
               <div className="ml-auto relative">
                 <Button
                   variant="ghost"
@@ -132,12 +127,10 @@ export function CommentCard({
               </div>
             </div>
 
-            {/* Comment Text */}
             <p className="text-sm mb-2 whitespace-pre-wrap break-words">
               {comment.content}
             </p>
 
-            {/* Actions */}
             <div className="flex items-center gap-4">
               <button
                 onClick={() => onLike(comment.id)}
@@ -162,10 +155,8 @@ export function CommentCard({
               </button>
             </div>
 
-            {/* Nested Replies */}
             {comment.replies && comment.replies.length > 0 && (
               <div className="mt-3">
-                {/* Toggle Replies Button - Only show for deep threads (depth > 3) or many replies (5+) */}
                 {(depth > 2 || comment.replies.length >= 5) && (
                   <button
                     onClick={() => setShowReplies(!showReplies)}
@@ -176,7 +167,6 @@ export function CommentCard({
                   </button>
                 )}
 
-                {/* Replies */}
                 {showReplies && (
                   <div className="space-y-3">
                     {comment.replies.map((reply) => (

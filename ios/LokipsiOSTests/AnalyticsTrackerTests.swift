@@ -1,7 +1,6 @@
 import XCTest
 @testable import LokipsiOS
 
-/// Captures what would have been sent, so assertions are on real payloads.
 private actor SpyTransport: AnalyticsTransport {
     private(set) var batches: [[AnalyticsEnvelope]] = []
     var shouldFail = false
@@ -21,15 +20,12 @@ final class AnalyticsTrackerTests: XCTestCase {
         return (Analytics(service: spy), spy)
     }
 
-    // MARK: - Global properties
-
     func test_globalPropertiesAreAttachedToEveryEvent() async {
         let (a, _) = makeTracker()
         await a.identify(userId: "usr_1", accountType: "individual", plan: "portfolio", isInternal: false)
         await a.track(.postLiked, ["post_id": .string("pst_1")])
 
         let props = await a.pending.first?.properties ?? [:]
-        // Section 1 of the spec: these ride on every event.
         XCTAssertEqual(props["user_id"], .string("usr_1"))
         XCTAssertEqual(props["account_type"], .string("individual"))
         XCTAssertEqual(props["plan"], .string("portfolio"))
@@ -38,13 +34,10 @@ final class AnalyticsTrackerTests: XCTestCase {
         XCTAssertNotNil(props["session_id"])
         XCTAssertNotNil(props["app_version"])
         XCTAssertNotNil(props["timestamp"])
-        // And the event's own property survives.
         XCTAssertEqual(props["post_id"], .string("pst_1"))
     }
 
     func test_signedOutEventsStillCarryTheGlobals() async {
-        // signup_started and login_failed happen before a user exists; they
-        // must still be well-formed rather than dropped.
         let (a, _) = makeTracker()
         await a.track(.signupStarted, ["method": .string("email")])
         let props = await a.pending.first?.properties ?? [:]
@@ -52,11 +45,8 @@ final class AnalyticsTrackerTests: XCTestCase {
         XCTAssertNil(props["user_id"])
     }
 
-    // MARK: - Redaction
-
     func test_forbiddenPropertiesAreNeverSent() async {
         let (a, _) = makeTracker()
-        // "Do not send passwords, OTP codes, raw tokens, or full message bodies."
         await a.track(.loginFailed, [
             "method": .string("email"),
             "password": .string("hunter2"),
@@ -70,8 +60,6 @@ final class AnalyticsTrackerTests: XCTestCase {
             XCTAssertNil(props[banned], "\(banned) must be stripped")
         }
     }
-
-    // MARK: - Double-fire
 
     func test_trackOnceFiresOnlyOncePerKey() async {
         let (a, _) = makeTracker()
@@ -100,8 +88,6 @@ final class AnalyticsTrackerTests: XCTestCase {
         XCTAssertEqual(views.count, 2, "a post seen in a later session is a new impression")
     }
 
-    // MARK: - Sessions
-
     func test_sessionEndedReportsDuration() async {
         let (a, _) = makeTracker()
         await a.startSession(source: .notif)
@@ -114,9 +100,6 @@ final class AnalyticsTrackerTests: XCTestCase {
     }
 
     func test_endSessionWithoutStartIsIgnored() async {
-        // A cold launch passes through .inactive before .active. Ending there
-        // reported a session that never began, with a duration measured from
-        // process start — caught by running the app, not by the unit tests.
         let (a, _) = makeTracker()
         await a.endSession()
         let events = await a.pending
@@ -124,8 +107,6 @@ final class AnalyticsTrackerTests: XCTestCase {
     }
 
     func test_repeatedActivationDoesNotStartASecondSession() async {
-        // .active can arrive more than once for a single visit (system alert,
-        // app switcher); that is one session, not three.
         let (a, _) = makeTracker()
         await a.startSession(source: .cold)
         await a.startSession(source: .cold)
@@ -143,8 +124,6 @@ final class AnalyticsTrackerTests: XCTestCase {
         XCTAssertEqual(started.count, 2)
         XCTAssertEqual(started.last?.properties["source"], .string("notif"))
     }
-
-    // MARK: - Delivery
 
     func test_deliveredEventsLeaveTheQueue() async {
         let (a, spy) = makeTracker()
@@ -167,8 +146,6 @@ final class AnalyticsTrackerTests: XCTestCase {
     }
 
     func test_eventsTrackedDuringFlushSurvive() async {
-        // The bug this guards: clearing the whole queue after a send also
-        // discards anything appended while the request was in flight.
         let (a, _) = makeTracker()
         await a.track(.postLiked, ["post_id": .string("a")])
         async let flushing: Void = a.flush()
@@ -179,8 +156,6 @@ final class AnalyticsTrackerTests: XCTestCase {
     }
 
     func test_queueIsCappedSoAPermanentFailureCannotGrowForever() async {
-        // A backend without the ingest route 404s every flush. Retaining for
-        // retry is right for a flaky network and wrong for a missing one.
         let (a, spy) = makeTracker()
         await spy.setShouldFail(true)
         for i in 0..<600 {
@@ -188,11 +163,8 @@ final class AnalyticsTrackerTests: XCTestCase {
         }
         let pending = await a.pending
         XCTAssertLessThanOrEqual(pending.count, 500)
-        // Oldest dropped, newest kept.
         XCTAssertEqual(pending.last?.properties["post_id"], .string("p599"))
     }
-
-    // MARK: - is_internal
 
     func test_internalAccountsAreFlagged() {
         XCTAssertTrue(AnalyticsIdentity.isInternal(email: nil, username: "qa_reviewer"))
@@ -202,10 +174,7 @@ final class AnalyticsTrackerTests: XCTestCase {
         XCTAssertFalse(AnalyticsIdentity.isInternal(email: nil, username: nil))
     }
 
-    // MARK: - Reason vocabulary
-
     func test_reasonsAreBoundedLabelsNotServerProse() {
-        // A server message can quote what the user typed; the label must not.
         let e = APIError.server(statusCode: 500, message: "user 'bob@x.com' not found", requestId: "r1")
         XCTAssertEqual(AnalyticsReason.of(e), "server")
         XCTAssertEqual(AnalyticsReason.of(APIError.invalidCredentials), "invalid_credentials")

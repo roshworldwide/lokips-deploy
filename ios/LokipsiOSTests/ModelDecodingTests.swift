@@ -1,16 +1,8 @@
 import XCTest
 @testable import LokipsiOS
 
-/// Round-trip every Codable model through JSONDecoder using fixtures that
-/// mirror the actual backend payload shape. Catches regressions where a
-/// model gets out of sync with the Fastify response.
-///
-/// These tests don't hit the network — they're hermetic, fast, and run
-/// every CI build.
 final class ModelDecodingTests: XCTestCase {
     private let decoder = JSONDecoder()
-
-    // MARK: - User
 
     func test_decodingUser() throws {
         let json = """
@@ -58,12 +50,8 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(user.type, .individual)
         XCTAssertEqual(user.subscriptionTier, .free)
         XCTAssertFalse(user.phoneVerified)
-        // createdAt is 2023 (well past the 24h grace) and phone is unverified,
-        // so the gate must trigger: mustVerifyPhone = !phoneVerified && age >= 24h.
         XCTAssertTrue(user.mustVerifyPhone)
     }
-
-    // MARK: - Post
 
     func test_decodingPost_andAdjustmentHelpers() throws {
         let json = """
@@ -99,17 +87,13 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(post.hashtags, ["world"])
         XCTAssertEqual(post.replySettings.permission, .everyone)
 
-        // adjustingLikes should both bump the count and flip isLiked.
         let liked = post.adjustingLikes(by: 1)
         XCTAssertEqual(liked.likes, 6)
         XCTAssertTrue(liked.isLiked)
 
-        // togglingSaved flips the flag.
         let saved = post.togglingSaved()
         XCTAssertTrue(saved.isSaved)
     }
-
-    // MARK: - Notification + filter
 
     func test_decodingNotification() throws {
         let json = """
@@ -135,8 +119,6 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(note.iconName, "heart.fill")
     }
 
-    // MARK: - Reply tree
-
     func test_replyTreeBuild() {
         let r1 = Reply(id: "r1", postId: "p1", parentReplyId: nil, userId: "u1",
                        authorName: "A", authorHandle: "a", authorAvatar: nil,
@@ -160,17 +142,13 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(tree[0].children[0].children[0].reply.id, "r3")
     }
 
-    // MARK: - Hashtag extraction
-
     func test_hashtagExtractionAndMentions() {
         let extracted = Hashtag.extract(from: "Loving #SwiftUI and @kean's Nuke. #iOS17 #SwiftUI again.")
-        XCTAssertEqual(extracted, ["swiftui", "ios17"])  // dedup, lowercased
+        XCTAssertEqual(extracted, ["swiftui", "ios17"])
 
         let mentions = Hashtag.mentions(from: "Thanks @alex_johnson and @lela_ratke")
         XCTAssertEqual(mentions, ["alex_johnson", "lela_ratke"])
     }
-
-    // MARK: - Compact number
 
     func test_compactNumberFormatting() {
         XCTAssertEqual(CompactNumber.format(0), "0")
@@ -181,8 +159,6 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(CompactNumber.format(2_500_000_000), "2.5B")
     }
 
-    // MARK: - Phone countries
-
     func test_phoneCountryLengthValidation() {
         let india = PhoneCountry.india
         XCTAssertTrue(india.isValidLength(10))
@@ -191,23 +167,18 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(PhoneCountry.all.count, 25)
     }
 
-    // MARK: - Company wizard draft
-
-    /// Only a VERIFIED draft is resumable (before verification the account was
-    /// never created), and it belongs to exactly one account.
     func test_companyWizardDraft_resumability() throws {
         var draft = CompanyWizardDraft()
         draft.companyName = "Acme"
         draft.phoneCountryCode = "US"
         XCTAssertEqual(draft.phoneCountry.dialCode, "+1")
-        XCTAssertTrue(draft.belongs(to: "usr_anyone"))   // unverified: no owner
+        XCTAssertTrue(draft.belongs(to: "usr_anyone"))
 
         draft.emailVerified = true
         draft.userId = "usr_a"
         XCTAssertTrue(draft.belongs(to: "usr_a"))
         XCTAssertFalse(draft.belongs(to: "usr_b"))
 
-        // Round-trips through the UserDefaults slot.
         CompanyWizardDraftStore.save(draft)
         XCTAssertEqual(CompanyWizardDraftStore.load()?.companyName, "Acme")
         XCTAssertNotNil(CompanyWizardDraftStore.resumable(for: "usr_a"))

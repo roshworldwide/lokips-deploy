@@ -29,7 +29,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
     company: '',
     companyLink: '',
     skills: '',
-    // Company-specific fields
     companyName: '',
     tagline: '',
     description: '',
@@ -40,7 +39,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
     country: '',
     city: '',
     address: '',
-    // Professional Details fields
     currentRole: '',
     professionalCompany: '',
     experience: '',
@@ -52,26 +50,15 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
   const [profileImage, setProfileImage] = useState('');
   const [bannerImage, setBannerImage] = useState('');
-  // Track the actual File objects so we can upload them on save.
   const pendingAvatarFile = useRef<File | null>(null);
   const pendingBannerFile = useRef<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  // Per-tile upload flags so only the tile being uploaded shows a spinner.
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [bannerUploading, setBannerUploading] = useState(false);
   const [companySearch, setCompanySearch] = useState('');
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false);
   const [filteredCompanies, setFilteredCompanies] = useState<string[]>([]);
 
-  // Seed the form ONCE per account.
-  //
-  // This used to run on every `user` object change. `useAuth` re-broadcasts a
-  // fresh user object whenever it re-hydrates (window focus, tab switch, a
-  // background refresh) — which re-ran this effect and reset every field back
-  // to the server's values, silently discarding whatever the user had typed.
-  // Saving then persisted the OLD values, so it looked like "the profile can
-  // only be edited once". Keyed on the user id so switching accounts still
-  // re-seeds.
   const seededForUserId = useRef<string | null>(null);
   useEffect(() => {
     if (user && seededForUserId.current !== user.id) {
@@ -79,7 +66,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
       const isCompany = (user as any).type === 'company' || (user as any).accountType === 'company';
       
       if (isCompany) {
-        // Company account fields
         setFormData({
           name: user.name || '',
           bio: '',
@@ -99,7 +85,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           country: (user as any).country || '',
           city: (user as any).city || '',
           address: (user as any).address || '',
-          // Professional Details
           currentRole: '',
           professionalCompany: '',
           experience: '',
@@ -109,7 +94,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           achievements: '',
         });
       } else {
-        // Individual user fields
         setFormData({
           name: user.name || '',
           bio: user.bio || '',
@@ -129,7 +113,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           country: '',
           city: '',
           address: '',
-          // Professional Details
           currentRole: (user as any).currentRole || '',
           professionalCompany: (user as any).professionalCompany || '',
           experience: (user as any).experience || '',
@@ -144,8 +127,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
     }
   }, [user]);
 
-  // Block users from pasting verification-tick / crown emoji into the display
-  // name, which would let them fake the verified or subscription badge.
   const VERIFY_CHARS = /[✅✓✔☑\u{1F451}♔♕\u{1F7E1}\u{1F7E6}\u{1F7E8}\u{1F535}]/gu;
   const handleInputChange = (field: string, value: string) => {
     const sanitised = (field === 'name' || field === 'companyName')
@@ -161,7 +142,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
     const file = event.target.files?.[0];
     if (!file) return;
     pendingAvatarFile.current = file;
-    // Show instant preview; the file is uploaded when the user clicks Save.
     setProfileImage(URL.createObjectURL(file));
   };
 
@@ -177,7 +157,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
     try {
       const isCompany = (user as any).type === 'company' || (user as any).accountType === 'company';
 
-      // Upload any newly-picked files and get their hosted URLs.
       let avatarUrl: string | undefined = profileImage.startsWith('blob:')
         ? undefined
         : profileImage || undefined;
@@ -227,9 +206,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
         });
       } else {
         await updateProfile({
-          // Strip badge/crown chars at submit time too — handleInputChange
-          // covers the typed path but DOM-level value setters (test harnesses,
-          // some paste events) can bypass React's onChange entirely.
           name: formData.name.replace(VERIFY_CHARS, ''),
           bio: formData.bio,
           location: formData.location,
@@ -240,8 +216,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
           banner: bannerUrl,
           currentRole: formData.currentRole,
           professionalCompany: formData.professionalCompany,
-          // Previously collected by the form but never sent, so they could
-          // never persist however many times the user saved.
           birthday: formData.birthday,
           industry: formData.industry,
           phone: formData.phone,
@@ -271,7 +245,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b border-border bg-background/95 backdrop-blur-sm">
         <button
           onClick={onBack}
@@ -286,9 +259,7 @@ export function EditProfile({ onBack }: EditProfileProps) {
         </Button>
       </div>
 
-      {/* Content */}
       <div className="overflow-y-auto max-w-2xl mx-auto">
-          {/* Banner Section */}
           <div className="relative">
             <div className="h-48 bg-gradient-to-r from-primary/20 to-primary/10 relative overflow-hidden">
               {bannerImage && (
@@ -326,7 +297,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </div>
             </div>
 
-            {/* Profile Picture */}
             <div className="absolute -bottom-20 left-6">
               <div className="relative">
                 <div className="w-32 h-32 rounded-full border-4 border-background overflow-hidden bg-muted relative flex items-center justify-center">
@@ -361,11 +331,9 @@ export function EditProfile({ onBack }: EditProfileProps) {
             </div>
           </div>
 
-          {/* Form Fields */}
           <div className="p-6 pt-24 space-y-6">
             
 
-            {/* Name */}
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
@@ -380,7 +348,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </p>
             </div>
 
-            {/* Bio */}
             <div className="space-y-2">
               <Label htmlFor="bio">Bio</Label>
               <Textarea
@@ -396,7 +363,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </p>
             </div>
 
-            {/* Location */}
             <div className="space-y-2">
               <Label htmlFor="location">Location</Label>
               <Input
@@ -408,7 +374,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               />
             </div>
 
-            {/* Website */}
             <div className="space-y-2">
               <Label htmlFor="website">Website</Label>
               <Input
@@ -420,7 +385,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               />
             </div>
 
-            {/* Birthday - Only for individual users */}
             {!isCompany && (
               <div className="space-y-2">
                 <Label htmlFor="birthday">Birthday</Label>
@@ -436,10 +400,8 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </div>
             )}
 
-            {/* Company-Specific Fields */}
             {isCompany && (
               <>
-                {/* Company Name */}
                 <div className="space-y-2">
                   <Label htmlFor="companyName">Company Name</Label>
                   <Input
@@ -451,7 +413,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Tagline */}
                 <div className="space-y-2">
                   <Label htmlFor="tagline">Tagline</Label>
                   <Input
@@ -463,7 +424,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Description */}
                 <div className="space-y-2">
                   <Label htmlFor="description">Description</Label>
                   <Textarea
@@ -479,7 +439,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   </p>
                 </div>
 
-                {/* Industry */}
                 <div className="space-y-2">
                   <Label htmlFor="industry">Industry</Label>
                   <Input
@@ -491,7 +450,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Company Size */}
                 <div className="space-y-2">
                   <Label htmlFor="companySize">Company Size</Label>
                   <Input
@@ -503,7 +461,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Email */}
                 <div className="space-y-2">
                   <Label htmlFor="email">Company Email</Label>
                   <Input
@@ -516,7 +473,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Phone */}
                 <div className="space-y-2">
                   <Label htmlFor="phone">Phone</Label>
                   <Input
@@ -528,7 +484,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Country */}
                 <div className="space-y-2">
                   <Label htmlFor="country">Country</Label>
                   <Input
@@ -540,7 +495,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* City */}
                 <div className="space-y-2">
                   <Label htmlFor="city">City</Label>
                   <Input
@@ -552,7 +506,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
                   />
                 </div>
 
-                {/* Address */}
                 <div className="space-y-2">
                   <Label htmlFor="address">Address</Label>
                   <Input
@@ -567,7 +520,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </>
             )}
 
-            {/* Skills Section - Only for individual users */}
             {!isCompany && (
               <div className="space-y-2">
                 <Label htmlFor="skills">Skills</Label>
@@ -584,8 +536,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
               </div>
             )}
 
-            {/* Professional Details — resume upload + AI auto-fill. Powers the
-                user's Corporate View page. Individual accounts only. */}
             {!isCompany && (
             <div className="bg-card border border-border rounded-xl p-4 space-y-4">
               <div className="flex items-center gap-2 mb-2">
@@ -596,7 +546,6 @@ export function EditProfile({ onBack }: EditProfileProps) {
             </div>
             )}
 
-            {/* Bottom Padding */}
             <div className="h-6"></div>
           </div>
         </div>

@@ -1,13 +1,3 @@
-/**
- * Field-level encryption for banking PII (account number, PAN) at rest.
- *
- * AES-256-GCM with a key derived (SHA-256) from BANKING_ENC_KEY. The derivation
- * lets any sufficiently-long secret act as a key while guaranteeing exactly 32
- * bytes for AES-256. Stored format: `gcm1:` + base64(iv ‖ authTag ‖ ciphertext).
- *
- * In production BANKING_ENC_KEY is required (enforced in env.ts). In dev/test a
- * fixed insecure fallback is used so the code path stays uniform — NEVER ship it.
- */
 import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { env } from '../env.js';
 
@@ -20,7 +10,7 @@ function key(): Buffer {
   if (!secret) {
     throw new Error('BANKING_ENC_KEY is required to encrypt/decrypt banking PII');
   }
-  return createHash('sha256').update(secret, 'utf8').digest(); // 32 bytes
+  return createHash('sha256').update(secret, 'utf8').digest();
 }
 
 export function isEncrypted(v: string | null | undefined): boolean {
@@ -36,7 +26,7 @@ export function encryptField(plain: string): string {
 }
 
 export function decryptField(stored: string): string {
-  if (!isEncrypted(stored)) return stored; // legacy plaintext (pre-migration)
+  if (!isEncrypted(stored)) return stored;
   const raw = Buffer.from(stored.slice(PREFIX.length), 'base64');
   const iv = raw.subarray(0, 12);
   const tag = raw.subarray(12, 28);
@@ -46,13 +36,11 @@ export function decryptField(stored: string): string {
   return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
 }
 
-/** Masked account display from the stored last-4 (never the full number). */
 export function maskAccount(last4: string | null | undefined): string {
   const tail = (last4 ?? '').slice(-4);
   return tail ? `••••••${tail}` : '••••';
 }
 
-/** Masked PAN, e.g. `AB••••4F`. Accepts an encrypted or legacy-plaintext value. */
 export function maskPan(storedPan: string | null | undefined): string | null {
   if (!storedPan) return null;
   let pan: string;

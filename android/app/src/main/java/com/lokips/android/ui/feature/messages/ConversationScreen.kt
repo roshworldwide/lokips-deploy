@@ -123,12 +123,6 @@ import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.min
 
-/**
- * Thread view + composer — port of iOS `ConversationView`. Bubbles right for own
- * (blue) / left for other (hover surface), with the other's avatar at the start
- * of each sender streak. Long-press → reply; the photo icon attaches an image.
- * Re-fetches every 6s while open. Pushed → back-arrow top bar.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationScreen(
@@ -169,7 +163,6 @@ fun ConversationScreen(
             viewModel.toggleBlock(
                 onResult = { isBlocked ->
                     if (isBlocked) {
-                        // A fresh block ends the thread — leave the screen.
                         toast.show("Blocked $handle")
                         onBack()
                     } else {
@@ -191,10 +184,6 @@ fun ConversationScreen(
     )
 }
 
-/**
- * Stateless body of [ConversationScreen] — extracted so the populated thread can
- * be rendered headlessly (Roborazzi) with mock messages.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConversationContent(
@@ -222,9 +211,6 @@ internal fun ConversationContent(
         Modifier
             .fillMaxSize()
             .background(colors.background)
-            // Lift the composer above the keyboard (ime) and, when it's closed,
-            // above the gesture/navigation bar. union() = max per side, so the
-            // two never double-count. Top inset is handled by the shell.
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
     ) {
         TopAppBar(
@@ -309,7 +295,6 @@ internal fun ConversationContent(
         )
     }
 
-    // Long-press action sheet: Copy / Delete for me / Delete for everyone.
     ui.actionTarget?.let { target ->
         MessageActionSheet(
             message = target,
@@ -320,7 +305,6 @@ internal fun ConversationContent(
     }
 }
 
-/** WhatsApp-style bottom sheet shown after a 1.5s press on a bubble. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageActionSheet(
@@ -497,11 +481,7 @@ private fun MessageBubble(
             Spacer(Modifier.width(32.dp))
         }
 
-        // WhatsApp gestures: drag the bubble sideways to reply to that exact
-        // message; press and hold 1.5s for the action sheet.
         var dragX by remember(message.id) { mutableFloatStateOf(0f) }
-        // 40dp ≈ WhatsApp's travel — 56dp proved too far on small screens
-        // ("can't swipe to reply" report).
         val swipeTriggerPx = with(LocalDensity.current) { 40.dp.toPx() }
         Column(
             modifier = Modifier
@@ -578,8 +558,6 @@ private fun MessageBubble(
                     Text(bubbleTime(message.createdAt), style = LokipsType.sans(11), color = colors.muted)
                 }
             } else if (message.body.isNotEmpty()) {
-                // WhatsApp-style bubble: body text with the meta row (sent time
-                // + status ticks for my messages) tucked into the lower-right.
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp))
@@ -597,7 +575,6 @@ private fun MessageBubble(
                     MessageMetaRow(message, isMine, otherDeliveredAt)
                 }
             } else {
-                // Media/document-only message — meta row sits under the content.
                 MessageMetaRow(message, isMine, otherDeliveredAt)
             }
         }
@@ -606,11 +583,6 @@ private fun MessageBubble(
     }
 }
 
-/**
- * Sent time ("h:mm AM/PM") plus, for the viewer's own messages, WhatsApp-style
- * status ticks: one grey = sent, two grey = delivered (the recipient's app has
- * fetched it), two blue = read (they opened the chat).
- */
 @Composable
 private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: Long) {
     val colors = LokipsTheme.colors
@@ -619,7 +591,6 @@ private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: 
         Text(bubbleTime(message.createdAt), style = LokipsType.sans(11), color = onBubble)
         if (isMine) {
             if (message.sendFailed) {
-                // Delivery failed (e.g. blocked): red "!" instead of ticks.
                 Text("!", style = LokipsType.sans(12, FontWeight.Bold), color = Color(0xFFF4212E))
                 Text("Failed", style = LokipsType.sans(11, FontWeight.SemiBold), color = Color(0xFFF4212E))
             } else {
@@ -638,7 +609,6 @@ private fun MessageMetaRow(message: Message, isMine: Boolean, otherDeliveredAt: 
     }
 }
 
-/** "3:42 PM" in the device's timezone. */
 private fun bubbleTime(epochMs: Long): String =
     java.time.Instant.ofEpochMilli(epochMs)
         .atZone(java.time.ZoneId.systemDefault())
@@ -772,8 +742,6 @@ private fun Composer(
     }
 }
 
-// MARK: - Helpers
-
 private fun shouldShowDate(message: Message, previous: Message?): Boolean {
     if (previous == null) return true
     return localDate(message.createdAt) != localDate(previous.createdAt)
@@ -829,10 +797,7 @@ class ConversationViewModel @Inject constructor(
         val uploadedMediaUrl: String? = null,
         val uploadingAttachment: Boolean = false,
         val error: ApiError? = null,
-        /** The other participant's delivery watermark (epoch ms): my messages
-         *  with createdAt <= this show the second (delivered) tick. */
         val otherDeliveredAt: Long = 0L,
-        /** Message whose long-press action sheet is open (null = closed). */
         val actionTarget: Message? = null,
     ) {
         val canSend: Boolean
@@ -847,18 +812,12 @@ class ConversationViewModel @Inject constructor(
     private var conversationId: String = ""
     private var hasInitialized = false
     private var pollJob: Job? = null
-    /** Cursor to the next (older) page; captured from the first load, advanced by loadOlder(). */
     private var olderCursor: String? = null
 
-    /** Open/close the long-press action sheet for a message. */
     fun setActionTarget(message: Message?) {
         _ui.update { it.copy(actionTarget = message) }
     }
 
-    /**
-     * Delete a message. `scope` is "me" (hide locally) or "everyone"
-     * (tombstone for both sides — sender only).
-     */
     fun deleteMessage(message: Message, scope: String, onError: (String) -> Unit) {
         _ui.update { it.copy(actionTarget = null) }
         viewModelScope.launch {
@@ -887,9 +846,6 @@ class ConversationViewModel @Inject constructor(
         hasInitialized = true
         this.conversationId = conversationId
 
-        // Seed the header from the inbox cache so it paints instantly. This is
-        // empty for a brand-new chat — load() then fills it from the response's
-        // `participants`, which is the authoritative source.
         inboxStore.conversations.value.firstOrNull { it.id == conversationId }
             ?.other(viewerId)
             ?.let { other -> applyOther(other) }
@@ -913,7 +869,6 @@ class ConversationViewModel @Inject constructor(
         super.onCleared()
     }
 
-    /** Adopt a participant as "the other person" for the header + menu. */
     private fun applyOther(other: UserStub) = _ui.update {
         it.copy(
             otherId = other.id,
@@ -924,7 +879,6 @@ class ConversationViewModel @Inject constructor(
         )
     }
 
-    /** Block/mute state for the menu labels — the lists are small and cached server-side. */
     private suspend fun refreshRelationship() {
         val otherId = _ui.value.otherId ?: return
         runCatching { blockRepository.blocked() }
@@ -934,21 +888,13 @@ class ConversationViewModel @Inject constructor(
     }
 
     private suspend fun load(initial: Boolean = false) {
-        // Only show the spinner on the first load. The 6s poll must not flip
-        // isLoading, or an empty/new thread flashes the loading state each cycle.
         if (initial) _ui.update { it.copy(isLoading = it.messages.isEmpty()) }
         try {
-            // No cursor = newest page; the initial load captures the older-cursor for pagination.
             val page = messageRepository.messages(conversationId, cursor = null, limit = 50)
-            // The thread response names its participants — resolve the header from
-            // it on EVERY load so a brand-new chat titles correctly right away.
             page.participants.firstOrNull { it.id != viewerId }?.let { other ->
                 applyOther(other)
-                // Delivery watermark for the ticks; monotone so a stale poll
-                // can never demote "delivered" back to "sent".
                 _ui.update { it.copy(otherDeliveredAt = maxOf(it.otherDeliveredAt, other.lastDeliveredAt ?: 0L)) }
             }
-            // Merge by id, keep ascending (oldest-first) order.
             val byId = LinkedHashMap<String, Message>()
             _ui.value.messages.forEach { byId[it.id] = it }
             page.messages.forEach { byId[it.id] = it }
@@ -968,7 +914,6 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    /** Fetch the next older page (cursor-based) and prepend it — mirrors web loadOlderMessages. */
     fun loadOlder() {
         val cursor = olderCursor ?: return
         if (_ui.value.loadingOlder) return
@@ -988,13 +933,6 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    // MARK: - Overflow-menu actions (block / mute / follow)
-
-    /**
-     * Block or unblock the other participant. [onResult] receives the resulting
-     * `isBlocked` so the screen can pop back — a fresh block makes this thread
-     * unreachable.
-     */
     fun toggleBlock(onResult: (Boolean) -> Unit = {}, onError: (String) -> Unit = {}) {
         val otherId = _ui.value.otherId ?: return
         val wasBlocked = _ui.value.isBlocked
@@ -1099,11 +1037,8 @@ class ConversationViewModel @Inject constructor(
                 _ui.update { state2 ->
                     state2.copy(messages = state2.messages.map { if (it.id == tempId) real else it }, isSending = false)
                 }
-                // Bump this thread in the inbox (store has no bumpToTop — a refresh re-sorts server-side).
                 inboxStore.refresh()
             } catch (e: Exception) {
-                // Keep the bubble, marked failed — red "!" instead of ticks
-                // (e.g. the recipient blocked me). WhatsApp-style, no rollback.
                 _ui.update { state2 ->
                     state2.copy(
                         messages = state2.messages.map { if (it.id == tempId) it.copy(sendFailed = true) else it },
@@ -1115,7 +1050,6 @@ class ConversationViewModel @Inject constructor(
         }
     }
 
-    /** Decode → downscale to ≤2048px long edge → JPEG 85 (mirror of iOS uploadImage). */
     private fun resizeImageBytes(uri: Uri): ByteArray? {
         val original = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
         val maxEdge = 2048

@@ -7,17 +7,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Persists the Lokips JWT — the Android mirror of iOS `TokenStore` (Keychain).
- *
- * The concrete store is hidden behind this interface so the EncryptedShared-
- * Preferences dependency (currently an androidx alpha) can be swapped for a
- * Keystore/Tink-backed implementation later without touching callers.
- *
- * Reads/writes are synchronous (EncryptedSharedPreferences is backed by a
- * synchronous keystore-wrapped file), which lets the OkHttp [AuthInterceptor]
- * read the token without suspending.
- */
 interface TokenStore {
     fun read(): String?
     fun write(token: String)
@@ -36,8 +25,6 @@ class EncryptedTokenStore @Inject constructor(
         try {
             create(masterKey)
         } catch (e: Exception) {
-            // A corrupted keyset (e.g. after a cloud-backup restore) makes the
-            // file unreadable. Wipe and recreate rather than crash on launch.
             context.deleteSharedPreferences(FILE_NAME)
             create(masterKey)
         }

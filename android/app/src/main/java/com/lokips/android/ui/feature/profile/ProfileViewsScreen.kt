@@ -63,7 +63,6 @@ class ProfileViewsViewModel @Inject constructor(
     }
 }
 
-/** Recent profile visitors — port of iOS `ProfileViewsView`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileViewsScreen(
@@ -78,7 +77,6 @@ fun ProfileViewsScreen(
     ProfileViewsContent(views = views, loading = loading, onBack = onBack, onOpenProfile = onOpenProfile)
 }
 
-/** Stateless profile-views body — Roborazzi-renderable with mock visits. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileViewsContent(

@@ -4,17 +4,10 @@ import { API_BASE_URL, getAuthToken } from '@/lib/apiClient';
 
 export interface ProfileResponse {
   user: ApiUser;
-  /** The profile owner has blocked the viewer — `user` is an id/name stub. */
   hasBlockedYou: boolean;
-  /** Private account the viewer doesn't follow — `user` is a small stub. */
   isLocked: boolean;
 }
 
-/**
- * Fields the profile UI reads unconditionally. The blocked / locked responses
- * are deliberately thin stubs, so fill them in rather than letting `undefined`
- * reach the renderer.
- */
 const STUB_DEFAULTS = {
   isPrivate: false,
   avatar: null as string | null,
@@ -28,7 +21,6 @@ const STUB_DEFAULTS = {
   followingList: [] as string[],
 };
 
-/** GET /users/:username — public profile (auth optional). */
 export async function fetchUserProfile(username: string): Promise<ProfileResponse> {
   const r = await apiGet<{ user: ApiUser; hasBlockedYou?: boolean; isLocked?: boolean }>(
     `/users/${encodeURIComponent(username)}`,
@@ -40,33 +32,21 @@ export async function fetchUserProfile(username: string): Promise<ProfileRespons
   };
 }
 
-/** GET /users/:username — just the user, for callers that ignore block/lock state. */
 export async function fetchUserByUsername(username: string): Promise<ApiUser> {
   const { user } = await fetchUserProfile(username);
   return user;
 }
 
-/** GET /users/search?q=&limit= */
 export async function searchUsers(q: string, limit = 20): Promise<ApiUser[]> {
   const params = new URLSearchParams({ q, limit: String(limit) });
   const r = await apiGet<{ users: ApiUser[] }>(`/users/search?${params}`);
   return r.users.map((u) => ({ isPrivate: false, ...u } as ApiUser));
 }
 
-/** A "who to follow" suggestion, tagged with why it was picked. */
 export type SuggestedUser = ApiUser & {
-  /** `internal` = a Lokips account, `interest` = shared interests, `random` = fill. */
   suggestionReason?: 'internal' | 'interest' | 'random';
 };
 
-/**
- * GET /users/suggested — who to follow.
- *
- * Never returns an empty list while real accounts exist: the backend falls back
- * to popular-then-random profiles until there is enough signal to personalise
- * (client 2026-08-10). Pass `interests` during signup, where the account has no
- * saved interests yet.
- */
 export async function fetchSuggestedUsers(opts: {
   limit?: number;
   interests?: string[];
@@ -81,10 +61,6 @@ export async function fetchSuggestedUsers(opts: {
   return r.users.map((u) => ({ isPrivate: false, ...u }));
 }
 
-/**
- * POST /uploads (multipart/form-data) — uploads one file and returns its URL.
- * Used for avatar/banner image uploads from EditProfile.
- */
 export async function uploadFile(file: File): Promise<string> {
   const token = getAuthToken();
   const fd = new FormData();

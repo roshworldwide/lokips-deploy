@@ -6,8 +6,6 @@ import { fetchPostsByUser } from '@/lib/api/posts';
 import { fetchTools, type ApiTool } from '@/lib/api/tools';
 import type { Post } from '@/lib/index';
 
-// ─── Types ──────────────────────────────────────────────────────────────────
-
 interface BankingDetails {
   accountHolderName?: string;
   accountNumber?: string;
@@ -37,13 +35,9 @@ interface Earnings {
   total: { low: number; high: number; estimated: number };
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 function fmt(n: number): string {
   return Math.floor(n).toLocaleString('en-IN');
 }
-
-// ─── EligibilityCard ─────────────────────────────────────────────────────────
 
 function EligibilityCard({
   followerCount, totalImpressions,
@@ -59,7 +53,6 @@ function EligibilityCard({
 
   return (
     <div style={{ padding: '24px 0' }}>
-      {/* Header */}
       <div style={{ textAlign: 'center', marginBottom: 32 }}>
         <div style={{
           width: 80, height: 80, borderRadius: '50%', background: '#F7F9FA',
@@ -74,7 +67,6 @@ function EligibilityCard({
         </p>
       </div>
 
-      {/* Tier badge */}
       <div style={{ textAlign: 'center', marginBottom: 24 }}>
         <span style={{
           padding: '6px 16px', borderRadius: 9999, fontSize: 13, fontWeight: 600,
@@ -82,13 +74,11 @@ function EligibilityCard({
         }}>Your tier: {tierNames[subscriptionTier] || 'Basic'}</span>
       </div>
 
-      {/* Requirements card */}
       <div style={{ padding: 20, borderRadius: 16, border: '1px solid #EFF3F4', background: '#FFFFFF' }}>
         <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 20, fontWeight: 500 }}>
           Requirements
         </p>
 
-        {/* Followers */}
         <div style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -114,7 +104,6 @@ function EligibilityCard({
           </div>
         </div>
 
-        {/* Impressions */}
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -150,7 +139,6 @@ function EligibilityCard({
         </div>
       </div>
 
-      {/* Tier comparison */}
       <div style={{ marginTop: 24, padding: 16, borderRadius: 12, background: '#F7F9FA' }}>
         <p style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: '#0F1419' }}>Impression requirements by tier:</p>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -175,8 +163,6 @@ function EligibilityCard({
   );
 }
 
-// ─── EarningsCategoryCard ────────────────────────────────────────────────────
-
 function EarningsCategoryCard({ icon, label, low, high, impressions, color }: {
   icon: string; label: string; low: number; high: number; impressions: number; color: string;
 }) {
@@ -198,8 +184,6 @@ function EarningsCategoryCard({ icon, label, low, high, impressions, color }: {
     </div>
   );
 }
-
-// ─── RateCard (with tooltip info boxes) ──────────────────────────────────────
 
 const RATE_INFO = [
   {
@@ -295,14 +279,12 @@ function RateCard() {
   );
 }
 
-// ─── OverviewSection ─────────────────────────────────────────────────────────
 function OverviewSection({ earnings, daysRemaining, canWithdraw, onWithdraw, videoImpressions, photoTextImpressions, toolImpressions }: {
   earnings: Earnings; daysRemaining: number; canWithdraw: boolean; onWithdraw: () => void;
   videoImpressions: number; photoTextImpressions: number; toolImpressions: number;
 }) {
   return (
     <div style={{ padding: '20px 0' }}>
-      {/* Estimated earnings card */}
       <div style={{ padding: 24, borderRadius: 16, background: '#0F1419', color: '#FFFFFF', marginBottom: 20 }}>
         <p style={{ fontSize: 12, color: '#9CA3AF', letterSpacing: 2, textTransform: 'uppercase', marginBottom: 8 }}>
           Estimated Earnings (This Period)
@@ -329,14 +311,12 @@ function OverviewSection({ earnings, daysRemaining, canWithdraw, onWithdraw, vid
         </div>
       </div>
 
-      {/* Category breakdown */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 20 }}>
         <EarningsCategoryCard icon="🎬" label="Video Posts" low={earnings.video.low} high={earnings.video.high} impressions={videoImpressions} color="#7C3AED" />
         <EarningsCategoryCard icon="📱" label="Posts" low={earnings.posts.low} high={earnings.posts.high} impressions={photoTextImpressions} color="#1D9BF0" />
         <EarningsCategoryCard icon="🔧" label="Web Network" low={earnings.tools.low} high={earnings.tools.high} impressions={toolImpressions} color="#00BA7C" />
       </div>
 
-      {/* Revenue split bar */}
       <div style={{ padding: 16, borderRadius: 12, border: '1px solid #EFF3F4', marginBottom: 20 }}>
         <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 14, fontWeight: 500 }}>
           Revenue Split
@@ -365,20 +345,16 @@ function OverviewSection({ earnings, daysRemaining, canWithdraw, onWithdraw, vid
         </div>
       </div>
 
-      {/* Rate card */}
       <RateCard />
     </div>
   );
 }
-
-// ─── CategorySection ─────────────────────────────────────────────────────────
 
 function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateDesc, contentType }: {
   title: string; icon: string;
   earnings: { low: number; high: number; impressions: number; adImpressions?: number };
   contentItems: any[]; rateLabel: string; rateDesc: string; contentType: string;
 }) {
-  // Map contentType to its rate info tooltip
   const tooltipMap: Record<string, string> = {
     video: RATE_INFO[0].tooltip,
     post: RATE_INFO[1].tooltip,
@@ -388,7 +364,6 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
 
   return (
     <div style={{ padding: '20px 0' }}>
-      {/* Category header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
         <span style={{ fontSize: 28 }}>{icon}</span>
         <div>
@@ -399,7 +374,6 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
         </div>
       </div>
 
-      {/* Rate info */}
       <div style={{ padding: 14, borderRadius: 10, background: '#F7F9FA', marginBottom: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <p style={{ fontSize: 13, fontWeight: 600, margin: 0, color: '#0F1419' }}>{rateLabel}</p>
@@ -407,7 +381,6 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
         </div>
       </div>
 
-      {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 20 }}>
         <div style={{ padding: 12, borderRadius: 10, background: '#FFFFFF', border: '1px solid #EFF3F4', textAlign: 'center' }}>
           <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px', color: '#0F1419' }}>
@@ -427,7 +400,6 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
         </div>
       </div>
 
-      {/* Content-specific earnings */}
       <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 12, fontWeight: 500 }}>
         Content Performance
       </p>
@@ -481,8 +453,6 @@ function CategorySection({ title, icon, earnings, contentItems, rateLabel, rateD
   );
 }
 
-// ─── BankingSection ──────────────────────────────────────────────────────────
-
 function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, daysRemaining, onSaveBanking, onWithdraw }: {
   bankingDetails: BankingDetails; payoutHistory: Payout[]; earnings: Earnings | null;
   canWithdraw: boolean; daysRemaining: number;
@@ -525,7 +495,6 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
 
   return (
     <div style={{ padding: '20px 0' }}>
-      {/* Status banner */}
       <div style={{
         padding: 16, borderRadius: 12, marginBottom: 20,
         background: isVerified ? '#F0FFF4' : '#FFF8E1',
@@ -545,7 +514,6 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
         </div>
       </div>
 
-      {/* Form — only if not verified */}
       {!isVerified && (
         <div style={{ marginBottom: 24 }}>
           <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 14, fontWeight: 500 }}>
@@ -579,7 +547,6 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
         </div>
       )}
 
-      {/* Withdrawal — only if verified */}
       {isVerified && (
         <div style={{ padding: 20, borderRadius: 12, border: '1px solid #EFF3F4', marginBottom: 24 }}>
           <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 14, fontWeight: 500 }}>
@@ -608,7 +575,6 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
         </div>
       )}
 
-      {/* Payout history */}
       <div>
         <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 14, fontWeight: 500 }}>
           Payout History
@@ -645,8 +611,6 @@ function BankingSection({ bankingDetails, payoutHistory, earnings, canWithdraw, 
   );
 }
 
-// ─── WithdrawConfirmModal ─────────────────────────────────────────────────────
-
 function WithdrawConfirmModal({ amount, onConfirm, onCancel }: {
   amount: number; onConfirm: () => void; onCancel: () => void;
 }) {
@@ -679,8 +643,6 @@ function WithdrawConfirmModal({ amount, onConfirm, onCancel }: {
   );
 }
 
-// ─── SuccessPopup ─────────────────────────────────────────────────────────────
-
 function SuccessPopup({ type, onClose }: { type: string; onClose: () => void }) {
   useEffect(() => {
     const t = setTimeout(onClose, 3000);
@@ -711,8 +673,6 @@ function SuccessPopup({ type, onClose }: { type: string; onClose: () => void }) 
   );
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
-
 export default function RevenueAnalytics() {
   const { user } = useAuth();
   const [activeSection, setActiveSection] = useState('overview');
@@ -721,7 +681,6 @@ export default function RevenueAnalytics() {
 
   const currentUser = user;
 
-  // ── Posts + tools loaded from Supabase (replaces the old localStorage scan) ──
   const [myPosts, setMyPosts] = useState<Post[]>([]);
   const [myTools, setMyTools] = useState<ApiTool[]>([]);
   useEffect(() => {
@@ -734,10 +693,8 @@ export default function RevenueAnalytics() {
       .catch(() => setMyTools([]));
   }, [user?.id]);
 
-  // ── Subscription tier ──
   const subscriptionTier: string = (currentUser as any)?.subscriptionTier || (currentUser as any)?.tier || 'basic';
 
-  // ── Follower count — pulled directly from the auth-decorated user. ──
   const followerCount = currentUser?.followers ?? 0;
 
   const myVideoPosts = myPosts.filter((p: any) =>
@@ -750,33 +707,26 @@ export default function RevenueAnalytics() {
   const myTextPosts = myPosts.filter((p: any) => !myVideoPosts.includes(p) && !myPhotoPosts.includes(p));
   const myNonVideoPosts = [...myPhotoPosts, ...myTextPosts];
 
-  // ── Impressions (post.impressions is populated server-side via the
-  // post_impressions count nested select; tool impressions come from ad_events) ──
   const videoImpressions = myVideoPosts.reduce((s: number, p: any) => s + (p.impressions || 0), 0);
   const photoTextImpressions = myNonVideoPosts.reduce((s: number, p: any) => s + (p.impressions || 0), 0);
   const toolImpressions = myTools.reduce((s: number, t: ApiTool) => s + ((t as unknown as { impressions?: number }).impressions || 0), 0);
   const totalImpressions = videoImpressions + photoTextImpressions + toolImpressions;
 
-  // ── Eligibility (Issue 8) ──
-  // Min 500 followers for every tier; total-impression bar drops as the tier
-  // rises: Basic 1,000,000 · Portfolio 500,000 · Bureaucrat 200,000.
   const requiredFollowers = 500;
   const requiredImpressions =
     subscriptionTier === 'bureaucrat'
       ? 200000
       : subscriptionTier === 'portfolio'
         ? 500000
-        : 1000000; // Basic / free
+        : 1000000;
   const isEligible = followerCount >= requiredFollowers && totalImpressions >= requiredImpressions;
   const followerProgress = Math.min((followerCount / requiredFollowers) * 100, 100);
   const impressionProgress = Math.min((totalImpressions / requiredImpressions) * 100, 100);
 
-  // ── Revenue / banking data ──
   const [payoutHistory, setPayoutHistory] = useState<Payout[]>([]);
   const [bankingDetailsState, setBankingDetailsState] = useState<BankingDetails>({});
   const [lastWithdrawalDate, setLastWithdrawalDate] = useState<number>(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-  // Load payouts + banking from API on mount
   useEffect(() => {
     if (!user) return;
     fetchPayouts().then((apiPayouts) => {
@@ -789,7 +739,6 @@ export default function RevenueAnalytics() {
         bankName: p.bankName ?? undefined,
         accountLast4: p.accountLast4 ?? undefined,
       })));
-      // Last withdrawal = most recent completed payout
       const lastCompleted = apiPayouts.find((p) => p.status === 'completed');
       if (lastCompleted) setLastWithdrawalDate(lastCompleted.requestedAt);
     }).catch(() => {});
@@ -807,12 +756,10 @@ export default function RevenueAnalytics() {
     }).catch(() => {});
   }, [user]);
 
-  // ── Withdrawal timing ──
   const daysInPeriod = Math.ceil((Date.now() - lastWithdrawalDate) / (24 * 60 * 60 * 1000));
   const daysRemaining = Math.max(0, 30 - daysInPeriod);
   const canWithdraw = daysInPeriod >= 30 && isEligible && bankingDetailsState.verified === true;
 
-  // ── Earnings calculation ──
   function calculateEarnings(): Earnings {
     const videoAdImpressions = Math.floor(videoImpressions / 5);
     const toolAdImpressions = Math.floor(toolImpressions / 10);
@@ -897,7 +844,6 @@ export default function RevenueAnalytics() {
     <div style={{ maxWidth: 700, margin: '0 auto', paddingBottom: 80 }}>
       <SEO title="Revenue & Analytics — Lokips" description="Track your earnings and manage revenue sharing on Lokips" />
 
-      {/* Header */}
       <div style={{
         padding: '12px 16px', borderBottom: '1px solid #EFF3F4',
         display: 'flex', alignItems: 'center', gap: 12,
@@ -928,7 +874,6 @@ export default function RevenueAnalytics() {
           />
         ) : (
           <>
-            {/* Tabs */}
             <div style={{
               display: 'flex', borderBottom: '1px solid #EFF3F4', margin: '16px -16px 0',
               overflowX: 'auto', scrollbarWidth: 'none',
@@ -946,7 +891,6 @@ export default function RevenueAnalytics() {
               ))}
             </div>
 
-            {/* Tab content */}
             {activeSection === 'overview' && (
               <OverviewSection
                 earnings={earnings}
@@ -1003,7 +947,6 @@ export default function RevenueAnalytics() {
         )}
       </div>
 
-      {/* Modals */}
       {showWithdrawConfirm && (
         <WithdrawConfirmModal
           amount={earnings.total.estimated}

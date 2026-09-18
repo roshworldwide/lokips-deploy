@@ -8,11 +8,6 @@ import { apiErrorMessage } from '@/lib/apiClient';
 
 interface EmailVerificationProps {
   email: string;
-  /**
-   * Receives the raw confirm response. For a pending signup it carries
-   * `{ token, user }` — the caller establishes the session from it. May throw
-   * / reject to surface a failure back into this step.
-   */
   onVerified: (result: EmailVerifyConfirmResponse) => void | Promise<void>;
   onBack: () => void;
 }
@@ -32,7 +27,6 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     useRef<HTMLInputElement>(null)
   ];
 
-  // Countdown timer for resend
   useEffect(() => {
     if (resendTimer > 0) {
       const timer = setTimeout(() => setResendTimer(resendTimer - 1), 1000);
@@ -42,9 +36,6 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }, [resendTimer]);
 
-  // In the "add another account" flow a stale OTP from the previous account
-  // (A) must never be offered/autofilled into B's boxes, so turn off
-  // autocomplete for the whole flow.
   const isAddingAccount = (() => {
     try {
       return sessionStorage.getItem('lokips_adding_account') === '1';
@@ -53,13 +44,10 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   })();
 
-  // Clear the code on mount so nothing carries over from a previous mount.
   useEffect(() => {
     setCode(['', '', '', '', '', '']);
   }, []);
 
-  // Auto-focus first input on mount — use a short delay so the DOM is ready
-  // This ensures the mobile keyboard pops up on iOS/Android
   useEffect(() => {
     const t = setTimeout(() => {
       inputRefs[0].current?.focus();
@@ -67,27 +55,19 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     return () => clearTimeout(t);
   }, []);
 
-  // NOTE: we deliberately do NOT request a code on mount. POST /auth/signup
-  // already sends one as part of creating the pending signup, so firing
-  // /auth/email-verify/request here would email a SECOND code and invalidate
-  // the first. It stays wired to the explicit "Resend code" button only.
-
-  // Handle input change — auto-advance to next box
   function handleChange(index: number, value: string) {
-    if (value.length > 1) value = value[value.length - 1]; // Take last char if pasted
-    if (!/^\d*$/.test(value)) return; // Only digits
+    if (value.length > 1) value = value[value.length - 1];
+    if (!/^\d*$/.test(value)) return;
     
     const newCode = [...code];
     newCode[index] = value;
     setCode(newCode);
     setError('');
     
-    // Auto-advance to next input
     if (value && index < 5) {
       inputRefs[index + 1].current?.focus();
     }
     
-    // Auto-submit when all 6 digits entered
     if (value && index === 5) {
       const fullCode = newCode.join('');
       if (fullCode.length === 6) {
@@ -96,14 +76,12 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }
 
-  // Handle backspace — go to previous input
   function handleKeyDown(index: number, e: React.KeyboardEvent) {
     if (e.key === 'Backspace' && !code[index] && index > 0) {
       inputRefs[index - 1].current?.focus();
     }
   }
 
-  // Handle paste — fill all 6 boxes
   function handlePaste(e: React.ClipboardEvent) {
     e.preventDefault();
     const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
@@ -114,8 +92,6 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }
 
-  // Verify code against the backend. On a pending signup this is the call that
-  // actually creates the account and returns the session.
   async function verifyCode(fullCode: string) {
     setIsVerifying(true);
     setError('');
@@ -142,14 +118,12 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
     }
   }
 
-  // Mask email: ba***@gmail.com
   const maskedEmail = email
     ? email.replace(/(.{2})(.*)(@.*)/, (_, a, b, c) => a + '*'.repeat(Math.min(b.length, 5)) + c)
     : '';
 
   return (
     <div style={{ textAlign: 'center', padding: '20px 0' }}>
-      {/* Icon */}
       <div style={{
         width: 64, height: 64, borderRadius: '50%', background: '#EFF3F4',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -165,7 +139,6 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
         We sent a 6-digit code to <strong>{maskedEmail}</strong>
       </p>
       
-      {/* 6-digit code input boxes */}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 16 }}
         onPaste={handlePaste}
       >
@@ -178,9 +151,6 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
             pattern="[0-9]*"
             maxLength={1}
             value={digit}
-            // Normal editable inputs: Backspace / clearing works as expected.
-            // No `readOnly`-until-touch hack (it broke clearing) and no OTP
-            // autofill in the add-account flow (it leaked A's code into B).
             name={`otp-${i}`}
             autoComplete={isAddingAccount ? 'off' : i === 0 ? 'one-time-code' : 'off'}
             onChange={(e) => handleChange(i, e.target.value)}
@@ -199,17 +169,14 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
         ))}
       </div>
       
-      {/* Error */}
       {error && (
         <p style={{ fontSize: 13, color: '#F4212E', marginBottom: 12 }}>{error}</p>
       )}
       
-      {/* Verifying spinner */}
       {isVerifying && (
         <p style={{ fontSize: 14, color: '#1D9BF0', marginBottom: 12 }}>Verifying...</p>
       )}
       
-      {/* Resend code */}
       <p style={{ fontSize: 14, color: '#536471', marginBottom: 24 }}>
         Didn't receive the code?{' '}
         {canResend ? (
@@ -224,7 +191,6 @@ export function EmailVerificationStep({ email, onVerified, onBack }: EmailVerifi
         )}
       </p>
       
-      {/* Back button */}
       <button onClick={onBack} style={{
         background: 'none', border: 'none', color: '#536471',
         fontSize: 14, cursor: 'pointer',

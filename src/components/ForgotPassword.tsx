@@ -10,7 +10,7 @@ interface ForgotPasswordProps {
 
 export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
   const [step, setStep] = useState<'find' | 'code' | 'newpass' | 'done'>('find');
-  const [identifier, setIdentifier] = useState(''); // email or phone
+  const [identifier, setIdentifier] = useState('');
   const [code, setCode] = useState(['', '', '', '', '', '']);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -25,8 +25,6 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
     useRef<HTMLInputElement>(null)
   ];
 
-  // Step 1: Request a reset code (backend never reveals whether the account
-  // exists, so we always advance to the code step).
   async function findAccount() {
     setError('');
     setBusy(true);
@@ -40,8 +38,6 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
     }
   }
 
-  // Step 2: collect the 6-digit code (validated together with the new password
-  // at the final step, since the reset is a single backend call).
   function verifyResetCode() {
     if (code.join('').length !== 6) {
       setError('Enter the 6-digit code.');
@@ -51,7 +47,6 @@ export function ForgotPasswordFlow({ onBack, onSuccess }: ForgotPasswordProps) {
     setStep('newpass');
   }
 
-  // Step 3: Set the new password using identifier + code.
   async function resetPassword() {
     const policyError = validatePassword(newPassword);
     if (policyError) {

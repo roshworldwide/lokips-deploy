@@ -1,23 +1,11 @@
 import Foundation
 
-/// Many list endpoints return `{ items: [...], nextCursor: string | null }`.
-/// `Page<T>` is the Swift parallel. Use it directly in service signatures:
-///   `func feed(cursor: String?, limit: Int) async throws -> Page<Post>`
 struct Page<Item: Decodable>: Decodable {
     let items: [Item]
     let nextCursor: String?
 
-    /// Some backend responses key the list differently per resource
-    /// (`{ posts: [], nextCursor }`, `{ replies: [], nextCursor }`, …).
-    /// Services do the rename when constructing their `Page`. Decoding here
-    /// is intentionally flexible — pass the right keys via custom decoding
-    /// on the wrapper.
 }
 
-/// Convenience: a paginator that holds the running state for a single list
-/// view. Use as `@State private var pager = Paginator<Post>(loader: ...)`.
-/// View calls `await pager.loadMoreIfNeeded(currentItem)` on each cell's
-/// onAppear and `await pager.refresh()` for pull-to-refresh.
 @Observable
 @MainActor
 final class Paginator<Item: Identifiable & Sendable> {

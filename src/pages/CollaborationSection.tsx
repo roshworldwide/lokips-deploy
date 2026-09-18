@@ -22,7 +22,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { SEO } from '@/components/SEO';
 import { formatJoinedDate } from '@/lib/index';
 
-// Mock data - will be replaced with real data from Supabase
 const MOCK_PROJECT = {
   id: '1',
   name: 'AI Image Generator',
@@ -85,7 +84,7 @@ const MOCK_PROJECT = {
 export default function CollaborationSection() {
   const { projectId } = useParams();
   const navigate = useNavigate();
-  const [currentUserId] = useState('owner1'); // Mock - will come from auth
+  const [currentUserId] = useState('owner1');
 
   const isOwner = currentUserId === MOCK_PROJECT.owner.id;
 
@@ -117,7 +116,6 @@ export default function CollaborationSection() {
         description="Manage collaborators and code libraries"
       />
 
-      {/* Header */}
       <div className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           <button
@@ -149,7 +147,6 @@ export default function CollaborationSection() {
       </div>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {/* Main Library Section */}
         <Card className="p-6 border-2 border-primary/20">
           <div className="flex items-start justify-between mb-4">
             <div className="flex items-center gap-3">
@@ -197,7 +194,6 @@ export default function CollaborationSection() {
           </div>
         </Card>
 
-        {/* Collaborators Section */}
         <div>
           <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
             <Users className="w-6 h-6" />
@@ -207,7 +203,6 @@ export default function CollaborationSection() {
           <div className="space-y-4">
             {MOCK_PROJECT.collaborators.map((collaborator) => (
               <Card key={collaborator.id} className="p-6">
-                {/* Collaborator Info */}
                 <div className="flex items-start justify-between mb-6">
                   <div className="flex items-center gap-4">
                     <Avatar className="w-12 h-12">
@@ -229,7 +224,6 @@ export default function CollaborationSection() {
                   )}
                 </div>
 
-                {/* Working Library Card */}
                 <div className="border border-border rounded-lg p-4 bg-accent/20">
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex items-center gap-2">
@@ -257,7 +251,6 @@ export default function CollaborationSection() {
                     </div>
                   </div>
 
-                  {/* Owner Controls */}
                   {isOwner && collaborator.workingLibrary.status === 'ready-for-review' && (
                     <div className="flex gap-2 pt-3 border-t border-border">
                       <Button className="flex-1 gap-2 bg-green-600 hover:bg-green-700">
@@ -275,7 +268,6 @@ export default function CollaborationSection() {
                     </div>
                   )}
 
-                  {/* Collaborator Controls */}
                   {!isOwner && currentUserId === collaborator.user.id && (
                     <div className="flex gap-2 pt-3 border-t border-border">
                       <Button className="flex-1 gap-2">
@@ -289,7 +281,6 @@ export default function CollaborationSection() {
                     </div>
                   )}
 
-                  {/* View Only */}
                   {!isOwner && currentUserId !== collaborator.user.id && (
                     <div className="pt-3 border-t border-border">
                       <p className="text-sm text-muted-foreground italic">

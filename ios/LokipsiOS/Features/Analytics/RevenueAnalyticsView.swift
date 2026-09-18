@@ -1,11 +1,9 @@
 import SwiftUI
 
-// Accents shared with the web RevenueAnalytics palette.
 private let accentPurple = Color(hex: 0x7C3AED)
 private let accentBlue = Color(hex: 0x1D9BF0)
 private let accentGreen = Color(hex: 0x00BA7C)
 
-// Indian digit grouping (12,34,567) — matches Android `NumberFormat en-IN`.
 private let inFormatter: NumberFormatter = {
     let f = NumberFormatter()
     f.numberStyle = .decimal
@@ -17,19 +15,9 @@ private func fmtMoney(_ n: Double) -> String {
     inFormatter.string(from: NSNumber(value: Int(n.rounded(.down)))) ?? "0"
 }
 
-/// Revenue & Analytics — port of the web `RevenueAnalytics.tsx` (mirrors the
-/// Android `RevenueAnalyticsScreen`). Shows an eligibility gate until the
-/// creator qualifies, then a tabbed earnings view (Overview / Video Posts /
-/// Posts / Web Network). Earnings (money-out) so NOT gated by
-/// `purchasesEnabled`. Banking lives in the separate Payouts screen, reachable
-/// from the toolbar rupee action.
 struct RevenueAnalyticsView: View {
     @Binding var path: NavigationPath
 
-    // Revenue Analytics is open to EVERY signed-in user. Only the Dashboard
-    // (AnalyticsPro) is a subscriber feature — gating both made this screen
-    // answer "Dashboard is a subscriber feature" (client 2026-08-10). The
-    // eligibility gate below (followers + impressions) is the ONLY gate here.
     var body: some View {
         RevenueAnalyticsContent(path: $path)
     }
@@ -72,9 +60,6 @@ private struct RevenueAnalyticsContent: View {
         var daysRemaining = 30
         var canWithdraw = false
 
-        // Followers gate is a flat 500 for every tier. The impression gate
-        // scales down for paid tiers: Basic/free 1M, Portfolio 500K,
-        // Bureaucrat 200K.
         var requiredFollowers: Int { 500 }
         var requiredImpressions: Int {
             switch subscriptionTier {
@@ -216,8 +201,6 @@ private struct RevenueAnalyticsContent: View {
         }
     }
 
-    // MARK: - Tab bar
-
     private var tabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -240,8 +223,6 @@ private struct RevenueAnalyticsContent: View {
             }
         }
     }
-
-    // MARK: - Eligibility gate
 
     private var eligibilityCard: some View {
         let tierName: String = {
@@ -274,7 +255,6 @@ private struct RevenueAnalyticsContent: View {
             }
             .frame(maxWidth: .infinity)
 
-            // Requirements card
             VStack(alignment: .leading, spacing: 20) {
                 Text("REQUIREMENTS")
                     .font(LokipsFont.sans(11, .medium))
@@ -300,7 +280,6 @@ private struct RevenueAnalyticsContent: View {
             .background(Color.lokipsSurface)
             .clipShape(RoundedRectangle(cornerRadius: 16))
 
-            // Tier comparison
             VStack(alignment: .leading, spacing: 10) {
                 Text("Impression requirements by tier:")
                     .font(LokipsFont.sans(13, .semibold))
@@ -381,11 +360,8 @@ private struct RevenueAnalyticsContent: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
-    // MARK: - Overview
-
     @ViewBuilder
     private var overviewSection: some View {
-        // Estimated earnings hero
         VStack(alignment: .leading, spacing: 6) {
             Text("ESTIMATED EARNINGS (THIS PERIOD)")
                 .font(LokipsFont.sans(12))
@@ -429,14 +405,12 @@ private struct RevenueAnalyticsContent: View {
         .background(Color(hex: 0x0F1419))
         .clipShape(RoundedRectangle(cornerRadius: 16))
 
-        // Category breakdown cards
         HStack(alignment: .top, spacing: 10) {
             earningsCategoryCard("🎬", "Video Posts", ui.video, accentPurple)
             earningsCategoryCard("📱", "Posts", ui.posts, accentBlue)
             earningsCategoryCard("🔧", "Web Network", ui.tools, accentGreen)
         }
 
-        // Revenue split
         VStack(alignment: .leading, spacing: 14) {
             Text("REVENUE SPLIT")
                 .font(LokipsFont.sans(11, .medium))
@@ -469,7 +443,6 @@ private struct RevenueAnalyticsContent: View {
         .background(Color.lokipsSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12))
 
-        // Current rates
         rateCard
     }
 
@@ -556,8 +529,6 @@ private struct RevenueAnalyticsContent: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Category detail pane
-
     @ViewBuilder
     private func categorySection(
         title: String, cat: Category, items: [ContentItem],
@@ -572,7 +543,6 @@ private struct RevenueAnalyticsContent: View {
                     .font(LokipsFont.sans(13))
                     .foregroundStyle(.lokipsMuted)
             }
-            // Rate info row
             HStack(spacing: 6) {
                 Text(rateLabel)
                     .font(LokipsFont.sans(13, .semibold))
@@ -583,7 +553,6 @@ private struct RevenueAnalyticsContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.lokipsSurface)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            // 3-stat grid
             HStack(alignment: .top, spacing: 8) {
                 statBox(fmtInt(cat.impressions), "Total Impressions")
                 statBox(fmtInt(cat.adImpressions), "Ad Impressions")
@@ -666,8 +635,6 @@ private struct RevenueAnalyticsContent: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: - Data
-
     private func load() async {
         guard let user = authStore.user else { return }
         ui.isLoading = true
@@ -683,7 +650,7 @@ private struct RevenueAnalyticsContent: View {
         let nonVideoPosts = posts.filter { $0.mediaType != .video }
         let videoImpr = videoPosts.reduce(0) { $0 + $1.impressions }
         let photoTextImpr = nonVideoPosts.reduce(0) { $0 + $1.impressions }
-        let toolImpr = 0  // tool impressions not exposed by backend
+        let toolImpr = 0
         let totalImpr = videoImpr + photoTextImpr + toolImpr
 
         func cat(_ impr: Int, _ lowRate: Double, _ highRate: Double, _ adDivisor: Int) -> Category {
@@ -707,7 +674,6 @@ private struct RevenueAnalyticsContent: View {
             return ContentItem(id: id, name: name, impressions: impr)
         }
 
-        // Withdrawal timing — last completed payout, else 30d ago.
         let nowMs = Date().timeIntervalSince1970 * 1000
         let lastWithdrawal = payouts.first { $0.status == .completed }
             .map { Double($0.requestedAt) }

@@ -28,7 +28,6 @@ export interface ApiPost {
   isLiked: boolean;
   isReposted: boolean;
   isSaved: boolean;
-  /** Epoch millis (UTC) the post goes live, or null when already live. */
   scheduledAt?: number | null;
   isScheduled?: boolean;
 }
@@ -47,7 +46,6 @@ export interface CreatePostPayload {
   parentId?: string;
   isThreadHead?: boolean;
   replyPermission?: 'everyone' | 'following' | 'mentioned' | 'verified';
-  /** Epoch millis (UTC). Omit / past instant = publish immediately. */
   scheduledAt?: number;
 }
 
@@ -55,11 +53,9 @@ export interface UpdatePostPayload {
   content?: string;
   media?: string[];
   replyPermission?: 'everyone' | 'following' | 'mentioned' | 'verified';
-  /** `null` publishes a scheduled post immediately. */
   scheduledAt?: number | null;
 }
 
-/** Translate API → legacy frontend Post. */
 export function adaptApiPost(p: ApiPost): Post {
   const media: string | string[] | null = p.media.length === 0 ? null : p.media.length === 1 ? p.media[0] : p.media;
   return {
@@ -107,12 +103,6 @@ function qs(params: Record<string, string | number | undefined>): string {
   return s ? `?${s}` : '';
 }
 
-/**
- * The backend `/feed` is the personalized feed (followed users → interest-
- * matched → recent fallback, ranked server-side). `contentType: 'video'`
- * returns only video posts in that same priority order — this is what the
- * Videos page uses; omit it for the mixed social feed.
- */
 export async function fetchFeed(
   opts: { cursor?: string; limit?: number; contentType?: 'social' | 'video' } = {},
 ): Promise<PostPage> {
@@ -132,7 +122,6 @@ export async function fetchTrendingFeed(opts: { limit?: number } = {}): Promise<
   return r.posts.map(adaptApiPost);
 }
 
-/** GET /posts/news — posts tagged with news-ish hashtags, paged (same shape as /feed). */
 export async function fetchNewsPosts(opts: { cursor?: string; limit?: number } = {}): Promise<PostPage> {
   const r = await apiGet<{ posts: ApiPost[]; nextCursor: string | null }>(`/posts/news${qs(opts)}`);
   return { posts: r.posts.map(adaptApiPost), nextCursor: r.nextCursor };
@@ -156,7 +145,6 @@ export async function fetchSavedPosts(opts: { limit?: number } = {}): Promise<Po
   return r.posts.map(adaptApiPost);
 }
 
-/** The caller's queued (not-yet-live) posts, soonest first. */
 export async function fetchScheduledPosts(): Promise<Post[]> {
   const r = await apiGet<{ posts: ApiPost[]; nextCursor: string | null }>('/posts/scheduled');
   return r.posts.map(adaptApiPost);
@@ -169,9 +157,6 @@ export async function fetchPost(id: string): Promise<Post> {
 
 export async function createPost(payload: CreatePostPayload): Promise<Post> {
   const r = await apiPost<{ post: ApiPost }>('/posts', payload);
-  // Spec vocabulary: text / image / video / quote. Quoting is a separate
-  // endpoint (repostPost) rather than a field on CreatePostPayload, so
-  // 'quote' is unreachable here by design, not by omission.
   const type = payload.mediaType === 'video' ? 'video'
     : payload.mediaType === 'image' ? 'image'
     : 'text';
@@ -189,11 +174,7 @@ export async function deletePostApi(id: string): Promise<void> {
   await apiDelete<{ ok: true }>(`/posts/${encodeURIComponent(id)}`);
 }
 
-// ─── Engagement ────────────────────────────────────────────────────────────
-
 export async function likePost(id: string): Promise<void> {
-  // After the server confirms, not on the optimistic flip: a like that fails
-  // and rolls back in the UI must not be counted.
   await apiPost<{ isLiked: boolean }>(`/posts/${encodeURIComponent(id)}/like`);
   track('post_liked', { post_id: id });
 }
@@ -218,7 +199,6 @@ export async function sharePost(id: string, channel?: string): Promise<void> {
   try {
     await apiPost(`/posts/${encodeURIComponent(id)}/share`, { channel });
   } catch {
-    /* fire-and-forget */
   }
 }
 
@@ -226,11 +206,9 @@ export async function logImpression(id: string): Promise<void> {
   try {
     await apiPost(`/posts/${encodeURIComponent(id)}/impression`);
   } catch {
-    /* fire-and-forget */
   }
 }
 
-/** Pin this post to the author's profile (replaces any previous pin). */
 export async function pinPost(id: string): Promise<void> {
   await apiPost(`/posts/${encodeURIComponent(id)}/pin`);
 }
@@ -239,7 +217,6 @@ export async function unpinPost(id: string): Promise<void> {
   await apiDelete(`/posts/${encodeURIComponent(id)}/pin`);
 }
 
-/** Report a post to the Lokips moderation team. */
 export async function reportPost(id: string, reason: string, details?: string): Promise<void> {
   await apiPost(`/posts/${encodeURIComponent(id)}/report`, { reason, ...(details ? { details } : {}) });
 }

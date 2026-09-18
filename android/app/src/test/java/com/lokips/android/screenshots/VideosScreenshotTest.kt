@@ -19,12 +19,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the vertical Videos / Reels player (populated state) for
- * side-by-side review against iOS `VideosView`. The real ExoPlayer surface is
- * skipped under `LocalInspectionMode`, so only the reel chrome (rail, author,
- * caption, follow, View Post) renders over a black poster surface — no emulator.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -43,7 +43,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
 
   const handleInputChange = (field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
-    // Clear error when user starts typing
     if (errors[field]) {
       setErrors(prev => ({ ...prev, [field]: '' }));
     }
@@ -122,7 +121,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
       console.log('Creating club:', clubData);
       onCreateClub(clubData);
       
-      // Reset form
       setFormData({
         name: '',
         description: '',
@@ -145,7 +143,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 backdrop-blur-sm pt-4 overflow-y-auto">
       <div className="bg-background border border-border rounded-2xl w-full max-w-2xl mx-4 shadow-2xl my-4">
-        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <h2 className="text-xl font-bold">Create Club</h2>
           <Button
@@ -158,13 +155,10 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
           </Button>
         </div>
 
-        {/* Content */}
         <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
-          {/* Basic Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Basic Information</h3>
             
-            {/* Club Name */}
             <div>
               <Label htmlFor="clubName" className="text-sm font-medium">
                 Club Name *
@@ -185,7 +179,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
               </p>
             </div>
 
-            {/* Description */}
             <div>
               <Label htmlFor="description" className="text-sm font-medium">
                 Description *
@@ -206,7 +199,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
               </p>
             </div>
 
-            {/* Category */}
             <div>
               <Label className="text-sm font-medium">Category *</Label>
               <Select value={formData.category} onValueChange={(value) => handleInputChange('category', value)}>
@@ -227,11 +219,9 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
             </div>
           </div>
 
-          {/* Privacy & Access */}
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Privacy & Access</h3>
             
-            {/* Private Club Toggle */}
             <div className="flex items-center justify-between p-4 border border-border rounded-lg">
               <div className="flex items-center gap-3">
                 {formData.isPrivate ? (
@@ -257,7 +247,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
               />
             </div>
 
-            {/* Join Policy */}
             <div>
               <Label className="text-sm font-medium">Who can join?</Label>
               <div className="mt-2 space-y-2">
@@ -292,11 +281,9 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
             </div>
           </div>
 
-          {/* Optional Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Optional Information</h3>
             
-            {/* Location */}
             <div>
               <Label htmlFor="location" className="text-sm font-medium">
                 Location
@@ -310,7 +297,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
               />
             </div>
 
-            {/* Website */}
             <div>
               <Label htmlFor="website" className="text-sm font-medium">
                 Website
@@ -328,7 +314,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
             </div>
           </div>
 
-          {/* Club Rules */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">Club Rules *</h3>
@@ -375,12 +360,10 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
             </p>
           </div>
 
-          {/* Images */}
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Club Images</h3>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Cover Image */}
               <div>
                 <Label className="text-sm font-medium">Cover Image</Label>
                 <div className="mt-2 border-2 border-dashed border-border rounded-lg p-4 text-center hover:border-primary/50 transition-colors">
@@ -406,7 +389,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
                 </div>
               </div>
 
-              {/* Avatar */}
               <div>
                 <Label className="text-sm font-medium">Club Avatar</Label>
                 <div className="mt-2 border-2 border-dashed border-border rounded-lg p-4 text-center hover:border-primary/50 transition-colors">
@@ -435,7 +417,6 @@ export function CreateClubModal({ isOpen, onClose, onCreateClub }: CreateClubMod
           </div>
         </div>
 
-        {/* Footer */}
         <div className="flex items-center justify-between p-6 border-t border-border bg-muted/20">
           <div className="text-sm text-muted-foreground">
             <p>By creating a club, you agree to our Community Guidelines</p>

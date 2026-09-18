@@ -1,24 +1,11 @@
 import SwiftUI
 
-/// Tier insignia — one seal, two metals (design "lokips-tier-badges-v3",
-/// Aug 2026). An identical hexagon + crown on both tiers, distinguished only by
-/// colourway: **crimson** for Bureaucrat, **cobalt** for Portfolio.
-///
-/// Replaces the old SF Symbol `crown.fill` (gold/red). The seal is drawn with
-/// `Path` rather than shipped as an image so it stays crisp at any size and
-/// needs no asset per scale factor. Geometry is the design's 24x24 artboard,
-/// scaled to whatever `size` asks for.
 struct SubscriptionBadge: View {
     let tier: SubscriptionTier
     var size: CGFloat = 14
 
-    /// The reference is explicit: "static below 40px — shine is for profile
-    /// screens only". At feed size the sweep reads as noise in a wall of rows.
     private static let shineMinPx: CGFloat = 40
 
-    /// Drives the rim sweep. One value, animated forever; both the tail and the
-    /// bright head derive their dash offset from it, 14% apart, exactly as the
-    /// two CSS keyframes in the reference do.
     @State private var phase: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -31,11 +18,6 @@ struct SubscriptionBadge: View {
     }
 
 
-    /// A trimmed arc of the rim that WRAPS past the end of the path.
-    ///
-    /// `Shape.trim` clamps rather than wrapping, so a segment straddling the
-    /// 1.0 boundary would shrink to nothing and snap back once per loop. Drawing
-    /// the overflow as a second arc from 0 keeps the sweep continuous.
     @ViewBuilder
     private func wrappedArc(
         from start: CGFloat, length: CGFloat, colour: Color, width: CGFloat
@@ -54,21 +36,14 @@ struct SubscriptionBadge: View {
 
     private func seal(_ ink: TierInk) -> some View {
         ZStack {
-            // Hexagon, gradient-filled with a darker edge.
             TierSealShape.hexagon
                 .fill(LinearGradient(colors: ink.stops, startPoint: .top, endPoint: .bottom))
             TierSealShape.hexagon
                 .stroke(ink.edge, style: StrokeStyle(lineWidth: 0.7, lineJoin: .round))
-            // Crown + base bar, punched in the darkest ink of the colourway.
             TierSealShape.crown.fill(ink.glyph)
-            // Inset rim — a hairline highlight just inside the edge.
             TierSealShape.rim
                 .stroke(ink.rim.opacity(0.18), style: StrokeStyle(lineWidth: 0.7, lineJoin: .round))
 
-            // The shine: a soft tail chased by a bright head, both marching
-            // around the rim. `trim` is SwiftUI's equivalent of the reference's
-            // pathLength/stroke-dasharray pair, and the blur reproduces its
-            // feGaussianBlur glow.
             if size >= Self.shineMinPx && !reduceMotion {
                 ZStack {
                     wrappedArc(from: phase, length: 0.22,
@@ -84,17 +59,14 @@ struct SubscriptionBadge: View {
                 }
             }
         }
-        // The paths are authored on a 24x24 grid; scale uniformly from there.
         .frame(width: 24, height: 24)
         .scaleEffect(size / 24, anchor: .center)
         .frame(width: size, height: size)
-        // The blurred sweep bleeds past the artboard; don't clip it.
         .allowsHitTesting(false)
         .accessibilityLabel(ink.label)
     }
 }
 
-/// Per-tier colourway, lifted verbatim from the design.
 private struct TierInk {
     let stops: [Color]
     let edge: Color
@@ -122,7 +94,6 @@ private struct TierInk {
     )
 }
 
-/// The three paths of the seal, on the design's 24x24 artboard.
 enum TierSealShape {
     static let hexagon = TierPath { p in
         p.move(to: CGPoint(x: 12, y: 1))
@@ -143,7 +114,6 @@ enum TierSealShape {
         p.addLine(to: CGPoint(x: 16.7, y: 8))
         p.addLine(to: CGPoint(x: 16.7, y: 15.2))
         p.closeSubpath()
-        // Base bar beneath the crown.
         p.addRect(CGRect(x: 7.3, y: 16.4, width: 9.4, height: 1.7))
     }
 
@@ -158,8 +128,6 @@ enum TierSealShape {
     }
 }
 
-/// A `Shape` built from an absolute 24x24 path, so the design's coordinates can
-/// be transcribed literally instead of re-derived as fractions of the rect.
 struct TierPath: Shape {
     let build: (inout Path) -> Void
     init(_ build: @escaping (inout Path) -> Void) { self.build = build }

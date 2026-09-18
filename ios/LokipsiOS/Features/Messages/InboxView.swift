@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Conversation list. Top-level Messages tab. Each row shows the other
-/// participant's avatar/name, the last message preview, the relative time,
-/// and an unread dot when applicable. Tap → ConversationView.
 struct InboxView: View {
     @Environment(\.inboxStore) private var inboxStore
     @Environment(\.authStore) private var authStore
@@ -11,11 +8,9 @@ struct InboxView: View {
     @State private var showNewMessage = false
     @State private var searchText = ""
 
-    /// Route values for the inbox NavigationStack. Kept private so other
-    /// tabs don't accidentally push these into the Messages stack.
     enum Route: Hashable {
         case conversation(id: String, otherUserName: String?)
-        case profile(String)  // username
+        case profile(String)
     }
 
     var body: some View {
@@ -57,7 +52,6 @@ struct InboxView: View {
                         let conversationId = note.userInfo?["conversationId"] as? String
                     else { return }
                     let name = note.userInfo?["otherUserName"] as? String
-                    // Reset any in-progress nav so we don't stack conversations.
                     path = NavigationPath()
                     path.append(Route.conversation(id: conversationId, otherUserName: name))
                 }
@@ -105,7 +99,6 @@ struct InboxView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    // Display name only — no @username in inbox rows.
                     Text(other?.name ?? "Unknown")
                         .font(.system(size: 15, weight: conv.unreadCount > 0 ? .bold : .semibold))
                         .lineLimit(1)
@@ -155,8 +148,6 @@ struct InboxView: View {
 }
 
 extension Notification.Name {
-    /// Posted by push-routing in MainTabView when an APNs `message` payload
-    /// is tapped. InboxView listens and opens the matching conversation.
     static let lokipsOpenConversation = Notification.Name("LokipsOpenConversation")
 }
 

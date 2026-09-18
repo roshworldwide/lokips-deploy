@@ -2,13 +2,7 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// Full-screen voice search — the iOS twin of Android's
-/// `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` dialog ("Search Lokips" prompt).
-/// Live transcription streams into the big label; tapping the mic (or the
-/// recognizer finalizing on its own) submits the transcript. If speech/mic
-/// permission is denied the mic stays decorative and an alert explains why.
 struct VoiceSearchOverlay: View {
-    /// Called with the final transcript when capture ends (may be empty).
     var onSubmit: (String) -> Void
     var onCancel: () -> Void
 
@@ -37,7 +31,6 @@ struct VoiceSearchOverlay: View {
 
                 Spacer()
 
-                // Prompt / live transcript.
                 Text(controller.transcript.isEmpty ? "Search Lokips" : controller.transcript)
                     .font(LokipsFont.sans(22, controller.transcript.isEmpty ? .regular : .semibold))
                     .foregroundStyle(controller.transcript.isEmpty ? Color.lokipsMuted : Color.lokipsInk)
@@ -46,11 +39,10 @@ struct VoiceSearchOverlay: View {
 
                 Spacer()
 
-                // Mic button. Pulses while listening; decorative when denied.
                 Button {
                     switch controller.state {
                     case .listening:
-                        controller.stop()   // → .stopped → onChange submits
+                        controller.stop()
                     case .denied:
                         showDeniedAlert = true
                     default:
@@ -114,22 +106,13 @@ struct VoiceSearchOverlay: View {
     }
 }
 
-// MARK: - Speech capture
-
-/// Wraps SFSpeechRecognizer + AVAudioEngine for live on-device transcription.
-/// Main-actor isolated (and therefore Sendable); nonisolated framework
-/// callbacks hop back via `Task { @MainActor … }`.
 @MainActor
 @Observable
 final class SpeechCaptureController {
     enum CaptureState {
         case idle
-        /// Speech/mic permission denied or the recognizer is unavailable —
-        /// the mic stays decorative.
         case denied
         case listening
-        /// Capture finished (user stop or recognizer final result); the final
-        /// text is in `transcript`.
         case stopped
     }
 
@@ -141,7 +124,6 @@ final class SpeechCaptureController {
     private var task: SFSpeechRecognitionTask?
     private let recognizer = SFSpeechRecognizer()
 
-    /// Ask for permissions and begin live transcription.
     func start() async {
         guard state != .listening else { return }
         transcript = ""
@@ -162,20 +144,16 @@ final class SpeechCaptureController {
         }
     }
 
-    /// User tapped the mic while listening — finish and keep the transcript.
     func stop() {
         guard state == .listening else { return }
         finishEngine()
         state = .stopped
     }
 
-    /// Tear down without emitting `.stopped` (overlay dismissed).
     func cancel() {
         if state == .listening { finishEngine() }
         state = .idle
     }
-
-    // MARK: Internals
 
     private func startEngine(_ recognizer: SFSpeechRecognizer) throws {
         let session = AVAudioSession.sharedInstance()
@@ -186,8 +164,6 @@ final class SpeechCaptureController {
         request.shouldReportPartialResults = true
         self.request = request
 
-        // The tap callback runs on an audio thread; smuggle the (non-Sendable)
-        // request through an unchecked box — `append(_:)` is thread-safe.
         let box = UncheckedSendableBox(request)
         let inputNode = audioEngine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
@@ -230,8 +206,6 @@ final class SpeechCaptureController {
     }
 }
 
-/// Minimal box to carry a non-Sendable reference into a @Sendable closure
-/// when the wrapped API is documented thread-safe.
 private final class UncheckedSendableBox<T>: @unchecked Sendable {
     let value: T
     init(_ value: T) { self.value = value }

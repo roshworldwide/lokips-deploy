@@ -46,7 +46,6 @@ const routes: FastifyPluginAsync = async (app) => {
     const db = getDb();
     const id = makeId('bkg');
     const now = Date.now();
-    // Free services complete immediately; paid services start 'pending' until paid.
     const initialStatus = amount <= 0 ? 'completed' : 'pending';
     await db.prepare(
       `INSERT INTO service_bookings (id, user_id, service_id, form_json, amount_inr, status, created_at)
@@ -59,7 +58,6 @@ const routes: FastifyPluginAsync = async (app) => {
       return { booking: decorate(row), razorpay: null };
     }
 
-    // Paid: create an order; the dev provider auto-settles → fulfill marks booking paid.
     const { order, keyId } = await createOrder(userId, 'service_booking', { serviceId: body.serviceId, bookingId: id });
     await db.prepare('UPDATE service_bookings SET order_id = ? WHERE id = ?').run(order.id, id);
     const row = (await db.prepare('SELECT * FROM service_bookings WHERE id = ?').get(id)) as BookingRow;

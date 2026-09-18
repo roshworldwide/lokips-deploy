@@ -64,7 +64,6 @@ import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/** Settings categories — port of iOS `SettingsView.Category` (label + SF-symbol → MD icon). */
 private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     ACCOUNT("Account", Icons.Outlined.Settings),
     PRIVACY("Privacy", Icons.Outlined.Shield),
@@ -76,12 +75,6 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
 
 private const val ABOUT_URL = LegalLinks.ABOUT
 
-/**
- * Settings & Privacy — a native rendering of iOS `SettingsView`: a horizontal
- * category bar (Account · Privacy · Notifications · Content · Blocked · About)
- * with the selected category's body below. Top bar shows the title and a back
- * arrow. Nav (sign-out / change-password routing) is wired by the parent.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -90,7 +83,6 @@ fun SettingsScreen(
     onChangePassword: () -> Unit = {},
     onOpenHelpCentre: () -> Unit = {},
     onOpenContactSupport: () -> Unit = {},
-    /** Deep link: "blocked" opens straight on the Blocked accounts section. */
     initialSection: String? = null,
     vm: SettingsViewModel = hiltViewModel(),
 ) {
@@ -107,7 +99,6 @@ fun SettingsScreen(
         )
     }
 
-    // Account-tab inline state.
     var editingName by remember { mutableStateOf(false) }
     var nameDraft by remember { mutableStateOf("") }
     var showPhoneVerify by remember { mutableStateOf(false) }
@@ -173,9 +164,6 @@ fun SettingsScreen(
 
                 SettingsCategory.NOTIFICATIONS -> NotificationsTab(store = vm.localSettings)
 
-                // `key(ui.revision)` re-reads the non-observable local stores
-                // (muted words / blocked / muted) whenever a local mutation bumps the
-                // revision, so the lists below stay fresh.
                 SettingsCategory.CONTENT -> key(ui.revision) {
                     ContentTab(
                         interests = user?.interests.orEmpty().toSet(),
@@ -213,25 +201,18 @@ fun SettingsScreen(
         }
     }
 
-    // MARK: - Phone verify (reuses the existing full-screen flow as a sheet/dialog).
     if (showPhoneVerify) {
         FullScreenSheet(onDismiss = { showPhoneVerify = false }) {
             PhoneVerifyScreen(onDone = { showPhoneVerify = false })
         }
     }
 
-    // MARK: - Change password (reuses ForgotPasswordScreen → same reset endpoint).
-    // iOS presents ForgotPasswordView as a sheet here; we mirror that inline. The
-    // parent's `onChangePassword` already fired on tap (for analytics / its own
-    // routing) but the inline sheet is the default, so password change works even
-    // when the parent passes the default no-op.
     if (showChangePassword) {
         FullScreenSheet(onDismiss = { showChangePassword = false }) {
             ForgotPasswordScreen(onClose = { showChangePassword = false })
         }
     }
 
-    // MARK: - Danger zone (client spec 2026-08-24).
     if (showDeactivateDialog) {
         DeactivateAccountDialog(
             busy = ui.isDeleting,
@@ -271,7 +252,6 @@ fun SettingsScreen(
     }
 }
 
-/** One danger-zone action: title, explanatory subtitle, tinted outline. */
 @Composable
 private fun DangerZoneButton(
     title: String,
@@ -295,16 +275,6 @@ private fun DangerZoneButton(
     }
 }
 
-// MARK: - Account content (STATELESS — the screenshot-test entry point)
-
-/**
- * Account tab body, rendered from pure parameters so it can be captured headlessly
- * by Roborazzi. Reads only [LokipsTheme]; all data + interactions are passed in.
- *
- * Shows: username (read-only), display-name row with inline edit, email
- * (read-only), phone + Verify, password + Change, and the destructive
- * "Deactivate your account" pill (with a spinner while [isDeleting]).
- */
 @Composable
 internal fun SettingsAccountContent(
     username: String,
@@ -331,7 +301,6 @@ internal fun SettingsAccountContent(
 
         InfoRow(label = "Username", value = "@$username", note = "Username cannot be changed")
 
-        // Display Name (inline edit)
         SettingsDivider()
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
@@ -358,7 +327,6 @@ internal fun SettingsAccountContent(
 
         InfoRow(label = "Email", value = email, note = "Email cannot be changed once linked")
 
-        // Phone
         SettingsDivider()
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
@@ -385,7 +353,6 @@ internal fun SettingsAccountContent(
             }
         }
 
-        // Password
         SettingsDivider()
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
@@ -399,10 +366,6 @@ internal fun SettingsAccountContent(
         }
         SettingsDivider()
 
-        // Danger zone (client spec 2026-08-24). This was ONE pill labelled
-        // "Deactivate your account" that actually called DELETE /users/me —
-        // irreversible, behind a single confirm, with no reason and no
-        // password. Same position, now the two real actions.
         Column(
             modifier = Modifier.padding(top = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -430,8 +393,6 @@ internal fun SettingsAccountContent(
     }
 }
 
-// MARK: - Privacy tab
-
 @Composable
 private fun PrivacyTab(
     isPrivate: Boolean,
@@ -451,8 +412,6 @@ private fun PrivacyTab(
             checked = isPrivate,
             onCheckedChange = onSetPrivate,
         )
-        // A private account already restricts DMs to approved followers, so the
-        // choice would be meaningless — hide it rather than show a dead control.
         if (!isPrivate) {
             SelectRow(
                 "Who can message you",
@@ -480,8 +439,6 @@ private fun PrivacyTab(
     }
 }
 
-// MARK: - Notifications tab
-
 @Composable
 private fun NotificationsTab(store: LocalSettingsStore) {
     var push by remember { mutableStateOf(store.pushNotifications) }
@@ -504,8 +461,6 @@ private fun NotificationsTab(store: LocalSettingsStore) {
     }
 }
 
-// MARK: - Content tab
-
 @Composable
 private fun ContentTab(
     interests: Set<String>,
@@ -526,13 +481,9 @@ private fun ContentTab(
             checked = showSensitive,
             onCheckedChange = { showSensitive = it; store.showSensitive = it },
         )
-        // Web Settings exposes no theme control (theme is applied silently); the
-        // Android app follows the system theme, so no selector is shown here.
         MutedWordsSection(words = mutedWords, onAdd = onAddMutedWord, onRemove = onRemoveMutedWord)
     }
 }
-
-// MARK: - Blocked tab
 
 @Composable
 private fun BlockedTab(
@@ -563,12 +514,9 @@ private fun BlockedTab(
     }
 }
 
-// MARK: - About tab
-
 @Composable
 private fun AboutTab(
     username: String,
-    /** Opens the given URL — each legal document has its own page. */
     onOpenLink: (String) -> Unit,
     onOpenHelpCentre: () -> Unit,
     onOpenContactSupport: () -> Unit,
@@ -610,8 +558,6 @@ private fun AboutTab(
     }
 }
 
-// MARK: - Category bar
-
 @Composable
 private fun CategoryBar(selected: SettingsCategory, onSelect: (SettingsCategory) -> Unit) {
     val colors = LokipsTheme.colors
@@ -644,16 +590,9 @@ private fun CategoryBar(selected: SettingsCategory, onSelect: (SettingsCategory)
     }
 }
 
-// MARK: - Helpers
-
-/** Capsule outline in the given color — small wrapper so the call sites read cleanly. */
 private fun Modifier.androidBorder(color: Color): Modifier =
     this.border(1.dp, color, LokipsShapes.pill)
 
-/**
- * A full-bleed modal that hosts an existing full-screen flow (phone verify /
- * change password) — the Android parallel of iOS `.sheet { ... }`.
- */
 @Composable
 private fun FullScreenSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(

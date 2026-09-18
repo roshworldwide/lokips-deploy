@@ -40,7 +40,6 @@ import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/** The circular Lokips brand mark — port of iOS `Image("LokipsLogo")` clipped to a circle. */
 @Composable
 fun BrandLogo(size: Dp, modifier: Modifier = Modifier) {
     Image(
@@ -51,7 +50,6 @@ fun BrandLogo(size: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/** "or" divider with hairlines on each side — port of iOS `orDivider`. */
 @Composable
 fun OrDivider(modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -66,10 +64,6 @@ fun OrDivider(modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Outline social-auth button (Google / Apple) — port of iOS `socialButton`.
- * iOS uses height 48 on the landing and 44 inside Login; pass [height] to match.
- */
 @Composable
 fun SocialButton(
     title: String,
@@ -94,10 +88,6 @@ fun SocialButton(
     }
 }
 
-/**
- * The Login / Signup nav bar — a leading back-or-close button and a centred brand
- * logo, mirroring the iOS `.toolbar { topBarLeading + principal }`.
- */
 @Composable
 fun AuthTopBar(
     leadingIsBack: Boolean,
@@ -122,11 +112,6 @@ fun AuthTopBar(
     }
 }
 
-/**
- * Multi-colour Google "G" — Android has no bundled `GoogleG` asset and Material
- * carries no brand logos, so this draws the four-colour mark with the official
- * Google palette. Visually mirrors the iOS `Image("GoogleG")`.
- */
 @Composable
 fun GoogleGlyph(size: Dp = 20.dp) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
@@ -134,11 +119,6 @@ fun GoogleGlyph(size: Dp = 20.dp) {
     }
 }
 
-/**
- * Monochrome apple silhouette — Material/Compose ship no Apple brand icon, so we
- * draw it. Maps the iOS SF Symbol `apple.logo` by metaphor; tinted with the ink
- * colour so it reads in light and dark.
- */
 @Composable
 fun AppleGlyph(size: Dp = 18.dp) {
     val ink = LokipsTheme.colors.ink
@@ -148,19 +128,16 @@ fun AppleGlyph(size: Dp = 18.dp) {
 private fun DrawScope.drawApple(color: Color) {
     val w = size.width
     val h = size.height
-    // Body: two overlapping circles approximated by a rounded blob.
     val body = Path().apply {
         addOval(Rect(Offset(w * 0.10f, h * 0.30f), Size(w * 0.42f, h * 0.62f)))
         addOval(Rect(Offset(w * 0.48f, h * 0.30f), Size(w * 0.42f, h * 0.62f)))
         addOval(Rect(Offset(w * 0.28f, h * 0.34f), Size(w * 0.44f, h * 0.58f)))
     }
-    // Bite — subtract a circle from the right edge.
     val bite = Path().apply {
         addOval(Rect(Offset(w * 0.80f, h * 0.40f), Size(w * 0.30f, h * 0.30f)))
     }
     val apple = Path().apply { op(body, bite, PathOperation.Difference) }
     drawPath(apple, color)
-    // Leaf / stem.
     val leaf = Path().apply {
         addOval(Rect(Offset(w * 0.50f, h * 0.08f), Size(w * 0.22f, h * 0.22f)))
     }

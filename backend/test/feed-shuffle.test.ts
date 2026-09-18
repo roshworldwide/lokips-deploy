@@ -2,11 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/**
- * Client 2026-08-17: a refresh must "show different posts, like random
- * shuffling" — a seeded random sample of the pool instead of the same
- * newest-first page — while load-more within ONE shuffle stays coherent.
- */
 describe('GET /feed?seed=… — seeded shuffle', () => {
   let app: FastifyInstance;
   let reader: TestUser;
@@ -38,11 +33,10 @@ describe('GET /feed?seed=… — seeded shuffle', () => {
     const a = await feedIds('limit=20&seed=alpha');
     const b = await feedIds('limit=20&seed=bravo');
     const plain = await feedIds('limit=20');
-    expect(a.ids).not.toEqual(b.ids);          // 20! orderings — collision ≈ impossible
+    expect(a.ids).not.toEqual(b.ids);
     expect(a.ids).not.toEqual(plain.ids);
-    // Legacy path: strictly newest-first (ids created ascending → reversed).
     const plain2 = await feedIds('limit=20');
-    expect(plain.ids).toEqual(plain2.ids);      // deterministic without a seed
+    expect(plain.ids).toEqual(plain2.ids);
   });
 
   it('the same seed is stable, and load-more continues the shuffle without dups', async () => {
@@ -52,7 +46,6 @@ describe('GET /feed?seed=… — seeded shuffle', () => {
 
     expect(p1.cursor).toBeTruthy();
     const p2 = await feedIds(`limit=10&cursor=${encodeURIComponent(p1.cursor!)}`);
-    // No overlap between page 1 and page 2 of the same shuffle.
     expect(p2.ids.filter((id) => p1.ids.includes(id))).toEqual([]);
     expect(p2.ids.length).toBeGreaterThan(0);
   });

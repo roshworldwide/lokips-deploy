@@ -8,20 +8,14 @@ import { fetchSuggestedUsers } from '@/lib/api/users';
 import { completeOnboarding } from '@/lib/api/auth';
 
 const TOPICS = [
-  // Technology
   'AI & ML', 'Web Dev', 'Blockchain', 'Data Science',
   'Cybersecurity', 'Mobile Dev', 'Cloud & DevOps', 'Open Source',
-  // Business & Finance
   'Business', 'Startups', 'Finance', 'Crypto & Trading',
   'Marketing', 'Entrepreneurship',
-  // News & Current Affairs
   'News', 'Politics', 'World Affairs', 'Economy',
-  // Science & Education
   'Science', 'Education', 'Space & Astronomy', 'Health',
-  // Creative & Entertainment
   'Design', 'Art & Culture', 'Photography', 'Entertainment',
   'Music', 'Gaming',
-  // Lifestyle
   'Sports & Fitness', 'Travel', 'Food & Cooking', 'Lifestyle', 'Fashion',
 ];
 
@@ -34,7 +28,6 @@ export default function Onboarding() {
 
 
   useEffect(() => {
-    // Redirect to auth page - onboarding is now embedded there
     navigate('/auth');
   }, [navigate]);
 
@@ -57,11 +50,6 @@ export default function Onboarding() {
   const handleNext = async () => {
     if (step === 1 && selectedTopics.length >= 3) {
       try {
-        // Lokips' own accounts first for EVERY new signup, then accounts matched
-        // to the topics just picked (client 2026-08-10). This used to call
-        // searchUsers('a'), which returned whoever had an "a" in their name and
-        // then filtered to relevanceScore > 0 — frequently leaving the step
-        // empty and falling through to the MOCK_USERS placeholder.
         setSuggestedUsers(
           await fetchSuggestedUsers({ limit: 15, interests: selectedTopics, context: 'signup' }),
         );
@@ -131,9 +119,6 @@ export default function Onboarding() {
             <div className="space-y-4 mb-8 max-h-[400px] overflow-y-auto pr-2">
               {(suggestedUsers.length > 0 ? suggestedUsers : MOCK_USERS).map((user: any, idx: number, arr: any[]) => {
                 const matchingInterests = user.interests?.filter((i: string) => selectedTopics.includes(i)) || [];
-                // Lokips' own accounts come first for everyone; the rest are
-                // matched to the topics picked on the previous step and get
-                // their own heading.
                 const firstRecommended =
                   user.suggestionReason && user.suggestionReason !== 'internal' &&
                   (idx === 0 || arr[idx - 1]?.suggestionReason === 'internal');

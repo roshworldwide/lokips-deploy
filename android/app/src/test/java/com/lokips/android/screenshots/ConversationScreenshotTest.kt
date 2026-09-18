@@ -18,11 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of a DM thread + composer — port of iOS `ConversationView`.
- * Own bubbles right (blue), other's left (hover surface), with a quoted reply
- * and a draft in the composer.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

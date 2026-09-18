@@ -62,14 +62,12 @@ import java.util.Calendar
 import javax.inject.Inject
 import com.lokips.android.core.auth.PasswordPolicy
 
-/** Username availability — port of iOS `SignupView.UsernameStatus`. */
 enum class UsernameStatus { IDLE, CHECKING, AVAILABLE, TAKEN, INVALID }
 
 data class SignupUiState(
     val usernameStatus: UsernameStatus = UsernameStatus.IDLE,
     val isLoading: Boolean = false,
     val serverError: String? = null,
-    /** Signup accepted — we're now awaiting the emailed code (no account yet). */
     val signedIn: Boolean = false,
 )
 
@@ -86,7 +84,6 @@ class SignupViewModel @Inject constructor(
 
     private val usernameRegex = Regex("^[a-z][a-z0-9_]{2,19}$")
 
-    /** Debounced live availability check — mirrors iOS `checkUsername`. */
     fun checkUsername(raw: String) {
         val u = raw
         val seq = ++checkSeq
@@ -100,14 +97,14 @@ class SignupViewModel @Inject constructor(
         }
         _state.value = _state.value.copy(usernameStatus = UsernameStatus.CHECKING)
         viewModelScope.launch {
-            delay(300) // debounce
+            delay(300)
             if (seq != checkSeq) return@launch
             val status = try {
                 val results = userRepository.search(u, limit = 10)
                 if (seq != checkSeq) return@launch
                 if (results.any { it.username.lowercase() == u }) UsernameStatus.TAKEN else UsernameStatus.AVAILABLE
             } catch (e: Exception) {
-                UsernameStatus.AVAILABLE // fail open, like the web
+                UsernameStatus.AVAILABLE
             }
             if (seq == checkSeq) _state.value = _state.value.copy(usernameStatus = status)
         }
@@ -124,12 +121,6 @@ class SignupViewModel @Inject constructor(
                 password = password,
                 type = UserType.INDIVIDUAL,
             )
-            // Signup no longer returns a user, so success can't be judged by the
-            // active account changing any more — nor by "is anyone signed in",
-            // which is always true when adding a second account while signed in as
-            // A (the old bug: a *failed* signup left phase SignedIn(A) and reported
-            // false success). Success is now exactly: the call went through and we
-            // are parked on THIS email awaiting its code.
             val pending = sessionManager.phase.value as? AuthPhase.PendingEmailVerification
             val success = sessionManager.lastError.value == null &&
                 pending != null &&
@@ -143,13 +134,6 @@ class SignupViewModel @Inject constructor(
     }
 }
 
-/**
- * Create-account wizard — port of iOS `SignupView`. Three steps: name + email +
- * date of birth → username (live availability) → password. On submit the signup
- * is only RESERVED (the backend emails a code and creates nothing yet); the
- * post-signup EmailVerification gate confirms the code, which is what actually
- * creates the account — so abandoning here no longer burns the username.
- */
 @Composable
 fun SignupScreen(
     onClose: () -> Unit,
@@ -246,10 +230,6 @@ fun SignupScreen(
     )
 }
 
-/**
- * Stateless body of [SignupScreen] — the three-step create-account wizard
- * (name/email/DOB → username → password). Extracted for headless rendering.
- */
 @Composable
 internal fun SignupContent(
     step: Int,

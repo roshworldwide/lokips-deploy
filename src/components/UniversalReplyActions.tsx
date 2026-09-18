@@ -41,7 +41,6 @@ export function UniversalReplyActions({
 
   return (
     <div className={cn('flex items-center gap-4 text-muted-foreground', className)}>
-      {/* Like Button */}
       <Button 
         variant="ghost" 
         size="sm" 
@@ -64,7 +63,6 @@ export function UniversalReplyActions({
         </span>
       </Button>
       
-      {/* Repost Button */}
       <Button 
         variant="ghost" 
         size="sm" 
@@ -87,7 +85,6 @@ export function UniversalReplyActions({
         </span>
       </Button>
       
-      {/* Share Button */}
       <Button 
         variant="ghost" 
         size="sm" 

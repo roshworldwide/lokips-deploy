@@ -1,22 +1,16 @@
 #!/usr/bin/env swift
-// Generates Lokips placeholder app icons. Run with:
-//   swift ios/tools/make-icons.swift
-// Outputs a 1024×1024 master + writes the file into Assets.xcassets/AppIcon.
-// Replace before App Store submission with real branding.
 import AppKit
 
-let brandColor = NSColor(red: 0.114, green: 0.608, blue: 0.941, alpha: 1.0) // #1D9BF0
+let brandColor = NSColor(red: 0.114, green: 0.608, blue: 0.941, alpha: 1.0)
 let glyphColor = NSColor.white
 
 let size = NSSize(width: 1024, height: 1024)
 let img = NSImage(size: size)
 img.lockFocus()
 
-// Brand-color background.
 brandColor.setFill()
 NSBezierPath(roundedRect: NSRect(origin: .zero, size: size), xRadius: 0, yRadius: 0).fill()
 
-// White "L" glyph centered.
 let glyph: NSString = "L"
 let para = NSMutableParagraphStyle()
 para.alignment = .center
@@ -45,7 +39,6 @@ else {
     exit(1)
 }
 
-// Write next to the script in Assets.xcassets/AppIcon.appiconset/icon-1024.png.
 let scriptURL = URL(fileURLWithPath: CommandLine.arguments[0])
 let projectRoot = scriptURL.deletingLastPathComponent().deletingLastPathComponent()
 let outURL = projectRoot

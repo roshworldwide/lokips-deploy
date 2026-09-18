@@ -30,7 +30,6 @@ export function ReplyNotificationProvider({ children }: { children: React.ReactN
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<ReplyNotification[]>([]);
 
-  // Add a new notification
   const addNotification = useCallback((
     notificationData: Omit<ReplyNotification, 'id' | 'timestamp' | 'isRead'>
   ) => {
@@ -48,7 +47,6 @@ export function ReplyNotificationProvider({ children }: { children: React.ReactN
     console.log('🔔 Reply notification added:', notification.type, 'from', notification.fromUserName);
   }, [user]);
 
-  // Mark notification as read
   const markAsRead = useCallback((notificationId: string) => {
     setNotifications(prev => 
       prev.map(notif => 
@@ -59,26 +57,22 @@ export function ReplyNotificationProvider({ children }: { children: React.ReactN
     );
   }, []);
 
-  // Mark all notifications as read
   const markAllAsRead = useCallback(() => {
     setNotifications(prev => 
       prev.map(notif => ({ ...notif, isRead: true }))
     );
   }, []);
 
-  // Clear a specific notification
   const clearNotification = useCallback((notificationId: string) => {
     setNotifications(prev => 
       prev.filter(notif => notif.id !== notificationId)
     );
   }, []);
 
-  // Clear all notifications
   const clearAllNotifications = useCallback(() => {
     setNotifications([]);
   }, []);
 
-  // Calculate unread count
   const unreadCount = notifications.filter(notif => !notif.isRead).length;
 
   const value: ReplyNotificationContextType = {

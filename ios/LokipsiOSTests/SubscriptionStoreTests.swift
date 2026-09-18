@@ -3,33 +3,14 @@ import StoreKit
 import StoreKitTest
 @testable import LokipsiOS
 
-/// SubscriptionStore against a LOCAL StoreKit test session (`SKTestSession`
-/// over the bundled `Lokips.storekit` configuration) — no App Store Connect,
-/// no network, no signed-in API token. The backend redemption is injected as
-/// a recorder closure so the REAL purchase path (StoreKit purchase →
-/// on-device verification → redeem JWS → finish) runs end to end.
-///
-/// KNOWN APPLE REGRESSION (verified 2026-08): on the iOS 26.4/26.5 simulator
-/// runtimes, storekitd denies SKTestSession's test-control requests when the
-/// tests are driven by `xcodebuild` from the CLI — the log shows
-/// "<bundle id> is not installed for development" / "not entitled for
-/// OctaneSaveConfigurationRequest" and every StoreKit-testing call fails with
-/// `notEntitled`, so products resolve against the (empty) sandbox instead of
-/// the local configuration. `setUp` probes for exactly that denial and skips
-/// the StoreKit-backed tests with a loud message; on unaffected runtimes the
-/// probe succeeds and the tests run in full. Pure-logic tests always run.
 @MainActor
 final class SubscriptionStoreTests: XCTestCase {
 
     private var session: SKTestSession!
-    /// JWS strings the store handed to the injected `redeem` closure.
     private var redeemedJWS: [String] = []
 
     override func setUp() async throws {
         try await super.setUp()
-        // Load the configuration straight from the test bundle rather than
-        // relying on the scheme's StoreKit-configuration wiring — unit tests
-        // must stay deterministic however they're invoked.
         let url = try XCTUnwrap(
             Bundle(for: SubscriptionStoreTests.self)
                 .url(forResource: "Lokips", withExtension: "storekit"),
@@ -41,13 +22,6 @@ final class SubscriptionStoreTests: XCTestCase {
         redeemedJWS = []
     }
 
-    /// Probes storekitd with a session-driven purchase (cleared right after).
-    /// A working StoreKit test environment fulfills it; the iOS 26.4/26.5 +
-    /// CLI regression rejects it with `notEntitled`, which becomes an XCTSkip
-    /// so the suite stays green and deterministic. Any OTHER error (e.g. a
-    /// broken .storekit file) is rethrown and fails the test — only the known
-    /// environment denial skips. Called by the StoreKit-backed tests; the
-    /// pure-logic tests always run.
     private func skipIfStoreKitTestingIsBroken() async throws {
         do {
             _ = try await session.buyProduct(identifier: LokipsProduct.portfolioMonthly.rawValue)
@@ -78,8 +52,6 @@ final class SubscriptionStoreTests: XCTestCase {
         })
     }
 
-    // MARK: - Product ids (the App Store Connect contract)
-
     func test_productIds_matchAppStoreConnectContract() {
         XCTAssertEqual(LokipsProduct.portfolioMonthly.rawValue, "com.lokips.portfolio.monthly")
         XCTAssertEqual(LokipsProduct.portfolioYearly.rawValue, "com.lokips.portfolio.yearly")
@@ -97,8 +69,6 @@ final class SubscriptionStoreTests: XCTestCase {
         XCTAssertEqual(LokipsProduct.portfolioMonthly.period, "monthly")
         XCTAssertEqual(LokipsProduct.bureaucratYearly.period, "yearly")
     }
-
-    // MARK: - Test 1: product loading
 
     func test_loadProducts_returnsAllFourSubscriptionsWithConfiguredPrices() async throws {
         try await skipIfStoreKitTestingIsBroken()
@@ -125,8 +95,6 @@ final class SubscriptionStoreTests: XCTestCase {
         }
     }
 
-    // MARK: - Test 2: purchase → verified entitlement + backend redemption
-
     func test_purchasePortfolioMonthly_redeemsJWSAndLandsInCurrentEntitlements() async throws {
         try await skipIfStoreKitTestingIsBroken()
         let store = makeStore()
@@ -139,14 +107,10 @@ final class SubscriptionStoreTests: XCTestCase {
         }
         XCTAssertEqual(tier, .portfolio)
 
-        // The injected backend call received exactly one signed transaction,
-        // and it is JWS-shaped (three dot-separated base64 segments).
         XCTAssertEqual(redeemedJWS.count, 1)
         let jws = try XCTUnwrap(redeemedJWS.first)
         XCTAssertEqual(jws.split(separator: ".").count, 3, "not a JWS: \(jws.prefix(40))…")
 
-        // A VERIFIED transaction for the purchased product is now an active
-        // entitlement.
         var entitledProductIds: Set<String> = []
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else {

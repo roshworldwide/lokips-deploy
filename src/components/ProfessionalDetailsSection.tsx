@@ -23,15 +23,7 @@ import {
 } from '@/lib/api/professional';
 
 const MAX_RESUME_MB = 10;
-/**
- * What the server can actually read (`resumeKindForExtension` in
- * `backend/src/lib/resumeParse.ts`). This used to be PDF alone, which greyed
- * out every other row in the file picker with no explanation — a .docx or a
- * phone photo of a resume simply could not be selected, even though the
- * backend and the iOS app have both accepted them all along.
- */
 const RESUME_EXTS = ['.pdf', '.docx', '.rtf', '.txt', '.md', '.png', '.jpg', '.jpeg', '.webp'] as const;
-/** Widened with MIME types too: some browsers match on type, not extension. */
 const RESUME_ACCEPT = [
   'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -44,7 +36,6 @@ const RESUME_ACCEPT = [
   ...RESUME_EXTS,
 ].join(',');
 
-/** A titled card wrapper used for each experience / education / certification. */
 function EntryCard({ title, onRemove, children }: { title: string; onRemove: () => void; children: React.ReactNode }) {
   return (
     <div className="border border-border rounded-xl p-4 space-y-3 bg-muted/20">
@@ -59,7 +50,6 @@ function EntryCard({ title, onRemove, children }: { title: string; onRemove: () 
   );
 }
 
-/** Comma/enter-driven tag input with autocomplete over a known skill list. */
 function SkillsInput({ skills, onChange }: { skills: string[]; onChange: (next: string[]) => void }) {
   const [draft, setDraft] = useState('');
   const suggestions = draft.trim().length >= 1
@@ -117,21 +107,12 @@ function SkillsInput({ skills, onChange }: { skills: string[]; onChange: (next: 
   );
 }
 
-/**
- * Professional Details — resume-first.
- *
- * Upload a resume once and the backend AI-parses it into structured data
- * (experience, education, skills, certifications…), which is then fully
- * editable here. Saving writes the structured document that powers the user's
- * Corporate View page.
- */
 export function ProfessionalDetailsSection() {
   const { toast } = useToast();
   const [data, setData] = useState<ProfessionalData>(EMPTY_PROFESSIONAL);
   const [resumeName, setResumeName] = useState<string | null>(null);
   const [parsingAvailable, setParsingAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
-  // Corporate View opt-in: saving details is a draft, this switch publishes.
   const [published, setPublished] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -152,7 +133,7 @@ export function ProfessionalDetailsSection() {
         setPublished(!!r.published);
         setCanPublish(!!r.canPublish);
       })
-      .catch(() => {/* first-time users simply have nothing yet */})
+      .catch(() => {})
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
@@ -179,7 +160,6 @@ export function ProfessionalDetailsSection() {
       const res = await uploadResume(file);
       setResumeName(res.resumeName ?? file.name);
       if (res.parsed && res.data) {
-        // Merge: never blank out something the user already typed.
         setData((prev) => mergeParsed(prev, res.data!));
       }
       setNotice(res.message);
@@ -226,7 +206,6 @@ export function ProfessionalDetailsSection() {
 
   return (
     <div className="space-y-6">
-      {/* ── Resume upload ─────────────────────────────────────────────── */}
       <div>
         <h4 className="font-semibold mb-2 flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-primary" />
@@ -299,11 +278,6 @@ export function ProfessionalDetailsSection() {
         )}
       </div>
 
-      {/* ── Publish Corporate View ────────────────────────────────────────
-          The Open to Work / Hiring switches that used to sit here are gone:
-          hire status belongs to Corporate View, not to Lokips social. What
-          remains is the opt-in itself — until it is on, the Lokips profile
-          shows no Corporate View tag at all. */}
       <div className="flex items-start justify-between gap-4 border border-border rounded-xl p-4">
         <div className="min-w-0">
           <div className="text-sm font-medium">Publish Corporate View</div>
@@ -336,7 +310,6 @@ export function ProfessionalDetailsSection() {
         />
       </div>
 
-      {/* ── Headline ──────────────────────────────────────────────────── */}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <Label>Current Role</Label>
@@ -360,7 +333,6 @@ export function ProfessionalDetailsSection() {
         <Textarea value={data.summary} onChange={(e) => patch({ summary: e.target.value })} rows={3} placeholder="A sentence or two about what you do." />
       </div>
 
-      {/* ── Experience ────────────────────────────────────────────────── */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="font-semibold">Work Experience</h4>
@@ -397,7 +369,6 @@ export function ProfessionalDetailsSection() {
         ))}
       </div>
 
-      {/* ── Education ─────────────────────────────────────────────────── */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="font-semibold">Education</h4>
@@ -423,13 +394,11 @@ export function ProfessionalDetailsSection() {
         ))}
       </div>
 
-      {/* ── Skills ────────────────────────────────────────────────────── */}
       <div>
         <h4 className="font-semibold mb-2">Skills</h4>
         <SkillsInput skills={data.skills} onChange={(skills) => patch({ skills })} />
       </div>
 
-      {/* ── Certifications ────────────────────────────────────────────── */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="font-semibold">Certifications</h4>
@@ -452,7 +421,6 @@ export function ProfessionalDetailsSection() {
         ))}
       </div>
 
-      {/* ── Achievements + links ──────────────────────────────────────── */}
       <div>
         <Label>Achievements / Awards — one per line</Label>
         <Textarea rows={3} value={data.achievements.join('\n')} onChange={(e) => patch({ achievements: splitLines(e.target.value) })} />
@@ -481,13 +449,10 @@ export function ProfessionalDetailsSection() {
   );
 }
 
-// ── helpers ────────────────────────────────────────────────────────────────
-
 function splitLines(v: string): string[] {
   return v.split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
-/** Immutably patch one entry of an array field. */
 function updateAt<K extends 'experiences' | 'education' | 'certifications'>(
   data: ProfessionalData,
   patch: (p: Partial<ProfessionalData>) => void,
@@ -499,10 +464,6 @@ function updateAt<K extends 'experiences' | 'education' | 'certifications'>(
   patch({ [key]: next } as unknown as Partial<ProfessionalData>);
 }
 
-/**
- * Merge AI output over what's on screen WITHOUT destroying manual edits:
- * scalars only fill blanks; lists are replaced only when currently empty.
- */
 function mergeParsed(prev: ProfessionalData, parsed: ProfessionalData): ProfessionalData {
   const pick = (a: string, b: string) => (a && a.trim() ? a : b);
   return {

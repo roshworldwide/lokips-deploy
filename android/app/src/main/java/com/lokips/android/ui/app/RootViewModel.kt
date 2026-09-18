@@ -16,12 +16,6 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Drives the root: kicks off the auth bootstrap and wires the auth-keyed side
- * effects — the Android parallel of iOS `LokipsApp.handleAuthChange`. On sign-in
- * it starts notification/inbox polling + FCM resync; on sign-out it tears them
- * down.
- */
 @HiltViewModel
 class RootViewModel @Inject constructor(
     private val sessionManager: SessionManager,
@@ -55,9 +49,6 @@ class RootViewModel @Inject constructor(
                             notificationStore.reset()
                             inboxStore.reset()
                         }
-                        // Awaiting the signup OTP: nothing to start or tear down —
-                        // no account exists yet, and any account we were already
-                        // signed in as stays live in case the user backs out.
                         is AuthPhase.PendingEmailVerification -> Unit
                         AuthPhase.Bootstrapping -> Unit
                     }

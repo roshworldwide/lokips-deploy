@@ -99,12 +99,6 @@ import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Bridges a reply composer's attach buttons to the system media picker + the
- * upload pipeline. [pickImage]/[pickVideo] take (onPicked, onDone): onPicked
- * fires once the user has chosen something (start the spinner), onDone gets
- * (hosted url, error message) — exactly one is non-null.
- */
 internal class ReplyAttachController(
     private val onPickImage: (onPicked: () -> Unit, onDone: (String?, String?) -> Unit) -> Unit,
     private val onPickVideo: (onPicked: () -> Unit, onDone: (String?, String?) -> Unit) -> Unit,
@@ -113,7 +107,6 @@ internal class ReplyAttachController(
     fun pickVideo(onPicked: () -> Unit, onDone: (String?, String?) -> Unit) = onPickVideo(onPicked, onDone)
 }
 
-/** Full post + threaded replies — port of iOS `PostDetailView` / web `SinglePostPage`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostDetailScreen(
@@ -121,13 +114,9 @@ fun PostDetailScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
-    /** Set = show only this reply + its subtree (X-style reply thread view). */
     focusReplyId: String? = null,
-    /** Navigate to a reply's own thread; null disables tap-to-open. */
     onOpenReplyThread: ((String) -> Unit)? = null,
-    /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
-    /** Opens another post's detail page (thread segments); null = not tappable. */
     onOpenPost: ((String) -> Unit)? = null,
     viewModel: PostDetailViewModel = hiltViewModel(),
 ) {
@@ -135,9 +124,6 @@ fun PostDetailScreen(
     val post by viewModel.post.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
 
-    // Media pickers live HERE (not in the stateless content) so headless
-    // renders don't need an ActivityResultRegistry. The pending pair routes the
-    // single picker result to whichever composer (bottom or nested) asked.
     var pendingImage by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
     var pendingVideo by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -182,7 +168,6 @@ fun PostDetailScreen(
         onRetry = viewModel::retry,
         onRetryReplies = viewModel::retryReplies,
         onLoadMoreReplies = viewModel::loadMoreReplies,
-        // In a focused thread the bottom composer replies to the focused reply.
         onSubmitReply = { viewModel.submitReply(it, parentReplyId = focusReplyId) },
         onSubmitNestedReply = { text, parentId -> viewModel.submitReply(text, parentReplyId = parentId) },
         onToggleReplyLike = viewModel::toggleReplyLike,
@@ -193,7 +178,6 @@ fun PostDetailScreen(
     )
 }
 
-/** Stateless body of [PostDetailScreen] — full post + threaded replies + composer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PostDetailContent(
@@ -215,17 +199,11 @@ internal fun PostDetailContent(
     onToggleReplyRepost: (String) -> Unit,
     onToggleReplySave: (String) -> Unit,
     onDeleteReply: (String) -> Unit,
-    // Null under headless/screenshot rendering — attach buttons become no-ops.
     attach: ReplyAttachController? = null,
 ) {
     val colors = LokipsTheme.colors
     val currentUserId = LocalCurrentUser.current?.id
 
-    // Lift the whole screen (incl. the bottom ReplyComposer) above the soft
-    // keyboard AND, when the keyboard is closed, above the gesture/navigation bar.
-    // With enableEdgeToEdge() the manifest's adjustResize no longer insets Compose
-    // content, so both insets must be applied here (parity with ConversationScreen).
-    // union() takes the MAX per side, so ime + navigationBars never double-pad.
     Column(
         Modifier
             .fillMaxSize()
@@ -246,17 +224,8 @@ internal fun PostDetailContent(
         val p = post
         when {
             p != null -> {
-                // Pure X.com threading: this screen lists exactly ONE level.
-                // Full-post view → the post's direct replies. Reply-as-post
-                // view (focusReplyId set) → the focused reply rendered like a
-                // post, with ITS direct children below. Going deeper is always
-                // a tap that opens the next reply as its own post — no
-                // "Show/Hide replies", no nesting lines.
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     if (focusReplyId == null) {
-                        // Full-post view: the POST is the hero, followed by any
-                        // thread continuations (stats + replies come after the
-                        // last segment, inside PostHeader).
                         item {
                             PostHeader(
                                 p,
@@ -268,11 +237,6 @@ internal fun PostDetailContent(
                             )
                         }
                     } else {
-                        // REPLY-AS-POST view (X model, client 2026-08-05): the
-                        // focused REPLY is the hero, with the conversation that
-                        // led to it above as tappable context. Previously the
-                        // original post stayed the hero and the reply was just
-                        // another row, so a reply-to-a-reply had nowhere to live.
                         item(key = "ancestor-post") {
                             AncestorRow(
                                 name = p.authorName,
@@ -389,7 +353,6 @@ internal fun PostDetailContent(
     }
 }
 
-/** Retry card — port of web `FeedErrorState` (AlertTriangle + message + "Tap to retry"). */
 @Composable
 private fun FeedErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -444,9 +407,7 @@ private fun PostHeader(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenVideo: (() -> Unit)? = null,
-    /** Thread continuations below this post, in order (client 2026-08-18, issue 4). */
     thread: List<Post> = emptyList(),
-    /** Opens a thread segment as its own post page; null = segments not tappable. */
     onOpenPost: ((String) -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
@@ -477,9 +438,6 @@ private fun PostHeader(
         )
 
         if (post.media.isNotEmpty()) {
-            // Feed parity on the detail page: the video AUTOPLAYS (mute toggle
-            // lower-right, inside PostMediaGallery) and tapping it opens the
-            // reels player; back returns here.
             val isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO
             val detailPlayer = if (isVideo) rememberFeedVideoPlayer(post.media[0]) else null
             PostMediaGallery(
@@ -490,7 +448,6 @@ private fun PostHeader(
             )
         }
 
-        // Timestamp + views
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -517,11 +474,6 @@ private fun PostHeader(
         }
 
         if (thread.isNotEmpty()) {
-            // The rest of the thread (client 2026-08-18, issue 4) — continuations
-            // used to appear only as separate feed posts, never on the post page.
-            // X.com anatomy: connected segments directly under the head, with the
-            // stats row and replies following the LAST segment. No spacing
-            // between segments so each rail meets the next avatar.
             Column(Modifier.padding(top = 2.dp)) {
                 thread.forEachIndexed { index, segment ->
                     ThreadSegmentRow(
@@ -537,15 +489,12 @@ private fun PostHeader(
 
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
-        // Engagement stats — order matches web: Reposts, Likes, Replies.
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Stat(if (post.reposts == 1) "Repost" else "Reposts", post.reposts)
             Stat(if (post.likes == 1) "Like" else "Likes", post.likes)
-            // Wire field stays `comments`; the LABEL is "Replies" — a response to a
-            // post is a reply in this product.
             Stat(if (post.comments == 1) "Reply" else "Replies", post.comments)
         }
 
@@ -555,14 +504,6 @@ private fun PostHeader(
     }
 }
 
-/**
- * One thread-continuation segment under the post header (client 2026-08-18,
- * issue 4) — x.com anatomy: avatar column with a thin vertical rail running
- * down to the next segment's avatar (same author all the way down), author +
- * timestamp line, then the rich body — fenced code and embedded media URLs via
- * [ReplyRichContent], plus the post's own media gallery. Tapping the row opens
- * the segment as its own post page.
- */
 @Composable
 private fun ThreadSegmentRow(
     post: Post,
@@ -620,8 +561,6 @@ private fun ThreadSegmentRow(
                 Text("·", color = colors.muted)
                 Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted)
             }
-            // Rich body: fenced code and embedded media URLs render as real
-            // blocks; plain prose passes through unchanged (parse is tolerant).
             ReplyRichContent(
                 content = post.content,
                 onOpenHashtag = onOpenHashtag,
@@ -638,11 +577,6 @@ private fun ThreadSegmentRow(
     }
 }
 
-/**
- * A REPLY RENDERED AS A POST — the hero of the reply-as-post view (X model).
- * Same anatomy as [PostHeader]: large avatar, name/handle, body, timestamp,
- * an engagement row and an action bar — because a reply IS a post.
- */
 @Composable
 private fun ReplyHero(
     reply: Reply,
@@ -686,10 +620,6 @@ private fun ReplyHero(
         }
 
         Spacer(Modifier.height(12.dp))
-        // Rich rendering (ReplyContent.parse) — a media reply's embedded upload
-        // URL renders as the image/video/code block itself, exactly like reply
-        // rows. Rendering `reply.content` raw here showed the storage URL as
-        // text (client 2026-08-16, issue 9).
         ReplyRichContent(
             content = reply.content,
             onOpenHashtag = onOpenHashtag,
@@ -718,9 +648,6 @@ private fun ReplyHero(
         }
         HorizontalDivider(color = colors.border)
 
-        // Identical atoms, order and sizing to PostActionsBar — reply, repost,
-        // like, share, save, each WITH its count (the reply bar used to be
-        // three bare icons with no numbers).
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -742,8 +669,6 @@ private fun ReplyHero(
                 onClick = onLike,
             )
             Action(Icons.Outlined.Share, null, colors.muted, 18.dp, 13, "Share") {
-                // Share the canonical thread URL, not the raw content (which
-                // for a media reply is a storage URL — issue 9 / issue 7).
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, "Reply by @${reply.authorHandle} on Lokips")
@@ -763,10 +688,6 @@ private fun ReplyHero(
     }
 }
 
-/**
- * One compact row of the conversation ABOVE the focused reply (the root post or
- * an ancestor reply). Tapping it opens that node as the hero.
- */
 @Composable
 private fun AncestorRow(
     name: String,
@@ -776,9 +697,6 @@ private fun AncestorRow(
     onClick: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    // Mirrors the web ancestor strip: full-size avatar with a rail running down
-    // to the next node, name + handle, then the full body in ink — so the
-    // context above the hero reads as the same conversation, not a footnote.
     Row(
         Modifier
             .fillMaxWidth()
@@ -810,12 +728,6 @@ private fun AncestorRow(
     }
 }
 
-/**
- * Compact context text for an ancestor row: the parsed prose with any
- * attachments reduced to compact markers instead of raw URLs/fences — a media
- * reply used to print its embedded upload URL as text (client 2026-08-16,
- * issue 9). Unparseable/plain content round-trips unchanged (parse is tolerant).
- */
 private fun ancestorSnippet(content: String): String {
     val parsed = ReplyContent.parse(content)
     val parts = buildList {
@@ -851,9 +763,7 @@ private fun ReplyRow(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onSubmitNested: (String) -> Unit,
-    /** Opens this reply as its own thread (X.com behaviour); null = disabled. */
     onOpenThread: (() -> Unit)? = null,
-    /** True when this reply IS the one opened as a post (header row). */
     isFocused: Boolean = false,
     attach: ReplyAttachController? = null,
 ) {
@@ -861,15 +771,10 @@ private fun ReplyRow(
     val context = LocalContext.current
     var showReplyBox by remember(reply.id) { mutableStateOf(false) }
     var nestedText by remember(reply.id) { mutableStateOf("") }
-    // Any reply can be replied to at any depth — every reply is an
-    // independent post (X.com threading; the old depth<4 cap is gone).
     val canReplyHere = !isPending && !isFailed
     val canOpenThread = onOpenThread != null && !isPending && !isFailed && !isFocused
 
     Column {
-        // Flat, single-level row (pure X.com model — no nesting rails). Going
-        // deeper into the conversation = tapping the row, which opens this
-        // reply as its own post.
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Spacer(Modifier.width(16.dp))
         Row(
@@ -915,16 +820,11 @@ private fun ReplyRow(
                 }
                 ReplyRichContent(content = reply.content, onOpenHashtag = onOpenHashtag, onOpenProfile = onOpenProfile)
 
-                // Full first-class post action bar for every reply — mirrors the
-                // post's own PostActionsBar (web UniversalPostActions): comment ·
-                // repost · like · share · save · (delete). Compact icons + counts.
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    // Comment — shows this reply's OWN direct-reply count (a
-                    // reply is a full post) and toggles the inline composer.
                     ReplyAction(
                         icon = Icons.AutoMirrored.Outlined.Comment,
                         count = reply.repliesCount,
@@ -933,7 +833,6 @@ private fun ReplyRow(
                         enabled = canReplyHere,
                         onClick = { showReplyBox = !showReplyBox },
                     )
-                    // Repost — backend-backed (POST /replies/:id/repost).
                     ReplyAction(
                         icon = Icons.Filled.Repeat,
                         count = reply.reposts,
@@ -942,7 +841,6 @@ private fun ReplyRow(
                         enabled = !isPending,
                         onClick = onRepost,
                     )
-                    // Like — backend-backed (POST /replies/:id/like).
                     ReplyAction(
                         icon = if (reply.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                         count = reply.likes,
@@ -951,9 +849,6 @@ private fun ReplyRow(
                         enabled = !isPending,
                         onClick = onLike,
                     )
-                    // Share — canonical web thread URL for THIS reply
-                    // (ShareLinks; the old hash-route link dumped recipients on
-                    // the generic social feed — issue 7).
                     ReplyAction(
                         icon = Icons.Outlined.Share,
                         count = null,
@@ -968,7 +863,6 @@ private fun ReplyRow(
                             context.startActivity(Intent.createChooser(send, null))
                         },
                     )
-                    // Save / bookmark — backend-backed (POST/DELETE /replies/:id/save).
                     ReplyAction(
                         icon = if (reply.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         count = null,
@@ -977,7 +871,6 @@ private fun ReplyRow(
                         enabled = !isPending,
                         onClick = onSave,
                     )
-                    // Delete — reply owner or post author only (existing affordance).
                     if (canDelete && !isPending) {
                         ReplyAction(
                             icon = Icons.Filled.Delete,
@@ -989,11 +882,6 @@ private fun ReplyRow(
                     }
                 }
 
-                // No "View N replies" link: the whole row already opens this
-                // reply as its own post, and its reply count sits in the action
-                // row above (client 2026-07-29 — removed on web then, Android
-                // kept it until 2026-08-05).
-
                 if (showReplyBox) {
                     NestedReplyBox(
                         replyId = reply.id,
@@ -1001,8 +889,6 @@ private fun ReplyRow(
                         text = nestedText,
                         onTextChange = { nestedText = it },
                         onCancel = { showReplyBox = false; nestedText = "" },
-                        // Receives the FULL content (prose + fenced code + media
-                        // URLs, web format) built inside the box.
                         onSubmit = { content ->
                             onSubmitNested(content)
                             nestedText = ""
@@ -1018,8 +904,6 @@ private fun ReplyRow(
     }
 }
 
-/** One compact icon(+count) action in a reply's action bar — reply-scale port of
- *  PostActionsBar's private `Action`. */
 @Composable
 private fun ReplyAction(
     icon: ImageVector,
@@ -1051,7 +935,6 @@ private fun NestedReplyBox(
     text: String,
     onTextChange: (String) -> Unit,
     onCancel: () -> Unit,
-    // Receives the FULL built content (prose + code + media, web format).
     onSubmit: (String) -> Unit,
     attach: ReplyAttachController?,
 ) {
@@ -1180,13 +1063,6 @@ private fun ReplyComposer(
     }
 }
 
-// ── Rich-reply machinery (web-format attachments — see core/common/ReplyContent) ──
-
-/**
- * Per-composer attachment draft: one image, one video, any number of code
- * snippets. Internal: shared with the feed's X-style reply modal
- * ([PostCardView]'s ReplyComposerSheet) so both composers use one machinery.
- */
 internal class ReplyDraftAttachments {
     var imageUrl by mutableStateOf<String?>(null)
     var videoUrl by mutableStateOf<String?>(null)
@@ -1196,7 +1072,6 @@ internal class ReplyDraftAttachments {
 
     val hasAny: Boolean get() = imageUrl != null || videoUrl != null || codeSnippets.isNotEmpty()
 
-    /** Prose + fenced code + media URLs joined by blank lines — the web's exact format. */
     fun buildContent(text: String): String = ReplyContent.build(
         text = text,
         images = listOfNotNull(imageUrl),
@@ -1213,7 +1088,6 @@ internal class ReplyDraftAttachments {
     }
 }
 
-/** Attach toolbar — image · video · code snippet · emoji. */
 @Composable
 internal fun ReplyToolbar(
     draft: ReplyDraftAttachments,
@@ -1295,7 +1169,6 @@ private fun ReplyToolbarIcon(
     )
 }
 
-/** Draft previews — attached image/video thumbnails, code chips, upload error. */
 @Composable
 internal fun ReplyDraftPreviews(draft: ReplyDraftAttachments, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -1367,14 +1240,6 @@ private fun DraftRemoveBadge(modifier: Modifier = Modifier, onClick: () -> Unit)
     }
 }
 
-/**
- * Renders a reply's content in the web's rich format: fenced code → monospace
- * blocks, image URLs → inline images, video URLs → tappable dark placeholders,
- * remaining prose → the usual hashtag/mention text. Unparseable content simply
- * renders as text ([ReplyContent.parse] is tolerant).
- *
- * [fontSize] is the prose size — 14 in reply rows, 16 when a reply is the hero.
- */
 @Composable
 private fun ReplyRichContent(
     content: String,
@@ -1450,4 +1315,3 @@ private fun replyAudienceLabel(permission: ReplyPermission): String = when (perm
     ReplyPermission.MENTIONED -> "Mentioned users can reply"
     ReplyPermission.VERIFIED -> "Verified accounts can reply"
 }
-

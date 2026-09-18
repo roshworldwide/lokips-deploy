@@ -1,42 +1,25 @@
 import SwiftUI
 
-/// Single feed-row representation of a post. Used inside Feed, Profile,
-/// Saved, Hashtag results — every list of posts in the app.
-///
-/// Reads its data live from `FeedStore.postsById[id]` so optimistic
-/// engagement updates anywhere reflect everywhere. The parent passes only
-/// the post `id`; the card resolves through the store.
 struct PostCardView: View {
     let postId: String
     var onOpenDetail: (Post) -> Void = { _ in }
     var onOpenProfile: (String) -> Void = { _ in }
     var onOpenHashtag: (String) -> Void = { _ in }
-    /// Tapping a video's media area — the feed opens the reels player on it.
     var onOpenVideo: ((Post) -> Void)? = nil
-    /// Feed autoplay: the feed's shared inline player, non-nil only while this
-    /// post is the active (predominantly visible) video. Default keeps
-    /// previews and non-feed hosts on the static poster.
     var inlinePlayer: FeedVideoPlayerController? = nil
-    /// Profile-only: draws the "📌 Pinned" marker above the post header.
     var showPinBadge: Bool = false
 
     @Environment(\.feedStore) private var store
     @Environment(\.authStore) private var authStore
     @State private var didLogImpression: Bool = false
-    /// Locally-applied poll tally, so a vote updates this card immediately
-    /// instead of waiting for the next feed fetch. nil = use the post's own.
     @State private var votedPoll: PostPoll?
     @State private var showFullText: Bool = false
 
-    // Meatball-menu state.
     @State private var showReportDialog: Bool = false
     @State private var showImpressions: Bool = false
     @State private var showReplySettings: Bool = false
     @State private var showReplyComposer: Bool = false
-    /// Local override after a pin/unpin round-trip (seeds from
-    /// `currentUser.pinnedPostId`).
     @State private var pinnedOverride: Bool?
-    /// Local override after a follow/unfollow (seeds from `followingList`).
     @State private var followingOverride: Bool?
 
     private let postService = PostService()
@@ -49,20 +32,14 @@ struct PostCardView: View {
                     didLogImpression = true
                     Task { await store.recordImpression(postId) }
                 }
-                // The spec's post_viewed is "enters viewport >= 1s", which is
-                // stricter than the server-side impression above: a fast
-                // scroll past must not count.
                 .trackImpression(.postViewed, id: postId, [
                     "post_id": .string(postId),
                     "author_id": .string(post.userId),
                 ])
         } else {
-            // Post was removed (e.g., deleted from another surface).
             EmptyView()
         }
     }
-
-    // MARK: - Body
 
     @ViewBuilder
     private func content(_ post: Post) -> some View {
@@ -75,21 +52,16 @@ struct PostCardView: View {
                     .padding(.top, 8)
             }
 
-            // Web CardHeader mobile override: padding 10px 12px 0 12px.
             header(post)
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
 
-            // Web CardContent mobile override: padding 2px 12px 8px 12px
-            // (text hugs the author row).
             bodyText(post)
                 .padding(.horizontal, 12)
                 .padding(.top, 2)
 
             if !post.media.isEmpty {
                 let isVideo = post.mediaType == .video
-                // PostMediaGallery carries its own `.padding(.horizontal, 16)`,
-                // so media is inset 4pt further than the text column.
                 PostMediaGallery(
                     media: post.media,
                     isVideo: isVideo,
@@ -107,14 +79,6 @@ struct PostCardView: View {
                 .padding(.top, 12)
             }
 
-            // x.com "Show this thread" — shown only when the card ITSELF
-            // proves a thread exists: web-created heads carry their synthetic
-            // `thread-…` threadId. A mobile-created head's threadId is nil
-            // (indistinguishable from a plain post without a network call,
-            // which a feed card must not make), so those get no card
-            // affordance — their thread still renders on the detail page.
-            // Continuations (isThreadHead == false) never show it; they are
-            // filtered out of feeds anyway.
             if post.threadId != nil && post.isThreadHead {
                 Button { onOpenDetail(post) } label: {
                     Text("Show this thread")
@@ -126,13 +90,11 @@ struct PostCardView: View {
                 .padding(.top, 10)
             }
 
-            // Web: CardContent pb (8) + CardFooter px-3 py-2 → 16 above, 8 below.
             PostActionsBar(post: post, onReplyTap: { showReplyComposer = true })
                 .padding(.horizontal, 12)
                 .padding(.top, 16)
                 .padding(.bottom, 8)
 
-            // Web card is border-b border-border/50.
             Divider().overlay(Color.lokipsBorder.opacity(0.5))
         }
         .contentShape(Rectangle())
@@ -160,8 +122,6 @@ struct PostCardView: View {
                 .presentationDetents([.height(320)])
         }
         .sheet(isPresented: $showReplyComposer) {
-            // X.com-style reply modal (web XReplyModal parity) — the quoted
-            // post needs room, so this is a large sheet, not a 260pt strip.
             PostReplyComposerSheet(post: post) { ok in
                 if ok { store.adjustComments(post.id, by: 1) }
             }
@@ -169,8 +129,6 @@ struct PostCardView: View {
             .presentationDragIndicator(.hidden)
         }
     }
-
-    // MARK: - Header (author + meatball)
 
     private func header(_ post: Post) -> some View {
         HStack(alignment: .top, spacing: 10) {
@@ -214,8 +172,6 @@ struct PostCardView: View {
         }
     }
 
-    // MARK: - Meatball menu
-
     private func meatballMenu(_ post: Post) -> some View {
         Menu {
             if isOwn(post: post) {
@@ -252,7 +208,6 @@ struct PostCardView: View {
         .buttonStyle(.plain)
     }
 
-    /// Web-parity report reasons — same list, sent to `POST /posts/:id/report`.
     @ViewBuilder
     private func reportButtons(_ post: Post) -> some View {
         let reasons: [(id: String, label: String)] = [
@@ -299,15 +254,10 @@ struct PostCardView: View {
         }
     }
 
-    /// The tally to draw: the freshly-voted one when this session voted,
-    /// otherwise whatever the post arrived with. `post` is looked up from the
-    /// store inside `body`, so it is threaded through rather than stored.
     private func livePoll(_ post: Post) -> PostPoll? { votedPoll ?? post.poll }
 
     private func vote(_ index: Int, on post: Post) async {
         guard let poll = livePoll(post), poll.myVote != index else { return }
-        // Optimistic: move the vote locally, then reconcile with the server's
-        // authoritative tally (which also corrects for other people's votes).
         var optimistic = poll
         if let previous = optimistic.myVote, previous < optimistic.votes.count {
             optimistic.votes[previous] = max(0, optimistic.votes[previous] - 1)
@@ -324,13 +274,10 @@ struct PostCardView: View {
         }
     }
 
-    // MARK: - Body text
-
     @ViewBuilder
     private func bodyText(_ post: Post) -> some View {
         let segments = parseContentSegments(post.content)
         if segments.contains(where: { $0.isCode }) {
-            // Posts with a ```fenced``` code block render text + styled code blocks.
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(segments.indices, id: \.self) { i in
                     let seg = segments[i]
@@ -346,8 +293,6 @@ struct PostCardView: View {
                 }
             }
         } else {
-            // Web truncates the feed-card body at 140 chars with a blue
-            // "Show more" / "Show less" toggle.
             let isLong = post.content.count > 140
             let shown = (isLong && !showFullText) ? String(post.content.prefix(140)) + "…" : post.content
             VStack(alignment: .leading, spacing: 2) {
@@ -405,14 +350,10 @@ struct PostCardView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
     }
 
-    // MARK: - Helpers
-
     private func isOwn(post: Post) -> Bool {
         authStore.user?.id == post.userId
     }
 
-    /// Pinned state seeds from the server (`currentUser.pinnedPostId`), with a
-    /// local override after a pin/unpin round-trip.
     private func isPinned(_ post: Post) -> Bool {
         pinnedOverride ?? (authStore.user?.pinnedPostId == post.id)
     }
@@ -431,7 +372,6 @@ struct PostCardView: View {
         }
     }
 
-    /// Server-side pin (users.pinned_post_id) — the profile lifts it to the top.
     private func togglePin(_ post: Post) async {
         let currentlyPinned = isPinned(post)
         do {
@@ -467,13 +407,6 @@ struct PostCardView: View {
         }
     }
 
-    /// Mute = BOTH the server (feeds exclude on every device) AND the local
-    /// mirror. The mirror is applied optimistically (feed filters hide the
-    /// author immediately) and UNDONE if the server call fails — previously a
-    /// failed call still showed the success toast and destroyed the posts
-    /// locally, i.e. mute silently didn't stick (client "not working" report).
-    /// `store.remove` is destructive (no undo until a refetch), so it runs
-    /// only AFTER the server confirms.
     private func muteAuthor(_ post: Post) {
         AccountBlockStore.mute(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
         Task {
@@ -492,9 +425,6 @@ struct PostCardView: View {
         }
     }
 
-    /// Block = BOTH the server AND the local mirror — same optimistic-with-
-    /// rollback pattern as `muteAuthor`: never claim "Blocked" unless the
-    /// server actually blocked.
     private func blockAuthor(_ post: Post) {
         AccountBlockStore.block(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
         Task {
@@ -514,9 +444,6 @@ struct PostCardView: View {
     }
 }
 
-// MARK: - Impressions sheet
-
-/// "Post Impressions" dialog — Impressions / Engagements / Likes / Reposts.
 private struct ImpressionsSheet: View {
     let post: Post
     @Environment(\.dismiss) private var dismiss
@@ -555,20 +482,6 @@ private struct ImpressionsSheet: View {
     }
 }
 
-// MARK: - Reply composer sheet (web XReplyModal)
-
-/// X.com-style reply modal — a faithful port of the web's desktop
-/// `src/components/XReplyModal.tsx`, which is what the feed's reply icon opens
-/// there. Anatomy (top → bottom, exactly as web):
-///   ✕ header · the ORIGINAL post quoted (avatar + name + badge + @handle +
-///   relative time, content, first media) with a vertical thread rail running
-///   from the author's avatar down to YOUR avatar · a muted "Replying to
-///   @handle" line (handle in blue) · the composer row ("Post your reply") ·
-///   footer with the reply-audience line, the shared attachment toolbar, the
-///   280-char progress ring and the blue "Reply" pill (disabled until there is
-///   text or an attachment).
-/// `onDone(ok)` fires after the round-trip so the host can bump the cached
-/// reply count.
 private struct PostReplyComposerSheet: View {
     let post: Post
     var onDone: (Bool) -> Void = { _ in }
@@ -578,20 +491,14 @@ private struct PostReplyComposerSheet: View {
     @State private var text: String = ""
     @State private var draft = ReplyDraft()
     @State private var submitting: Bool = false
-    /// Web parity: the modal shows an audience selector; like the web's local
-    /// `replyPermission` state it is presentational (the reply endpoint takes
-    /// no audience field).
     @State private var replyPermission: ReplyPermission = .everyone
     @FocusState private var editorFocused: Bool
 
-    /// Web XReplyModal `characterLimit`.
     private let characterLimit = 280
     private var remainingChars: Int { characterLimit - text.count }
     private var isOverLimit: Bool { remainingChars < 0 }
     private var charFraction: Double { Double(text.count) / Double(characterLimit) }
 
-    /// Web `canSubmit`: text OR an attachment is a complete reply, within the
-    /// limit, and nothing mid-flight.
     private var canReply: Bool {
         (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.hasAny)
             && !isOverLimit && !submitting && !draft.uploading
@@ -615,8 +522,6 @@ private struct PostReplyComposerSheet: View {
         .onAppear { editorFocused = true }
     }
 
-    // MARK: Header — ✕ only (web: the Reply pill lives in the footer)
-
     private var header: some View {
         HStack {
             Button { dismiss() } label: {
@@ -633,8 +538,6 @@ private struct PostReplyComposerSheet: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
     }
-
-    // MARK: Quoted original post + thread rail
 
     private var quotedPost: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -671,7 +574,6 @@ private struct PostReplyComposerSheet: View {
                         .padding(.top, 4)
                 }
 
-                // Web: "Replying to <blue @handle>".
                 (Text("Replying to ")
                     .foregroundStyle(Color.lokipsMuted)
                  + Text("@\(post.authorHandle)")
@@ -679,13 +581,10 @@ private struct PostReplyComposerSheet: View {
                     .font(LokipsFont.sans(13))
                     .padding(.top, 4)
             }
-            .padding(.bottom, 12) // web pb-3
+            .padding(.bottom, 12)
             Spacer(minLength: 0)
         }
         .background(alignment: .topLeading) {
-            // Thread connector (web `w-0.5 bg-border flex-1 my-1`): from just
-            // under the author's 40pt avatar down to the composer row, centered
-            // on the avatar column.
             Rectangle()
                 .fill(Color.lokipsBorder)
                 .frame(width: 2)
@@ -723,8 +622,6 @@ private struct PostReplyComposerSheet: View {
         }
     }
 
-    // MARK: Composer row — your avatar + "Post your reply"
-
     private var composerRow: some View {
         HStack(alignment: .top, spacing: 12) {
             UserAvatar(
@@ -745,13 +642,10 @@ private struct PostReplyComposerSheet: View {
         .padding(.bottom, 16)
     }
 
-    // MARK: Footer — audience line, toolbar, char ring, Reply pill
-
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider().overlay(Color.lokipsBorder)
 
-            // Reply-audience line (web labels verbatim).
             Menu {
                 Button("Everyone") { replyPermission = .everyone }
                 Button("People you follow") { replyPermission = .following }
@@ -769,8 +663,6 @@ private struct PostReplyComposerSheet: View {
             .padding(.top, 8)
 
             HStack(spacing: 12) {
-                // Shared attachment toolbar — image · video · code · emoji
-                // (web ComposerToolbar equivalent).
                 ReplyAttachToolbar(draft: $draft, onEmoji: { text += $0 })
                 Spacer()
                 if !text.isEmpty {
@@ -792,8 +684,6 @@ private struct PostReplyComposerSheet: View {
         }
     }
 
-    /// Circular character counter (web: blue → yellow at 80% → red over the
-    /// limit, with the remaining count shown from 80%).
     private var charRing: some View {
         ZStack {
             Circle()
@@ -840,12 +730,9 @@ private struct PostReplyComposerSheet: View {
         .disabled(!canReply)
     }
 
-    // MARK: Submit
-
     private func submit() {
         guard canReply else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Attachments ride inside `content` (web format — ReplyContent.build).
         let content = draft.buildContent(text: trimmed)
         guard !content.isEmpty else { return }
         submitting = true
@@ -853,8 +740,6 @@ private struct PostReplyComposerSheet: View {
             let ok: Bool
             do {
                 _ = try await ReplyService().create(forPost: post.id, .init(content: content))
-                // Inline reply from the card: always a top-level reply, so
-                // parent_id is the post and is_reply_to_reply is false.
                 await Analytics.shared.track(.replyCreated, [
                     "post_id": .string(post.id),
                     "parent_id": .string(post.id),
@@ -876,10 +761,6 @@ private struct PostReplyComposerSheet: View {
     }
 }
 
-/// Poll on a feed card. Before voting: tappable option rows. After voting (or
-/// on your own poll): each row becomes a filled bar showing its share, with the
-/// viewer's pick ticked. Mirrors x.com's behaviour of revealing results only
-/// once the viewer has committed a vote.
 struct PostPollView: View {
     let poll: PostPoll
     let onVote: (Int) -> Void
@@ -893,7 +774,6 @@ struct PostPollView: View {
                     if !hasVoted { onVote(i) }
                 } label: {
                     ZStack(alignment: .leading) {
-                        // Result fill — width proportional to this option's share.
                         GeometryReader { geo in
                             RoundedRectangle(cornerRadius: 10)
                                 .fill(poll.myVote == i ? Color.lokipsBlue.opacity(0.22) : Color.lokipsHover)

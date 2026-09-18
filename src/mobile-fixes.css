@@ -1,12 +1,4 @@
-/* ========================================
-   MOBILE FIXES - Social, Web Network, Post Creation
-   ======================================== */
-
-/* ========================================
-   1. SOCIAL PAGE - FULL WIDTH POSTS (ZERO LEFT SPACING)
-   ======================================== */
 @media (max-width: 768px) {
-  /* Post cards: full width edge-to-edge */
   .post-card,
   article[class*="Card"] {
     width: 100% !important;
@@ -17,18 +9,13 @@
     border-right: none !important;
     border-radius: 0 !important;
   }
-  /* Prevent horizontal overflow globally */
   html, body, #root {
     overflow-x: hidden !important;
     max-width: 100vw !important;
   }
 }
 
-/* ========================================
-   2. WEB NETWORK - ZERO LEFT SPACING & PROPER LAYOUT
-   ======================================== */
 @media (max-width: 640px) {
-  /* Remove all left padding from Web Network page */
   main {
     padding-left: 0 !important;
     padding-right: 0 !important;
@@ -36,50 +23,38 @@
     max-width: 100vw !important;
   }
   
-  /* Search bar container - full width, no padding */
   .search-container {
     width: 100% !important;
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
   
-  /* Tool cards grid - reduce gap, prevent overlap, zero left padding */
   .tools-grid {
-    gap: 0.75rem !important; /* 12px gap */
+    gap: 0.75rem !important;
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
   
-  /* Tool cards - ensure proper sizing */
   .tools-grid > * {
     min-width: 0 !important;
     overflow: hidden !important;
   }
   
-  /* Featured Tools heading - add padding */
   .flex.items-center.gap-3.mb-6 {
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
 }
 
-/* ========================================
-   3. MOBILE BOTTOM NAVIGATION - ENSURE BORDER VISIBLE
-   ======================================== */
 @media (max-width: 1024px) {
   .mobile-bottom-nav {
     border-top: 1px solid var(--border) !important;
     z-index: 1000 !important;
     background: var(--background) !important;
   }
-  /* Note: body padding-bottom removed — Layout.tsx pb-20 wrapper handles clearance */
 }
 
-/* ========================================
-   4. MOBILE POST CREATION - PREVENT SCROLL
-   ======================================== */
 @media (max-width: 768px) {
-  /* Prevent page bounce/scroll */
   body.mobile-post-creation {
     overflow: hidden !important;
     position: fixed !important;
@@ -87,32 +62,25 @@
     height: 100% !important;
   }
   
-  /* Post creation container */
   .fixed.inset-0.z-\[9999\] {
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
   }
 }
 
-/* ========================================
-   5. AI INSIGHT CARD - MOBILE OPTIMIZATION
-   ======================================== */
 @media (max-width: 768px) {
-  /* AI Insight card - full width with proper padding */
   [class*="ai-insight"],
   [class*="AIInsight"] {
     margin: 8px 12px !important;
     border-radius: 10px !important;
   }
   
-  /* Search results grid - single column on mobile */
   [class*="search-results"] .tools-grid {
     display: flex !important;
     flex-direction: column !important;
     padding: 0 12px !important;
   }
   
-  /* Suggested tool pills - horizontal scroll */
   [class*="suggested-tools"] {
     overflow-x: auto !important;
     flex-wrap: nowrap !important;
@@ -125,20 +93,10 @@
   }
 }
 
-/* ========================================
-   6. LUCIDE ICONS — never let the broad page-width rules stretch them
-   ========================================
-   The mobile "page container" rules elsewhere use very broad selectors like
-   [class*="settings"], [class*="dashboard"], [class*="finance"], [class*="help"]
-   to force page wrappers to full width. Those substrings also appear in lucide
-   icon class names (e.g. `lucide-settings`, `lucide-circle-help`,
-   `lucide-layout-dashboard`), so the icons were being blown up to 100% width,
-   shoving adjacent labels off-screen. lucide icons are square and already sized
-   by their w-/h- utility classes — keep width tied to height. */
 @media (max-width: 768px) {
   svg.lucide {
     width: auto !important;
     max-width: none !important;
-    padding: 0 !important; /* the broad rule also adds 0 12px padding → 48px box */
+    padding: 0 !important;
   }
 }

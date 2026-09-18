@@ -1,15 +1,5 @@
 import Foundation
 
-/// Reply attachment encoding — a faithful port of the web app's
-/// `src/lib/composer/attachments.ts` (and Android `ReplyContent.kt`), so
-/// replies round-trip between platforms.
-///
-/// The reply endpoint body is strict `{content, parentReplyId, mentionedUsers}`,
-/// so attachments travel INSIDE `content`:
-///  - code snippets  → markdown fenced blocks  ```lang … ``` (fence widened to
-///    one more backtick than the longest run inside the code)
-///  - images/videos  → the hosted upload URL on a line of its own
-///  - parts joined by BLANK lines: prose first, then code blocks, then media URLs
 enum ReplyContent {
 
     struct CodeSnippet: Equatable, Hashable, Sendable {
@@ -18,7 +8,6 @@ enum ReplyContent {
     }
 
     struct Parsed: Equatable, Sendable {
-        /// The human-written prose, with attachment markup removed.
         let text: String
         let images: [String]
         let videos: [String]
@@ -65,7 +54,6 @@ enum ReplyContent {
         return mediaExtensions.firstMatch(in: candidate, options: [], range: fullRange(candidate)) != nil
     }
 
-    /// Builds the `content` string sent to POST /posts/:id/replies.
     static func build(
         text: String,
         images: [String] = [],
@@ -80,8 +68,6 @@ enum ReplyContent {
             let lang = snippet.language.trimmingCharacters(in: .whitespacesAndNewlines)
             var code = snippet.code
             while code.hasSuffix("\n") { code.removeLast() }
-            // If the code itself contains a fence, widen ours so it still closes
-            // in the right place (standard markdown behaviour).
             var longest = 0
             backtickRun.enumerateMatches(in: code, options: [], range: fullRange(code)) { m, _, _ in
                 if let m { longest = max(longest, m.range.length) }
@@ -97,15 +83,11 @@ enum ReplyContent {
         return parts.joined(separator: "\n\n")
     }
 
-    /// Inverse of `build` — used when rendering a reply. Tolerant: plain text
-    /// passes through untouched.
     static func parse(_ content: String) -> Parsed {
         var images: [String] = []
         var videos: [String] = []
         var codeSnippets: [CodeSnippet] = []
 
-        // Pull fenced code blocks out first so URLs inside them aren't treated
-        // as media. Blank runs left behind are collapsed at the end.
         let ns = content as NSString
         var withoutCode = ""
         var lastEnd = 0

@@ -101,21 +101,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-// The 14 fixed categories from web CreateClub.tsx `categories`.
 private val CLUB_CATEGORIES = listOf(
     "Technology", "Business", "Art", "Finance", "Gaming", "Sports",
     "Entertainment", "Science", "Education", "Health", "Travel", "Food",
     "Music", "Other",
 )
 
-// The 7 fixed locations from web CreateClub.tsx `locations`.
 private val CLUB_LOCATIONS = listOf(
     "Global", "Asia", "Europe", "North America", "South America", "Africa", "Oceania",
 )
 
 private data class Validation(val valid: Boolean, val message: String)
 
-/** Port of web `validateClubName`: 3-50 chars, no special chars, not only numbers. */
 private fun validateClubName(name: String): Validation {
     val t = name.trim()
     if (t.length < 3 || t.length > 50) {
@@ -133,7 +130,6 @@ private fun validateClubName(name: String): Validation {
     return Validation(true, "")
 }
 
-/** Port of web `validateClubId`: `^[a-z][a-z0-9_-]{2,29}$`. */
 private fun validateClubId(clubId: String): Validation {
     return if (Regex("^[a-z][a-z0-9_-]{2,29}$").matches(clubId)) {
         Validation(true, "")
@@ -145,7 +141,6 @@ private fun validateClubId(clubId: String): Validation {
     }
 }
 
-/** Port of web `generateClubId`. */
 private fun generateClubId(clubName: String): String {
     return clubName
         .lowercase()
@@ -156,7 +151,6 @@ private fun generateClubId(clubName: String): String {
         .take(30)
 }
 
-/** Port of web `validateRules`: min 20 / max 1000 chars. */
 private fun validateRules(rules: String): Validation {
     val t = rules.trim()
     if (t.length < 20) {
@@ -168,15 +162,6 @@ private fun validateRules(rules: String): Validation {
     return Validation(true, "")
 }
 
-/**
- * Form to create a new club — mirrors the web `CreateClub.tsx` page (STEP 1-4).
- * On success it shows a confirmation modal, then navigates into the new club's
- * detail via [onCreated] (parent wires this to push ClubDetail and pop the form).
- *
- * Note: Club ID, Rules, Location and Website are UI-only fields on web (they are
- * not sent in the createClub payload and the backend has no columns for them);
- * this screen mirrors that — they are validated/collected but not persisted.
- */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CreateClubScreen(
@@ -190,7 +175,6 @@ fun CreateClubScreen(
 
     var showDiscardDialog by remember { mutableStateOf(false) }
 
-    // On success: show the confirmation modal, then auto-redirect after 3s.
     LaunchedEffect(ui.created) {
         val club = ui.created ?: return@LaunchedEffect
         delay(3000)
@@ -208,7 +192,6 @@ fun CreateClubScreen(
         ActivityResultContracts.PickVisualMedia(),
     ) { it?.let(viewModel::pickBanner) }
 
-    // Tag helper — validation/toasts live here where the toast controller exists.
     fun addTag(raw: String) {
         var tag = raw.trim().replace(",", "")
         if (tag.isEmpty()) return
@@ -268,7 +251,6 @@ fun CreateClubScreen(
         )
     }
 
-    // Discard dialog
     if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
@@ -288,7 +270,6 @@ fun CreateClubScreen(
         )
     }
 
-    // Success modal
     ui.created?.let { club ->
         AlertDialog(
             onDismissRequest = { onCreated(club) },
@@ -326,11 +307,6 @@ fun CreateClubScreen(
     }
 }
 
-/**
- * Stateless create-club form body — everything below the top bar (STEP 1-4
- * fields, appearance uploads, privacy options and footer actions). Takes the
- * [CreateClubViewModel.UiState] plus event lambdas so it can be Roborazzi-rendered.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CreateClubContent(
@@ -363,7 +339,6 @@ internal fun CreateClubContent(
         ) {
             Spacer(Modifier.height(4.dp))
 
-            // Header
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Create Your Club", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink)
                 Text(
@@ -373,7 +348,6 @@ internal fun CreateClubContent(
                 )
             }
 
-            // ---- STEP 1: Basic Information ----
             SectionLabel("STEP 1: Basic Information")
 
             Labeled("Club Name", required = true) {
@@ -486,7 +460,6 @@ internal fun CreateClubContent(
                 }
             }
 
-            // ---- STEP 2: Club Appearance ----
             SectionLabel("STEP 2: Club Appearance")
 
             Labeled("Club Avatar") {
@@ -537,7 +510,6 @@ internal fun CreateClubContent(
                 }
             }
 
-            // ---- STEP 3: Privacy & Access ----
             SectionLabel("STEP 3: Privacy & Access")
 
             Labeled("Club Visibility") {
@@ -570,7 +542,6 @@ internal fun CreateClubContent(
                 )
             }
 
-            // ---- STEP 4: Rules & Guidelines (Required) ----
             SectionLabel("STEP 4: Rules & Guidelines (Required)")
 
             Labeled("Club Rules", required = true) {
@@ -618,7 +589,6 @@ internal fun CreateClubContent(
 
             HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 6.dp))
 
-            // Footer: guidelines + actions
             Text(
                 "By creating a club, you agree to our Community Guidelines",
                 style = LokipsType.sans(12),
@@ -686,7 +656,7 @@ private fun CharCount(current: Int, max: Int) {
     val pct = if (max == 0) 0f else current.toFloat() / max * 100f
     val color = when {
         pct >= 90f -> colors.error
-        pct >= 80f -> Color(0xFFEAB308) // yellow-500
+        pct >= 80f -> Color(0xFFEAB308)
         else -> colors.muted
     }
     Text(
@@ -703,7 +673,6 @@ private fun InlineError(message: String) {
     Text(message, style = LokipsType.sans(12), color = colors.error)
 }
 
-/** Multiline bordered input mirroring LokipsTextField styling. */
 @Composable
 private fun MultilineField(
     value: String,
@@ -734,7 +703,6 @@ private fun MultilineField(
     }
 }
 
-/** Single-line tag entry — adds on IME "Done" as the Enter-key equivalent. */
 @Composable
 private fun TagInputField(
     value: String,
@@ -770,7 +738,6 @@ private fun TagInputField(
     }
 }
 
-/** Dropdown picker mirroring a web `<select>`. */
 @Composable
 private fun PickerField(
     value: String,
@@ -810,7 +777,6 @@ private fun PickerField(
     }
 }
 
-/** Selectable Public/Private option card with bullet list. */
 @Composable
 private fun VisibilityOption(
     selected: Boolean,
@@ -929,8 +895,6 @@ class CreateClubViewModel @Inject constructor(
         _ui.update { it.copy(clubIdChecking = true) }
         clubIdCheckJob = viewModelScope.launch {
             delay(500)
-            // No backend availability endpoint (web checks localStorage, which is
-            // empty in practice) — treat a well-formed ID as available.
             _ui.update { it.copy(clubIdChecking = false, clubIdAvailable = true, clubIdSuggestions = emptyList()) }
         }
     }
@@ -949,7 +913,6 @@ class CreateClubViewModel @Inject constructor(
             s.tags.isNotEmpty() || s.avatarUrl != null || s.bannerUrl != null ||
             s.rules.isNotEmpty() || s.website.isNotEmpty()
 
-    /** Mirrors web `isFormValid`: name, id (available), description, category, rules. */
     fun canSubmit(state: UiState): Boolean =
         validateClubName(state.name).valid &&
             validateClubId(state.clubId).valid &&
@@ -984,7 +947,6 @@ class CreateClubViewModel @Inject constructor(
         if (!canSubmit(s) || s.isSubmitting) return
         viewModelScope.launch {
             _ui.update { it.copy(isSubmitting = true, error = null) }
-            // Strip the leading # each chip carries (web `tags.map(t => t.replace(/^#/, ''))`).
             val tags = s.tags.map { it.removePrefix("#") }.filter { it.isNotEmpty() }
             val payload = CreateClubPayload(
                 name = s.name.trim(),

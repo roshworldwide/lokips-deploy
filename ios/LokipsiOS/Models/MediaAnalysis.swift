@@ -1,33 +1,15 @@
 import Foundation
 
-// MARK: - Web Network media analysis (MEDIA_ANALYSIS spec)
-//
-// A user drops an image or a short video into Web Network and gets back the
-// same Insight / Guidance / Tools shape a text search returns. Two calls:
-//
-//   POST /web-network/upload-media   multipart `file`  → { mediaUrl, expiresAt }
-//   POST /web-network/analyze-media  { mediaUrl, mediaType, userQuery? } → MediaAnalysisResult
-//
-// Everything below `aiInsight` is optional on purpose. The server's Grok-only
-// fallback (OpenAI down) returns `success: true` with `guidance: []`, no
-// difficultyRealityCheck, and a note — a strict decoder would turn a
-// degraded-but-usable answer into a client error.
-
-/// `POST /web-network/upload-media` → the stored object and when it expires.
 struct MediaUploadResponse: Decodable, Sendable {
     let mediaUrl: String
-    /// Unix ms. The server deletes the object 24h after upload; an analyze
-    /// call after this point is a 400 and the user must re-attach.
     let expiresAt: Int64
 }
 
-/// The kind of media, as the server names it in `mediaType`.
 enum MediaKind: String, Codable, Sendable {
     case image
     case video
 }
 
-/// `difficultyRealityCheck` — honest time / skill / budget expectations.
 struct DifficultyRealityCheck: Decodable, Hashable, Sendable {
     var level: String = ""
     var timeEstimate: String = ""
@@ -47,8 +29,6 @@ struct DifficultyRealityCheck: Decodable, Hashable, Sendable {
     }
 }
 
-/// One guidance step. `phase` is one of the three the spec names; anything
-/// else the server sends is kept verbatim and rendered as its own group.
 struct MediaGuidanceStep: Decodable, Hashable, Sendable, Identifiable {
     var step: Int = 0
     var phase: String = ""
@@ -69,14 +49,9 @@ struct MediaGuidanceStep: Decodable, Hashable, Sendable, Identifiable {
         category = try c.decodeIfPresent(String.self, forKey: .category) ?? ""
     }
 
-    /// The spec's phase order: Start here → Next steps → Go deeper. Unknown
-    /// phases sort last, in the order they arrived.
     static let phaseOrder = ["Start here", "Next steps", "Go deeper"]
 }
 
-/// One matched tool. These come from the real `tools` table (the spec: "at
-/// most 12 published tools from the tools table"), so `id` is a genuine tool
-/// row id and tapping the card can open ToolDetailView as usual.
 struct MediaAnalysisTool: Decodable, Hashable, Sendable, Identifiable {
     let id: String
     var name: String = ""
@@ -85,8 +60,6 @@ struct MediaAnalysisTool: Decodable, Hashable, Sendable, Identifiable {
     var logoUrl: String?
     var website: String?
 
-    // The wire uses snake_case for these two; HTTPClient's decoder has no key
-    // strategy, so the rename is explicit.
     enum CodingKeys: String, CodingKey {
         case id, name, category, description
         case logoUrl = "logo_url"
@@ -104,8 +77,6 @@ struct MediaAnalysisTool: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// `usageRemaining` — what the caller has left this calendar month (IST).
-/// Authoritative: the client never keeps its own counter.
 struct MediaUsageRemaining: Decodable, Hashable, Sendable {
     var videos: Int = 0
     var images: Int = 0
@@ -119,7 +90,6 @@ struct MediaUsageRemaining: Decodable, Hashable, Sendable {
     }
 }
 
-/// `POST /web-network/analyze-media` success body.
 struct MediaAnalysisResult: Decodable, Hashable, Sendable {
     var success: Bool = true
     var aiInsight: String = ""
@@ -128,9 +98,6 @@ struct MediaAnalysisResult: Decodable, Hashable, Sendable {
     var tools: [MediaAnalysisTool] = []
     var beginnerFriendlyStartingPoint: String?
     var usageRemaining: MediaUsageRemaining?
-    /// Present on the Grok-only fallback: "the full guide is temporarily
-    /// unavailable". Shown to the user so an empty guidance list reads as a
-    /// known degradation, not a broken screen.
     var note: String?
 
     enum CodingKeys: String, CodingKey {
@@ -150,18 +117,11 @@ struct MediaAnalysisResult: Decodable, Hashable, Sendable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
     }
 
-    /// The tools to show: deduped on id (a repeated id in a ForEach traps)
-    /// and held to the server's own cap of 12, so a server bug can't render
-    /// a wall.
     var displayTools: [MediaAnalysisTool] {
         var seen = Set<String>()
         return Array(tools.filter { seen.insert($0.id).inserted }.prefix(12))
     }
 
-    /// `displayTools` grouped under category headings the way a text search
-    /// groups its AI-planned sections: categories the guidance names come
-    /// first, in step order, then any the tools add; uncategorised tools
-    /// close the list.
     var toolSections: [(category: String, tools: [MediaAnalysisTool])] {
         let shown = displayTools
         let category: (MediaAnalysisTool) -> String = { $0.category ?? "" }
@@ -176,10 +136,6 @@ struct MediaAnalysisResult: Decodable, Hashable, Sendable {
         return out
     }
 
-    /// The same shape a text search's structured insight arrives in, so the
-    /// media result is drawn by the existing `StructuredInsightBlock` — the
-    /// spec's "renders it with the existing component". Guidance keeps its
-    /// phase and category; sections mirror `toolSections`.
     var asInsightMeta: AiInsightMeta {
         AiInsightMeta(
             insight: aiInsight,
@@ -191,9 +147,6 @@ struct MediaAnalysisResult: Decodable, Hashable, Sendable {
         )
     }
 
-    /// Guidance grouped by phase in the spec's order, each group's steps in
-    /// step order. The spec caps guidance at 8; the client mirrors that so a
-    /// server bug can't render a 40-step wall.
     var guidanceByPhase: [(phase: String, steps: [MediaGuidanceStep])] {
         let capped = Array(guidance.prefix(8))
         var groups: [String: [MediaGuidanceStep]] = [:]
@@ -209,13 +162,6 @@ struct MediaAnalysisResult: Decodable, Hashable, Sendable {
 }
 
 extension Tool {
-    /// A `Tool` the existing `AIToolCard` can render, built from a media-analysis
-    /// match without a fetch.
-    ///
-    /// `Tool.init(from:)` lives in an extension, so the memberwise initializer
-    /// survives; this factory makes the dependency explicit rather than
-    /// scattering eleven positional defaults across call sites. `publisherName`
-    /// is set so the card doesn't show "Unknown / @" for a real tool.
     static func fromMediaAnalysis(_ t: MediaAnalysisTool) -> Tool {
         Tool(
             id: t.id,

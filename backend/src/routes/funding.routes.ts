@@ -189,7 +189,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  // Express interest → records the viewer + opens a DM with the publisher.
   app.post('/:id/interest', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, IdParam);
@@ -205,7 +204,6 @@ const routes: FastifyPluginAsync = async (app) => {
     interested.add(userId);
     await db.prepare('UPDATE fund_listings SET interested_users_json = ? WHERE id = ?').run(JSON.stringify([...interested]), id);
 
-    // Find-or-create a 1:1 conversation with the publisher (mirrors messages route).
     const existing = (await db
       .prepare(
         `SELECT c.id FROM conversations c

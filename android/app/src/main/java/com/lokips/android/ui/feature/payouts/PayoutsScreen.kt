@@ -70,15 +70,6 @@ private val PayoutRed = Color(0xFFF4212E)
 private val inFormat: NumberFormat = NumberFormat.getInstance(Locale("en", "IN"))
 private fun fmtMoney(n: Double): String = inFormat.format(floor(n).toLong())
 
-/**
- * Payout history + withdrawal flow — port of the web `RevenueAnalytics.tsx`
- * `BankingSection` withdrawal card + payout history. A banking summary
- * (tap → [onOpenBanking]), a withdrawal card that requests the full estimated
- * earnings after a confirmation dialog, and the payout history list. A
- * withdrawal is money-out, so it is NOT gated by `PURCHASES_ENABLED`; instead
- * it is gated on verified banking + the 30-day cooldown (the server 400s
- * otherwise).
- */
 @Composable
 fun PayoutsScreen(
     onBack: () -> Unit,
@@ -97,11 +88,6 @@ fun PayoutsScreen(
     )
 }
 
-/**
- * Stateless payout history + withdrawal body. Hoisted out of [PayoutsScreen] so
- * it can be rendered headlessly (Roborazzi) without a Hilt host — appearance is
- * identical to the wired screen.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PayoutsContent(
@@ -122,14 +108,12 @@ internal fun PayoutsContent(
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.blue) }
 
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                // Banking
                 item { SectionHeader("Banking") }
                 item {
                     BankingSection(banking = ui.banking, onOpenBanking = onOpenBanking)
                     HorizontalDivider(color = colors.border)
                 }
 
-                // Withdrawal — only once banking is verified (mirrors web).
                 if (ui.banking?.verified == true) {
                     item { SectionHeader("Withdrawal") }
                     item {
@@ -143,7 +127,6 @@ internal fun PayoutsContent(
                     }
                 }
 
-                // History
                 item { SectionHeader("Payout History") }
                 if (ui.payouts.isEmpty()) {
                     item {
@@ -304,8 +287,6 @@ private fun StatusBadge(status: Payout.PayoutStatus) {
     )
 }
 
-// MARK: - Withdraw confirmation
-
 @Composable
 private fun WithdrawConfirmDialog(amount: Double, onConfirm: () -> Unit, onCancel: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -328,8 +309,6 @@ private fun WithdrawConfirmDialog(amount: Double, onConfirm: () -> Unit, onCance
         containerColor = colors.surface,
     )
 }
-
-// MARK: - ViewModel
 
 @HiltViewModel
 class PayoutsViewModel @Inject constructor(
@@ -357,9 +336,6 @@ class PayoutsViewModel @Inject constructor(
             val payouts = runCatching { payoutRepository.list() }.getOrNull()
             val banking = runCatching { payoutRepository.banking() }.getOrNull()
 
-            // Estimated earnings — mirrors the analytics revenue computation
-            // (video 24,285.71–42,500 / photo-text 300–500 per 1M impressions;
-            // tool impressions are not exposed by the backend).
             val posts = user?.let {
                 runCatching { postRepository.postsByUser(it.id, null, 200).items }.getOrDefault(emptyList())
             } ?: emptyList()
@@ -370,13 +346,11 @@ class PayoutsViewModel @Inject constructor(
             val totalHigh = videoImpr / 1_000_000.0 * 42_500.0 + photoTextImpr / 1_000_000.0 * 500.0
             val estimated = (totalLow + totalHigh) / 2
 
-            // Withdrawal timing — last completed payout, else 30d ago.
             val lastWithdrawal = (payouts ?: emptyList())
                 .firstOrNull { it.status == Payout.PayoutStatus.COMPLETED }?.requestedAt
                 ?: (System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
             val daysInPeriod = Math.ceil((System.currentTimeMillis() - lastWithdrawal) / (24.0 * 60 * 60 * 1000)).toInt()
             val daysRemaining = (30 - daysInPeriod).coerceAtLeast(0)
-            // TEST MODE — mirrors web (requiredFollowers=1, requiredImpressions=1).
             val isEligible = (user?.followers ?: 0) >= 1 && totalImpr >= 1
             val canWithdraw = daysInPeriod >= 30 && isEligible && banking?.verified == true
 
@@ -393,13 +367,11 @@ class PayoutsViewModel @Inject constructor(
         }
     }
 
-    /** Withdraw the full estimated earnings (mirrors web `handleWithdraw`). */
     fun request(onSuccess: () -> Unit) {
         val amount = _ui.value.estimated.roundToInt()
         viewModelScope.launch {
             val payout = runCatching { payoutRepository.request(amount) }.getOrNull()
             if (payout != null) {
-                // Earnings reset after withdrawal; next available in 30 days.
                 _ui.update {
                     it.copy(
                         payouts = listOf(payout) + it.payouts,

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Mirrors `decorateIdea(...)` from `backend/src/routes/innovation.routes.ts`.
 struct InnovationIdea: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let userId: String
@@ -13,11 +12,8 @@ struct InnovationIdea: Decodable, Identifiable, Hashable, Sendable {
     var tags: [String]
     let createdAt: Int64
 
-    /// Viewer-aware: whether the signed-in user has saved this idea.
     var isSaved: Bool
 
-    // decorate() nests the author as `author: { id, name, username, avatar } | null`;
-    // flatten it into the author* fields the views read.
     private enum CodingKeys: String, CodingKey {
         case id, title, body, tags, createdAt, isSaved, author
     }

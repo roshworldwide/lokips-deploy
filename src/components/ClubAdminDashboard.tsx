@@ -48,7 +48,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
   const [reports, setReports] = useState<Report[]>([]);
   const [showAnnouncementComposer, setShowAnnouncementComposer] = useState(false);
   const [announcementText, setAnnouncementText] = useState('');
-  // Pending join requests from GET /clubs/:id/members (admin-only `pending` array).
   const [pendingRequests, setPendingRequests] = useState<ApiClubMember[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(true);
   const [requestBusy, setRequestBusy] = useState<string | null>(null);
@@ -67,8 +66,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
     setClubRules(club.rules?.map(r => `${r.title}\n${r.description}`).join('\n\n') || '');
   }, [club]);
 
-  // Load pending join requests from the server (the viewer is owner/admin here,
-  // so the members endpoint includes the `pending` array).
   useEffect(() => {
     let cancelled = false;
     setRequestsLoading(true);
@@ -130,7 +127,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
       return;
     }
     
-    // List of default/mock club IDs that should have dummy members
     const DEFAULT_CLUB_IDS = [
       'ai-innovators-hub',
       'ai-innovators',
@@ -146,12 +142,10 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
     const isUserCreated = club.isUserCreated === true || !isDefaultClub;
     
     if (isDefaultClub && !club.isUserCreated) {
-      // Default club - generate dummy members
       const dummy = generateDummyMembers();
       localStorage.setItem(`club_members_${club.id}`, JSON.stringify(dummy));
       setMembers(dummy);
     } else {
-      // User-created club - start with ONLY the owner as a member
       const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
       const ownerMember = {
         id: currentUser.id || 'owner',
@@ -212,12 +206,10 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
   function removeReportedPost(report: Report) {
     if (!confirm('Remove this post from the club? This cannot be undone.')) return;
     
-    // Remove the post from club posts
     const clubPosts = JSON.parse(localStorage.getItem(`club_posts_${club.id}`) || '[]');
     const updatedPosts = clubPosts.filter((p: any) => p.id !== report.postId);
     localStorage.setItem(`club_posts_${club.id}`, JSON.stringify(updatedPosts));
     
-    // Update report status
     updateReportStatus(report.id, 'removed');
     
     toast({
@@ -253,7 +245,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      {/* Header */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border p-4">
         <div className="flex items-center gap-4">
           <button onClick={() => navigate(`/club/${club.id}`)} className="text-primary hover:underline text-sm font-semibold">
@@ -263,7 +254,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="flex border-b border-border overflow-x-auto no-scrollbar">
         {tabs.map(tab => (
           <div
@@ -285,7 +275,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         ))}
       </div>
 
-      {/* ==================== MEMBERS TAB ==================== */}
       {activeTab === 'members' && (
         <div className="p-5">
           <div className="mb-6">
@@ -293,7 +282,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
             <Input type="text" placeholder="Search members..." className="w-full rounded-full bg-muted/50" />
           </div>
 
-          {/* Admin */}
           <div className="bg-card border border-border rounded-2xl p-4 mb-3">
             <div className="flex items-center gap-3">
               <Avatar className="w-12 h-12">
@@ -311,7 +299,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
             </div>
           </div>
 
-          {/* Members list */}
           {members.map(member => (
             <div key={member.id} className="bg-card border border-border rounded-2xl p-4 mb-3 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -348,7 +335,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         </div>
       )}
 
-      {/* ==================== REQUESTS TAB ==================== */}
       {activeTab === 'requests' && (
         <div className="p-5">
           <div className="text-xl font-bold mb-4">Join Requests</div>
@@ -402,7 +388,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         </div>
       )}
 
-      {/* ==================== ANNOUNCEMENTS TAB ==================== */}
       {activeTab === 'announcements' && (
         <div className="p-5">
           <div className="flex justify-between items-center mb-5">
@@ -437,7 +422,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
             </div>
           ))}
 
-          {/* Announcement Composer Popup */}
           {showAnnouncementComposer && (
             <div onClick={(e) => { if (e.target === e.currentTarget) { setShowAnnouncementComposer(false); setAnnouncementText(''); } }} className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-[9999] p-4">
               <div onClick={(e) => e.stopPropagation()} className="bg-card border border-border rounded-2xl w-full max-w-lg p-6 shadow-xl">
@@ -468,7 +452,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         </div>
       )}
 
-      {/* ==================== REPORTED TAB ==================== */}
       {activeTab === 'reported' && (
         <div className="p-5">
           <div className="text-xl font-bold mb-5">Reported Posts ({pendingReportsCount} pending)</div>
@@ -479,7 +462,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
             </div>
           )}
 
-          {/* Pending Reports */}
           {reports.filter(r => r.status === 'pending').map(report => (
             <div key={report.id} className="bg-card border border-border rounded-2xl p-5 mb-4">
               <div className="flex justify-between items-center mb-4">
@@ -514,7 +496,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
             </div>
           ))}
 
-          {/* Handled Reports */}
           {reports.filter(r => r.status !== 'pending').length > 0 && (
             <div className="mt-8">
               <div className="flex items-center gap-4 mb-4">
@@ -543,7 +524,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         </div>
       )}
 
-      {/* ==================== RULES TAB ==================== */}
       {activeTab === 'rules' && (
         <div className="p-5">
           <div className="text-xl font-bold mb-4">Club Rules</div>
@@ -559,7 +539,6 @@ export function ClubAdminDashboard({ club, initialTab }: { club: ClubDetails; in
         </div>
       )}
 
-      {/* ==================== SETTINGS TAB ==================== */}
       {activeTab === 'settings' && (
         <div className="p-5">
           <div className="text-xl font-bold mb-5">Club Settings</div>

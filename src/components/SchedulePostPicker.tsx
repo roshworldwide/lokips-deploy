@@ -14,18 +14,16 @@ import type { Post } from '@/lib/index';
 interface SchedulePostPickerProps {
   onSchedule: (selection: ScheduleSelection) => void;
   onClose: () => void;
-  /** Pre-fill from an existing pending schedule, if any. */
   initial?: ScheduleSelection | null;
 }
 
-const MIN_LEAD_MS = 60 * 1000; // at least a minute in the future
-const MAX_AHEAD_MS = 365 * 24 * 60 * 60 * 1000; // backend rejects > 1 year
+const MIN_LEAD_MS = 60 * 1000;
+const MAX_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
 
 function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-/** yyyy-MM-dd / HH:mm strings for "one hour from now" in the user's own zone. */
 function defaultFields(): { date: string; time: string } {
   const d = new Date(Date.now() + 60 * 60 * 1000);
   return {
@@ -34,7 +32,6 @@ function defaultFields(): { date: string; time: string } {
   };
 }
 
-/** The same strings for an existing selection, rendered in its own zone. */
 function fieldsFromSelection(sel: ScheduleSelection): { date: string; time: string } {
   const parts: Record<string, string> = {};
   for (const p of new Intl.DateTimeFormat('en-US', {
@@ -66,7 +63,6 @@ export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePos
   const [time, setTime] = useState(initialFields.time);
   const [timeZone, setTimeZone] = useState(initial?.timeZone ?? userZone);
 
-  // Convert the chosen wall-clock time in the chosen zone to a UTC epoch.
   const epochMs = useMemo(() => {
     const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
     const tm = /^(\d{2}):(\d{2})$/.exec(time);
@@ -98,7 +94,6 @@ export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePos
         Schedule Post
       </h3>
 
-      {/* Date */}
       <label className="text-sm text-muted-foreground mb-1 block" htmlFor="schedule-date">
         Date
       </label>
@@ -111,7 +106,6 @@ export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePos
         style={{ backgroundImage: 'none', paddingRight: 12 }}
       />
 
-      {/* Time */}
       <label className="text-sm text-muted-foreground mb-1 block" htmlFor="schedule-time">
         Time
       </label>
@@ -124,7 +118,6 @@ export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePos
         style={{ backgroundImage: 'none', paddingRight: 12 }}
       />
 
-      {/* Timezone */}
       <label className="text-sm text-muted-foreground mb-1 block" htmlFor="schedule-timezone">
         Timezone
       </label>
@@ -141,7 +134,6 @@ export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePos
         ))}
       </select>
 
-      {/* Preview / inline error */}
       {error ? (
         <p className="text-sm text-destructive mb-3" role="alert">
           {error}
@@ -170,10 +162,6 @@ export function SchedulePostPicker({ onSchedule, onClose, initial }: SchedulePos
   );
 }
 
-/**
- * The caller's queued posts (GET /posts/scheduled) with a "Post now" action
- * (PATCH scheduledAt: null). Renders nothing when the queue is empty.
- */
 function ScheduledPostsPanel() {
   const [queued, setQueued] = useState<Post[] | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
@@ -199,7 +187,6 @@ function ScheduledPostsPanel() {
       await updatePostApi(id, { scheduledAt: null });
       setQueued((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
     } catch {
-      /* leave the row in place; the user can retry */
     } finally {
       setPublishing(null);
     }

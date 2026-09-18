@@ -2,24 +2,11 @@ import SwiftUI
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Structured "Professional Details" editor — port of the web
-/// `ProfessionalDetailsSection.tsx` and Android's `ProfessionalSections.kt`,
-/// backed by `/professional/*`.
-///
-/// Resume-first: upload the resume once and the backend extracts and AI-parses
-/// it into structured data (experience, education, skills, certifications,
-/// projects, languages, awards…), which is returned for REVIEW — the parsed
-/// data pre-fills the form but is never auto-saved; the user must press Save
-/// (PUT replaces the whole document).
 struct ProfessionalDetailsView: View {
     @Environment(\.authStore) private var authStore
 
     private static let maxResumeMB = 10
 
-    /// What the server can actually read (`resumeFileType` in
-    /// `backend/src/lib/resumeExtract.ts`), keyed by extension → the MIME type
-    /// we label the multipart part with. Anything else is rejected here with a
-    /// sentence saying why, rather than being sent up for a 400.
     private static let resumeTypes: [String: String] = [
         "pdf": "application/pdf",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -30,20 +17,10 @@ struct ProfessionalDetailsView: View {
         "jpg": "image/jpeg",
         "jpeg": "image/jpeg",
         "webp": "image/webp",
-        // The default capture format on every modern iPhone. Without these a
-        // photo of a resume — the flow the empty state actively invites — fell
-        // through to "that file can't be read". Transcoded to JPEG before
-        // upload, because the vision model does not accept HEIC.
         "heic": "image/heic",
         "heif": "image/heif",
     ]
 
-    /// Deliberately wider than `resumeTypes` — the same call Android makes with
-    /// its `application/octet-stream` entry. Plenty of providers (Drive
-    /// exports, files copied off a PC) report a perfectly good PDF or DOCX as a
-    /// generic binary, and a strict filter greys those rows out with no
-    /// explanation. `handleFile` re-checks the extension before anything is
-    /// uploaded, so a wrong pick gets a message instead of an un-tappable row.
     private static var resumeContentTypes: [UTType] {
         var types: [UTType] = [.pdf, .plainText, .rtf, .png, .jpeg, .image, .text]
         if let docx = UTType("org.openxmlformats.wordprocessingml.document") {
@@ -58,29 +35,16 @@ struct ProfessionalDetailsView: View {
 
     @State private var data = ProfessionalData()
     @State private var resumeName: String?
-    /// When the stored resume was last parsed. Null with a `resumeName` set
-    /// means the file uploaded but nothing could be read out of it.
     @State private var parsedAt: Int64?
     @State private var parsingAvailable = true
     @State private var loading = true
-    /// Set when `GET /professional/me` failed outright.
-    ///
-    /// The endpoint is behind `requireUser` and always returns a document for a
-    /// signed-in user — an empty one for a first-time user — so an error here is
-    /// never "nothing saved yet", it is a real failure. Treating the two the
-    /// same rendered a BLANK form over a populated profile, and the next Save
-    /// would PUT that emptiness over the real document.
     @State private var loadFailed = false
     @State private var parsing = false
     @State private var saving = false
-    /// Corporate View is live on the Lokips profile. Mirrors `cv_published`.
     @State private var published = false
-    /// Enough is saved for publishing to be allowed (resume, experience,
-    /// education or skills). A headline alone is a draft, not a publication.
     @State private var canPublish = false
     @State private var publishing = false
     @State private var notice: String?
-    /// Whether `notice` describes a failed import rather than a successful one.
     @State private var noticeIsWarning = false
     @State private var showFileImporter = false
 
@@ -91,8 +55,6 @@ struct ProfessionalDetailsView: View {
             if loading {
                 ProgressView().padding(40).frame(maxWidth: .infinity)
             } else {
-                // Grouped in threes: a ViewBuilder takes ten children and this
-                // form has more than that.
                 VStack(alignment: .leading, spacing: 24) {
                     Group {
                         resumeSection
@@ -130,8 +92,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Resume upload
-
     private var resumeSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -149,19 +109,12 @@ struct ProfessionalDetailsView: View {
                             Text(resumeName)
                                 .font(LokipsFont.sans(14, .medium)).foregroundStyle(.lokipsInk)
                                 .lineLimit(1).truncationMode(.middle)
-                            // parsedAt is null when the file uploaded but
-                            // couldn't be read — say so rather than leaving a
-                            // blank second line (Android parity).
                             Text(parsedAt.map { "Imported \(RelativeTime.short(fromUnixMs: $0))" }
                                  ?? "Uploaded · nothing could be read from it")
                                 .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                         }
                     }
                     HStack(spacing: 8) {
-                        // No "Parse again" button: the server does keep the
-                        // file, but re-parsing it would only overwrite fields
-                        // the user has since reviewed and edited. "Replace"
-                        // makes that choice explicit.
                         outlineButton("Replace") { showFileImporter = true }
                         Button { Task { await removeResume() } } label: {
                             Text("Remove")
@@ -182,9 +135,6 @@ struct ProfessionalDetailsView: View {
                         .font(.system(size: 28)).foregroundStyle(.lokipsMuted)
                     Text("Upload your resume")
                         .font(LokipsFont.sans(15, .medium)).foregroundStyle(.lokipsInk)
-                    // Images are listed on purpose: a resume exported by an AI
-                    // or design tool has no text layer, and the server reads
-                    // those visually instead of failing on them.
                     Text("PDF, Word (.docx), text or a photo · up to \(Self.maxResumeMB) MB")
                         .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                         .multilineTextAlignment(.center)
@@ -224,9 +174,6 @@ struct ProfessionalDetailsView: View {
                     .padding(.top, 2)
             }
             if let notice, !parsing {
-                // A resume that couldn't be read is a normal outcome, not an
-                // error — but it needs to read differently from a successful
-                // import, or "we filled nothing in" looks like success.
                 let accent: Color = noticeIsWarning ? .lokipsError : .lokipsBlue
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: noticeIsWarning ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
@@ -256,8 +203,6 @@ struct ProfessionalDetailsView: View {
         .disabled(parsing)
     }
 
-    // MARK: - Headline
-
     private var headlineSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             labeled("Current Role") {
@@ -284,17 +229,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    /// A binding to one field of the row with `id`, resolved by IDENTITY on
-    /// every access.
-    ///
-    /// SwiftUI evaluates a removed row's bindings during the update pass that
-    /// follows the removal. An index-based binding traps there — verified on
-    /// device as `Fatal error: Index out of range` inside
-    /// `Binding.subscript.getter`, triggered by adding a single Work Experience
-    /// row and tapping its trash icon. Iterating `ForEach($array)` does NOT fix
-    /// it, because that still projects bindings by position; only resolving the
-    /// row by id does. A binding whose row is gone reads `fallback` and writes
-    /// nowhere.
     private func rowField<Element: Identifiable, Value>(
         _ list: Binding<[Element]>,
         _ id: Element.ID,
@@ -310,23 +244,15 @@ struct ProfessionalDetailsView: View {
         )
     }
 
-    /// 1-based position of a row, for the "Experience 2" style placeholder
-    /// title. Looked up by id rather than taken from the loop, because the
-    /// editor iterates bindings by identity now, not by index.
     private func ordinal<T: Identifiable>(of id: T.ID, in list: [T]) -> Int {
         (list.firstIndex { $0.id == id } ?? 0) + 1
     }
-
-    // MARK: - Experience
 
     private var experiencesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Work Experience") {
                 data.experiences.append(ProfessionalExperience())
             }
-            // Iterating the BINDINGS keyed on each row's own id — an
-            // index-keyed ForEach left deleted rows' bindings pointing at
-            // a vanished index and hard-crashed the editor.
             ForEach(data.experiences) { row in
                 EntryCard(
                     title: cardTitle([row.title, row.company], fallback: "Experience \(ordinal(of: row.id, in: data.experiences))"),
@@ -347,15 +273,8 @@ struct ProfessionalDetailsView: View {
                     Toggle(isOn: Binding(
                         get: { data.experiences.first { $0.id == row.id }?.current ?? false },
                         set: { v in
-                            // Resolved by id, like every other binding on this
-                            // row: the Toggle's getter is what SwiftUI evaluates
-                            // for an already-removed row, and an index-based
-                            // read there is exactly what crashed the editor.
                             guard let i = data.experiences.firstIndex(where: { $0.id == row.id }) else { return }
                             data.experiences[i].current = v
-                            // "Present" is what every renderer of this document
-                            // shows for a current role — keep the two in step
-                            // so the toggle can't disagree with the end date.
                             if v { data.experiences[i].endDate = "" }
                         }
                     )) {
@@ -377,16 +296,11 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Education
-
     private var educationSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Education") {
                 data.education.append(ProfessionalEducation())
             }
-            // Iterating the BINDINGS keyed on each row's own id — an
-            // index-keyed ForEach left deleted rows' bindings pointing at
-            // a vanished index and hard-crashed the editor.
             ForEach(data.education) { row in
                 EntryCard(
                     title: cardTitle([row.institution], fallback: "Education \(ordinal(of: row.id, in: data.education))"),
@@ -414,8 +328,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Skills
-
     private var skillsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Skills").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
@@ -423,16 +335,11 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Certifications
-
     private var certificationsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Certifications") {
                 data.certifications.append(ProfessionalCertification())
             }
-            // Iterating the BINDINGS keyed on each row's own id — an
-            // index-keyed ForEach left deleted rows' bindings pointing at
-            // a vanished index and hard-crashed the editor.
             ForEach(data.certifications) { row in
                 EntryCard(
                     title: cardTitle([row.name], fallback: "Certification \(ordinal(of: row.id, in: data.certifications))"),
@@ -469,16 +376,11 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Projects
-
     private var projectsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Projects") {
                 data.projects.append(ProfessionalProject())
             }
-            // Iterating the BINDINGS keyed on each row's own id — an
-            // index-keyed ForEach left deleted rows' bindings pointing at
-            // a vanished index and hard-crashed the editor.
             ForEach(data.projects) { row in
                 EntryCard(
                     title: cardTitle([row.title], fallback: "Project \(ordinal(of: row.id, in: data.projects))"),
@@ -506,16 +408,11 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Languages
-
     private var languagesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Languages") {
                 data.languages.append(ProfessionalLanguage())
             }
-            // Iterating the BINDINGS keyed on each row's own id — an
-            // index-keyed ForEach left deleted rows' bindings pointing at
-            // a vanished index and hard-crashed the editor.
             ForEach(data.languages) { row in
                 EntryCard(
                     title: cardTitle([row.language], fallback: "Language \(ordinal(of: row.id, in: data.languages))"),
@@ -523,8 +420,6 @@ struct ProfessionalDetailsView: View {
                 ) {
                     TextField("Language", text: rowField($data.languages, row.id, \.language, ""))
                         .textFieldStyle(LokipsTextFieldStyle())
-                    // A Picker, not a text field: the backend only accepts
-                    // these five values and rejects the save otherwise.
                     Picker("Proficiency", selection: rowField($data.languages, row.id, \.proficiency, "")) {
                         ForEach(ProfessionalLanguage.proficiencies, id: \.self) { level in
                             Text(level).tag(level)
@@ -537,16 +432,11 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Awards
-
     private var awardsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("Awards & honours") {
                 data.awards.append(ProfessionalAward())
             }
-            // Iterating the BINDINGS keyed on each row's own id — an
-            // index-keyed ForEach left deleted rows' bindings pointing at
-            // a vanished index and hard-crashed the editor.
             ForEach(data.awards) { row in
                 EntryCard(
                     title: cardTitle([row.title], fallback: "Award \(ordinal(of: row.id, in: data.awards))"),
@@ -566,8 +456,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    // MARK: - Achievements + links
-
     private var achievementsSection: some View {
         labeled("Achievements / Awards — one per line") {
             TextField("", text: linesBinding($data.achievements), axis: .vertical)
@@ -576,10 +464,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    /// Every link the Corporate View document carries (Android "Professional
-    /// links"). The full set matters beyond display: a save sends the whole
-    /// document, so a field with no editor here is a field the user can never
-    /// correct — and one the resume parser can fill with something wrong.
     private var linksSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Professional links").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
@@ -608,12 +492,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    /// The explicit Corporate View switch (Bapu, 12 Sep 2026).
-    ///
-    /// Everything above this is a DRAFT. Nothing appears on the Lokips profile
-    /// until this is on, and the backend refuses to turn it on over an empty
-    /// record — so the profile can never advertise a Corporate View that has
-    /// nothing in it.
     private var publishSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
@@ -656,16 +534,10 @@ struct ProfessionalDetailsView: View {
                 .background(Color.lokipsBlue).clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            // Also blocked while a resume is parsing (the parse result would
-            // land after the PUT and be silently discarded), and after a failed
-            // load (the form is empty because the GET failed, not because the
-            // user has nothing).
             .disabled(saving || parsing || loadFailed)
         }
         .padding(.top, 8)
     }
-
-    // MARK: - Small helpers
 
     private func sectionHeader(_ title: String, onAdd: @escaping () -> Void) -> some View {
         HStack {
@@ -692,9 +564,6 @@ struct ProfessionalDetailsView: View {
         candidates.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? fallback
     }
 
-    /// Multi-line array field <-> raw text. Lines are kept verbatim while
-    /// typing (so newlines aren't eaten) and normalized (trim + drop blanks)
-    /// in `save()` — the web splits eagerly, which fights the keyboard.
     private func linesBinding(_ array: Binding<[String]>) -> Binding<String> {
         Binding(
             get: { array.wrappedValue.joined(separator: "\n") },
@@ -702,17 +571,6 @@ struct ProfessionalDetailsView: View {
         )
     }
 
-    /// Comma-separated list field <-> array, for the short tag-ish lists
-    /// (technologies). Same lenient treatment as `linesBinding`: the raw text
-    /// is kept while typing and normalized in `save()`.
-    /// Edit a `[String]` as one comma-separated field.
-    ///
-    /// The getter joins with ", " while the setter splits on "," alone, so the
-    /// round-trip has to preserve the user's spacing or the binding is not
-    /// idempotent: typing "Swift, K" stored [" K"], the getter handed back
-    /// "Swift,  K", SwiftUI wrote that into the field, and every subsequent
-    /// keystroke added another space while the caret jumped to the end.
-    /// Trimming on the way in makes get(set(x)) == x.
     private func commaBinding(_ array: Binding<[String]>) -> Binding<String> {
         Binding(
             get: { array.wrappedValue.joined(separator: ", ") },
@@ -728,8 +586,6 @@ struct ProfessionalDetailsView: View {
         lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    // MARK: - Data
-
     private func load() async {
         guard loading else { return }
         do {
@@ -742,7 +598,6 @@ struct ProfessionalDetailsView: View {
             canPublish = r.canPublish
             loadFailed = false
         } catch {
-            // NOT "first-time user with nothing yet" — see `loadFailed`.
             loadFailed = true
             notice = "We couldn't load your professional details. Pull to retry — saving is disabled so nothing gets overwritten."
             noticeIsWarning = true
@@ -750,16 +605,6 @@ struct ProfessionalDetailsView: View {
         loading = false
     }
 
-    /// Pick → upload → AI-parse → fill the form for review. Nothing here is
-    /// saved: the user still has to tap Save.
-    ///
-    /// The picker is deliberately permissive (see `resumeContentTypes`), so
-    /// this is where a file is actually accepted or turned away — and every
-    /// refusal says which step broke and what to do next. "Something went
-    /// wrong" tells someone whose resume just failed to import nothing at all.
-    /// Re-encode any image (HEIC/HEIF included) as JPEG.
-    ///
-    /// `nonisolated` so it can run off the main actor — see `handleFile`.
     nonisolated private static func jpegData(from data: Data) -> Data? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let out = NSMutableData()
@@ -784,20 +629,12 @@ struct ProfessionalDetailsView: View {
                                     systemImage: "doc.text", tint: .red)
             return
         }
-        // Check the size before reading: the picker accepts almost anything,
-        // and pulling a multi-gigabyte file into memory to then reject it is
-        // how a resume upload turns into a crash.
         let declared = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard declared <= Self.maxResumeMB * 1024 * 1024 else {
             ToastCenter.shared.show("Resumes must be under \(Self.maxResumeMB) MB.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
             return
         }
-        // Read OFF the main actor. `View` is @MainActor-isolated, so this whole
-        // function runs on it, and a file vended by a File Provider (iCloud
-        // Drive, Google Drive, Dropbox) is downloaded synchronously inside
-        // `Data(contentsOf:)` — on the main thread that freezes the UI for the
-        // length of the download and can be watchdog-killed.
         guard var fileData = await Task.detached(priority: .userInitiated) { () -> Data? in
             try? Data(contentsOf: url)
         }.value else {
@@ -810,8 +647,6 @@ struct ProfessionalDetailsView: View {
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
             return
         }
-        // HEIC/HEIF can't be read by the vision model, so normalise any image to
-        // JPEG here rather than shipping a file the server can only reject.
         var mimeToSend = mime
         var nameToSend = url.lastPathComponent
         if mime.hasPrefix("image/"), mime != "image/jpeg", mime != "image/png", mime != "image/webp" {
@@ -839,14 +674,9 @@ struct ProfessionalDetailsView: View {
             resumeName = res.resumeName ?? nameToSend
             await Analytics.shared.track(.resumeUploaded, ["file_type": .string(ext)])
             if res.parsed, let parsed = res.data {
-                // Merge: never blank out something the user already typed.
-                // Shown for REVIEW only — nothing is saved until Save.
                 data = Self.mergeParsed(prev: data, parsed: parsed)
                 parsedAt = Int64(Date().timeIntervalSince1970 * 1000)
             } else {
-                // The file is on file but nothing came out of it — the row
-                // below says so rather than claiming an import that didn't
-                // happen.
                 parsedAt = nil
             }
             noticeIsWarning = !res.parsed
@@ -856,8 +686,6 @@ struct ProfessionalDetailsView: View {
                     "fields_count": .int(Self.filledFieldCount(parsed)),
                 ])
             } else {
-                // A bounded label, not res.message — that string is prose and
-                // can quote the file.
                 await Analytics.shared.track(.resumeParseFailed, ["reason": .string("unreadable")])
             }
         } catch let err as APIError {
@@ -889,10 +717,6 @@ struct ProfessionalDetailsView: View {
     private func save() async {
         saving = true
         defer { saving = false }
-        // Normalize the line- and comma-based arrays before the PUT (web
-        // `splitLines`), and drop the entries the schema rejects outright: a
-        // blank skill is a 400 for the whole document, which would read as
-        // "saving is broken" rather than "row 3 is empty".
         var payload = data
         payload.achievements = Self.splitLines(payload.achievements)
         payload.skills = Self.splitLines(payload.skills)
@@ -914,9 +738,6 @@ struct ProfessionalDetailsView: View {
         do {
             let saved = try await service.save(payload)
             data = saved
-            // Saving can make publishing newly possible — or, if the user just
-            // emptied the record, the server will have un-published it. Re-read
-            // both flags so the switch never lies about what the profile shows.
             if let fresh = try? await service.me() {
                 published = fresh.published
                 canPublish = fresh.canPublish
@@ -932,8 +753,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    /// Flip the Corporate View switch. The optimistic toggle is reverted on
-    /// failure so the control always reflects the server, not the tap.
     private func setPublished(_ next: Bool) async {
         guard !publishing else { return }
         publishing = true
@@ -955,12 +774,6 @@ struct ProfessionalDetailsView: View {
         }
     }
 
-    /// Merge AI output over what's on screen WITHOUT destroying manual edits:
-    /// scalars only fill blanks; lists are replaced only when currently empty.
-    /// How many fields the parser actually populated — the spec's
-    /// `fields_count` on resume_parse_succeeded. Counts filled scalars and
-    /// non-empty collections, so "parsed but empty" is visible as 0 rather
-    /// than indistinguishable from a good import.
     static func filledFieldCount(_ d: ProfessionalData) -> Int {
         var n = 0
         for scalar in [d.currentRole, d.currentCompany, d.industry, d.yearsOfExperience,
@@ -1010,10 +823,6 @@ struct ProfessionalDetailsView: View {
     }
 }
 
-// MARK: - Entry card
-
-/// A titled card wrapper used for each experience / education / certification
-/// entry (web `EntryCard`).
 private struct EntryCard<Content: View>: View {
     let title: String
     let onRemove: () -> Void
@@ -1040,17 +849,10 @@ private struct EntryCard<Content: View>: View {
     }
 }
 
-// MARK: - Skills tag input
-
-/// Comma/return-driven tag input with autocomplete over `SkillSuggestions`
-/// (port of web `SkillsInput`). Free text is still accepted — the catalog only
-/// speeds up the common cases.
 private struct ProfessionalSkillsInput: View {
     @Binding var skills: [String]
     @State private var draft = ""
 
-    /// Web's filter: case-insensitive contains, minus what's already added,
-    /// capped at 8, and only once the trimmed draft is non-empty.
     private var suggestions: [String] {
         SkillSuggestions.matches(for: draft, excluding: skills)
     }
@@ -1081,21 +883,12 @@ private struct ProfessionalSkillsInput: View {
                 .textFieldStyle(LokipsTextFieldStyle())
                 .onSubmit { add(draft) }
                 .onChange(of: draft) { _, v in
-                    // Split ON the commas rather than stripping them. The old
-                    // form deleted every comma and added the remainder as ONE
-                    // skill, so pasting "Swift, Kotlin, TypeScript" — the
-                    // obvious way to fill this field — produced a single
-                    // "Swift Kotlin TypeScript" chip.
                     guard v.contains(",") else { return }
                     let parts = v.components(separatedBy: ",")
-                    // A trailing comma means the last token is still being
-                    // typed; keep it in the draft.
                     let complete = v.hasSuffix(",") ? parts : parts.dropLast()
                     for part in complete { add(part) }
                     draft = v.hasSuffix(",") ? "" : (parts.last ?? "")
                 }
-            // Web floats these in an absolutely-positioned dropdown; inside a
-            // scrolling form an inline list is the right iOS treatment.
             if !suggestions.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(suggestions, id: \.self) { s in
@@ -1129,17 +922,11 @@ private struct ProfessionalSkillsInput: View {
     }
 }
 
-// MARK: - Read-only variant
-
-/// Read-only rendering of another user's professional details
-/// (`ProfessionalService.byUsername`) — embedded in `ProfileView`'s
-/// individual "Professional Details" section. Only non-empty groups render.
 struct ProfessionalDetailsReadOnlyContent: View {
     let data: ProfessionalData
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Two groups only because a ViewBuilder takes ten children.
             Group {
                 if !data.yearsOfExperience.isEmpty {
                     labeledValue("Years of Experience", data.yearsOfExperience)

@@ -1,8 +1,5 @@
 import Foundation
 
-/// Mirrors `decorateTool(row, …)` from `backend/src/routes/tools.routes.ts`.
-/// Tools are the "Services" surface in the web app — name historical, the
-/// data model is shared.
 struct Tool: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let ownerId: String
@@ -16,33 +13,22 @@ struct Tool: Codable, Identifiable, Hashable, Sendable {
     var priceInr: Int
     var isPublished: Bool
     let createdAt: Int64
-    var tags: [String] = []          // decorateTool doesn't send tags → default
+    var tags: [String] = []
 
-    // Publisher (seller) info — shown in the Web Network card header.
     var publisherName: String?
     var publisherHandle: String?
     var publisherAvatar: String?
 
-    // Viewer-aware counts + state. decorateTool sends likesCount/savesCount but
-    // not the viewer's like/save state, so those default to false.
     var likes: Int
     var saves: Int
     var comments: Int = 0
-    /// Real, server-counted views (migration 024) — was always 0 before.
     var views: Int = 0
-    /// Accepted collaborators count (backend `collaboratorsCount`).
     var collaborators: Int = 0
     var isLiked: Bool = false
     var isSaved: Bool = false
 
-    /// The viewer's own collaboration-request state on this tool:
-    /// "none" | "pending" | "accepted" | "rejected".
     var myCollaborationStatus: String = "none"
 
-    // decorateTool's JSON keys differ from these property names
-    // (sellerId/imageUrl/likesCount/savesCount/commentsCount/viewsCount/
-    // collaboratorsCount). tags/isLiked/isSaved ARE sent and decode by name;
-    // their defaults above are just a fallback if absent.
     enum CodingKeys: String, CodingKey {
         case id, name, slug, tagline, description, category, websiteUrl, priceInr, isPublished, createdAt
         case tags, isLiked, isSaved, myCollaborationStatus
@@ -58,8 +44,6 @@ struct Tool: Codable, Identifiable, Hashable, Sendable {
 }
 
 extension Tool {
-    /// Tolerant decode — every field decorateTool may omit (or added later)
-    /// falls back to its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -89,19 +73,11 @@ extension Tool {
     }
 }
 
-// MARK: - AI search meta
-
-/// LLM-written search answer from the backend; nil when the LLM layer is off.
 struct SearchAnswer: Codable, Hashable, Sendable {
     var title: String?
     let content: String
 }
 
-/// One step of the AI Guidance block.
-///
-/// `phase` and `category` are only set by a media analysis (spec: "Start
-/// here / Next steps / Go deeper", and steps that name a tool category);
-/// a text search's steps leave them nil and render as before.
 struct GuidanceStep: Codable, Hashable, Sendable {
     var title: String = ""
     var body: String = ""
@@ -126,7 +102,6 @@ struct GuidanceStep: Codable, Hashable, Sendable {
     }
 }
 
-/// A category group inside AI-planned search results.
 struct InsightSection: Codable, Hashable, Sendable {
     let category: String
     var toolIds: [String] = []
@@ -145,9 +120,6 @@ struct InsightSection: Codable, Hashable, Sendable {
     }
 }
 
-/// Category-aware structured insight: the query was classified (single tool
-/// category vs a multi-category workflow), real tools were fetched per
-/// category, and the model wrote an AI Insight + step-by-step Guidance.
 struct AiInsightMeta: Codable, Hashable, Sendable {
     let insight: String
     var guidance: [GuidanceStep] = []
@@ -173,18 +145,13 @@ struct AiInsightMeta: Codable, Hashable, Sendable {
 }
 
 struct ToolSearchMeta: Codable, Hashable, Sendable {
-    /// Set when the backend spell-corrected the query ("showing results for…").
     var correctedQuery: String?
-    /// LLM-generated answer for the query (supersedes the local template).
     var answer: SearchAnswer?
-    /// Structured category-aware insight (supersedes `answer` when present).
     var aiInsight: AiInsightMeta?
 }
 
 struct ToolListEnvelope: Decodable {
     let tools: [Tool]
-    /// Opaque keyset cursor for the next page; nil when there are no more
-    /// (search-path responses always send null).
     var nextCursor: String?
     var searchMeta: ToolSearchMeta?
 
@@ -226,8 +193,6 @@ struct UpdateToolPayload: Encodable {
     var tags: [String]?
 }
 
-// MARK: - Comments
-
 struct ToolComment: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let content: String
@@ -239,17 +204,11 @@ struct ToolCommentListEnvelope: Decodable {
     let comments: [ToolComment]
 }
 
-// MARK: - Collaboration requests
-
-/// `POST /tools/:id/collaborate` returns `{ requestId }` — idempotent: a
-/// repeat request returns 200 `{ requestId, alreadyRequested: true }`.
 struct CollabRequestResponse: Decodable {
     let requestId: String
     var alreadyRequested: Bool?
 }
 
-/// A publicly-listed accepted collaborator (`GET /tools/:id/collaborators`).
-/// Distinct from `ToolCollaborator`, which is the owner's request-centric view.
 struct ToolCollaboratorPublic: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
@@ -280,7 +239,6 @@ struct ToolCollaboratorsEnvelope: Decodable {
     }
 }
 
-/// `POST /tools/:id/view` → the tool's fresh view count.
 struct ToolViewResponse: Decodable {
     var ok: Bool = true
     var viewsCount: Int = 0

@@ -48,17 +48,14 @@ const SearchPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SearchTab>('trending');
   const [forceUpdate, setForceUpdate] = useState(0);
   
-  // ✅ Voice search
   const { isListening, transcript, startListening, stopListening, isSupported } = useVoiceSearch();
 
-  // Tab configuration
   const tabs = [
     { id: 'trending', label: 'Trending', icon: TrendingUp },
     { id: 'news', label: 'News', icon: Newspaper },
     { id: 'people', label: 'People', icon: Users },
   ];
 
-  // ── Trending: server-ranked hashtags from GET /trending/topics ──────────────
   const [trendingTopics, setTrendingTopics] = useState<ApiTrendingTopic[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
 
@@ -79,7 +76,6 @@ const SearchPage: React.FC = () => {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  // ── News: real posts from GET /posts/news (paged) ───────────────────────────
   const [newsPosts, setNewsPosts] = useState<Post[]>([]);
   const [newsCursor, setNewsCursor] = useState<string | null>(null);
   const [newsLoading, setNewsLoading] = useState(false);
@@ -91,7 +87,6 @@ const SearchPage: React.FC = () => {
       const page = await fetchNewsPosts({ cursor, limit: 20 });
       setNewsPosts((prev) => {
         const merged = cursor ? [...prev, ...page.posts] : page.posts;
-        // De-dupe across pages by id.
         const seen = new Set<string>();
         return merged.filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
       });
@@ -104,15 +99,10 @@ const SearchPage: React.FC = () => {
     }
   }, []);
 
-  // Fetch the first news page when the tab is first opened.
   useEffect(() => {
     if (activeTab === 'news' && !newsLoaded && !newsLoading) void loadNews();
   }, [activeTab, newsLoaded, newsLoading, loadNews]);
 
-  // Suggestions shown in SEARCH (the People tab before anything is typed, and
-  // the "Who to follow" rail) — never in search RESULTS, which stay driven by
-  // the query. Both were hardcoded empty, so the People tab was blank until you
-  // typed (client 2026-08-10).
   const [allUsers, setAllUsers] = useState<SearchUser[]>([]);
 
   useEffect(() => {
@@ -131,15 +121,12 @@ const SearchPage: React.FC = () => {
     return () => { cancelled = true; };
   }, [forceUpdate]);
 
-  // Read query parameter from URL and auto-search
-  // ✅ FIX: If query starts with '#' (hashtag click), redirect to /search/results immediately
   const location = useLocation();
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const query = params.get('q');
     if (query) {
       if (query.startsWith('#') || query.startsWith('%23')) {
-        // Hashtag click — go directly to full results page, no autocomplete
         console.log('🔖 Hashtag query detected in SearchPage — redirecting to results:', query);
         navigate(`/search/results?q=${encodeURIComponent(query)}`, { replace: true });
         return;
@@ -149,7 +136,6 @@ const SearchPage: React.FC = () => {
     }
   }, [location.search]);
 
-  // Debounced API search — fires only after 300ms of silence.
   useEffect(() => {
     const q = debouncedQuery.trim();
     if (!q) {
@@ -189,7 +175,6 @@ const SearchPage: React.FC = () => {
     return () => { cancelled = true; };
   }, [debouncedQuery]);
   
-  // Close dropdown when clicking outside
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       const target = e.target as Element;
@@ -201,7 +186,6 @@ const SearchPage: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
   
-  // ✅ Update search query when voice transcript changes
   useEffect(() => {
     if (transcript) {
       setSearchQuery(transcript);
@@ -316,7 +300,6 @@ const SearchPage: React.FC = () => {
               </div>
             ) : (
               <>
-                {/* Bio matches */}
                 {bioMatches.map((user) => (
               <div key={user.id} className="p-4 hover:bg-muted/50 rounded-lg transition-colors">
                 <div className="flex items-start gap-3">
@@ -351,7 +334,6 @@ const SearchPage: React.FC = () => {
                         className="rounded-full text-xs h-8 px-4"
                         onClick={(e) => {
                           e.stopPropagation();
-                          // Toggle follow status
                         }}
                       >
                         {user.isFollowing ? 'Following' : 'Follow'}
@@ -370,7 +352,6 @@ const SearchPage: React.FC = () => {
               </div>
                 ))}
                 
-                {/* Separator and post author matches */}
                 {postAuthorMatches.length > 0 && searchQuery.length > 0 && (
                   <>
                     <div className="flex items-center gap-3 py-4 px-2">
@@ -446,7 +427,6 @@ const SearchPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <div className="sticky top-[52px] lg:top-0 z-50 bg-background/80 backdrop-blur border-b">
         <div className="flex items-center gap-4 p-4">
           <button
@@ -460,10 +440,8 @@ const SearchPage: React.FC = () => {
       </div>
 
       <div className="flex max-w-7xl mx-auto">
-        {/* Main Content */}
         <div className="flex-1 lg:max-w-2xl lg:border-r lg:border-border">
           <div className="p-4 space-y-6 mt-[64px] sm:mt-0">
-            {/* Search Bar with Real-time Results */}
             <div className="relative search-container">
               <form onSubmit={handleSearch}>
                 <div className="relative">
@@ -482,7 +460,6 @@ const SearchPage: React.FC = () => {
                     }}
                   />
                   
-                  {/* ✅ Voice search mic button - YouTube style */}
                   <button
                     type="button"
                     onClick={() => {
@@ -512,7 +489,6 @@ const SearchPage: React.FC = () => {
                 </div>
               </form>
 
-              {/* Real-time Search Results */}
               {showSearchResults && (searchResults.users.length > 0 || searchResults.posts.length > 0 || searchResults.hashtags.length > 0) && (
                 <div 
                   className="absolute top-full left-0 right-0 mt-2 bg-card border border-border rounded-2xl shadow-xl overflow-hidden z-50 max-h-[500px] overflow-y-auto"
@@ -529,7 +505,6 @@ const SearchPage: React.FC = () => {
                     </div>
                   </div>
                   
-                  {/* Hashtags Section */}
                   {searchResults.hashtags.length > 0 && (
                     <div className="border-b border-border">
                       <div className="px-4 py-2 bg-muted/20">
@@ -554,7 +529,6 @@ const SearchPage: React.FC = () => {
                     </div>
                   )}
                   
-                  {/* Users Section */}
                   {searchResults.users.length > 0 && (
                     <div className="border-b border-border">
                       <div className="px-4 py-2 bg-muted/20">
@@ -595,7 +569,6 @@ const SearchPage: React.FC = () => {
                     </div>
                   )}
                   
-                  {/* Posts Section */}
                   {searchResults.posts.length > 0 && (
                     <div>
                       <div className="px-4 py-2 bg-muted/20">
@@ -635,7 +608,6 @@ const SearchPage: React.FC = () => {
               )}
             </div>
 
-            {/* X.com Style Tab Navigation */}
             <div className="border-b border-border">
               <div className="flex overflow-x-auto scrollbar-hide">
                 {tabs.map((tab) => {
@@ -662,19 +634,15 @@ const SearchPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Tab Content */}
             <div className="min-h-[400px]">
               {renderTabContent()}
             </div>
           </div>
         </div>
 
-        {/* Right Sidebar - Platform Options */}
         <div className="w-80 p-4 space-y-4 hidden lg:block">
-          {/* Trending Topics */}
           <TrendingTopics />
 
-          {/* Who to Follow - Fixed Layout with UserAvatar */}
           <div className="bg-card rounded-2xl border border-black/20 p-4">
             <h3 className="text-xl font-bold mb-4">Who to follow</h3>
             <div className="space-y-4">
@@ -721,7 +689,6 @@ const SearchPage: React.FC = () => {
         </div>
       </div>
       
-      {/* ✅ Voice Search Listening Overlay */}
       {isListening && (
         <div 
           className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-sm flex items-center justify-center"
@@ -731,7 +698,6 @@ const SearchPage: React.FC = () => {
             className="bg-card rounded-3xl p-8 max-w-md w-full mx-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Pulsing mic animation */}
             <div className="flex justify-center mb-6">
               <div 
                 className="w-24 h-24 rounded-full bg-red-500 flex items-center justify-center pulse-animation"
@@ -745,7 +711,6 @@ const SearchPage: React.FC = () => {
               Listening...
             </h3>
             
-            {/* Show live transcript while speaking */}
             {transcript ? (
               <p className="text-center text-lg text-foreground mb-6 min-h-[60px]">
                 "{transcript}"

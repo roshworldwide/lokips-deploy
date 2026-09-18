@@ -14,14 +14,12 @@ export function ShareDropdown({ isOpen, onClose, itemUrl, buttonRef }: ShareDrop
   const [showAbove, setShowAbove] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Always show dropdown above the button to prevent overlapping with next post
   useEffect(() => {
     if (isOpen) {
       setShowAbove(true);
     }
   }, [isOpen]);
 
-  // Close on outside click
   useEffect(() => {
     if (!isOpen) return;
     

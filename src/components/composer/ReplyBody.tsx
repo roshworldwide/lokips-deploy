@@ -3,14 +3,6 @@ import { CodeSnippetBlock } from '@/components/CodeSnippet';
 import { parseReplyContent } from '@/lib/composer/attachments';
 import { cn } from '@/lib/utils';
 
-/**
- * Renders a reply's stored `content`, splitting out the attachments that
- * `buildReplyContent` folded in (see lib/composer/attachments.ts): fenced code
- * blocks become real snippet blocks and bare media URLs become images/videos.
- *
- * Plain-text replies (the overwhelming majority, and everything written before
- * this existed) fall through unchanged.
- */
 export function ReplyBody({ content, className }: { content: string; className?: string }) {
   const parsed = useMemo(() => parseReplyContent(content), [content]);
 

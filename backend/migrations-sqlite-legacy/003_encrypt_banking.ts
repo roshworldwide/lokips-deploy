@@ -1,11 +1,6 @@
 import type { Migration } from './helpers.js';
 import { encryptField, isEncrypted } from '../lib/crypto.js';
 
-/**
- * Encrypt existing banking_details.account_number and pan in place.
- * Idempotent: rows already prefixed `gcm1:` are skipped, so re-running is safe.
- * On a fresh DB (tests) there are no rows, so this is a no-op.
- */
 export const m003EncryptBanking: Migration = {
   version: 3,
   name: 'encrypt_banking_pii',

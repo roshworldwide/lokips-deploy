@@ -1,23 +1,5 @@
 #!/usr/bin/env python3
-"""
-verify_urls.py — Standalone URL health check for the 194 new tools
-====================================================================
 
-Runs HEAD requests in parallel against every website URL in
-lokips_new_tools_v2.json and outputs a CSV of the results.
-
-Use this to spot dead links BEFORE importing anything into Supabase.
-
-Usage:
-    pip install requests
-    python3 verify_urls.py [--json PATH] [--out PATH] [--workers N]
-
-Outputs:
-    url_verification_report.csv — one row per tool with is_live and reason
-"""
-
-# `dict | None` / `tuple[...]` annotations need Python 3.10 at runtime unless
-# they stay strings — macOS still ships 3.9 as `python3`.
 from __future__ import annotations
 
 import argparse
@@ -37,10 +19,6 @@ DEFAULT_JSON = "lokips_new_tools_v2.json"
 DEFAULT_OUT  = "url_verification_report.csv"
 UA = "Mozilla/5.0 (compatible; Lokips-Bot/1.0; +https://lokips.com)"
 
-# Same verdict rule as 02_apply_audit.py: only a definitive "gone" (404/410)
-# or an unresolvable host counts as dead. 403 / 429 / 503 / timeouts are
-# sites that are up but refuse or throttle bots — reported as `unconfirmed`
-# so a person can look, never dropped.
 DEAD_STATUSES = {404, 410}
 
 
@@ -57,8 +35,6 @@ def check(tool: dict, timeout: int = 8) -> dict:
     try:
         r = requests.head(url, timeout=timeout, allow_redirects=True,
                           headers={"User-Agent": UA})
-        # Some sites (e.g. many .gov.in) return 405 for HEAD, and one answers
-        # HEAD with 404 while GET is fine — a "gone" is only believed after GET
         if r.status_code in (403, 404, 405, 410):
             r = requests.get(url, timeout=timeout, allow_redirects=True,
                              headers={"User-Agent": UA}, stream=True)

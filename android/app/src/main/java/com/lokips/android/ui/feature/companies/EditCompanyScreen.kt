@@ -53,11 +53,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Edit an existing company — port of iOS `EditCompanyView`. PUSHED screen that
- * hydrates from [CompanyRepository.fetch], a back arrow + a "Save" action in the
- * bar. On success it toasts "Updated" and pops back.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditCompanyScreen(
@@ -123,11 +118,6 @@ fun EditCompanyScreen(
     }
 }
 
-/**
- * Stateless edit-company form body. Takes a hydrated [EditCompanyViewModel.UiState]
- * plus field-setter lambdas — zero VM/repo access — so it can be Roborazzi-rendered
- * with a mock, fully-populated state.
- */
 @Composable
 internal fun EditCompanyContent(
     ui: EditCompanyViewModel.UiState,

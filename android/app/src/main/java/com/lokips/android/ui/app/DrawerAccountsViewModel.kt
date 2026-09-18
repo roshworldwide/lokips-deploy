@@ -9,7 +9,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Supplies the NavDrawer account-switcher: other stored accounts + a switch action. */
 @HiltViewModel
 class DrawerAccountsViewModel @Inject constructor(
     private val multiAccountStore: MultiAccountStore,

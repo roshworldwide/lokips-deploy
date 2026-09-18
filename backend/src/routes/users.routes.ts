@@ -60,22 +60,15 @@ const COL_MAP: Record<string, string> = {
   website: 'website',
   location: 'location',
   phone: 'phone',
-  // phoneVerified intentionally NOT mapped: phone_verified can only be set via
-  // the OTP flow (POST /auth/phone-verify/confirm). Clients may still send the
-  // field (older iOS builds) — it is accepted by the schema but ignored here.
   isPrivate: 'is_private',
   allowMessages: 'allow_messages',
   whoCanMessage: 'who_can_message',
   birthday: 'birthday',
-  // `skills` is an array → serialized to skills_json below, not via COL_MAP.
 };
 
 async function loadExtras(userId: string) {
   const db = getDb();
   return {
-    // Counts exclude non-active accounts, so a deactivated follower stops
-    // being counted on everyone else's profile (client spec 2026-08-24,
-    // rule 5) and the number matches the list rendered beneath it.
     followers: ((await db
       .prepare(
         `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.follower_id
@@ -97,16 +90,7 @@ async function loadExtras(userId: string) {
   };
 }
 
-/**
- * Lokips' own accounts, offered to EVERY new signup before any personalised
- * data exists (client 2026-08-10). Handles that don't exist yet are skipped
- * silently, so this list can be edited without breaking the endpoint.
- */
 const INTERNAL_ACCOUNT_HANDLES = [
-  // Verified against production 2026-08-11. The client's list gave display
-  // names rather than handles for two of these: "@bapuseth" is the account
-  // named "Bapu Seth" whose handle is @bapu, and "Roshan tumara" is
-  // @roshworldwide. Handles that don't resolve are skipped silently.
   'bapu',
   'quotes',
   'roshworldwide',
@@ -116,34 +100,16 @@ const INTERNAL_ACCOUNT_HANDLES = [
 
 const SuggestedQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
-  /** Comma-separated interests — used at SIGNUP, before the row is saved. */
   interests: z.string().max(600).optional(),
-  /** `signup` pins the internal accounts to the top; `general` does not. */
   context: z.enum(['signup', 'general']).default('general'),
 });
 
 const routes: FastifyPluginAsync = async (app) => {
-  /**
-   * Who to follow.
-   *
-   * Returns three tiers, in order, deduped, never including the viewer,
-   * anyone they already follow, or a blocked party:
-   *
-   *   1. `internal`  — Lokips' own accounts (signup only, or as filler).
-   *   2. `interest`  — people sharing the viewer's / the passed interests.
-   *   3. `random`    — popular-then-random fill, so the panel is NEVER empty
-   *                    while recommendation data is still being built.
-   *
-   * Each user carries `suggestionReason` so clients can group them
-   * ("Recommended accounts" vs the fixed internal set).
-   */
   app.get('/suggested', { preHandler: optionalUser }, async (req) => {
     const q = parseQuery(req, SuggestedQuery);
     const db = getDb();
     const viewerId = tryCurrentUserId(req);
 
-    // Never suggest the viewer, anyone they already follow, or either side of
-    // a block.
     const excluded = new Set<string>();
     if (viewerId) {
       excluded.add(viewerId);
@@ -169,7 +135,6 @@ const routes: FastifyPluginAsync = async (app) => {
       }
     };
 
-    // 1. Lokips' own accounts, in the order listed above.
     const internal = (await db
       .prepare(
         `SELECT * FROM users
@@ -182,8 +147,6 @@ const routes: FastifyPluginAsync = async (app) => {
       'internal',
     );
 
-    // 2. People who share the viewer's interests. At signup the account has no
-    //    saved interests yet, so the client passes them on the query string.
     const interests = q.interests
       ? q.interests.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20)
       : viewerId
@@ -207,9 +170,6 @@ const routes: FastifyPluginAsync = async (app) => {
       take(rows, 'interest');
     }
 
-    // 3. Fill with real accounts so the panel is never empty. Most-followed
-    //    first, then random, so new users see active profiles rather than
-    //    whoever happened to sign up first.
     if (picked.length < q.limit) {
       const rows = (await db
         .prepare(
@@ -283,10 +243,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { user: selfUser(row, await loadExtras(userId)) };
   });
 
-  // DELETE /users/me — account deletion (Apple Guideline 5.1.1(v)).
-  // Soft-delete: keep the row (posts/replies reference user_id) but stamp
-  // deleted_at, anonymize PII, free the email/username, and revoke all sessions
-  // so every device is signed out and the credentials can't log back in.
   app.delete('/me', { preHandler: requireUser }, async (req, reply) => {
     const userId = currentUserId(req);
     const db = getDb();
@@ -303,8 +259,6 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/me/verify', { preHandler: requireUser }, async (req) => {
-    // Verified badge is a PAID perk — only non-free subscription tiers may
-    // self-grant it (premium subscriptions become paid-gated in Phase 3).
     const userId = currentUserId(req);
     const db = getDb();
     const u = (await db.prepare('SELECT subscription_tier FROM users WHERE id = ?').get(userId)) as
@@ -339,7 +293,6 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  // Last route: by username. Placed last so it doesn't shadow `/search`, `/me`, `/:id/profile-views`.
   app.get('/:username', { preHandler: optionalUser }, async (req) => {
     const { username } = parseParams(req, UsernameParam);
     const db = getDb();
@@ -348,11 +301,6 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const viewer = tryCurrentUserId(req);
 
-    // Deactivated / pending deletion: the profile collapses to an anonymous
-    // placeholder — no real name, handle, avatar, banner, bio or counts
-    // (client spec 2026-08-24, rule 1). The OWNER still sees their own profile,
-    // so someone inside the deletion grace period can look around before
-    // deciding to cancel.
     if (isHiddenStatus(row.status) && viewer !== row.id) {
       return {
         user: {
@@ -370,16 +318,12 @@ const routes: FastifyPluginAsync = async (app) => {
       };
     }
 
-    // Blocked: the profile collapses to a stub so the client can render the
-    // "@username has blocked you" screen and nothing else.
     if (await hasBlockedViewer(row.id, viewer)) {
       return {
         user: { id: row.id, username: row.username, name: row.name, hasBlockedYou: true },
         hasBlockedYou: true,
       };
     }
-    // Private accounts only expose the full profile to approved followers
-    // (previously the API served everything and the web notice was cosmetic).
     if ((row as { is_private?: number }).is_private && viewer !== row.id) {
       const follows = viewer
         ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, row.id)
@@ -394,11 +338,6 @@ const routes: FastifyPluginAsync = async (app) => {
             avatar: row.avatar_url,
             isPrivate: true,
             isLocked: true,
-            // Real counts (client 2026-08-17, issue 1): going private never
-            // touches existing follows — but this trimmed payload used to omit
-            // the counts entirely, so every client rendered the tolerant-decode
-            // default of 0/0 ("it's making its followers and following zero")
-            // and optimistic unfollows then counted down into -1, -2.
             followers: extras.followers,
             following: extras.following,
           },
@@ -408,7 +347,6 @@ const routes: FastifyPluginAsync = async (app) => {
     }
 
     if (viewer && viewer !== row.id) {
-      // Cap to at most one recorded view per viewer/viewed per hour.
       const now = Date.now();
       const oneHourAgo = now - 1000 * 60 * 60;
       await db.prepare(
@@ -419,15 +357,9 @@ const routes: FastifyPluginAsync = async (app) => {
            )`,
       ).run(viewer, row.id, now, viewer, row.id, oneHourAgo);
     }
-    // Does the VIEWER block this profile? Lets the client flip Block↔Unblock
-    // instantly and render the "You have blocked @user" banner.
     const blockedByMe = viewer
       ? !!(await db.prepare('SELECT 1 AS ok FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(viewer, row.id))
       : false;
-    // A COMPANY account may publish a contact address. That is the company's
-    // own `contact_email`, deliberately entered for the public to use — not the
-    // login email, which `publicUser` no longer exposes for anyone (checklist
-    // 2.3). The profile page previously rendered the login email here.
     let contactEmail: string | null = null;
     if (row.type === 'company') {
       const company = (await db

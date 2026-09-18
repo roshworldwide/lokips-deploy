@@ -1,13 +1,3 @@
-# XcodeGen project specification for Lokips iOS.
-#
-# Generate the Xcode project:
-#   brew install xcodegen
-#   cd ios && xcodegen
-#
-# This file is the single source of truth for the project structure.
-# `LokipsiOS.xcodeproj` is gitignored — every developer regenerates it
-# locally from this spec. No more pbxproj merge conflicts.
-
 name: LokipsiOS
 options:
   bundleIdPrefix: com.lokips
@@ -22,8 +12,6 @@ options:
 settings:
   base:
     PRODUCT_NAME: Lokips
-    # Set DEVELOPMENT_TEAM in the environment (or pass it to xcodebuild) —
-    # `${DEVELOPMENT_TEAM}` is expanded by XcodeGen at generate time.
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "1.0.9"
@@ -40,9 +28,6 @@ settings:
       ONLY_ACTIVE_ARCH: YES
       API_BASE_URL: http://localhost:4000/api/v1
     Release:
-      # Distribution profiles can only carry the production APNs environment;
-      # leaving `development` here made automatic signing hunt for a DEVELOPMENT
-      # profile at archive time, which needs registered devices.
       APS_ENVIRONMENT: production
       SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
       ONLY_ACTIVE_ARCH: NO
@@ -66,40 +51,21 @@ targets:
     sources:
       - path: LokipsiOS
         excludes:
-          # XcodeGen otherwise tries to compile the .xcconfig as a source.
           - Config/Lokips.xcconfig
-          # StoreKit-testing config: referenced by the SCHEME (run action) and
-          # bundled into the unit-test target — it must not ship inside the
-          # app bundle, so keep it out of the app target's resources.
           - Resources/Lokips.storekit
     resources:
       - path: LokipsiOS/Resources/Assets.xcassets
       - path: LokipsiOS/Resources/Localizable.strings
       - path: LokipsiOS/Resources/PrivacyInfo.xcprivacy
       - path: LokipsiOS/Resources/Fonts
-      # Custom APNs alert tone. The name here must match `note.sound` in
-      # backend/src/lib/pushNotify.ts; iOS looks the file up by name in the
-      # bundle root, so the folder is flattened, not preserved as a path.
       - path: LokipsiOS/Resources/Sounds/lokips_notification.caf
     info:
       path: LokipsiOS/Resources/Info.plist
       properties:
         CFBundleDisplayName: Lokips
-        # Inherit from the build settings so fastlane can bump the build number.
-        # Without these XcodeGen emits its defaults (1.0 / 1) into the plist and
-        # every TestFlight upload after the first is rejected as a duplicate.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        # Export compliance, declared in the binary so TestFlight stops holding
-        # every build behind the "Missing Compliance" prompt. The app performs
-        # no cryptography of its own — audited: no CryptoKit/CommonCrypto, no
-        # SecKeyEncrypt/CCCrypt. It only uses HTTPS (TLS) and the Keychain, both
-        # provided by iOS, which is the standard exemption. Matches what was
-        # already declared for builds 1 and 2.
         ITSAppUsesNonExemptEncryption: false
-        # Required by App Store validation. The UI is a portrait phone layout
-        # (mirroring the web/Android clients), but the target ships iPad too
-        # (TARGETED_DEVICE_FAMILY 1,2) and iPad multitasking demands all four.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UISupportedInterfaceOrientations~ipad:
@@ -137,36 +103,21 @@ targets:
     entitlements:
       path: LokipsiOS/Resources/LokipsiOS.entitlements
       properties:
-        # Driven per-configuration by APS_ENVIRONMENT (development in Debug,
-        # production in Release) — see `settings.configs` above.
         aps-environment: $(APS_ENVIRONMENT)
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.lokips.ios
-        # Universal Links: a shared https://lokips.com/... link opens the APP
-        # rather than the browser. Both hosts are claimed because shares emit
-        # www and the web app links to the apex. Must stay in step with
-        # DeepLink.hosts and public/.well-known/apple-app-site-association.
         com.apple.developer.associated-domains:
           - applinks:lokips.com
           - applinks:www.lokips.com
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios
-        # Bundle/executable is "Lokips" (project-level PRODUCT_NAME), but the
-        # Swift module name must stay "LokipsiOS" — the codebase + tests use
-        # `@testable import LokipsiOS`, and it keeps the app's module distinct
-        # from the test bundle so they don't both emit "Lokips.swiftmodule".
         PRODUCT_MODULE_NAME: LokipsiOS
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
-      # Nuke ships several library products; the app needs two of them:
-      # `Nuke` (ImagePipeline — cache configuration) and `NukeUI` (LazyImage,
-      # which backs Components/CachedImage.swift). A bare `package:` entry
-      # links only the package-named `Nuke` product, so NukeUI is listed
-      # explicitly.
       - package: Nuke
         product: Nuke
       - package: Nuke
@@ -180,9 +131,6 @@ targets:
     platform: iOS
     sources:
       - path: LokipsiOSTests
-      # StoreKitTest: SubscriptionStoreTests loads the StoreKit configuration
-      # straight from the test bundle (SKTestSession(contentsOf:)) instead of
-      # relying on the scheme's run-action wiring — copy it in as a resource.
       - path: LokipsiOS/Resources/Lokips.storekit
         buildPhase: resources
     dependencies:
@@ -191,15 +139,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios.tests
         GENERATE_INFOPLIST_FILE: YES
-        # Override the project-level PRODUCT_NAME ("Lokips") so the test bundle
-        # gets its own product/module and doesn't collide with the app's
-        # "Lokips.swiftmodule".
         PRODUCT_NAME: LokipsiOSTests
         PRODUCT_MODULE_NAME: LokipsiOSTests
-        # The app's PRODUCT_NAME is "Lokips" (≠ the target name "LokipsiOS"), so
-        # XcodeGen's auto-generated TEST_HOST (.../LokipsiOS.app/LokipsiOS) points
-        # at a product that doesn't exist → "Could not find test host". Point it
-        # at the real product.
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Lokips.app/Lokips"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
@@ -214,10 +155,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lokips.ios.uitests
         GENERATE_INFOPLIST_FILE: YES
-        # Own product/module name (project-level PRODUCT_NAME is "Lokips").
         PRODUCT_NAME: LokipsiOSUITests
         PRODUCT_MODULE_NAME: LokipsiOSUITests
-        # UI tests launch the app externally; point at the app target under test.
         TEST_TARGET_NAME: LokipsiOS
 
 schemes:
@@ -229,9 +168,6 @@ schemes:
         LokipsiOSUITests: [test]
     run:
       config: Debug
-      # Local StoreKit environment: Debug runs buy the 4 subscription products
-      # against this file (simulator-testable, no App Store Connect involved).
-      # Release/TestFlight builds ignore it and talk to the real App Store.
       storeKitConfiguration: LokipsiOS/Resources/Lokips.storekit
     test:
       config: Debug

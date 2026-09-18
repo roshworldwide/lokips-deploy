@@ -77,11 +77,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Notifications list with horizontal underline filter tabs — port of iOS
- * `NotificationsView`. Tap → mark-read + route to the relevant post / profile.
- * Section, so the top bar carries a hamburger.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationsScreen(
@@ -89,7 +84,6 @@ fun NotificationsScreen(
     onOpenPost: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenMessages: () -> Unit,
-    /** Opens a tool's detail page (collaboration notifications). */
     onOpenTool: (String) -> Unit = {},
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
@@ -111,12 +105,6 @@ fun NotificationsScreen(
     )
 }
 
-/**
- * Stateless body of [NotificationsScreen] — takes the resolved [ui] state and
- * plain callbacks so it renders identically without a Hilt/VM host (used by the
- * headless Roborazzi render). Behaviour and layout are unchanged from the
- * original screen.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotificationsContent(
@@ -212,9 +200,6 @@ internal fun NotificationsContent(
                 )
 
             else -> {
-                // Seen-on-view: whatever notification rows are actually on
-                // screen get marked read after a short dwell — scrolling
-                // through the page clears the unread highlights, no tap needed.
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 LaunchedEffect(listState) {
                     snapshotFlow {
@@ -405,7 +390,6 @@ private fun NotificationRow(note: LokipsNotification, onClick: () -> Unit) {
     }
 }
 
-/** Maps the notification type to a Material icon (iOS uses SF Symbols via `iconName`). */
 private fun iconFor(type: NotificationType): ImageVector = when (type) {
     NotificationType.FOLLOW, NotificationType.FOLLOW_ACCEPTED -> Icons.Filled.PersonAdd
     NotificationType.FOLLOW_REQUEST -> Icons.Filled.PersonSearch
@@ -414,7 +398,6 @@ private fun iconFor(type: NotificationType): ImageVector = when (type) {
     NotificationType.REPLY -> Icons.AutoMirrored.Filled.Reply
     NotificationType.MESSAGE -> Icons.Filled.Mail
     NotificationType.COLLABORATION_REQUEST -> Icons.Filled.Group
-    // Accepted request (iOS `person.fill.checkmark`) — person + check.
     NotificationType.COLLABORATION_ACCEPTED -> Icons.Filled.HowToReg
     NotificationType.UNKNOWN -> Icons.Filled.Notifications
 }
@@ -448,7 +431,6 @@ class NotificationsViewModel @Inject constructor(
         val pendingBusy: Set<String> = emptySet(),
         val error: ApiError? = null,
     ) {
-        /** Web parity: follow-request strip shows on All + Followers tabs only. */
         val showRequests: Boolean
             get() = (filter == NotificationFilter.ALL || filter == NotificationFilter.FOLLOWS) && pendingRequests.isNotEmpty()
     }
@@ -487,7 +469,6 @@ class NotificationsViewModel @Inject constructor(
                 val page = notificationRepository.list(filter = _ui.value.filter, cursor = cursor, limit = 20)
                 _ui.update { it.copy(items = it.items + page.items, nextCursor = page.nextCursor) }
             } catch (_: ApiError) {
-                // best-effort
             } finally {
                 _ui.update { it.copy(isLoadingMore = false) }
             }
@@ -501,10 +482,6 @@ class NotificationsViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Seen-on-view: ids currently visible on screen. Marks them read locally
-     * (rows stay, styled as read) and tells the server in one bulk call.
-     */
     fun markSeen(ids: List<String>) {
         val unseen = ids.filter { id -> _ui.value.items.any { it.id == id && !it.isRead } }
         if (unseen.isEmpty()) return
@@ -537,10 +514,8 @@ class NotificationsViewModel @Inject constructor(
             NotificationType.FOLLOW, NotificationType.FOLLOW_REQUEST, NotificationType.FOLLOW_ACCEPTED ->
                 note.payload?.userHandle?.let(onOpenProfile)
             NotificationType.MESSAGE -> onOpenMessages()
-            // Accepted (client 2026-08-18, issue 7): straight to the tool the
-            // requester can now collaborate on.
             NotificationType.COLLABORATION_ACCEPTED -> note.toolId?.let(onOpenTool)
-            NotificationType.COLLABORATION_REQUEST -> Unit  // Tools (Phase 3)
+            NotificationType.COLLABORATION_REQUEST -> Unit
             NotificationType.UNKNOWN -> Unit
         }
     }
@@ -552,7 +527,6 @@ class NotificationsViewModel @Inject constructor(
                 if (accept) followRepository.acceptRequest(req.id) else followRepository.declineRequest(req.id)
                 _ui.update { it.copy(pendingRequests = it.pendingRequests.filterNot { u -> u.id == req.id }) }
             } catch (_: Exception) {
-                // best-effort — leave the row in place
             } finally {
                 _ui.update { it.copy(pendingBusy = it.pendingBusy - req.id) }
             }

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Tap-to-open country picker. Shows the current flag + dial code; tap opens
-/// a sheet with a searchable list.
 struct CountryCodePickerButton: View {
     @Binding var country: PhoneCountry
     @State private var isPresented = false

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 
-// This jsdom build ships without localStorage, and the store is built on it.
 beforeAll(() => {
   if (typeof globalThis.localStorage !== 'undefined') return;
   const mem = new Map<string, string>();
@@ -27,7 +26,6 @@ const {
   getAccountToken,
 } = await import('./multiAccountStore');
 
-/** A JWT whose payload carries `exp`, seconds since epoch. Signature is irrelevant here. */
 function jwt(expSecondsFromNow: number): string {
   const payload = { sub: 'usr_1', exp: Math.floor(Date.now() / 1000) + expSecondsFromNow };
   const b64 = btoa(JSON.stringify(payload)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -38,13 +36,6 @@ function remember(id: string, token: string) {
   upsertAccount({ id, name: 'A', username: 'a', avatar: null, token });
 }
 
-/**
- * The 12–14 day lockout: the login screen used to refuse an account merely
- * because it was in this list, so once its token expired the owner was told
- * "already logged in on this device" and could not get back in without
- * clearing site data. A remembered row is only a session while its token
- * lives.
- */
 describe('multiAccountStore: session liveness', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -53,8 +44,6 @@ describe('multiAccountStore: session liveness', () => {
   it('counts an unexpired JWT as live and an expired one as logged out', () => {
     expect(isSessionLive(jwt(60 * 60))).toBe(true);
     expect(isSessionLive(jwt(-1))).toBe(false);
-    // Within the clock-skew window the token is treated as already dead: the
-    // bias must always be "let them log in".
     expect(isSessionLive(jwt(30))).toBe(false);
     expect(isSessionLive(null)).toBe(false);
     expect(isSessionLive('not-a-jwt')).toBe(false);
@@ -64,7 +53,6 @@ describe('multiAccountStore: session liveness', () => {
     remember('usr_live', jwt(7 * 24 * 60 * 60));
     expect(hasLiveSession('usr_live')).toBe(true);
 
-    // …and after the ~12–14 days that killed the token, it does not.
     remember('usr_expired', jwt(-1));
     expect(hasLiveSession('usr_expired')).toBe(false);
     expect(hasLiveSession('usr_never_seen')).toBe(false);
@@ -75,7 +63,6 @@ describe('multiAccountStore: session liveness', () => {
     remember('usr_expired', jwt(-5));
     expect(listAccounts().map((a) => a.id)).toEqual(['usr_live']);
     expect(getAccountToken('usr_expired')).toBeNull();
-    // The prune is persisted, not just filtered in memory.
     expect(JSON.parse(localStorage.getItem('lokips_accounts') ?? '[]')).toHaveLength(1);
   });
 

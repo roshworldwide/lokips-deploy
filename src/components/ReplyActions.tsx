@@ -35,15 +35,11 @@ export function ReplyActions({
     getReplyCounts,
     addReply,
   } = useReplies();
-  // Live counts (survive the hero living outside any bucket).
   const counts = getReplyCounts(reply);
 
   const [showReplyModal, setShowReplyModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
-  // Sizing copied VERBATIM from UniversalPostActions so a reply's action bar is
-  // pixel-identical to a post's — a reply IS a post (client 2026-08-05: "the
-  // like button is not proper on the reply").
   const iconSizes = {
     sm: 'w-[18px] h-[18px]',
     md: 'w-5 h-5',
@@ -58,7 +54,6 @@ export function ReplyActions({
 
   const buttonClass = 'h-10 px-3 hover:bg-muted/50 text-muted-foreground hover:text-foreground';
 
-  // Handle reply to this specific reply
   const handleReplyClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     
@@ -71,7 +66,6 @@ export function ReplyActions({
     setShowReplyModal(true);
   };
 
-  // Handle like
   const handleLikeClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     
@@ -84,7 +78,6 @@ export function ReplyActions({
     toggleReplyLike(postId, reply.id);
   };
 
-  // Handle repost
   const handleRepostClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     
@@ -97,14 +90,12 @@ export function ReplyActions({
     toggleReplyRepost(postId, reply.id);
   };
 
-  // Handle share
   const handleShareClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     console.log('📤 Sharing reply:', reply.id);
     setShowShareModal(true);
   };
 
-  // Create a mock post object for the reply modal
   const replyAsPost = {
     id: reply.id,
     userId: reply.userId,
@@ -126,7 +117,6 @@ export function ReplyActions({
   return (
     <>
       <div className={cn('flex items-center justify-between w-full gap-1', className)}>
-        {/* Reply */}
         <Button
           variant="ghost"
           size="sm"
@@ -139,7 +129,6 @@ export function ReplyActions({
           </span>
         </Button>
 
-        {/* Repost */}
         <Button
           variant="ghost"
           size="sm"
@@ -153,7 +142,6 @@ export function ReplyActions({
           </span>
         </Button>
 
-        {/* Like — same pink as a post's, and the count ALWAYS shows. */}
         <Button
           variant="ghost"
           size="sm"
@@ -176,7 +164,6 @@ export function ReplyActions({
           </span>
         </Button>
 
-        {/* Share — icon only, like a post's. */}
         <Button
           variant="ghost"
           size="sm"
@@ -186,7 +173,6 @@ export function ReplyActions({
           <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
         </Button>
 
-        {/* Save */}
         <Button
           variant="ghost"
           size="sm"
@@ -209,21 +195,13 @@ export function ReplyActions({
         </Button>
       </div>
 
-      {/* Reply Modal - X.com style for replying to this specific reply */}
       <XReplyModal
         isOpen={showReplyModal}
         onClose={() => setShowReplyModal(false)}
         post={replyAsPost}
         onReplySubmit={(content, _media, _gif, _poll, _scheduledFor, _location, threadParts?: ReplyThreadPart[]) => {
-          // Self-sufficient by default: without a host-supplied handler this
-          // used to call `onReplySubmit?.()` on nothing and DROP the reply the
-          // user just typed (client 2026-08-05 — the modal closed, the reply
-          // never existed). Hosts may still override to add their own
-          // optimistic bookkeeping.
           if (onReplySubmit) onReplySubmit(content, reply.id);
           else if (content.trim()) void addReply(postId, content, reply.id);
-          // Extra parts of a threaded reply are chained onto the first one, so
-          // nothing the user typed is silently dropped.
           if (threadParts && threadParts.length > 0) {
             void (async () => {
               let parentId: string | undefined = reply.id;
@@ -238,7 +216,6 @@ export function ReplyActions({
         }}
       />
 
-      {/* Share Modal */}
       {showShareModal && (
         <ShareModal 
           isOpen={showShareModal}

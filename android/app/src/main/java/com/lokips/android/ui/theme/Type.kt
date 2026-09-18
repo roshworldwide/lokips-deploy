@@ -11,10 +11,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.lokips.android.R
 
-// Inter (sans) + JetBrains Mono — the exact variable TTFs the iOS app bundles.
-// On API 26+ the `wght` axis gives true weights; on 24–25 Compose synthesizes
-// (faux) weights, which is acceptable and only affects the two oldest API levels.
-
 private fun inter(weight: FontWeight, axis: Int) =
     Font(R.font.inter, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(axis)))
 
@@ -34,10 +30,6 @@ val JetBrainsMonoFamily = FontFamily(
     mono(FontWeight.Bold, 700),
 )
 
-/**
- * Mirrors iOS `LokipsFont.sans(_:_:)` / `.mono(_:_:)`: ad-hoc size+weight styles
- * used inline across the UI (e.g. `style = LokipsType.sans(15, FontWeight.Bold)`).
- */
 object LokipsType {
     fun sans(size: Int, weight: FontWeight = FontWeight.Normal) =
         TextStyle(fontFamily = InterFamily, fontSize = size.sp, fontWeight = weight)
@@ -46,7 +38,6 @@ object LokipsType {
         TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = size.sp, fontWeight = weight)
 }
 
-/** Material3 typography defaulted to Inter so stray Material text never falls back to Roboto. */
 val LokipsTypography: Typography = Typography().run {
     copy(
         displayLarge = displayLarge.copy(fontFamily = InterFamily),

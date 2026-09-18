@@ -115,12 +115,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Tools / Services marketplace — port of the web `Marketplace` page ("Web
- * Network" tab). Search capsule (with autocomplete + voice) · category filter ·
- * grid heading + count · AI-insight/NLP search states · a 2-up `AIToolCard` grid.
- * Embedded in the home's "Web Network" tab, so its top bar is a SECTION header.
- */
 @Composable
 fun ToolsListScreen(
     onOpenTool: (String) -> Unit,
@@ -160,11 +154,6 @@ fun ToolsListScreen(
     }
 }
 
-/**
- * STATELESS marketplace body — top bar, search capsule, category chips and the
- * browse/search/empty content. All data + events arrive as params (no VM /
- * context / voice access), so the screenshot test renders it directly.
- */
 @Composable
 internal fun ToolsListContent(
     ui: ToolsListViewModel.UiState,
@@ -250,7 +239,6 @@ private fun shareTool(context: android.content.Context, vm: ToolsListViewModel, 
     context.startActivity(Intent.createChooser(send, null))
 }
 
-/** Search-submitted body: NLP coming-soon OR count + AI insight + results grid. */
 @Composable
 private fun SearchContent(
     ui: ToolsListViewModel.UiState,
@@ -263,8 +251,6 @@ private fun SearchContent(
         NlpComingSoon(ui.query)
         return
     }
-    // Loading — held until the AI insight + guidance are generated, so tools
-    // never pop in before the text (matches iOS).
     if (ui.isLoading) {
         Column(
             Modifier.fillMaxWidth().padding(40.dp),
@@ -294,10 +280,6 @@ private fun SearchContent(
         return
     }
 
-    // One scrollable grid: full-span header items (count + insight cards),
-    // then either category-grouped sections (AI-planned workflow) or a flat
-    // grid. iOS order: AI Insight, then Guidance, then Recommended tools,
-    // then the tool cards from the Lokips database.
     val structured = ui.aiInsight
     val byId = remember(ui.tools) { ui.tools.associateBy { it.id } }
     LazyVerticalGrid(
@@ -409,16 +391,10 @@ private fun NlpComingSoon(query: String) {
     }
 }
 
-/**
- * Structured AI answer for a search — iOS-parity layout: "AI Insight" card,
- * "Guidance" card with numbered steps, then "Recommended tools" chips. The
- * category-grouped tool cards render below in the results grid.
- */
 @Composable
 private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsightMeta) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // AI Insight
         Column(
             Modifier
                 .fillMaxWidth()
@@ -435,7 +411,6 @@ private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsi
             Text(insight.insight, style = LokipsType.sans(14), color = colors.ink)
         }
 
-        // Guidance
         if (insight.guidance.isNotEmpty()) {
             Column(
                 Modifier
@@ -465,7 +440,6 @@ private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsi
             }
         }
 
-        // Recommended tools
         if (insight.recommendedTools.isNotEmpty()) {
             Column(
                 Modifier
@@ -494,8 +468,6 @@ private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsi
     }
 }
 
-/** Google-AI-Overview-style expandable insight card (web `AIInsightCard`). */
-/** Collapsed length of the AI-insight guidance text before "show more". */
 private const val GUIDANCE_PREVIEW_CHARS = 50
 
 @Composable
@@ -518,7 +490,6 @@ private fun AiInsightCard(title: String, content: String) {
             Spacer(Modifier.weight(1f))
         }
         Text(title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-        // Collapsed guidance shows only a short preview; the arrow expands it.
         val hasMore = content.length > GUIDANCE_PREVIEW_CHARS
         Text(
             if (expanded || !hasMore) content else content.take(GUIDANCE_PREVIEW_CHARS) + "…",
@@ -566,11 +537,6 @@ private fun ToolsGrid(
 ) {
     val gridState = rememberLazyGridState()
 
-    // Trigger the next page when the user scrolls within ~6 items of the end.
-    // remember MUST be keyed on tools.size/hasMore: an un-keyed remember froze the
-    // first page's values inside the lambda, and the edge-triggered LaunchedEffect
-    // never re-fired once shouldLoadMore stayed true — so the grid loaded one page
-    // and stuck at 50 tools. Keying both re-arms the trigger after every page.
     val shouldLoadMore by remember(tools.size, hasMore) {
         derivedStateOf {
             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
@@ -595,7 +561,6 @@ private fun ToolsGrid(
                 onShare = { onShare(tool) },
             )
         }
-        // Full-width loading footer spanning both columns while the next page loads.
         if (isLoadingMore) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
@@ -683,8 +648,6 @@ private fun SearchRow(
                     BasicTextField(
                         value = query,
                         onValueChange = onQueryChange,
-                        // While typing the field wraps so the whole query stays visible;
-                        // once submitted it collapses back to a single line.
                         singleLine = submitted,
                         maxLines = if (submitted) 1 else 4,
                         textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
@@ -712,7 +675,6 @@ private fun SearchRow(
                     modifier = Modifier.size(40.dp).clickable { showFilterMenu = true }.padding(9.dp),
                 )
                 DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
-                    // Non-clickable "Categories" header (web filter popup header).
                     Text(
                         "CATEGORIES",
                         style = LokipsType.sans(11, FontWeight.SemiBold), color = colors.muted,
@@ -737,7 +699,6 @@ private fun SearchRow(
             }
         }
 
-        // Autocomplete suggestions dropdown (web `showSuggestions`).
         if (suggestions.isNotEmpty() && query.isNotEmpty()) {
             Column(
                 modifier = Modifier
@@ -766,7 +727,6 @@ private fun SearchRow(
     }
 }
 
-/** Bold the matched substring of [suggestion] against [query] (web autocomplete). */
 private fun boldMatch(suggestion: String, query: String, inkColor: Color): AnnotatedString {
     val idx = suggestion.lowercase().indexOf(query.lowercase())
     if (idx < 0) return AnnotatedString(suggestion)
@@ -803,7 +763,6 @@ private fun CategoryChips(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(if (selected) colors.blue else colors.hover)
-                    // Store the exact leaf value so tool.category equality holds.
                     .clickable { onSelect(if (c == "All") "" else c) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
@@ -811,7 +770,6 @@ private fun CategoryChips(
     }
 }
 
-/** Full-screen voice-search overlay backed by [SpeechRecognizer] (web listening modal). */
 @Composable
 private fun VoiceSearchOverlay(onResult: (String) -> Unit, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -903,13 +861,6 @@ private fun VoiceSearchOverlay(onResult: (String) -> Unit, onDismiss: () -> Unit
     }
 }
 
-/**
- * Web `AIToolCard` — seller header → aspect-video hero → name → 2-line tagline →
- * comment/like/impression bar. Elevated card, 2-up grid.
- *
- * Shared with Related Tools (tool detail) and Saved → Tools, which render the
- * card read-only and leave the like/share actions as no-ops.
- */
 @Composable
 internal fun AIToolCard(
     tool: Tool,
@@ -992,8 +943,6 @@ internal fun AIToolCard(
                 Modifier.clickable { onToggleLike() },
             )
             Spacer(Modifier.weight(1f))
-            // Views — real server counts. The card used to show saves here,
-            // and views read zero everywhere because nothing recorded them.
             FooterStat(Icons.Outlined.Visibility, tool.views, colors.muted, Modifier)
             Spacer(Modifier.weight(1f))
             Icon(
@@ -1022,9 +971,6 @@ internal fun HeroImage(tool: Tool, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (!tool.image.isNullOrEmpty()) {
-            // Curated tools carry a square favicon-service logo (the PDF's original
-            // og-image URLs were all dead) — Fit + padding centres it; user-uploaded
-            // banners are real 16:9 images and keep Crop.
             val isLogo = tool.image!!.contains("s2/favicons")
             AsyncImage(
                 model = tool.image,
@@ -1054,7 +1000,6 @@ internal fun FooterStat(
     }
 }
 
-/** Typewriter effect: type a phrase, hold, delete, advance — like the web. */
 @Composable
 private fun rememberTypewriter(phrases: List<String>, active: Boolean): String {
     var text by remember { mutableStateOf("") }
@@ -1094,7 +1039,6 @@ class ToolsListViewModel @Inject constructor(
     private val toolRepository: ToolRepository,
 ) : ViewModel() {
 
-    /** Filter list: 'All' + TAAFT flat taxonomy + 'Other' (web `AI_CATEGORIES`). */
     val categories: List<String> = AI_CATEGORIES
 
     data class UiState(
@@ -1107,11 +1051,9 @@ class ToolsListViewModel @Inject constructor(
         val isNLP: Boolean = false,
         val insightTitle: String? = null,
         val insightContent: String? = null,
-        /** Structured category-aware insight (Insight → Guidance → Recommended → groups). */
         val aiInsight: com.lokips.android.data.model.AiInsightMeta? = null,
         val suggestions: List<String> = emptyList(),
         val allSuggestions: List<String> = emptyList(),
-        /** Cursor for the next page; null once the full catalogue is loaded. */
         val nextCursor: String? = null,
     ) {
         val hasMore: Boolean get() = nextCursor != null
@@ -1127,14 +1069,11 @@ class ToolsListViewModel @Inject constructor(
     init { load() }
 
     fun onQueryChange(rawValue: String) {
-        // 100-word input limit — same contract as desktop; extra words are
-        // dropped as typed/pasted. The backend truncates defensively too.
         val value = capWords(rawValue)
         _ui.update {
             it.copy(
                 query = value,
                 suggestions = autocomplete(value, it.allSuggestions),
-                // Typing invalidates a submitted search; back to browse until re-submitted.
                 searchSubmitted = if (value.isBlank()) false else it.searchSubmitted && it.query == value,
                 isNLP = if (value.isBlank()) false else it.isNLP,
             )
@@ -1148,10 +1087,6 @@ class ToolsListViewModel @Inject constructor(
     fun submitSearch() {
         val q = _ui.value.query.trim()
         if (q.isEmpty()) return
-        // Natural-language queries now go to the server like any other search —
-        // the backend's relevance ranking (weighted FTS + websearch parser +
-        // OR-recall fallback) handles them, so the old "coming soon" dead-end
-        // is gone (isNLP stays false).
         _ui.update { it.copy(searchSubmitted = true, isNLP = false, suggestions = emptyList(), insightTitle = null, insightContent = null, aiInsight = null) }
         load()
     }
@@ -1186,15 +1121,9 @@ class ToolsListViewModel @Inject constructor(
     }
 
     fun load() {
-        // A fresh load resets pagination — cancel any in-flight page fetch too.
         searchJob?.cancel()
         loadMoreJob?.cancel()
         searchJob = viewModelScope.launch {
-            // A SUBMITTED SEARCH always shows the loading state, even when the
-            // browse list is already populated. Otherwise the previous tools
-            // stayed on screen while the AI insight took its 2-3 s — reading as
-            // "tools appear early, insight later" (client 2026-07-29). Now the
-            // whole surface waits and lands at once, like desktop.
             _ui.update { it.copy(isLoading = it.searchSubmitted || it.tools.isEmpty(), isLoadingMore = false) }
             val s = _ui.value
             val queryParam = if (s.searchSubmitted) s.query.takeIf { it.isNotBlank() } else null
@@ -1208,8 +1137,6 @@ class ToolsListViewModel @Inject constructor(
             _ui.update {
                 val tools = result?.tools ?: it.tools
                 val insight = if (s.searchSubmitted && result != null) {
-                    // Prefer the server's LLM-written answer when the backend
-                    // has the LLM layer enabled; else the rich local template.
                     result.answer?.let { a ->
                         (a.title ?: "Best matches for “${s.query.trim()}”") to a.content
                     } ?: buildSearchInsight(s.query.trim(), tools, result.correctedQuery)
@@ -1227,7 +1154,6 @@ class ToolsListViewModel @Inject constructor(
         }
     }
 
-    /** Fetch and append the next page. No-op while a load is in flight or at the end. */
     fun loadMore() {
         val s = _ui.value
         if (s.isLoading || s.isLoadingMore || s.nextCursor == null || s.searchSubmitted) return
@@ -1246,7 +1172,6 @@ class ToolsListViewModel @Inject constructor(
             }.getOrNull()
             _ui.update { st ->
                 if (result == null) return@update st.copy(isLoadingMore = false)
-                // Dedupe by id in case a tool shifted pages between requests.
                 val existing = st.tools.mapTo(HashSet()) { it.id }
                 val merged = st.tools + result.tools.filter { it.id !in existing }
                 st.copy(
@@ -1284,17 +1209,9 @@ class ToolsListViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Share text + the canonical Lokips tool URL (issue 7) — recipients land on
-     * the tool's page instead of receiving a bare string. Backend
-     * `/tools/:idOrSlug` accepts either; the id is immutable, so prefer it.
-     */
     fun shareText(tool: Tool): String =
         "Check out ${tool.name} on Lokips\n${ShareLinks.tool(tool.id)}"
 
-    // ── search helpers (ported from web) ──────────────────────────────────────
-
-    /** Web `isNaturalLanguageQuery` — heuristics for NLP-style prompts. */
     private fun isNaturalLanguageQuery(query: String): Boolean {
         val q = query.trim()
         val patterns = listOf(
@@ -1307,7 +1224,6 @@ class ToolsListViewModel @Inject constructor(
         return patterns.any { it.containsMatchIn(q) }
     }
 
-    /** Web `buildSuggestionsList` — tool names/categories/tags + common searches. */
     private fun buildSuggestions(tools: List<Tool>): List<String> {
         val set = linkedSetOf<String>()
         tools.forEach { t ->
@@ -1319,7 +1235,6 @@ class ToolsListViewModel @Inject constructor(
         return set.toList()
     }
 
-    /** Web `getAutocompleteSuggestions` — startsWith first, then contains, max 8. */
     private fun autocomplete(query: String, all: List<String>): List<String> {
         val lower = query.lowercase().trim()
         if (lower.isEmpty()) return emptyList()
@@ -1328,13 +1243,6 @@ class ToolsListViewModel @Inject constructor(
         return (startsWith + contains).take(8)
     }
 
-    /**
-     * The search "answer" shown above results — built from the actual result
-     * data like an expert reply (web parity with `buildSearchInsight` in
-     * src/lib/aiInsights.ts): top pick + why, comparisons, pricing, refine tip.
-     * The server's LLM-written `searchMeta.answer` supersedes it when the
-     * backend has the LLM layer enabled.
-     */
     private fun shortTagline(tagline: String?, max: Int = 70): String {
         val t = (tagline ?: "").trim().trimEnd('.', ' ')
         if (t.isEmpty() || t.length <= max) return t
@@ -1343,7 +1251,6 @@ class ToolsListViewModel @Inject constructor(
         return (if (lastSpace > 40) cut.take(lastSpace) else cut) + "\u2026"
     }
 
-    /** Lowercase the first char for mid-sentence mentions — but leave acronyms ("AI …") alone. */
     private fun lcFirst(s: String): String =
         if (s.length >= 2 && s[0].isUpperCase() && s[1].isLowerCase()) s[0].lowercaseChar() + s.substring(1) else s
 
@@ -1357,7 +1264,6 @@ class ToolsListViewModel @Inject constructor(
             lines.add("Showing results for \u201c$correctedQuery\u201d (corrected from \u201c$q\u201d).")
         }
 
-        // Empty state: be genuinely helpful, not a dead end.
         if (tools.isEmpty()) {
             lines.add(
                 "I couldn't find a match for \u201c$q\u201d in the Lokips catalogue. That usually means the " +
@@ -1383,7 +1289,6 @@ class ToolsListViewModel @Inject constructor(
         val topCats = tools.mapNotNull { it.category?.trim()?.takeIf(String::isNotEmpty) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
 
-        // Single result: a direct, complete answer.
         if (tools.size == 1) {
             val tag = shortTagline(top.tagline, 120)
             val likesPart =
@@ -1401,7 +1306,6 @@ class ToolsListViewModel @Inject constructor(
             return "Best match for \u201c$q\u201d" to lines.joinToString("\n\n")
         }
 
-        // Multiple results: opener, top pick + why, comparisons, pricing, refine tip.
         val catPhrase = when {
             topCats.size >= 2 -> ", mostly across ${topCats.joinToString(", ") { "${it.key} (${it.value})" }}"
             topCats.size == 1 -> " in ${topCats.first().key}"

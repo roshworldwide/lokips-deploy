@@ -22,16 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-/**
- * Fire-and-forget actions for a single [PostCardView] — reply composer submit
- * (incl. reply-attachment uploads), follow/unfollow the author, and
- * change-who-can-reply. Shared across every card in a destination (one instance
- * per nav backstack entry); each call carries the target ids so a shared
- * instance is safe.
- *
- * Web parity: `MeatballMenu` (follow / reply-permission) and `XReplyModal`
- * (comment composer).
- */
 @HiltViewModel
 class PostCardActionsViewModel @Inject constructor(
     private val replyRepository: ReplyRepository,
@@ -42,10 +32,8 @@ class PostCardActionsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
-    // Keep in sync with the backend multipart fileSize cap (mirrors ComposePostViewModel).
     private val maxVideoBytes = 50L * 1024 * 1024
 
-    /** Pin/unpin [postId] on my profile; [onResult] reports the resulting pinned state. */
     fun togglePin(postId: String, currentlyPinned: Boolean, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             runCatching {
@@ -54,7 +42,6 @@ class PostCardActionsViewModel @Inject constructor(
         }
     }
 
-    /** Report [postId] to the Lokips moderation team; [onResult] reports success. */
     fun reportPost(postId: String, reason: String, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             val ok = runCatching { postRepository.report(postId, reason) }.isSuccess
@@ -62,17 +49,14 @@ class PostCardActionsViewModel @Inject constructor(
         }
     }
 
-    /** Server-side mute of [userId] — the feed excludes muted authors on every device. */
     fun muteUser(userId: String) {
         viewModelScope.launch { runCatching { blockRepository.mute(userId) } }
     }
 
-    /** Server-side block of [userId]. */
     fun blockUser(userId: String) {
         viewModelScope.launch { runCatching { blockRepository.block(userId) } }
     }
 
-    /** Post a top-level reply to [postId]; [onResult] reports success for a toast. */
     fun submitReply(postId: String, content: String, onResult: (Boolean) -> Unit) {
         val text = content.trim()
         if (text.isEmpty()) { onResult(false); return }
@@ -82,12 +66,6 @@ class PostCardActionsViewModel @Inject constructor(
         }
     }
 
-    // ── Reply attachments (same contract as PostDetailViewModel's uploads) ──
-
-    /**
-     * Downscale (≤2048px long edge, JPEG 85) + upload a reply image.
-     * [onResult] gets (hosted url, error message) — exactly one is non-null.
-     */
     fun uploadReplyImage(uri: Uri, onResult: (String?, String?) -> Unit) {
         viewModelScope.launch {
             val bytes = withContext(Dispatchers.IO) { ImageUpload.resizeToJpegBytes(appContext, uri) }
@@ -102,7 +80,6 @@ class PostCardActionsViewModel @Inject constructor(
         }
     }
 
-    /** 50MB pre-check + upload a reply video. Same callback contract as [uploadReplyImage]. */
     fun uploadReplyVideo(uri: Uri, onResult: (String?, String?) -> Unit) {
         viewModelScope.launch {
             val size = withContext(Dispatchers.IO) { fileSize(uri) }
@@ -125,7 +102,6 @@ class PostCardActionsViewModel @Inject constructor(
     private fun readBytes(uri: Uri): ByteArray? =
         appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
 
-    /** Best-effort content length via the OpenableColumns.SIZE column; null if unknown. */
     private fun fileSize(uri: Uri): Long? =
         runCatching {
             appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -136,7 +112,6 @@ class PostCardActionsViewModel @Inject constructor(
             }
         }.getOrNull()
 
-    /** Follow / unfollow the post author; [onResult] reports the resulting state. */
     fun toggleFollow(userId: String, currentlyFollowing: Boolean, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             runCatching {
@@ -145,7 +120,6 @@ class PostCardActionsViewModel @Inject constructor(
         }
     }
 
-    /** Change who can reply to [postId] (owner only). */
     fun setReplyPermission(postId: String, permission: ReplyPermission) {
         viewModelScope.launch {
             runCatching { postRepository.update(postId, UpdatePostPayload(replyPermission = permission)) }

@@ -7,14 +7,6 @@ struct UserService {
         self.client = client
     }
 
-    /// Lookup by username (the URL identifier used everywhere in the web app
-    /// — never use raw IDs in routes).
-    ///
-    /// A withheld profile (that account blocked the viewer, or it's private
-    /// and the viewer doesn't follow it) comes back trimmed to
-    /// id/username/name with the gate flag repeated at the envelope level;
-    /// fold it onto the user so callers only check `user.hasBlockedYou` /
-    /// `user.isLocked`.
     func byUsername(_ username: String) async throws -> User {
         let env = try await client.request(
             Endpoint(path: "/users/\(username)", method: .GET, requiresAuth: false),
@@ -26,8 +18,6 @@ struct UserService {
         return user
     }
 
-    /// Quick-search the user table by username/name. Used by mention picker,
-    /// search dropdown, follow suggestions.
     func search(_ q: String, limit: Int = 20) async throws -> [User] {
         struct R: Decodable { let users: [User] }
         let result = try await client.request(
@@ -45,14 +35,6 @@ struct UserService {
         return result.users
     }
 
-    /// Who to follow — real recommendations with a popular/random fallback, so
-    /// the panel is never empty while data is still being built. Onboarding
-    /// used to fake this with `search("a")`, which just matched any name
-    /// containing an "a" (client 2026-08-10).
-    ///
-    /// `interests` is only needed at signup, before they are saved; `context`
-    /// is `"signup"` (pins the internal Lokips accounts to the top) or
-    /// `"general"` (the default).
     func suggested(
         limit: Int = 10,
         interests: [String] = [],
@@ -73,8 +55,6 @@ struct UserService {
         return result.users
     }
 
-    /// Self-verify endpoint (mock — no real verification flow yet on the
-    /// backend). Returns the updated user with `isVerified = true`.
     func selfVerify() async throws -> User {
         let env = try await client.request(
             Endpoint(path: "/users/me/verify", method: .POST),
@@ -83,13 +63,10 @@ struct UserService {
         return env.user
     }
 
-    /// Permanently delete the signed-in account (Apple Guideline 5.1.1(v)).
-    /// Backend soft-deletes + revokes all sessions; the caller must then sign out.
     func deleteAccount() async throws {
         try await client.request(Endpoint(path: "/users/me", method: .DELETE))
     }
 
-    /// Recent profile visitors. Only the profile owner can see this.
     func profileViews(forUserId userId: String) async throws -> [ProfileVisit] {
         struct R: Decodable { let views: [ProfileVisit] }
         let result = try await client.request(
@@ -100,9 +77,7 @@ struct UserService {
     }
 }
 
-/// One profile-view event.
 struct ProfileVisit: Decodable, Identifiable, Hashable {
-    /// Unix-ms when the view happened. Used as the id (unique enough for UI).
     let ts: Int64
     let viewer: UserStub?
 

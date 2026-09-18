@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/** Build a fake StoreKit 2 signed transaction (JWS shape; payload only is read). */
 function fakeJws(payload: Record<string, unknown>): string {
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
   return `${b64({ alg: 'ES256' })}.${b64(payload)}.${Buffer.from('sig').toString('base64url')}`;

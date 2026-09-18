@@ -21,15 +21,10 @@ interface PostReplyThreadProps {
   postOwnerId: string;
   postAuthorHandle?: string;
   defaultExpanded?: boolean;
-  /** When set, show ONLY this reply (rendered like a post of its own) plus its
-   *  nested replies — the X-style "reply opens its own thread" view. */
   focusReplyId?: string;
-  /** The page already renders the focused reply as the page hero, so this
-   *  component should render only the composer + that reply's direct replies. */
   hideFocusedHero?: boolean;
 }
 
-/** Friendly relative-time string (matches the rest of the app's tone). */
 function fmtTime(iso: string): string {
   const ts = new Date(iso).getTime();
   const diff = Math.max(0, Date.now() - ts);
@@ -58,18 +53,10 @@ interface ReplyNodeProps {
   reply: Reply;
   postId: string;
   postOwnerId: string;
-  /** Container this row is rendered in (post's direct list or a reply's children). */
   containerKey: string;
-  /** True when this row IS the reply opened as a post (not clickable again). */
   isFocused?: boolean;
 }
 
-/**
- * One reply row, X.com style. A reply is a full post: it shows its own like
- * and reply counts, and clicking anywhere on it opens it as its own post view
- * (`/post/:postId/thread/:replyId`) where ONLY its direct children render.
- * Nothing nests inline — no "Show replies", no indent lines.
- */
 const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, containerKey, isFocused }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -140,8 +127,6 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
           </div>
           <ReplyBody content={reply.content} className="text-sm mt-1" />
 
-          {/* stopPropagation everywhere below: taps on actions/composer must
-              not trigger the row's open-as-post navigation. */}
           <div className="flex items-center gap-4 mt-2 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
             <button
               className={`text-xs ${liked ? 'text-red-500' : 'hover:text-foreground'}`}
@@ -150,8 +135,6 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
             >
               ♥ {reply.likes}
             </button>
-            {/* The reply's OWN reply count — its children are only visible by
-                opening it as a post. */}
             {!isFocused && (
               <button
                 className="text-xs hover:text-foreground inline-flex items-center gap-1"
@@ -169,7 +152,6 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
                 Reply
               </button>
             )}
-            {/* Save — a reply is a full post (client 2026-08-04). */}
             {!reply.pending && !reply.failed && (
               <button
                 className={`text-xs inline-flex items-center gap-1 ${isReplySaved(reply.id) ? 'text-primary' : 'hover:text-foreground'}`}
@@ -214,19 +196,6 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
   );
 };
 
-/**
- * Backend-backed comment widget for posts. Companion of the legacy
- * `CommentThread` component (which still drives tool comments via
- * localStorage); this one talks to /api/v1/posts/:id/replies.
- *
- * Features:
- *   - Lazy-loads on first expand
- *   - Cursor-based "Load more replies" pagination
- *   - Optimistic insert with `pending` indicator + revert on failure
- *   - Optimistic delete with revert on failure
- *   - Threaded children rendered from `parentReplyId` (built into a tree
- *     by ReplyContext.buildTree)
- */
 export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, defaultExpanded = true, focusReplyId, hideFocusedHero = false }: PostReplyThreadProps) {
   const { user } = useAuth();
   const {
@@ -243,19 +212,12 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
 
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [composer, setComposer] = useState('');
-  // Shared with the post composer: images/video uploaded to /uploads, plus code
-  // snippets and emoji.
   const media = useComposerMedia();
   const [submitting, setSubmitting] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
 
-  // X.com model: one container = one level. Top-level view lists the post's
-  // direct replies; a focused view lists the focused reply's direct children.
   const containerKey = replyContainerKey(postId, focusReplyId);
 
-  // The focused reply itself, rendered like a post of its own above its
-  // children. Fetched directly so deep links work even when the reply is
-  // nested levels below anything we've loaded.
   const [focusedReply, setFocusedReply] = useState<Reply | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -263,8 +225,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
     fetchReply(focusReplyId)
       .then((r) => {
         if (cancelled) return;
-        // The focused reply bypasses the buckets — register its viewer flags
-        // so heart/bookmark states survive a reload.
         hydrateReplyFlags(r);
         setFocusedReply({
           id: r.id,
@@ -290,14 +250,12 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
     return () => { cancelled = true; };
   }, [focusReplyId]);
 
-  // Lazy-load on first expand.
   useEffect(() => {
     if (expanded && !hasLoaded) {
       void loadReplies(containerKey).then(() => setHasLoaded(true));
     }
   }, [expanded, hasLoaded, containerKey, loadReplies]);
 
-  // ONLY one level, always: the container's direct replies, flat.
   const replies = getRepliesForPost(containerKey);
   const total = focusReplyId
     ? Math.max(replies.length, focusedReply?.repliesCount ?? 0)
@@ -310,7 +268,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
 
   const onSubmit = async () => {
     if (!canSubmit) return;
-    // Attachments ride inside `content` — see lib/composer/attachments.ts.
     const content = buildReplyContent(composer, {
       images: media.images,
       videos: media.videos,
@@ -318,7 +275,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
     });
     setSubmitting(true);
     try {
-      // In a focused view, the top composer replies to the focused reply.
       await addReply(postId, content, focusReplyId);
       setComposer('');
       media.reset();
@@ -329,8 +285,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
 
   return (
     <div className="border-t border-border pt-4">
-      {/* The reply opened as a post, above its own conversation. Suppressed
-          when the PAGE renders it as the hero (ReplyThreadView). */}
       {!hideFocusedHero && focusReplyId && focusedReply && (
         <div className="mb-2">
           <ReplyNode
@@ -353,7 +307,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
 
       {expanded && (
         <div className="space-y-4">
-          {/* Composer */}
           <div className="flex gap-3">
             <Avatar className="w-10 h-10 flex-shrink-0">
               {user?.avatar && <AvatarImage src={user.avatar} />}
@@ -380,7 +333,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
             </div>
           </div>
 
-          {/* Skeleton on first load */}
           {loading && replies.length === 0 && !error && (
             <div>
               <ReplySkeleton />
@@ -389,7 +341,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
             </div>
           )}
 
-          {/* Error state — only when we have nothing to show. */}
           {error && replies.length === 0 && !loading && (
             <FeedErrorState
               message={friendlyErrorMessage(error, 'Failed to load replies.')}
@@ -399,7 +350,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
             />
           )}
 
-          {/* Empty */}
           {!loading && !error && replies.length === 0 && hasLoaded && (
             <div className="text-center py-12">
               <MessageSquare className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
@@ -407,8 +357,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
             </div>
           )}
 
-          {/* Flat, single-level list — X.com style. Going deeper = opening a
-              reply as its own post. */}
           {replies.length > 0 && (
             <div className="space-y-1">
               {replies.map((r) => (
@@ -417,7 +365,6 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
             </div>
           )}
 
-          {/* "Load more replies" — only shown when there's a next cursor. */}
           {hasMore && replies.length > 0 && (
             <div className="text-center pt-2">
               <Button

@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Two-step onboarding after signup — native rendering of the web onboarding
-/// (`src/pages/Auth.tsx`):
-///   Step 1: pick ≥3 interest topics (chips)
-///   Step 2: follow ≥3 suggested accounts
-/// Completion POSTs to `/auth/onboarding`; RootView routes to MainTabView.
 struct OnboardingView: View {
     @Environment(\.authStore) private var authStore
 
@@ -18,7 +13,6 @@ struct OnboardingView: View {
 
     enum Step { case interests, follow }
 
-    // Mirrors the web's TOPICS list (src/pages/Auth.tsx).
     private let topics: [String] = [
         "AI & ML", "Web Dev", "Mobile Dev", "Blockchain", "Data Science",
         "Design", "DevOps", "Security", "Open Source", "Startups",
@@ -42,8 +36,6 @@ struct OnboardingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.lokipsBackground.ignoresSafeArea())
     }
-
-    // MARK: - Step 1: interests
 
     private var interestsBody: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -80,8 +72,6 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - Step 2: follow
-
     private var followBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Suggested accounts to follow")
@@ -102,9 +92,6 @@ struct OnboardingView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
                     }
-                    // Lokips' own accounts sit at the top for every new user;
-                    // anything matched to their chosen interests follows under
-                    // its own heading.
                     let internalAccounts = suggestedUsers.filter { $0.suggestionReason == "internal" }
                     let recommended = suggestedUsers.filter { $0.suggestionReason != "internal" }
                     ForEach(internalAccounts) { user in
@@ -125,11 +112,6 @@ struct OnboardingView: View {
             .padding(.bottom, 16)
         }
         .task {
-            // Accounts to follow at signup: Lokips' own accounts first, for
-            // everyone, then accounts matched to the interests chosen on the
-            // previous step (client 2026-08-10). This used to call
-            // `search("a")`, which just returned whoever happened to have an
-            // "a" in their name.
             guard suggestedUsers.isEmpty else { return }
             if let users = try? await userService.suggested(
                 limit: 12,
@@ -169,8 +151,6 @@ struct OnboardingView: View {
         .padding(12)
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
     }
-
-    // MARK: - Footer
 
     private var footer: some View {
         HStack {
@@ -232,7 +212,6 @@ struct OnboardingView: View {
     }
 }
 
-/// Simple wrap-flow layout used by the interests grid.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 

@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Notifications list with horizontal filter chips. Mirrors web's
-/// NotificationsView. Tap → mark-read + route to the relevant post / profile /
-/// conversation.
 struct NotificationsView: View {
     @Environment(\.notificationStore) private var notificationStore
 
@@ -16,8 +13,6 @@ struct NotificationsView: View {
     @State private var showMarkAllConfirm = false
     @State private var pendingRequests: [User] = []
     @State private var pendingBusy: Set<String> = []
-    /// Seen-on-view: unread ids that have scrolled into view, waiting for the
-    /// debounced bulk POST /notifications/read.
     @State private var seenBuffer: Set<String> = []
     @State private var seenTask: Task<Void, Never>?
     private let followService = FollowService()
@@ -29,8 +24,6 @@ struct NotificationsView: View {
             VStack(spacing: 0) {
                 filterTabs
                 Divider().overlay(Color.lokipsBorder)
-                // A failed fetch has to say so — otherwise the empty state
-                // below claims the account simply has no activity.
                 if let error {
                     Text(error.errorDescription ?? "Failed to load notifications")
                         .font(LokipsFont.sans(13, .medium))
@@ -53,8 +46,6 @@ struct NotificationsView: View {
                     DrawerAvatar()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    // Hidden once everything on the page is read — nothing to
-                    // mark (NotificationsScreen.kt:164).
                     if localUnreadCount > 0 {
                         Button("Mark all read") { showMarkAllConfirm = true }
                             .font(LokipsFont.sans(15, .semibold))
@@ -66,8 +57,6 @@ struct NotificationsView: View {
                 switch route {
                 case .post(let id):       PostDetailView(postId: id, path: $path)
                 case .profile(let handle): ProfileView(username: handle, path: $path)
-                // A hashtag opens the SAME results a typed search does
-                // (client 2026-08-10).
                 case .hashtag(let tag):    SearchResultsScreen(query: "#\(tag)", path: $path)
                 }
             }
@@ -87,8 +76,6 @@ struct NotificationsView: View {
             .refreshable { await refresh() }
         }
     }
-
-    // MARK: - Filter tabs (web underline tabs)
 
     private var filterTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -115,20 +102,14 @@ struct NotificationsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Display copy for the filter tabs. "Replies" reads better than the model's
-    /// "Comments" — the wire value stays `comments` (backend filter param).
     private func tabLabel(for f: NotificationFilter) -> String {
         f == .comments ? "Replies" : f.label
     }
-
-    // MARK: - Content
 
     private var showRequests: Bool {
         (filter == .all || filter == .follows) && !pendingRequests.isEmpty
     }
 
-    /// Unread count for the loaded page only — the references gate "Mark all
-    /// read" on this, not on the global badge in `notificationStore`.
     private var localUnreadCount: Int {
         items.filter { !$0.isRead }.count
     }
@@ -205,7 +186,6 @@ struct NotificationsView: View {
                                 if note.id == items.last?.id { Task { await loadMore() } }
                             }
                     }
-                    // Spinner and terminal footer are mutually exclusive.
                     if isLoadingMore {
                         ProgressView().padding(.vertical, 16)
                     } else if nextCursor == nil && !items.isEmpty {
@@ -224,7 +204,6 @@ struct NotificationsView: View {
     private func notificationRow(_ note: LokipsNotification) -> some View {
         Button { Task { await handleTap(note) } } label: {
             HStack(alignment: .top, spacing: 12) {
-                // Icon badge in a tinted circle
                 ZStack {
                     Circle()
                         .fill(tint(for: note.type).opacity(0.16))
@@ -268,11 +247,6 @@ struct NotificationsView: View {
         Divider().overlay(Color.lokipsBorder).padding(.leading, 64)
     }
 
-    // MARK: - Seen-on-view
-
-    /// Buffer an unread row the moment it scrolls into view, then flush the
-    /// batch after a ~700 ms debounce — scrolling through the page clears the
-    /// unread highlights with one bulk server call, no tap needed.
     private func queueSeen(_ note: LokipsNotification) {
         guard !note.isRead, !seenBuffer.contains(note.id) else { return }
         seenBuffer.insert(note.id)
@@ -288,7 +262,6 @@ struct NotificationsView: View {
         let ids = seenBuffer.filter { id in items.contains { $0.id == id && !$0.isRead } }
         seenBuffer.removeAll()
         guard !ids.isEmpty else { return }
-        // Optimistic: clear the unread highlight + decrement the badge now.
         for idx in items.indices where ids.contains(items[idx].id) {
             items[idx].isRead = true
         }
@@ -296,22 +269,17 @@ struct NotificationsView: View {
         do {
             try await service.markSeen(Array(ids))
         } catch {
-            // Rollback via server truth.
             await notificationStore.refresh()
         }
     }
 
-    // MARK: - Routing
-
     private func handleTap(_ note: LokipsNotification) async {
-        // Mark read first (optimistic in NotificationStore + local list).
         if !note.isRead {
             if let idx = items.firstIndex(where: { $0.id == note.id }) {
                 items[idx].isRead = true
             }
             await notificationStore.markRead(note.id)
         }
-        // Route based on type.
         switch note.type {
         case .like, .repost, .reply, .toolLike:
             if let postId = note.postId {
@@ -322,8 +290,6 @@ struct NotificationsView: View {
                 path.append(FeedTabView.Route.profile(handle))
             }
         case .message:
-            // Broadcast — MainTabView switches to the Messages tab and
-            // InboxView pushes the matching ConversationView onto its stack.
             var userInfo: [AnyHashable: Any] = [:]
             if let conversationId = note.conversationId {
                 userInfo["conversationId"] = conversationId
@@ -333,12 +299,8 @@ struct NotificationsView: View {
             }
             NotificationCenter.default.post(name: .lokipsOpenConversation, object: nil, userInfo: userInfo)
         case .collaborationRequest:
-            // Collaboration requests live in Manage Projects → Requests tab.
             path.append(MoreRoute.manageProjects)
         case .collaborationAccepted:
-            // "X accepted your collaboration request on <tool>" → open the
-            // tool itself (its Libraries are unlocked now). Fall back to the
-            // accepter's profile if the tool id is ever missing.
             if let toolId = note.toolId {
                 path.append(MoreRoute.tool(toolId))
             } else if let handle = note.payload?.userHandle {
@@ -348,8 +310,6 @@ struct NotificationsView: View {
             break
         }
     }
-
-    // MARK: - Loading
 
     private func refresh() async {
         isLoading = true
@@ -362,7 +322,6 @@ struct NotificationsView: View {
         } catch let err as APIError {
             error = err
         } catch {
-            // best-effort
         }
         pendingRequests = (try? await followService.pendingRequests()) ?? []
     }
@@ -376,7 +335,6 @@ struct NotificationsView: View {
             items.append(contentsOf: notes)
             nextCursor = next
         } catch {
-            // best-effort
         }
     }
 

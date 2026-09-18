@@ -1,8 +1,6 @@
 import SwiftUI
 import PhotosUI
 
-/// Tabs in the club admin dashboard — mirrors Android `ClubAdminScreen` /
-/// web ClubAdminDashboard.tsx + ClubManage.tsx.
 enum ClubAdminTab: String, CaseIterable {
     case overview = "Overview"
     case members = "Members"
@@ -13,8 +11,6 @@ enum ClubAdminTab: String, CaseIterable {
     case settings = "Settings"
 }
 
-/// In-memory announcement (no backend endpoint — same gap as Android/web,
-/// where announcements live in localStorage).
 struct ClubAdminAnnouncement: Identifiable {
     let id: String
     let authorName: String
@@ -25,16 +21,8 @@ struct ClubAdminAnnouncement: Identifiable {
     var comments = 0
 }
 
-/// Club admin dashboard — full port of Android `ClubAdminScreen`: Overview,
-/// Members (search/filter/overflow actions), Join Requests (approve/deny +
-/// status filter), Reported Posts, Announcements (composer), Rules, and
-/// Settings (club info, privacy, appearance, danger zone).
-/// Routed via `path.append(MoreRoute.clubAdmin(clubId))`; gated to owners
-/// and admins via the club detail's role check.
 struct ClubAdminView: View {
     let clubId: String
-    /// Navigation path of the enclosing stack — MoreRouteView passes its own
-    /// path so member rows can push profiles.
     var path: Binding<NavigationPath>?
 
     @Environment(\.authStore) private var authStore
@@ -42,24 +30,17 @@ struct ClubAdminView: View {
 
     @State private var club: Club?
     @State private var members: [ClubMember] = []
-    /// Join requests from the response's dedicated `pending` array — the
-    /// server returns `{ members: [active only], pending?: [...] }` with
-    /// `pending` present only for an owner/admin viewer.
     @State private var pendingRequests: [ClubMember] = []
     @State private var postsCount = 0
     @State private var isLoading = false
-    @State private var pendingActionFor: String?  // userId with an in-flight action
+    @State private var pendingActionFor: String?
     @State private var selectedTab: ClubAdminTab = .overview
 
-    /// Rules are client-side only (no backend rules column — same as Android).
     @State private var rulesText = ""
     @State private var announcements: [ClubAdminAnnouncement] = []
 
     private let service = ClubService()
 
-    // MARK: - Derived
-
-    /// Requests to act on: the server `pending` array (+ any legacy pending rows).
     private var pending: [ClubMember] {
         var seen = Set<String>()
         return (pendingRequests + members.filter { $0.status == .pending })
@@ -86,8 +67,6 @@ struct ClubAdminView: View {
     private var visibleTabs: [ClubAdminTab] {
         ClubAdminTab.allCases.filter { $0 != .requests || club?.isPrivate == true }
     }
-
-    // MARK: - Body
 
     var body: some View {
         Group {
@@ -160,7 +139,6 @@ struct ClubAdminView: View {
         }
     }
 
-    /// Club identity header (avatar, name, @slug, member count, privacy).
     private func identityHeader(_ club: Club) -> some View {
         HStack(spacing: 12) {
             UserAvatar(name: club.name, imageURL: club.avatar, size: 56)
@@ -204,8 +182,6 @@ struct ClubAdminView: View {
             }
         }
     }
-
-    // MARK: - Overview
 
     @ViewBuilder
     private func overviewTab(_ club: Club) -> some View {
@@ -274,8 +250,6 @@ struct ClubAdminView: View {
         .adminCard(radius: 12, filled: false)
     }
 
-    // MARK: - Members
-
     private enum MemberFilter: String, CaseIterable {
         case all = "All", recent = "Recent", active = "Most Active"
     }
@@ -332,8 +306,6 @@ struct ClubAdminView: View {
         }
         return list
     }
-
-    // MARK: - Join Requests
 
     private enum RequestFilter: String, CaseIterable {
         case pending = "Pending", approved = "Approved", denied = "Denied"
@@ -405,8 +377,6 @@ struct ClubAdminView: View {
         .adminCard()
     }
 
-    // MARK: - Reported
-
     @ViewBuilder
     private var reportedTab: some View {
         sectionTitle("Reported Posts (0)", "flag")
@@ -416,8 +386,6 @@ struct ClubAdminView: View {
             message: "When members report posts, they will appear here for review"
         )
     }
-
-    // MARK: - Announcements
 
     @State private var showAnnouncementComposer = false
     @State private var announcementPendingDelete: String?
@@ -477,8 +445,6 @@ struct ClubAdminView: View {
         .adminCard()
     }
 
-    // MARK: - Rules
-
     @ViewBuilder
     private var rulesTab: some View {
         Text("Club Rules").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk)
@@ -489,8 +455,6 @@ struct ClubAdminView: View {
             .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 44))
             .frame(width: 160)
     }
-
-    // MARK: - Settings
 
     @State private var settingsName = ""
     @State private var settingsDescription = ""
@@ -509,7 +473,6 @@ struct ClubAdminView: View {
 
     @ViewBuilder
     private func settingsTab(_ club: Club) -> some View {
-        // Club Information
         Text("Club Information").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk)
         fieldLabel("Club Name")
         TextField("Enter club name", text: $settingsName)
@@ -541,7 +504,6 @@ struct ClubAdminView: View {
         .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 44))
         .frame(width: 180)
 
-        // Club Rules
         Text("Club Rules").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk)
             .padding(.top, 8)
         TextField("Enter club rules (one per line)", text: $settingsRules, axis: .vertical)
@@ -551,7 +513,6 @@ struct ClubAdminView: View {
             .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 44))
             .frame(width: 160)
 
-        // Privacy
         Text("Privacy").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk)
             .padding(.top, 8)
         privacyOption("Public Club", "Anyone can join and view posts",
@@ -564,7 +525,6 @@ struct ClubAdminView: View {
         .buttonStyle(LokipsPillButtonStyle(kind: .filled, height: 44))
         .frame(width: 160)
 
-        // Club Appearance
         Text("Club Appearance").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsInk)
             .padding(.top, 8)
         fieldLabel("Avatar")
@@ -584,7 +544,6 @@ struct ClubAdminView: View {
             }
         }
 
-        // Danger Zone
         dangerZone(club)
             .padding(.top, 8)
     }
@@ -634,13 +593,11 @@ struct ClubAdminView: View {
                 Text("Danger Zone").font(LokipsFont.sans(18, .bold)).foregroundStyle(.lokipsError)
             }
 
-            // Transfer Admin
             VStack(alignment: .leading, spacing: 8) {
                 Text("Transfer Admin").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
                 Text("Transfer admin role to another member. You will become a regular member.")
                     .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                 Button {
-                    // No transfer endpoint — same gap as Android.
                     ToastCenter.shared.show("Select a member from the Members tab to transfer the admin role")
                 } label: {
                     Text("Transfer Admin")
@@ -653,7 +610,6 @@ struct ClubAdminView: View {
                 .buttonStyle(.plain)
             }
 
-            // Delete Club
             VStack(alignment: .leading, spacing: 8) {
                 Text("Delete Club").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
                 Text("Permanently delete this club and all its posts. This action cannot be undone.")
@@ -724,8 +680,6 @@ struct ClubAdminView: View {
         }
     }
 
-    // MARK: - Shared chrome
-
     private func sectionTitle(_ title: String, _ systemImage: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: systemImage)
@@ -770,8 +724,6 @@ struct ClubAdminView: View {
         path?.wrappedValue.append(FeedTabView.Route.profile(username))
     }
 
-    // MARK: - Data + actions
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -805,7 +757,6 @@ struct ClubAdminView: View {
         defer { pendingActionFor = nil }
         do {
             try await service.approveMember(clubId: clubId, userId: member.user.id)
-            // Move the request into the active-members list.
             let approved = ClubMember(user: member.user, role: member.role,
                                       status: .active, joinedAt: member.joinedAt)
             members.removeAll { $0.id == member.id }
@@ -817,7 +768,6 @@ struct ClubAdminView: View {
         }
     }
 
-    /// Deny a join request — server marks it 'declined'; the user may re-request.
     private func deny(_ member: ClubMember) async {
         guard pendingActionFor == nil else { return }
         pendingActionFor = member.user.id
@@ -848,24 +798,20 @@ struct ClubAdminView: View {
         }
     }
 
-    /// No mute endpoint — client-side placeholder (same gap as Android).
     private func mute(_ member: ClubMember) {
         ToastCenter.shared.show("Muted @\(member.user.username)")
     }
 
-    /// No ban endpoint — remove locally (same gap as Android).
     private func ban(_ member: ClubMember) {
         members.removeAll { $0.id == member.id }
         ToastCenter.shared.show("Banned @\(member.user.username)")
     }
 
-    /// No remove endpoint — remove locally (same gap as Android).
     private func remove(_ member: ClubMember) {
         members.removeAll { $0.id == member.id }
         ToastCenter.shared.show("Removed @\(member.user.username)")
     }
 
-    /// No delete endpoint — navigate away (same gap as Android).
     private func deleteClub() {
         ToastCenter.shared.show("Club deleted")
         dismiss()
@@ -898,16 +844,12 @@ struct ClubAdminView: View {
         }
     }
 
-    /// No rules field on the backend — client-side only (same gap as Android).
     private func saveRules(_ rules: String) {
         rulesText = rules
         settingsRules = rules
         ToastCenter.shared.show("Club rules saved!")
     }
 
-    /// Appearance uploads: PhotosPicker → UploadService → PATCH the club.
-    /// (Android leaves these buttons inert; iOS wires them since the data
-    /// layer supports avatar/banner on ClubService.update.)
     private func uploadAppearance(_ item: PhotosPickerItem?, isAvatar: Bool) async {
         guard let item else { return }
         guard let data = try? await item.loadTransferable(type: Data.self),
@@ -925,8 +867,6 @@ struct ClubAdminView: View {
             ToastCenter.shared.show("Couldn't save changes")
         }
     }
-
-    // MARK: - Announcements (in-memory — no backend endpoint)
 
     private func postAnnouncement(_ text: String) {
         let user = authStore.user
@@ -947,10 +887,6 @@ struct ClubAdminView: View {
     }
 }
 
-// MARK: - Member row
-
-/// Member card with role badge + overflow actions. Owns its confirm-dialog
-/// state so each row confirms independently.
 private struct AdminMemberRow: View {
     let member: ClubMember
     let clubName: String
@@ -1055,8 +991,6 @@ private struct AdminMemberRow: View {
     }
 }
 
-// MARK: - Announcement composer
-
 private struct AnnouncementComposer: View {
     @Environment(\.dismiss) private var dismiss
     let onPost: (String) -> Void
@@ -1104,14 +1038,6 @@ private struct AnnouncementComposer: View {
     }
 }
 
-// MARK: - Card chrome
-
-/// `radius` defaults to 12 — the request/announcement/member rows render at
-/// `rounded-lg` (12px) on web. The stat + activity cards pass 16 to match
-/// `lokipsCard()` / `rounded-xl`. `filled: false` drops the surface fill for
-/// the border-only Quick Action rows (Android's QuickAction has no
-/// `.background(...)`; web uses `<Button variant="outline">`, i.e.
-/// `bg-transparent`).
 private struct AdminCardModifier: ViewModifier {
     var radius: CGFloat = 12
     var filled: Bool = true

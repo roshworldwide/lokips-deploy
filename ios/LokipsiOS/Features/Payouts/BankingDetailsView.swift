@@ -3,13 +3,6 @@ import SwiftUI
 private let verifiedGreen = Color(hex: 0x2E7D32)
 private let pendingAmber = Color(hex: 0xF57F17)
 
-/// Banking details form — port of the web `RevenueAnalytics.tsx`
-/// `BankingSection` form + status banner (mirrors the Android
-/// `BankingDetailsScreen`). A status banner ("Banking details verified" /
-/// "Banking details required") sits above a labelled entry form
-/// ("Save & Verify"). The account-number field is never pre-filled; the user
-/// must re-enter (and confirm) to overwrite. This is money-out plumbing, so it
-/// is NOT gated by `purchasesEnabled`.
 struct BankingDetailsView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -28,14 +21,10 @@ struct BankingDetailsView: View {
 
     private let service = PayoutService()
 
-    // Inline "Account numbers do not match." indicator (only once the user
-    // has typed something in the confirm field).
     private var accountMismatch: Bool {
         !confirmAccountNumber.isEmpty && accountNumber != confirmAccountNumber
     }
 
-    // Mirrors web `handleSave`: holder / account / IFSC / bank / PAN are all
-    // required, and the two account-number fields must match.
     private var canSave: Bool {
         holderName.trimmingCharacters(in: .whitespaces).count >= 2
             && accountNumber.trimmingCharacters(in: .whitespaces).count >= 5
@@ -51,7 +40,6 @@ struct BankingDetailsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 statusBanner
 
-                // Banking Details entry form.
                 VStack(alignment: .leading, spacing: 12) {
                     Text("BANKING DETAILS")
                         .font(LokipsFont.sans(12, .semibold))
@@ -79,7 +67,6 @@ struct BankingDetailsView: View {
                             .font(LokipsFont.sans(13, .medium))
                             .foregroundStyle(.lokipsError)
                     }
-                    // IFSC/PAN are upper-cased on save.
                     labeledField(
                         "IFSC Code *",
                         text: $ifsc,
@@ -139,8 +126,6 @@ struct BankingDetailsView: View {
         .task { await load() }
     }
 
-    // MARK: - Status banner
-
     private var statusBanner: some View {
         let verified = existing?.verified == true
         let accent = verified ? verifiedGreen : pendingAmber
@@ -168,8 +153,6 @@ struct BankingDetailsView: View {
                 .stroke(accent.opacity(0.35), lineWidth: 1)
         )
     }
-
-    // MARK: - Fields
 
     private func labeledField(
         _ label: String,
@@ -200,8 +183,6 @@ struct BankingDetailsView: View {
         }
     }
 
-    // MARK: - Data
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -209,7 +190,6 @@ struct BankingDetailsView: View {
         if let existing {
             holderName = existing.holderName
             bankName = existing.bankName
-            // accountNumber NOT pre-filled — backend only ever returns last 4.
             ifsc = existing.ifsc
             pan = existing.pan ?? ""
             upiId = existing.upiId ?? ""
@@ -221,8 +201,6 @@ struct BankingDetailsView: View {
         error = nil
         isSaving = true
         defer { isSaving = false }
-        // NOTE: `branchName` is collected for parity with web but the backend
-        // `/payouts/banking` payload does not accept it, so it is not sent.
         let payload = SaveBankingPayload(
             holderName: holderName.trimmingCharacters(in: .whitespaces),
             accountNumber: accountNumber.trimmingCharacters(in: .whitespaces),

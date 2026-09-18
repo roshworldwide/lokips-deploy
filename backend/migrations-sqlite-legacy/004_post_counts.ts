@@ -1,11 +1,6 @@
 import type { Migration } from './helpers.js';
 import { addColumn } from './helpers.js';
 
-/**
- * Denormalized engagement counts on posts, maintained by triggers on the
- * engagement tables. Backfills from existing rows, then installs triggers so
- * the feed reads O(1) columns instead of five COUNT(*) subqueries per page.
- */
 export const m004PostCounts: Migration = {
   version: 4,
   name: 'post_denormalized_counts',
@@ -16,7 +11,6 @@ export const m004PostCounts: Migration = {
     addColumn(db, 'posts', 'shares_count', 'INTEGER NOT NULL DEFAULT 0');
     addColumn(db, 'posts', 'impressions_count', 'INTEGER NOT NULL DEFAULT 0');
 
-    // Backfill from current data.
     db.exec(`
       UPDATE posts SET
         likes_count       = (SELECT COUNT(*) FROM post_likes       WHERE post_id = posts.id),
@@ -26,7 +20,6 @@ export const m004PostCounts: Migration = {
         impressions_count = (SELECT COUNT(*) FROM post_impressions WHERE post_id = posts.id);
     `);
 
-    // Triggers keep the counts in sync. MAX(0, …) guards against underflow.
     db.exec(`
       CREATE TRIGGER IF NOT EXISTS trg_post_likes_ai AFTER INSERT ON post_likes BEGIN
         UPDATE posts SET likes_count = likes_count + 1 WHERE id = NEW.post_id;

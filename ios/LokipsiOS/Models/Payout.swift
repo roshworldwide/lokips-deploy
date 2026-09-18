@@ -1,9 +1,8 @@
 import Foundation
 
-/// One payout request. Mirrors `GET /payouts/me` row.
 struct Payout: Codable, Identifiable, Hashable, Sendable {
     let id: String
-    let amount: Int                 // rupees
+    let amount: Int
     var status: PayoutStatus
     let requestedAt: Int64
     var completedAt: Int64?
@@ -26,14 +25,12 @@ struct PayoutEnvelope: Decodable {
 }
 
 struct RequestPayoutPayload: Encodable {
-    let amount: Int   // rupees, validated as 100–10_000_000 server-side
+    let amount: Int
 }
 
-/// `GET /payouts/banking`. Backend stores the full account number but only
-/// returns the last-4 — never serialize the full number to the client.
 struct BankingDetails: Codable, Sendable {
     var holderName: String
-    var accountNumber: String   // Empty for read; populated for write
+    var accountNumber: String
     var accountLast4: String?
     var ifsc: String
     var bankName: String

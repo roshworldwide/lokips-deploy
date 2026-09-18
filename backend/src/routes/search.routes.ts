@@ -10,8 +10,6 @@ import { publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 const SearchQuery = z
   .object({
     q: z.string().trim().min(1).max(120),
-    // 'jobs' is gone: Work was retired on 12 Sep 2026 and the search results
-    // must not carry a Work bucket on any client.
     type: z.enum(['all', 'users', 'posts', 'tools', 'hashtags', 'clubs']).default('all'),
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
@@ -28,9 +26,6 @@ const routes: FastifyPluginAsync = async (app) => {
     const out: Record<string, unknown> = {};
 
     if (q.type === 'all' || q.type === 'users') {
-      // "People" results are profiles CONNECTED to the search, not just name
-      // matches: accounts whose name/username matches, accounts that POSTED
-      // with the keyword/hashtag, and accounts that LIKED such a post.
       const rows = (await db
         .prepare(
           `SELECT * FROM users u
@@ -71,8 +66,6 @@ const routes: FastifyPluginAsync = async (app) => {
       out.hashtag = tag;
     }
     if (q.type === 'all' || q.type === 'tools') {
-      // FULL decorated tool cards — search results render the card itself
-      // (image, publisher, counts), not just a name. Tag matches included.
       const toolRows = (await db
         .prepare(
           `SELECT DISTINCT t.* FROM tools t

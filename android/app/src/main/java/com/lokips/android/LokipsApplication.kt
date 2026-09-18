@@ -10,16 +10,6 @@ import coil3.SingletonImageLoader
 import coil3.video.VideoFrameDecoder
 import dagger.hilt.android.HiltAndroidApp
 
-/**
- * Application entry — Hilt root. Firebase auto-initializes via FirebaseInitProvider
- * ONLY when a valid `google-services.json` is present; without it the app still
- * launches normally (push is guarded everywhere). See PLAY_STORE_READINESS.md.
- *
- * Also the app-wide Coil [SingletonImageLoader.Factory]: registers the
- * `coil-video` frame decoder so an `AsyncImage` pointed at a video URL renders
- * its first frame (feed video posters) instead of failing to decode. Network
- * fetching (coil-network-okhttp) still auto-registers via Coil's service loader.
- */
 @HiltAndroidApp
 class LokipsApplication : Application(), SingletonImageLoader.Factory {
 

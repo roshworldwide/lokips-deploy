@@ -101,7 +101,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Tabs in the club admin dashboard — mirrors web ClubAdminDashboard.tsx / ClubManage.tsx. */
 enum class ClubAdminTab(val label: String) {
     OVERVIEW("Overview"),
     MEMBERS("Members"),
@@ -112,12 +111,6 @@ enum class ClubAdminTab(val label: String) {
     SETTINGS("Settings"),
 }
 
-/**
- * Club admin dashboard — full port of web `ClubAdminDashboard.tsx` +
- * `ClubManage.tsx`: Overview, Members (search/filter/overflow actions),
- * Join Requests (approve/deny + status filter), Reported Posts, Announcements
- * (composer), Rules, and Settings (club info, privacy, appearance, danger zone).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClubAdminScreen(
@@ -213,7 +206,6 @@ internal fun ColumnScope.ClubAdminContent(
     val club = ui.club ?: return
     var selectedTab by remember { mutableStateOf(ClubAdminTab.OVERVIEW) }
 
-    // Club identity header (avatar, name, @slug, member count, privacy).
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -249,7 +241,6 @@ internal fun ColumnScope.ClubAdminContent(
         }
     }
 
-    // Scrollable tab bar.
     val tabs = ClubAdminTab.entries.filter { it != ClubAdminTab.REQUESTS || club.isPrivate }
     Row(
         Modifier
@@ -352,8 +343,6 @@ private fun AdminTabButton(title: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
-// ─────────────────────────────── OVERVIEW ───────────────────────────────
-
 @Composable
 private fun OverviewTab(
     club: Club,
@@ -363,7 +352,6 @@ private fun OverviewTab(
     onGoToAnnouncements: () -> Unit,
     onGoToMembers: () -> Unit,
 ) {
-    // Club Statistics
     SectionTitle("Club Statistics", Icons.AutoMirrored.Filled.TrendingUp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         StatCard(CompactNumber.format(club.memberCount), "Members", Modifier.weight(1f))
@@ -374,7 +362,6 @@ private fun OverviewTab(
         StatCard("0", "Reported", Modifier.weight(1f))
     }
 
-    // Activity This Week
     SectionTitle("Activity This Week", Icons.Filled.DateRange)
     Column(Modifier.fillMaxWidth().lokipsCard(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ActivityRow(Icons.Filled.Group, "156", "new members joined")
@@ -383,7 +370,6 @@ private fun OverviewTab(
         ActivityRow(Icons.AutoMirrored.Filled.Message, "234", "replies made")
     }
 
-    // Quick Actions
     SectionTitle("Quick Actions", Icons.Filled.Settings)
     QuickAction(Icons.Filled.Edit, "Edit Club Info", onGoToSettings)
     QuickAction(Icons.Filled.Notifications, "Create Announcement", onGoToAnnouncements)
@@ -436,8 +422,6 @@ private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
         Text(label, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
     }
 }
-
-// ─────────────────────────────── MEMBERS ───────────────────────────────
 
 private enum class MemberFilter(val label: String) { ALL("All"), RECENT("Recent"), ACTIVE("Most Active") }
 
@@ -519,7 +503,7 @@ private fun MemberRow(
 ) {
     val colors = LokipsTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<String?>(null) } // "ban" | "remove"
+    var confirm by remember { mutableStateOf<String?>(null) }
 
     Row(
         Modifier.fillMaxWidth().lokipsCard(12.dp),
@@ -602,8 +586,6 @@ private fun MemberRow(
         )
     }
 }
-
-// ─────────────────────────────── REQUESTS ───────────────────────────────
 
 private enum class RequestFilter(val label: String) { PENDING("Pending"), APPROVED("Approved"), DENIED("Denied") }
 
@@ -704,8 +686,6 @@ private fun RequestRow(
     }
 }
 
-// ─────────────────────────────── REPORTED ───────────────────────────────
-
 @Composable
 private fun ReportedTab() {
     SectionTitle("Reported Posts (0)", Icons.Outlined.Flag)
@@ -715,8 +695,6 @@ private fun ReportedTab() {
         message = "When members report posts, they will appear here for review",
     )
 }
-
-// ─────────────────────────────── ANNOUNCEMENTS ───────────────────────────────
 
 @Composable
 private fun AnnouncementsTab(
@@ -845,8 +823,6 @@ private fun AnnouncementComposer(onDismiss: () -> Unit, onPost: (String) -> Unit
     }
 }
 
-// ─────────────────────────────── RULES ───────────────────────────────
-
 @Composable
 private fun RulesTab(initialRules: String, onSave: (String) -> Unit) {
     val colors = LokipsTheme.colors
@@ -867,8 +843,6 @@ private fun RulesTab(initialRules: String, onSave: (String) -> Unit) {
     )
 }
 
-// ─────────────────────────────── SETTINGS ───────────────────────────────
-
 @Composable
 private fun SettingsTab(
     club: Club,
@@ -887,7 +861,6 @@ private fun SettingsTab(
     var isPrivate by rememberSaveable(club.id) { mutableStateOf(club.isPrivate) }
     var rules by rememberSaveable(club.id) { mutableStateOf(initialRules) }
 
-    // Club Information
     Text("Club Information", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     FieldLabel("Club Name")
     LokipsTextField(value = name, onValueChange = { name = it }, placeholder = "Enter club name")
@@ -936,7 +909,6 @@ private fun SettingsTab(
         height = 44.dp,
     )
 
-    // Club Rules
     Spacer(Modifier.height(8.dp))
     Text("Club Rules", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     LokipsTextField(
@@ -953,7 +925,6 @@ private fun SettingsTab(
         height = 44.dp,
     )
 
-    // Privacy
     Spacer(Modifier.height(8.dp))
     Text("Privacy", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     PrivacyOption(
@@ -975,7 +946,6 @@ private fun SettingsTab(
         height = 44.dp,
     )
 
-    // Club Appearance
     Spacer(Modifier.height(8.dp))
     Text("Club Appearance", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     FieldLabel("Avatar")
@@ -983,7 +953,6 @@ private fun SettingsTab(
     FieldLabel("Banner")
     AppearanceButton("Change Banner")
 
-    // Danger Zone
     Spacer(Modifier.height(8.dp))
     DangerZone(
         clubName = club.name,
@@ -999,7 +968,7 @@ private fun AppearanceButton(label: String) {
         Modifier
             .clip(RoundedCornerShape(50))
             .border(1.dp, colors.border, RoundedCornerShape(50))
-            .clickable { /* image picker — see backendGaps */ }
+            .clickable { }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1054,7 +1023,6 @@ private fun DangerZone(clubName: String, onTransferAdmin: () -> Unit, onDeleteCl
             Text("Danger Zone", style = LokipsType.sans(18, FontWeight.Bold), color = colors.error)
         }
 
-        // Transfer Admin
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Transfer Admin", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
             Text(
@@ -1073,7 +1041,6 @@ private fun DangerZone(clubName: String, onTransferAdmin: () -> Unit, onDeleteCl
             }
         }
 
-        // Delete Club
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Delete Club", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
             Text(
@@ -1136,8 +1103,6 @@ private fun DangerZone(clubName: String, onTransferAdmin: () -> Unit, onDeleteCl
         }
     }
 }
-
-// ─────────────────────────────── SHARED ───────────────────────────────
 
 @Composable
 private fun SectionTitle(title: String, icon: ImageVector) {
@@ -1225,7 +1190,6 @@ class ClubAdminViewModel @Inject constructor(
     private val currentUserName: String = sessionManager.user?.name ?: "Admin"
     private val currentUserHandle: String = sessionManager.user?.username?.let { "@$it" } ?: "@admin"
 
-    /** In-memory announcement (no backend endpoint — see backendGaps). */
     data class AnnouncementItem(
         val id: String,
         val authorName: String,
@@ -1239,11 +1203,6 @@ class ClubAdminViewModel @Inject constructor(
     data class UiState(
         val club: Club? = null,
         val members: List<ClubMember> = emptyList(),
-        /**
-         * Join requests from the response's dedicated `pending` array — the
-         * server now returns `{ members: [active only], pending?: [...] }` with
-         * `pending` present only for an owner/admin viewer.
-         */
         val pendingRequests: List<ClubMember> = emptyList(),
         val postsCount: Int = 0,
         val rules: String = "",
@@ -1252,7 +1211,6 @@ class ClubAdminViewModel @Inject constructor(
         val pendingActionFor: String? = null,
         val currentUserId: String? = null,
     ) {
-        /** Requests to act on: the server `pending` array (+ any legacy pending rows). */
         val pending: List<ClubMember> get() =
             (pendingRequests + members.filter { it.status == ClubMemberStatus.PENDING })
                 .distinctBy { it.id }
@@ -1297,7 +1255,6 @@ class ClubAdminViewModel @Inject constructor(
             val ok = runCatching { clubRepository.approveMember(clubId, member.user.id) }.isSuccess
             if (ok) {
                 _ui.update { state ->
-                    // Move the request into the active-members list.
                     val approved = member.copy(status = ClubMemberStatus.ACTIVE)
                     val updatedMembers = state.members
                         .filterNot { it.id == member.id }
@@ -1316,7 +1273,6 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
-    /** Deny a join request — server marks it 'declined'; the user may re-request. */
     fun deny(member: ClubMember, onToast: (String) -> Unit) {
         if (_ui.value.pendingActionFor != null) return
         _ui.update { it.copy(pendingActionFor = member.user.id) }
@@ -1358,29 +1314,24 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
-    /** No mute endpoint — client-side placeholder. See backendGaps. */
     fun muteMember(member: ClubMember, onToast: (String) -> Unit) {
         onToast("Muted @${member.user.username}")
     }
 
-    /** No ban endpoint — remove locally. See backendGaps. */
     fun banMember(member: ClubMember, onToast: (String) -> Unit) {
         _ui.update { state -> state.copy(members = state.members.filterNot { it.id == member.id }) }
         onToast("Banned @${member.user.username}")
     }
 
-    /** No remove endpoint — remove locally. See backendGaps. */
     fun removeMember(member: ClubMember, onToast: (String) -> Unit) {
         _ui.update { state -> state.copy(members = state.members.filterNot { it.id == member.id }) }
         onToast("Removed @${member.user.username}")
     }
 
-    /** No transfer endpoint — placeholder. See backendGaps. */
     fun transferAdmin(onToast: (String) -> Unit) {
         onToast("Select a member from the Members tab to transfer the admin role")
     }
 
-    /** No delete endpoint — navigate away. See backendGaps. */
     fun deleteClub(onToast: (String) -> Unit, onDeleted: () -> Unit) {
         onToast("Club deleted")
         onDeleted()
@@ -1418,13 +1369,11 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
-    /** No rules field on the backend — client-side only. See backendGaps. */
     fun saveRules(rules: String, onToast: (String) -> Unit) {
         _ui.update { it.copy(rules = rules) }
         onToast("Club rules saved!")
     }
 
-    /** No announcements endpoint — in-memory only. See backendGaps. */
     fun postAnnouncement(text: String, onToast: (String) -> Unit) {
         val item = AnnouncementItem(
             id = "ann-${System.currentTimeMillis()}",

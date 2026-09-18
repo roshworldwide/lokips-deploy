@@ -9,15 +9,6 @@ import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
 import { ApiToolComment, fetchToolComments, postToolComment } from '@/lib/api/tools';
 import { apiErrorMessage } from '@/lib/apiClient';
 
-/**
- * Server-backed comments for a Web Network tool.
- *
- * Replaces the legacy `CommentThread`, which kept tool comments in
- * localStorage: a comment left on desktop never reached the backend, so the
- * count stayed at 0 for everyone else and the phone apps showed nothing
- * (client report 2026-07-29, issue 2B). Talks to
- * `GET/POST /tools/:id/comments`, exactly like Android and iOS.
- */
 export function ToolComments({ toolId }: { toolId: string }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -50,7 +41,6 @@ export function ToolComments({ toolId }: { toolId: string }) {
     try {
       await postToolComment(toolId, text);
       setDraft('');
-      // Reflect the new comment (and its count) everywhere immediately.
       bumpComments(toolId, 1);
       await load();
     } catch (e) {

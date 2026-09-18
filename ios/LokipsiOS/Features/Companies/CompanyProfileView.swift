@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Public company profile. Owner-aware — shows Edit when viewer is the
-/// owner, else just the read-only data.
 struct CompanyProfileView: View {
     let companyId: String
     @Binding var path: NavigationPath

@@ -14,14 +14,13 @@ export function useVoiceSearch(): VoiceSearchReturn {
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
-    // Check browser support
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) return;
 
     const recognition = new SpeechRecognition();
-    recognition.continuous = false;       // Stop after one sentence
-    recognition.interimResults = true;    // Show text while speaking
-    recognition.lang = 'en-US';           // Language
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
 
     recognition.onresult = (event: any) => {
       const current = event.resultIndex;
@@ -29,7 +28,6 @@ export function useVoiceSearch(): VoiceSearchReturn {
       const text = result[0].transcript;
       setTranscript(text);
 
-      // If final result (user stopped speaking)
       if (result.isFinal) {
         setIsListening(false);
       }
@@ -66,7 +64,6 @@ export function useVoiceSearch(): VoiceSearchReturn {
     }
   }
 
-  // Check if browser supports voice (memoized to prevent re-calculation)
   const isSupported = !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   return { isListening, transcript, startListening, stopListening, isSupported };

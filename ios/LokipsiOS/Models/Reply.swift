@@ -1,7 +1,5 @@
 import Foundation
 
-/// Mirrors the reply object returned by `GET /posts/:id/replies` and
-/// `POST /posts/:id/replies` in the backend.
 struct Reply: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let postId: String
@@ -10,9 +8,6 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     let authorName: String
     let authorHandle: String
     var authorAvatar: String?
-    /// Tier insignia for the reply author. `nil` when the author is anonymised
-    /// (deactivated / pending deletion) — the backend withholds it there, since
-    /// a badge beside "Deactivated User" hints at who the hidden account is.
     var authorSubscriptionTier: SubscriptionTier?
 
     var content: String
@@ -21,12 +16,11 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     var isHidden: Bool
     var hiddenBy: String?
 
-    var timestamp: String   // ISO8601
-    var createdAt: Int64    // Unix ms
+    var timestamp: String
+    var createdAt: Int64
 
     var likes: Int
     var reposts: Int
-    /// DIRECT children only — X.com model: a reply is a full post of its own.
     var repliesCount: Int = 0
     var saves: Int = 0
     var isLiked: Bool = false
@@ -44,8 +38,6 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
 }
 
 extension Reply {
-    /// Tolerant decode: newer fields (repliesCount/saves/isSaved) default when
-    /// absent so older cached payloads still decode.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -73,9 +65,6 @@ extension Reply {
 }
 
 extension Reply {
-    /// Build a visual tree from a flat reply list using parentReplyId.
-    /// Returns top-level replies; nested replies live under .children.
-    /// Used by PostDetailView.
     struct Node: Identifiable, Hashable {
         let reply: Reply
         var children: [Node]

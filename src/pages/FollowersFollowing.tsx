@@ -65,18 +65,14 @@ export default function FollowersFollowing() {
   const [pendingRequests, setPendingRequests] = useState<FollowRequester[]>([]);
   const [viewerIsFollower, setViewerIsFollower] = useState<boolean>(false);
   const [pendingBusy, setPendingBusy] = useState<Record<string, boolean>>({});
-  /** id of the row whose Remove/Unfollow request is in flight. */
   const [busyId, setBusyId] = useState<string | null>(null);
   const { toast } = useToast();
 
   const isOwnProfile = !!(currentUser && profileUser && currentUser.id === profileUser.id);
   const profileIsPrivate = !!profileUser?.isPrivate;
   const canSeeLists = !profileIsPrivate || isOwnProfile || viewerIsFollower;
-  // Show Requests tab when the owner's account is private OR when stale pending
-  // requests still exist (e.g. account just toggled back to public).
   const showRequestsTab = isOwnProfile && (profileIsPrivate || pendingRequests.length > 0);
 
-  // The active tab: if user requested 'requests' but isn't allowed, fall back to followers.
   const activeTab = requestedTab === 'requests' && !showRequestsTab ? 'followers' : requestedTab;
 
   const loadAll = useCallback(async () => {
@@ -122,7 +118,6 @@ export default function FollowersFollowing() {
     try {
       await acceptFollowRequest(req.id);
       setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
-      // The newly accepted user is now a follower — refresh that list.
       if (profileUser) setFollowers(await fetchFollowers(profileUser.id));
     } finally {
       setPendingBusy((b) => ({ ...b, [req.id]: false }));
@@ -154,13 +149,6 @@ export default function FollowersFollowing() {
     );
   }
 
-  /**
-   * On your OWN lists you can manage the relationship inline:
-   *  • Followers  → "Remove" drops their follow of you.
-   *  • Following  → "Unfollow" stops following them.
-   * Both update the list instantly (optimistic removal) and roll back if the
-   * request fails, instead of waiting for a refetch.
-   */
   const isMyList = currentUser?.id === profileUser.id;
 
   const removeFollower = async (target: UserListItem) => {
@@ -170,7 +158,7 @@ export default function FollowersFollowing() {
       await removeFollowerApi(target.id);
       toast({ title: `Removed @${target.username}`, description: 'They no longer follow you.' });
     } catch (e) {
-      setFollowers((prev) => [target, ...prev]); // rollback
+      setFollowers((prev) => [target, ...prev]);
       toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
     } finally {
       setBusyId(null);
@@ -184,7 +172,7 @@ export default function FollowersFollowing() {
       await unfollowUserApi(target.id);
       toast({ title: `Unfollowed @${target.username}` });
     } catch (e) {
-      setFollowing((prev) => [target, ...prev]); // rollback
+      setFollowing((prev) => [target, ...prev]);
       toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
     } finally {
       setBusyId(null);
@@ -247,7 +235,6 @@ export default function FollowersFollowing() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-4">
           <Button variant="ghost" size="sm" onClick={() => navigate(-1)} className="p-2 hover:bg-muted rounded-full">
@@ -260,7 +247,6 @@ export default function FollowersFollowing() {
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="max-w-2xl mx-auto">
         <Tabs defaultValue={activeTab} className="w-full">
           <TabsList className="w-full justify-start rounded-none border-b bg-transparent h-auto p-0">

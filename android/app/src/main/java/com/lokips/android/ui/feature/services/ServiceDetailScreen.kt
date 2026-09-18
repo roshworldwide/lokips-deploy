@@ -44,16 +44,6 @@ import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Service detail — mirror of web `ServiceDetailPage`. VM-bound shell that
- * delegates to the stateless [ServiceDetailContent]. Non-srv-4 services get a
- * pinned bottom Book/Get-Started CTA opening the booking sheet; srv-4
- * (AI for Everyone) shows the 3-track section whose Apply buttons open the
- * track application sheets. PUSHED → close arrow.
- *
- * Real-world service (App/Play 3.1.5(a)): the Book/Apply CTA + booking forms
- * are allowed and NOT gated behind PURCHASES_ENABLED.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServiceDetailScreen(
@@ -93,7 +83,6 @@ fun ServiceDetailScreen(
             ServiceDetailContent(service = service, onApplyTrack = { applyTrack = it })
         }
 
-        // Sticky bottom CTA — not shown for srv-4 (AI section has its own Apply buttons).
         if (service.id != "srv-4") {
             HorizontalDivider(color = colors.border)
             Row(
@@ -141,12 +130,6 @@ fun ServiceDetailScreen(
     }
 }
 
-/**
- * STATELESS service-detail body — mirror of the scrollable web `ServiceDetailPage`
- * marketing layout. [onApplyTrack] is only used by srv-4's AI section (opens a
- * track application sheet); it defaults to a no-op so the screenshot test can
- * render the content directly.
- */
 @Composable
 internal fun ServiceDetailContent(
     service: LokipsService,
@@ -160,12 +143,10 @@ internal fun ServiceDetailContent(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp),
     ) {
-        // ── HERO ──
         Column(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Category pill.
             Box(
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -199,7 +180,6 @@ internal fun ServiceDetailContent(
             return@Column
         }
 
-        // ── THE PROBLEM (dark block) ──
         service.problemText?.let { text ->
             Column(
                 Modifier.fillMaxWidth().background(Color(0xFF0F1419)).padding(20.dp),
@@ -210,7 +190,6 @@ internal fun ServiceDetailContent(
             }
         }
 
-        // ── HOW LOKIPS SOLVES IT ──
         service.solutionText?.let { text ->
             SectionBlock("How Lokips Solves It") {
                 Text(text, style = LokipsType.sans(16), color = colors.ink)
@@ -218,7 +197,6 @@ internal fun ServiceDetailContent(
             HorizontalDivider(color = colors.border)
         }
 
-        // ── STATS ROW ──
         if (service.stats.isNotEmpty()) {
             Row(Modifier.fillMaxWidth()) {
                 service.stats.forEach { stat ->
@@ -235,7 +213,6 @@ internal fun ServiceDetailContent(
             HorizontalDivider(color = colors.border)
         }
 
-        // ── WHAT'S INCLUDED ──
         if (service.includes.isNotEmpty()) {
             SectionBlock("What's Included") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -253,7 +230,6 @@ internal fun ServiceDetailContent(
             HorizontalDivider(color = colors.border)
         }
 
-        // ── WHY LOKIPS? (comparison) ──
         service.comparison?.let { comp ->
             SectionBlock("Why Lokips?") {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -264,7 +240,6 @@ internal fun ServiceDetailContent(
             HorizontalDivider(color = colors.border)
         }
 
-        // ── HOW IT WORKS (numbered steps) ──
         if (service.steps.isNotEmpty()) {
             SectionBlock("How It Works") {
                 Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -285,7 +260,6 @@ internal fun ServiceDetailContent(
             HorizontalDivider(color = colors.border)
         }
 
-        // ── TRUST SIGNALS ──
         Row(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Saved bookmarks across three domains: Posts, Tools, Ideas. Segmented
-/// control at top, scroll list below.
 struct SavedView: View {
     @Binding var path: NavigationPath
 
@@ -14,9 +12,6 @@ struct SavedView: View {
     @State private var isLoadingPosts = false
     @State private var isLoadingTools = false
     @State private var isLoadingIdeas = false
-    // Per-tab load failures — surfaced instead of collapsing into the empty
-    // state, which would tell the user they have nothing saved when the fetch
-    // actually failed. `.refreshable` is the retry path.
     @State private var postsError: String?
     @State private var toolsError: String?
     @State private var ideasError: String?
@@ -32,8 +27,6 @@ struct SavedView: View {
             HStack(spacing: 0) {
                 savedTab("Posts", .posts)
                 savedTab("Tools", .tools)
-                // Ideas hidden along with the Innovation section.
-                // savedTab("Ideas", .ideas)
             }
             .padding(.top, 8)
             Divider().overlay(Color.lokipsBorder)
@@ -43,8 +36,6 @@ struct SavedView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color.lokipsBackground)
         .navigationBarTitleDisplayMode(.inline)
-        // Two-line title — count over subtitle, mirroring Android's Column
-        // TopAppBar title. The count is posts only, as on Android.
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
@@ -85,8 +76,6 @@ struct SavedView: View {
         }
     }
 
-    // MARK: - Posts
-
     @ViewBuilder
     private var postsList: some View {
         if isLoadingPosts && posts.isEmpty {
@@ -112,10 +101,6 @@ struct SavedView: View {
                     }
                 }
             }
-            // When the user unsaves from any surface, prune locally so the
-            // list doesn't show stale rows. PostCardView fires the
-            // lokips-post-saved-changed notification on toggle-off; reuse
-            // that here.
             .onReceive(NotificationCenter.default.publisher(
                 for: Notification.Name("lokips-post-saved-changed")
             )) { note in
@@ -128,11 +113,6 @@ struct SavedView: View {
         }
     }
 
-    // MARK: - Tools
-
-    /// Saved tools render as the same 2-up `AIToolCard` grid as the Tools tab
-    /// (ToolsListView's `resultsGrid`). A lazy grid is safe here — unlike the
-    /// tool-detail page, there is no scrolling parent.
     @ViewBuilder
     private var toolsList: some View {
         if isLoadingTools && tools.isEmpty {
@@ -157,8 +137,6 @@ struct SavedView: View {
             }
         }
     }
-
-    // MARK: - Ideas
 
     @ViewBuilder
     private var ideasList: some View {
@@ -199,10 +177,6 @@ struct SavedView: View {
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
 
-    // MARK: - Error state
-
-    /// Centered error text — mirrors Android's shared `ErrorState` composable,
-    /// down to its "Failed to load saved posts" fallback message.
     private func errorState(_ message: String?) -> some View {
         Text(message ?? "Failed to load saved posts")
             .font(LokipsFont.sans(14))
@@ -211,8 +185,6 @@ struct SavedView: View {
             .padding(40)
             .frame(maxWidth: .infinity)
     }
-
-    // MARK: - Loading
 
     private func loadCurrent() async {
         switch tab {
@@ -228,7 +200,6 @@ struct SavedView: View {
         defer { isLoadingPosts = false }
         do {
             let (saved, _) = try await postService.savedPosts()
-            // Push into feed store so engagement state stays live.
             for post in saved where feedStore.post(for: post.id) == nil {
                 feedStore.prepend(post)
             }
@@ -251,8 +222,6 @@ struct SavedView: View {
         isLoadingIdeas = ideas.isEmpty
         ideasError = nil
         defer { isLoadingIdeas = false }
-        // Backend has no /innovation/ideas/saved endpoint; client-side filter
-        // on isSaved is enough (typical idea set is small).
         do { ideas = try await innovationService.list(limit: 200).filter(\.isSaved) }
         catch let e as APIError { ideasError = e.errorDescription }
         catch { ideasError = error.localizedDescription }

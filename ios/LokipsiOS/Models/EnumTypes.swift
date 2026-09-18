@@ -1,20 +1,17 @@
 import Foundation
 
-/// User type. Mirrors backend `users.type`.
 enum UserType: String, Codable, CaseIterable, Sendable {
     case individual
     case company
     case club
 }
 
-/// Premium subscription tier. Mirrors `users.subscription_tier`.
 enum SubscriptionTier: String, Codable, CaseIterable, Sendable {
     case free
     case portfolio
     case bureaucrat
 }
 
-/// Reply permission on a post. Mirrors `posts.reply_permission`.
 enum ReplyPermission: String, Codable, CaseIterable, Sendable {
     case everyone
     case following
@@ -22,13 +19,11 @@ enum ReplyPermission: String, Codable, CaseIterable, Sendable {
     case verified
 }
 
-/// Post media type. Mirrors `posts.media_type`.
 enum PostMediaType: String, Codable, Sendable {
     case image
     case video
 }
 
-/// Notification kind. Backend writes one row per event in `notifications.type`.
 enum NotificationType: String, Codable, Sendable {
     case follow
     case followRequest = "follow_request"
@@ -40,9 +35,6 @@ enum NotificationType: String, Codable, Sendable {
     case collaborationRequest = "collaboration_request"
     case collaborationAccepted = "collaboration_accepted"
     case toolLike = "tool_like"
-    /// Any backend type the app doesn't model yet (e.g. `tool_version`). Decoding
-    /// an unknown value falls back here instead of throwing — one unmodeled row
-    /// must not break the whole notifications list.
     case unknown
 
     init(from decoder: Decoder) throws {
@@ -51,15 +43,12 @@ enum NotificationType: String, Codable, Sendable {
     }
 }
 
-/// Club member role.
 enum ClubRole: String, Codable, Sendable {
     case member
     case admin
     case owner
 }
 
-/// Club member status (private clubs use 'pending' before admin approval;
-/// 'declined' marks a denied join request — the user may re-request later).
 enum ClubMemberStatus: String, Codable, Sendable {
     case active
     case pending
@@ -67,7 +56,6 @@ enum ClubMemberStatus: String, Codable, Sendable {
     case declined
 }
 
-/// Ad campaign type / placement.
 enum AdCampaignType: String, Codable, CaseIterable, Sendable {
     case socialFeed = "social_feed"
     case webNetwork = "web_network"
@@ -77,21 +65,18 @@ enum AdCampaignType: String, Codable, CaseIterable, Sendable {
     case profile
 }
 
-/// Ad campaign goal (CTA).
 enum AdGoal: String, Codable, CaseIterable, Sendable {
     case profileVisit = "profile_visit"
     case websiteVisit = "website_visit"
     case message
 }
 
-/// Ad campaign status.
 enum AdStatus: String, Codable, CaseIterable, Sendable {
     case active
     case paused
     case draft
 }
 
-/// Support ticket type.
 enum SupportTicketType: String, Codable, CaseIterable, Sendable {
     case general
     case bug

@@ -17,7 +17,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Exercises the single-source-of-truth cache reducer — mirror of iOS FeedStore. */
 class FeedStoreReducerTest {
     private object NoopHaptics : Haptics {
         override fun lightTap() {}
@@ -64,10 +63,10 @@ class FeedStoreReducerTest {
         )
         val store = FeedStore(repo, NoopHaptics, CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
 
-        store.refresh(FeedKind.FOR_YOU) // local: liked=true, likes=5
-        store.refresh(FeedKind.FOR_YOU) // server: liked=false, likes=9
+        store.refresh(FeedKind.FOR_YOU)
+        store.refresh(FeedKind.FOR_YOU)
 
-        assertTrue(store.post("p1")!!.isLiked)    // viewer state preserved
-        assertEquals(9, store.post("p1")!!.likes)  // server count wins
+        assertTrue(store.post("p1")!!.isLiked)
+        assertEquals(9, store.post("p1")!!.likes)
     }
 }

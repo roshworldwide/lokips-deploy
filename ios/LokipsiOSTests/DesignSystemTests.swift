@@ -2,8 +2,6 @@ import XCTest
 import UIKit
 @testable import LokipsiOS
 
-/// Verifies the bundled brand fonts actually register at runtime (the app's
-/// Info.plist `UIAppFonts` registers them; the test bundle is app-hosted).
 final class DesignSystemTests: XCTestCase {
     func test_interFontRegisters() {
         let families = UIFont.familyNames.filter { $0.localizedCaseInsensitiveContains("inter") }

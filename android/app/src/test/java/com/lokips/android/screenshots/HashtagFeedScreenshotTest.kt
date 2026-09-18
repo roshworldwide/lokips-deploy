@@ -39,13 +39,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the hashtag search results in its populated Posts tab —
- * editable search field, Posts/AI Tools/People tabs, Top·Latest sort pills and a
- * column of matching post cards — for side-by-side review against web
- * `HashtagSearch`. Roborazzi renders [HashtagFeedContent] via Robolectric.
- * Run: `./gradlew recordRoborazziDebug`.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

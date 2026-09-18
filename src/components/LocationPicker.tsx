@@ -50,7 +50,6 @@ export function LocationPicker({ onSelectLocation, onClose }: LocationPickerProp
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          // Since we don't have reverse geocoding API, use a generic label
           onSelectLocation('Current Location');
           onClose();
         },
@@ -65,17 +64,14 @@ export function LocationPicker({ onSelectLocation, onClose }: LocationPickerProp
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && searchQuery.trim()) {
-      // Allow user to use their typed text as location
       handleSelectLocation(searchQuery.trim());
     }
   };
 
   return (
     <div className="location-popup">
-      {/* Title */}
       <h3 className="text-lg font-semibold mb-4">Add Location</h3>
 
-      {/* Search Input */}
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <input
@@ -89,7 +85,6 @@ export function LocationPicker({ onSelectLocation, onClose }: LocationPickerProp
         />
       </div>
 
-      {/* Use Current Location */}
       <button
         onClick={handleUseCurrentLocation}
         className="location-row use-current-location w-full"
@@ -98,14 +93,12 @@ export function LocationPicker({ onSelectLocation, onClose }: LocationPickerProp
         <span>Use current location</span>
       </button>
 
-      {/* Divider */}
       <div className="flex items-center gap-2 my-3">
         <div className="flex-1 border-t border-border" />
         <span className="text-xs text-muted-foreground">Popular locations</span>
         <div className="flex-1 border-t border-border" />
       </div>
 
-      {/* Popular Locations List */}
       <div className="space-y-1 max-h-64 overflow-y-auto">
         {filteredLocations.length > 0 ? (
           filteredLocations.map((location, index) => (

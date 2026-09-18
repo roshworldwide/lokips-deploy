@@ -48,7 +48,6 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.lokips.android.core.auth.PasswordPolicy
 
-/** Reset flow steps — port of iOS `ForgotPasswordView.Step`. */
 enum class ResetStep { FIND, CODE, NEWPASS, DONE }
 
 data class ForgotPasswordUiState(
@@ -77,7 +76,6 @@ class ForgotPasswordViewModel @Inject constructor(
         }
     }
 
-    /** Step 2 is purely local validation in iOS — advance once 6 digits are present. */
     fun submitCode(code: String) {
         if (code.length != 6) {
             _state.value = _state.value.copy(error = "Enter the 6-digit code.")
@@ -111,11 +109,6 @@ class ForgotPasswordViewModel @Inject constructor(
     }
 }
 
-/**
- * Password reset — port of iOS `ForgotPasswordView`. Four centred steps: find →
- * code → new password → done, with emoji headers, six code boxes, and the web's
- * black primary button. Shown as a sheet over Login; [onClose] dismisses.
- */
 @Composable
 fun ForgotPasswordScreen(
     onClose: () -> Unit,
@@ -128,7 +121,6 @@ fun ForgotPasswordScreen(
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
 
-    // "done" auto-dismisses after 2s, like the iOS .task sleep.
     LaunchedEffect(state.step) {
         if (state.step == ResetStep.DONE) {
             kotlinx.coroutines.delay(2000)
@@ -153,10 +145,6 @@ fun ForgotPasswordScreen(
     )
 }
 
-/**
- * Stateless body of [ForgotPasswordScreen] — the four-step reset flow (find →
- * code → new password → done). Extracted for headless rendering.
- */
 @Composable
 internal fun ForgotPasswordContent(
     state: ForgotPasswordUiState,
@@ -180,7 +168,6 @@ internal fun ForgotPasswordContent(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        // Toolbar: a leading "Cancel".
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)) {
             TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
                 Text("Cancel", style = LokipsType.sans(15), color = colors.blue)
@@ -306,11 +293,6 @@ private fun ErrorText(error: String?) {
     }
 }
 
-/**
- * Web ForgotPassword's black primary button (#0F1419 enabled / #CFD9DE disabled),
- * rendered adaptively via ink/border so it stays legible in dark mode — port of
- * iOS `blackButton`.
- */
 @Composable
 private fun BlackButton(
     label: String,

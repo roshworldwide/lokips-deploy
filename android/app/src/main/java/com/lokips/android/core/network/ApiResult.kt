@@ -6,14 +6,12 @@ import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import java.io.IOException
 
-/** Field-level validation error from a Zod rejection: `{ path, message }`. */
 @Serializable
 data class FieldError(
     val path: String = "",
     val message: String = "",
 )
 
-/** Backend error envelope. Parsed from non-2xx bodies to build a typed [ApiError]. */
 @Serializable
 data class ApiErrorEnvelope(
     val error: String? = null,
@@ -23,12 +21,6 @@ data class ApiErrorEnvelope(
     val requestId: String? = null,
 )
 
-/**
- * Wraps a Retrofit suspend call and maps failures into typed [ApiError]s —
- * the Android mirror of iOS `HTTPClient.decode(...)`. Global 401 side effects
- * (clear token + sign-out broadcast) live in [UnauthorizedInterceptor]; here we
- * only translate the thrown error so callers can pattern-match.
- */
 suspend fun <T> apiCall(json: Json, block: suspend () -> T): T =
     try {
         block()
@@ -48,7 +40,6 @@ private fun HttpException.toApiError(json: Json): ApiError {
 
     val path = response()?.raw()?.request?.url?.encodedPath ?: ""
     return when (val status = code()) {
-        // Wrong password / bad OTP is not an expired session — show the truth.
         401 -> if (isCredentialPath(path)) ApiError.InvalidCredentials else ApiError.Unauthorized
         403 -> ApiError.Forbidden(envelope?.message ?: "Forbidden")
         404 -> ApiError.NotFound(envelope?.message)

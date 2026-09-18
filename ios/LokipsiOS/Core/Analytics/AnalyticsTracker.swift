@@ -1,8 +1,6 @@
 import Foundation
 import UIKit
 
-/// A property value. Heterogeneous dictionaries aren't Encodable, and the spec
-/// needs strings, numbers, booleans and `topics[]`, so the union is explicit.
 enum AnalyticsValue: Encodable, Equatable, Sendable {
     case string(String)
     case int(Int)
@@ -22,27 +20,14 @@ enum AnalyticsValue: Encodable, Equatable, Sendable {
     }
 }
 
-/// One queued event, already stamped with the global properties.
 struct AnalyticsEnvelope: Encodable, Sendable {
     let event: String
     let properties: [String: AnalyticsValue]
 }
 
-/// Product event tracking, per the Lokips tracking spec.
-///
-/// Deliberately fire-and-forget: `track` never throws, never blocks the caller,
-/// and a dead network or a backend without the ingest route can only cost
-/// events, never break a screen. Analytics that can break the app is worse
-/// than no analytics.
-///
-/// Events are batched and persisted to disk, so a force-quit between flushes
-/// doesn't silently lose the funnel steps the spec is built on.
 actor Analytics {
     static let shared = Analytics()
 
-    /// Property names the spec forbids sending. Checked on every event rather
-    /// than trusted to call sites: "Do not send passwords, OTP codes, raw
-    /// tokens, or full message bodies."
     private static let forbiddenKeys: Set<String> = [
         "password", "passwd", "otp", "otp_code", "code", "token", "access_token",
         "refresh_token", "auth", "authorization", "secret", "body",
@@ -59,13 +44,6 @@ actor Analytics {
 
     private let service: any AnalyticsTransport
     private let maxBatch = 40
-    /// Hard ceiling on undelivered events.
-    ///
-    /// Delivery failures are retained for retry, which is right for a flaky
-    /// network but wrong for a permanent one — a backend without the ingest
-    /// route 404s every flush, and the queue would then grow for the life of
-    /// the install. Oldest events are dropped first: recent behaviour is worth
-    /// more than a week-old backlog nobody can deliver.
     private let maxQueued = 500
     private let storeURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -77,11 +55,6 @@ actor Analytics {
         self.service = service
     }
 
-    // MARK: - Identity
-
-    /// Refresh the per-user global properties. Call on sign-in, on sign-out
-    /// (with nil) and whenever the plan changes, so `plan` on an event is the
-    /// plan at the time of the action rather than at launch.
     func identify(userId: String?, accountType: String?, plan: String?, isInternal: Bool) {
         globals["user_id"] = userId.map(AnalyticsValue.string)
         globals["account_type"] = accountType.map(AnalyticsValue.string)
@@ -89,11 +62,6 @@ actor Analytics {
         globals["is_internal"] = .bool(isInternal)
     }
 
-    // MARK: - Sessions
-
-    /// Idempotent: the scene can report `.active` more than once for one
-    /// visit (returning from a system alert or the app switcher), and each of
-    /// those is the same session, not a new one.
     func startSession(source: SessionSource) {
         guard !sessionActive else { return }
         sessionActive = true
@@ -103,9 +71,6 @@ actor Analytics {
         track(.sessionStarted, ["source": .string(source.rawValue)])
     }
 
-    /// No-op unless a session is open. A cold launch passes through `.inactive`
-    /// before `.active`, which otherwise emitted a session_ended for a session
-    /// that had never started — with a duration measured from process start.
     func endSession() {
         guard sessionActive else { return }
         sessionActive = false
@@ -116,17 +81,10 @@ actor Analytics {
 
     enum SessionSource: String, Sendable { case cold, notif, deep_link }
 
-    // MARK: - Tracking
-
-    /// Record an event. Global properties are attached here so no call site can
-    /// forget them.
     func track(_ event: AnalyticsEvent, _ properties: [String: AnalyticsValue] = [:]) {
         var props = globals
         for (k, v) in properties {
             guard !Self.forbiddenKeys.contains(k.lowercased()) else {
-                // Strip and complain, don't trap. Dropping the property is the
-                // safety property the spec asks for; crashing the app over a
-                // logging mistake would be a worse bug than the one it catches.
                 #if DEBUG
                 print("[analytics] dropped forbidden property '\(k)' on \(event.rawValue)")
                 #endif
@@ -140,8 +98,6 @@ actor Analytics {
         props["timestamp"] = .int(Int(Date().timeIntervalSince1970 * 1000))
 
         #if DEBUG
-        // Makes the wiring observable in the console during QA — the spec asks
-        // for each P0 event to be fired once on every client before launch.
         print("[analytics] \(event.rawValue) \(properties.keys.sorted())")
         #endif
         queue.append(AnalyticsEnvelope(event: event.rawValue, properties: props))
@@ -152,20 +108,12 @@ actor Analytics {
         flushSoon(immediate: queue.count >= maxBatch)
     }
 
-    /// Fire at most once per `key` per session.
-    ///
-    /// The spec calls out double-firing as a blocker ("Double-fire on one tap
-    /// must be fixed before any intern report"), and impression-style events —
-    /// `post_viewed`, `wn_tool_impression`, `ad_impression` — re-fire every
-    /// time a cell is recycled back into view without this.
     func trackOnce(_ event: AnalyticsEvent, key: String, _ properties: [String: AnalyticsValue] = [:]) {
         let dedupe = "\(event.rawValue):\(key)"
         guard !firedOnce.contains(dedupe) else { return }
         firedOnce.insert(dedupe)
         track(event, properties)
     }
-
-    // MARK: - Delivery
 
     private func flushSoon(immediate: Bool) {
         flushTask?.cancel()
@@ -180,9 +128,6 @@ actor Analytics {
 
     func flush() async {
         guard !queue.isEmpty else { return }
-        // Snapshot a prefix by COUNT, not by value: events tracked while the
-        // request is in flight must survive, and envelopes are not unique
-        // enough to match on.
         let count = min(queue.count, maxBatch)
         let batch = Array(queue.prefix(count))
         do {
@@ -190,21 +135,16 @@ actor Analytics {
             queue.removeFirst(min(count, queue.count))
             persist()
         } catch {
-            // Keep the batch for the next attempt. Never surface to the user.
         }
     }
 
-    /// Test seam: the events not yet delivered.
     var pending: [AnalyticsEnvelope] { queue }
-
-    // MARK: - Persistence
 
     private func persist() {
         guard let data = try? JSONEncoder().encode(queue) else { return }
         try? data.write(to: storeURL, options: .atomic)
     }
 
-    /// Reload anything a previous launch could not deliver.
     func restore() {
         guard let data = try? Data(contentsOf: storeURL),
               let saved = try? JSONDecoder().decode([StoredEnvelope].self, from: data)

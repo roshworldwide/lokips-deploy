@@ -27,7 +27,6 @@ import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import kotlin.math.min
 
-/** Compose-post VM — port of iOS `ComposePostView` (image resize/upload + submit). */
 @HiltViewModel
 class ComposePostViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -37,20 +36,16 @@ class ComposePostViewModel @Inject constructor(
 ) : ViewModel() {
 
     val charLimit = 5000
-    val maxThreadPosts = 9 // up to 10 total posts per thread (head + 9)
+    val maxThreadPosts = 9
 
-    // Keep in sync with the backend multipart fileSize cap (server.ts / uploads.routes.ts).
     private val maxVideoBytes = 50L * 1024 * 1024
 
-    /** An additional post chained onto the head — mirrors web `threadPosts`. */
     data class ThreadPost(val id: String, val content: String = "")
 
     data class UiState(
         val text: String = "",
         val replyPermission: ReplyPermission = ReplyPermission.EVERYONE,
         val attachedImageUri: Uri? = null,
-        // Local preview of the picked video while it uploads, so the composer can
-        // show a preview + spinner instead of the selection appearing to vanish.
         val attachedVideoUri: Uri? = null,
         val uploadedImageUrl: String? = null,
         val uploadedVideoUrl: String? = null,
@@ -77,7 +72,6 @@ class ComposePostViewModel @Inject constructor(
     fun removeImage() = _ui.update { it.copy(attachedImageUri = null, uploadedImageUrl = null) }
     fun removeVideo() = _ui.update { it.copy(attachedVideoUri = null, uploadedVideoUrl = null) }
 
-    // ── Thread posts (mirror InlinePostCreator add/remove/edit logic) ──
     fun addThreadPost() = _ui.update { s ->
         if (s.threadPosts.isEmpty() && s.text.isBlank()) return@update s
         if (s.threadPosts.isNotEmpty() && s.threadPosts.last().content.isBlank()) return@update s
@@ -93,7 +87,6 @@ class ComposePostViewModel @Inject constructor(
         s.copy(threadPosts = s.threadPosts.mapIndexed { i, p -> if (i == index) p.copy(content = value) else p })
     }
 
-    // ── Schedule (sent as `scheduledAt` epoch-millis UTC) / location (client-only) ──
     fun setScheduledAt(millis: Long?) = _ui.update { it.copy(scheduledAt = millis) }
     fun clearSchedule() = _ui.update { it.copy(scheduledAt = null) }
     fun setLocation(value: String?) = _ui.update { it.copy(location = value?.trim()?.takeIf { s -> s.isNotEmpty() }) }
@@ -116,7 +109,6 @@ class ComposePostViewModel @Inject constructor(
     }
 
     fun pickVideo(uri: Uri) {
-        // Show the picked video immediately (preview + spinner) and clear any image.
         _ui.update {
             it.copy(
                 attachedVideoUri = uri,
@@ -128,8 +120,6 @@ class ComposePostViewModel @Inject constructor(
             )
         }
         viewModelScope.launch {
-            // Reject oversize videos up front instead of uploading for minutes only
-            // to have the server truncate + reject them.
             val size = withContext(Dispatchers.IO) { fileSize(uri) }
             if (size != null && size > maxVideoBytes) {
                 _ui.update { it.copy(uploading = false, attachedVideoUri = null, error = "Video is too large (max ${maxVideoBytes / (1024 * 1024)} MB).") }
@@ -151,11 +141,6 @@ class ComposePostViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Create the post (and any thread continuation). [onDone] receives the
-     * post's `scheduledAt` (null for an immediate publish) so the screen can
-     * confirm a scheduled post instead of expecting it in the feed.
-     */
     fun submit(clubId: String? = null, onDone: (scheduledAt: Long?) -> Unit) {
         if (!canSubmit()) return
         val s = _ui.value
@@ -185,9 +170,6 @@ class ComposePostViewModel @Inject constructor(
                 _ui.update { it.copy(isSubmitting = false, error = "Couldn't post") }
                 return@launch
             }
-            // Chain the remaining thread posts onto the head. A scheduled head
-            // schedules its continuation for the same instant, so no part of the
-            // thread leaks into feeds before the head is live.
             val threadId = head.threadId ?: head.id
             var parentId = head.id
             for (content in threadContents) {
@@ -206,14 +188,11 @@ class ComposePostViewModel @Inject constructor(
                 }.getOrNull()
                 if (next != null) parentId = next.id
             }
-            // Don't prepend club posts (filtered out of main feeds) or scheduled
-            // posts (not live yet — they'd render as a phantom feed row).
             if (clubId == null && s.scheduledAt == null) feedStore.prepend(head)
             onDone(s.scheduledAt)
         }
     }
 
-    /** Decode → downscale to ≤2048px long edge → JPEG 85 (mirror of iOS uploadImage). */
     private fun resizeImageBytes(uri: Uri): ByteArray? {
         val original = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
         val maxEdge = 2048
@@ -232,7 +211,6 @@ class ComposePostViewModel @Inject constructor(
     private fun readBytes(uri: Uri): ByteArray? =
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
 
-    /** Best-effort content length via the OpenableColumns.SIZE column; null if unknown. */
     private fun fileSize(uri: Uri): Long? =
         runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->

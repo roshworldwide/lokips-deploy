@@ -5,10 +5,6 @@ import { getDb } from '../src/db.js';
 
 const BASE = '/api/v1';
 
-/**
- * The plan the AI planner would return — swapped per test so the tier gate
- * can be exercised without an OpenAI key. `tiersFor` stays real.
- */
 const plan = vi.hoisted(() => ({
   current: null as null | { categories: string[]; audience: string; insight: string; guidance: never[] },
 }));
@@ -17,11 +13,6 @@ vi.mock('../src/lib/searchInsight.js', async (importOriginal) => {
   return { ...real, planSearchInsight: async () => plan.current };
 });
 
-/**
- * Tool-database overhaul (migration 037 + backend/scripts/audit): the audience
- * tier gate on AI-Insight sections, deprecated tools staying out of every
- * public read, and the seed publisher fallback.
- */
 describe('tools: audit tiers, status and publisher', () => {
   let app: FastifyInstance;
   let auth: Record<string, string>;
@@ -83,13 +74,11 @@ describe('tools: audit tiers, status and publisher', () => {
     ]) {
       expect(names.has(c), c).toBe(true);
     }
-    // A freshly published tool is live by default.
     const row = (await getDb().prepare('SELECT status, tier FROM tools WHERE id = ?').get(ids.untagged)) as {
       status: string;
       tier: string | null;
     };
     expect(row).toEqual({ status: 'live', tier: null });
-    // The CHECK constraints from Section 1 hold.
     await expect(getDb().prepare("UPDATE tools SET tier = 'vip' WHERE id = ?").run(ids.untagged)).rejects.toThrow();
   });
 
@@ -100,14 +89,13 @@ describe('tools: audit tiers, status and publisher', () => {
     expect(browsed.has(ids.unverified)).toBe(true);
     expect(browsed.has(ids.enterprise)).toBe(true);
 
-    plan.current = null; // plain relevance search
+    plan.current = null;
     const search = await app.inject({ method: 'GET', url: `${BASE}/tools?q=${encodeURIComponent('Dead Tool')}` });
     expect((search.json().tools as { id: string }[]).some((t) => t.id === ids.deprecated)).toBe(false);
 
     const global = await app.inject({ method: 'GET', url: `${BASE}/search?q=Dead&type=tools`, headers: auth });
     expect((global.json().tools as { id: string }[]).some((t) => t.id === ids.deprecated)).toBe(false);
 
-    // The owner still sees their own deprecated tool (review, not deletion).
     const own = await app.inject({ method: 'GET', url: `${BASE}/tools?ownerId=${ownerId}&limit=50`, headers: auth });
     expect((own.json().tools as { id: string }[]).some((t) => t.id === ids.deprecated)).toBe(true);
   });
@@ -124,11 +112,11 @@ describe('tools: audit tiers, status and publisher', () => {
 
     const consumer = await section('consumer');
     expect(consumer.has(ids.consumer)).toBe(true);
-    expect(consumer.has(ids.untagged)).toBe(true); // user-published, untagged: visible to all
+    expect(consumer.has(ids.untagged)).toBe(true);
     expect(consumer.has(ids.pro)).toBe(false);
-    expect(consumer.has(ids.enterprise)).toBe(false); // the whole point of the exercise
+    expect(consumer.has(ids.enterprise)).toBe(false);
     expect(consumer.has(ids.deprecated)).toBe(false);
-    expect(consumer.has(ids.unverified)).toBe(false); // only status = 'live' in the guide
+    expect(consumer.has(ids.unverified)).toBe(false);
 
     const pro = await section('professional');
     expect(pro.has(ids.pro)).toBe(true);
@@ -149,8 +137,6 @@ describe('tools: audit tiers, status and publisher', () => {
     expect(tool.pricingModel).toBe('freemium');
     expect(tool.subCategory).toBe('Room Redesign');
     expect(tool.status).toBe('live');
-    // The row-level publisher (Section 4) is a fallback: with an owner on the
-    // row, the owner is the publisher exactly as before the overhaul.
     expect(tool.publisherHandle).toBe(username);
     expect(tool.publisherName).toBe('Test User');
   });

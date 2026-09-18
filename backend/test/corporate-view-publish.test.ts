@@ -4,16 +4,6 @@ import { makeApp, signup } from './helpers.js';
 
 const BASE = '/api/v1';
 
-/**
- * Corporate View opt-in (Bapu, 12 Sep 2026 — "Corporate View tag on Lokips
- * profile — published only").
- *
- * A Lokips profile must look 100% social until the user has BOTH saved
- * professional content AND explicitly published it. `cvPublished` is what the
- * clients gate their one Corporate View control on, so the flag has to be
- * false by default, refuse to go true over an empty record, and fall back to
- * false when the content goes away.
- */
 describe('professional: Corporate View is published-only', () => {
   let app: FastifyInstance;
   let auth: Record<string, string>;
@@ -44,7 +34,7 @@ describe('professional: Corporate View is published-only', () => {
 
     const pro = (await app.inject({ method: 'GET', url: `${BASE}/professional/me`, headers: auth })).json();
     expect(pro.published).toBe(false);
-    expect(pro.canPublish).toBe(false); // nothing saved yet
+    expect(pro.canPublish).toBe(false);
   });
 
   it('refuses to publish an empty record', async () => {
@@ -61,8 +51,6 @@ describe('professional: Corporate View is published-only', () => {
       payload: { currentRole: 'Designer', currentCompany: 'Acme' },
     });
     expect(saved.statusCode).toBe(200);
-    // Content that doesn't count: the profile stays untagged, and publishing
-    // is still refused.
     expect((await publicProfile()).user.cvPublished).toBe(false);
     expect((await publish(true)).statusCode).toBe(400);
   });
@@ -75,7 +63,6 @@ describe('professional: Corporate View is published-only', () => {
       payload: { skills: ['Figma', 'Prototyping'] },
     });
     expect(saved.statusCode).toBe(200);
-    // Saving is not publishing.
     expect((await publicProfile()).user.cvPublished).toBe(false);
     expect((await app.inject({ method: 'GET', url: `${BASE}/professional/me`, headers: auth })).json().canPublish).toBe(true);
 
@@ -86,7 +73,6 @@ describe('professional: Corporate View is published-only', () => {
   it('turning it off again hides the tag', async () => {
     expect((await publish(false)).statusCode).toBe(200);
     expect((await publicProfile()).user.cvPublished).toBe(false);
-    // …and it can be turned back on without re-entering anything.
     expect((await publish(true)).statusCode).toBe(200);
     expect((await publicProfile()).user.cvPublished).toBe(true);
   });

@@ -1,11 +1,6 @@
 import SwiftUI
 
-/// Settings & Privacy — a native rendering of the web `Settings.tsx`: a top tab
-/// bar (Account · Privacy · Notifications · Content · Blocked · About) with the
-/// selected category's content below. Matches the web copy + controls.
 struct SettingsView: View {
-    /// Navigation path of the enclosing stack — used to push Help Centre /
-    /// Contact Support from the About tab (Android parity).
     var path: Binding<NavigationPath>? = nil
 
     @Environment(\.authStore) private var authStore
@@ -27,9 +22,6 @@ struct SettingsView: View {
     }
     @State private var category: Category
 
-    /// `initialSection` is the raw `Category` value a deep link asked for
-    /// (e.g. "blocked" from the profile's blocked banner). Unknown or nil
-    /// falls back to Account, the default landing category.
     init(path: Binding<NavigationPath>? = nil, initialSection: String? = nil) {
         self.path = path
         let start = initialSection.flatMap { raw in
@@ -38,7 +30,6 @@ struct SettingsView: View {
         _category = State(initialValue: start ?? .account)
     }
 
-    // Account
     @State private var editingName = false
     @State private var nameDraft = ""
     @State private var showPhoneVerify = false
@@ -48,14 +39,11 @@ struct SettingsView: View {
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
 
-    // Privacy (isPrivate + whoCanMessage are backend-backed via PATCH
-    // /users/me; the rest mirror the web's local settings)
     @State private var isPrivate = false
     @State private var whoCanMessage = "everyone"
     @AppStorage("set_discoverability") private var discoverability = true
     @AppStorage("set_showLocation") private var showLocation = false
 
-    // Notifications
     @AppStorage("set_pushNotifications") private var pushNotifications = true
     @AppStorage("set_emailNotifications") private var emailNotifications = true
     @AppStorage("set_notifyLikes") private var notifyLikes = true
@@ -64,15 +52,12 @@ struct SettingsView: View {
     @AppStorage("set_notifyMentions") private var notifyMentions = true
     @AppStorage("set_notifyMessages") private var notifyMessages = true
 
-    // Content
     @AppStorage("set_showSensitive") private var showSensitive = false
     @AppStorage("lokips_theme") private var theme = "light"
     @State private var interests: Set<String> = []
     @State private var mutedWords: [String] = MutedWords.all
     @State private var newMutedWord = ""
 
-    // Blocked & muted accounts (server truth via /blocks + /mutes, mirrored
-    // into AccountBlockStore for the feed filters)
     @State private var blockedUsers: [BlockedAccount] = []
     @State private var mutedUsers: [BlockedAccount] = []
     private let blockService = BlockService()
@@ -134,8 +119,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Category bar
-
     private var categoryBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -158,15 +141,12 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Account
-
     private var accountTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Account", subtitle: "Manage your account information and login details.")
 
             infoRow(label: "Username", value: "@\(authStore.user?.username ?? "")", note: "Username cannot be changed")
 
-            // Display Name (inline edit)
             settingsDivider
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -192,7 +172,6 @@ struct SettingsView: View {
 
             infoRow(label: "Email", value: authStore.user?.email ?? "Not set", note: "Email cannot be changed once linked")
 
-            // Phone
             settingsDivider
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -216,7 +195,6 @@ struct SettingsView: View {
             }
             .padding(.vertical, 14)
 
-            // Password
             settingsDivider
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -229,11 +207,6 @@ struct SettingsView: View {
             .padding(.vertical, 14)
             settingsDivider
 
-            // Danger zone (client spec 2026-08-24). This was ONE button
-            // labelled "Deactivate your account" that actually called
-            // DELETE /me — an irreversible anonymise with no confirmation,
-            // no reason and no password. It is now the two real actions, in
-            // the same place and the same pill styling as before.
             VStack(alignment: .leading, spacing: 10) {
                 Text("Danger Zone")
                     .font(LokipsFont.sans(12, .bold))
@@ -276,16 +249,11 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Privacy
-
     private var privacyTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Privacy & Safety", subtitle: nil)
             toggleRow("Private account", "Only approved followers can see your posts and lists. New follows become requests.",
                       isOn: $isPrivate) { new in Task { await authStore.updateProfile(UpdateProfilePayload(isPrivate: new)) } }
-            // A private account already restricts DMs to approved followers, so
-            // the choice would be meaningless — hide it rather than show a dead
-            // control (Android parity).
             if !isPrivate {
                 selectRow("Who can message you", selection: $whoCanMessage,
                           options: [("everyone", "Everyone"), ("following", "People you follow"), ("followers", "Followers")]) { new in
@@ -296,8 +264,6 @@ struct SettingsView: View {
             toggleRow("Show location in posts", "Add location information to your posts", isOn: $showLocation)
         }
     }
-
-    // MARK: - Notifications
 
     private var notificationsTab: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -312,13 +278,10 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Content
-
     private var contentTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Content Preferences", subtitle: nil)
 
-            // Interests
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your Interests").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
                 Text("These are used to personalize your feed. Tap to add/remove.")
@@ -341,11 +304,9 @@ struct SettingsView: View {
 
             toggleRow("Sensitive content", "Show posts that may contain sensitive content", isOn: $showSensitive)
 
-            // Theme (iOS dark-mode control; web applies the same `theme` setting)
             selectRow("Theme", selection: $theme,
                       options: [("light", "Light"), ("dark", "Dark"), ("system", "System")])
 
-            // Muted Words
             VStack(alignment: .leading, spacing: 8) {
                 Text("Muted Words").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
                 Text("Posts containing these words won't appear in your feed.")
@@ -377,8 +338,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Blocked
-
     private var blockedTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Blocked & Muted", subtitle: nil)
@@ -390,7 +349,6 @@ struct SettingsView: View {
             }
             .padding(.top, 24)
         }
-        // Refresh the local mirrors from server truth whenever the tab opens.
         .task { await refreshBlockLists() }
     }
 
@@ -418,8 +376,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - About
-
     private var aboutTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("About", subtitle: nil)
@@ -431,8 +387,6 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity).padding(.vertical, 24)
             settingsDivider
 
-            // Each label opens ITS document (LegalLinks SSOT), not the
-            // marketing-site root (client 2026-08-10).
             aboutLink("Terms of Service") { openURL(URL(string: LegalLinks.terms)!) }
             aboutLink("Privacy Policy") { openURL(URL(string: LegalLinks.privacy)!) }
             aboutLink("Community Guidelines") { openURL(URL(string: LegalLinks.guidelines)!) }
@@ -462,8 +416,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         .overlay(alignment: .bottom) { settingsDivider }
     }
-
-    // MARK: - Reusable rows
 
     private func heading(_ title: String, subtitle: String?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -536,8 +488,6 @@ struct SettingsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Actions
-
     private func hydrate() {
         isPrivate = authStore.user?.isPrivate ?? false
         whoCanMessage = authStore.user?.whoCanMessage ?? "everyone"
@@ -547,8 +497,6 @@ struct SettingsView: View {
         mutedUsers = AccountBlockStore.muted
     }
 
-    /// Fetch server truth (`GET /blocks` / `GET /mutes`) and overwrite the
-    /// local mirrors. Falls back to the cached lists on failure.
     private func refreshBlockLists() async {
         if let blocked = try? await blockService.blockedUsers() {
             let list = blocked.map(BlockedAccount.init)

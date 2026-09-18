@@ -5,12 +5,6 @@ import {
   startSession, endSession, __analyticsInternals,
 } from './analytics';
 
-/**
- * The spec transcribed by hand, deliberately duplicated rather than derived
- * from `ANALYTICS_EVENTS`: a test that reads the same list it checks proves
- * only that the list equals itself. Must stay identical to the iOS
- * transcription in AnalyticsSpecTests.swift.
- */
 const SPEC_P0 = [
   'signup_started', 'signup_completed', 'login_succeeded', 'login_failed',
   'otp_sent', 'otp_verified', 'otp_failed', 'password_reset_requested',
@@ -65,9 +59,6 @@ describe('event catalogue matches the spec', () => {
 
   it('has the counts the spec has', () => {
     expect(ANALYTICS_EVENTS.p0.length).toBe(47);
-    // 18, not the original 22: job_viewed / job_applied /
-    // hot_application_purchased / hot_job_purchased retired with the Work
-    // section (12 Sep 2026). iOS AnalyticsEvent + AnalyticsSpecTests match.
     expect(ANALYTICS_EVENTS.p1.length).toBe(18);
     expect(ANALYTICS_EVENTS.p2.length).toBe(5);
     expect(ALL_ANALYTICS_EVENTS.length).toBe(70);
@@ -125,8 +116,6 @@ describe('tracker behaviour', () => {
   });
 
   it('ignores endSession when no session is open', () => {
-    // A tab can fire visibilitychange before anything started; ending there
-    // reported a session that never began.
     endSession();
     expect(__analyticsInternals().getQueue()).toHaveLength(0);
   });

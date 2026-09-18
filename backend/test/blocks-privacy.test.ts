@@ -2,11 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/**
- * Covers the blocking feature and the 3-way message-privacy rules, including
- * the two behaviours that are easy to regress: existing conversations must
- * survive a later privacy change, and a block must override everything.
- */
 describe('blocking + message privacy', () => {
   let app: FastifyInstance;
   let alice: TestUser;
@@ -64,7 +59,6 @@ describe('blocking + message privacy', () => {
   });
 
   it('an EXISTING conversation survives a later privacy tightening', async () => {
-    // bob opened a chat while alice was "everyone"; she is now "following".
     const res = await startChat(bob, alice.user.id);
     expect(res.statusCode).toBe(200);
     expect(res.json().created).toBe(false);
@@ -80,7 +74,6 @@ describe('blocking + message privacy', () => {
     });
     expect(blocked.statusCode).toBe(201);
 
-    // Block overrides the grandfathered thread.
     const send = await app.inject({
       method: 'POST',
       url: `/api/v1/conversations/${convId}/messages`,
@@ -90,7 +83,6 @@ describe('blocking + message privacy', () => {
     expect(send.statusCode).toBe(403);
     expect(send.json().code).toBe('Blocked');
 
-    // Blocked viewer sees only the stub profile.
     const prof = await app.inject({
       method: 'GET',
       url: `/api/v1/users/${alice.user.username}`,
@@ -122,7 +114,6 @@ describe('blocking + message privacy', () => {
     });
     expect(res.statusCode).toBe(403);
 
-    // ...and is not readable anonymously either (it used to be unauthenticated).
     const anon = await app.inject({ method: 'GET', url: `/api/v1/users/${frank.user.id}/followers` });
     expect(anon.statusCode).toBe(403);
   });
@@ -141,9 +132,6 @@ describe('blocking + message privacy', () => {
   });
 });
 
-/* 2026-07-29 client batch: the viewer must be able to SEE and UNDO its own
-   blocks — Block↔Unblock toggles and the profile banner key off `blockedByMe`,
-   and notifications are marked seen in bulk as they scroll into view. */
 describe('blockedByMe + bulk notification read', () => {
   const BASE = '/api/v1';
   let app: FastifyInstance;
@@ -177,7 +165,6 @@ describe('blockedByMe + bulk notification read', () => {
     const post = (
       await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content: 'seen test' } })
     ).json().post;
-    // Two separate notifications for A.
     await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/like`, headers: b.auth });
     await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/replies`, headers: b.auth, payload: { content: 'hi' } });
 
@@ -196,15 +183,10 @@ describe('blockedByMe + bulk notification read', () => {
   });
 });
 
-/**
- * Client 2026-08-16, issue 13: the feed hid a blocked author's posts, but the
- * DIRECT reads didn't agree — a cached post id or deep link kept the content
- * reachable. Every read path must treat the post as nonexistent.
- */
 describe('blocks cover direct post reads', () => {
   let app: FastifyInstance;
-  let a: TestUser; // blocker + author
-  let b: TestUser; // blocked viewer
+  let a: TestUser;
+  let b: TestUser;
   let postId: string;
 
   beforeAll(async () => {

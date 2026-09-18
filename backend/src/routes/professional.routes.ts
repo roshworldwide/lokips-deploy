@@ -16,7 +16,6 @@ import {
   type ProfessionalData,
 } from '../lib/resumeParse.js';
 
-/** Resumes are documents, not media — 10 MB is plenty and bounds parse cost. */
 const RESUME_MAX_BYTES = 10 * 1024 * 1024;
 
 const ExperienceSchema = z.object({
@@ -53,7 +52,6 @@ const CertificationSchema = z.object({
   noExpiry: z.boolean().default(true),
 });
 
-/** A skill with a proficiency, written by the resume parser and the iOS form. */
 const SkillLevelSchema = z.object({
   skill: z.string().min(1).max(60),
   proficiency: z.enum(['Beginner', 'Intermediate', 'Advanced', 'Expert']).default('Intermediate'),
@@ -116,15 +114,6 @@ const UsernameParam = z.object({ username: z.string().min(1).max(60) }).strict()
 
 const PublishBody = z.object({ published: z.boolean() }).strict();
 
-/**
- * "Published" (Bapu, 12 Sep 2026) means BOTH of these:
- *   - a resume is uploaded OR professional fields are saved
- *     (experience or education or skills), AND
- *   - the user explicitly turned Corporate View on.
- *
- * This is the first half — is there anything to publish? A draft in Edit
- * Profile is not a publication, so `currentRole` alone does not count.
- */
 function hasPublishableContent(row: ProRow | undefined): boolean {
   if (!row) return false;
   if (row.resume_url) return true;
@@ -136,11 +125,6 @@ function hasPublishableContent(row: ProRow | undefined): boolean {
   );
 }
 
-/**
- * Keep `users.cv_published` honest after a professional write: emptying the
- * record un-publishes it, so a profile can never advertise a Corporate View
- * with nothing behind it. Readers (`publicUser`) then trust the flag alone.
- */
 async function syncPublishedFlag(userId: string): Promise<boolean> {
   const stillHasContent = hasPublishableContent(await loadRow(userId));
   if (stillHasContent) return true;
@@ -200,18 +184,6 @@ async function save(userId: string, patch: Partial<ProRow>): Promise<void> {
   }
 }
 
-/**
- * Structured professional details — the data behind each user's Corporate View
- * page, and the redesigned "Professional Details" section of Edit Profile.
- *
- * Routes (mounted at /professional):
- *   GET    /me                  — the viewer's own details (always readable)
- *   PUT    /me                  — replace the whole structured document
- *   POST   /me/resume           — upload a PDF resume, AI-parse it, and return
- *                                 the parsed data for review (does NOT save it)
- *   DELETE /me/resume           — drop the stored resume reference
- *   GET    /:username           — public read for Corporate View
- */
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/me', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
@@ -222,8 +194,6 @@ const routes: FastifyPluginAsync = async (app) => {
       resumeName: row?.resume_name ?? null,
       parsedAt: row?.parsed_at ?? null,
       parsingAvailable: resumeParsingEnabled(),
-      // Corporate View opt-in: whether the profile currently advertises a CV,
-      // and whether there is anything to advertise.
       published: !!(
         (await getDb().prepare('SELECT cv_published FROM users WHERE id = ?').get(me)) as
           { cv_published?: number } | undefined
@@ -236,16 +206,6 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const parsed = parseBody(req, ProfessionalSchema);
 
-    // PUT replaces the document, but every field carries a Zod `.default()`, so
-    // a client that simply doesn't KNOW about a field would send nothing and
-    // have the default written over the user's real data. The web and Android
-    // forms still post only the original 13 keys, so without this an edit on
-    // web would silently erase the projects, languages, awards, skill levels
-    // and extra links entered on iOS.
-    //
-    // Only keys actually present in the request body are applied; anything the
-    // client omitted keeps its stored value. Clearing still works, because
-    // clearing sends the key explicitly (`projects: []`).
     const sent = (req.body ?? {}) as Record<string, unknown>;
     const stored = readData(await loadRow(me));
     const data = { ...stored } as Record<string, unknown>;
@@ -254,8 +214,6 @@ const routes: FastifyPluginAsync = async (app) => {
     }
 
     await save(me, { data_json: JSON.stringify(data) });
-    // Mirror the headline fields onto `users` so existing profile surfaces
-    // (and the post serializer) keep working without a second fetch.
     await getDb()
       .prepare(
         `UPDATE users SET
@@ -266,28 +224,16 @@ const routes: FastifyPluginAsync = async (app) => {
          WHERE id = ?`,
       )
       .run(
-        // Only MIRROR a value the professional document actually carries.
-        // Edit Profile writes these same three columns via PATCH /users/me, so
-        // overwriting them unconditionally meant saving a professional profile
-        // with an empty headline wiped the role, company and skills the user
-        // had set over there. Clearing them stays the job of Edit Profile,
-        // which is the authoritative surface for these columns.
         (data.currentRole as string) || null,
         (data.currentCompany as string) || null,
         Array.isArray(data.skills) && data.skills.length ? JSON.stringify(data.skills) : null,
         Date.now(),
         me,
       );
-    // Clearing the record out un-publishes it (see syncPublishedFlag).
     await syncPublishedFlag(me);
     return { ok: true, data };
   });
 
-  /**
-   * The explicit Corporate View switch. Nothing on the Lokips profile shows a
-   * Corporate View tag until this has been turned on — and it can only be
-   * turned on once there is something to show.
-   */
   app.put('/me/publish', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { published } = parseBody(req, PublishBody);
@@ -306,16 +252,10 @@ const routes: FastifyPluginAsync = async (app) => {
     const file = await req.file();
     if (!file) throw BadRequest('no file uploaded');
 
-    // Truncate the STEM, not the whole name: slicing the full string to 80
-    // characters cut the extension off a long filename, and the type check
-    // below then rejected a perfectly good PDF as an unsupported format.
     const cleaned = basename(file.filename || 'resume.pdf').replace(/[^\w.\-]/g, '_');
     const ext = extname(cleaned).toLowerCase();
     const stem = ext ? cleaned.slice(0, -ext.length) : cleaned;
     const safeName = `${stem.slice(0, 80 - ext.length)}${ext}`;
-    // PDF, Word, RTF, plain text and photos are all accepted: a resume exported
-    // by a design tool, and every scan or phone photo, has no text layer, so the
-    // file itself is what has to be read (see parseResumeFile).
     const kind = resumeKindForExtension(ext);
     if (!kind) throw BadRequest('resume must be a PDF, Word document, RTF, text file or image');
 
@@ -323,16 +263,11 @@ const routes: FastifyPluginAsync = async (app) => {
     if (file.file.truncated || buf.length > RESUME_MAX_BYTES) throw BadRequest('resume exceeds the 10 MB limit');
 
     const id = `resume_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;
-    // Stored with a neutral type: the bucket is public, and a resume is never
-    // something to render inline (mirrors the uploads route hardening).
     const url = await putObject(id, buf, 'application/octet-stream');
 
     const outcome = await parseResumeFile(buf, kind, file.mimetype);
     await save(me, { resume_url: url, resume_name: safeName, parsed_at: outcome.ok ? Date.now() : null });
 
-    // The parsed data is RETURNED for review, not saved — the user edits it in
-    // the form and an explicit PUT /me commits it (their manual edits must
-    // never be clobbered by a re-parse).
     return {
       ok: true,
       resumeUrl: url,
@@ -345,16 +280,12 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  /** Re-run parsing on the already-uploaded resume ("Parse Resume Again"). */
   app.post('/me/resume/reparse', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const row = await loadRow(me);
     if (!row?.resume_url) throw NotFound('resume');
     const res = await fetch(row.resume_url);
     if (!res.ok) throw BadRequest('stored resume could not be read');
-    // Re-read the stored file with the same dispatch as the original upload —
-    // the reparse path used to assume PDF, which now would be wrong for every
-    // Word document, text file and photo the upload route accepts.
     const storedExt = extname(new URL(row.resume_url).pathname).toLowerCase();
     const storedKind = resumeKindForExtension(storedExt) ?? 'pdf';
     const outcome = await parseResumeFile(
@@ -375,16 +306,12 @@ const routes: FastifyPluginAsync = async (app) => {
 
   app.delete('/me/resume', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
-    // Remove the FILE too, not just the reference. A resume is a pile of
-    // personal data in a public bucket; clearing the row while leaving the
-    // object fetchable at its original URL is not what "Remove" means.
     const row = await loadRow(me);
     if (row?.resume_url) await deleteObject(row.resume_url);
     await save(me, { resume_url: null, resume_name: null, parsed_at: null });
     return { ok: true, published: await syncPublishedFlag(me) };
   });
 
-  /** Public read for Corporate View. Respects blocks. */
   app.get('/:username', { preHandler: optionalUser }, async (req) => {
     const { username } = parseParams(req, UsernameParam);
     const db = getDb();
@@ -396,11 +323,6 @@ const routes: FastifyPluginAsync = async (app) => {
     if (!owner) throw NotFound('user');
     const viewer = tryCurrentUserId(req);
     if (await hasBlockedViewer(owner.id, viewer)) throw NotFound('user');
-    // Checklist 5.4 (Corporate View Privacy). This endpoint honoured blocks and
-    // account status but ignored `is_private`, so a locked account's whole
-    // professional record — employer, role, salary expectations, education —
-    // was readable by any outsider, and anonymously. Mirrors the gate that
-    // GET /users/:username already applies.
     if (owner.is_private && viewer !== owner.id) {
       const follows = viewer
         ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, owner.id)

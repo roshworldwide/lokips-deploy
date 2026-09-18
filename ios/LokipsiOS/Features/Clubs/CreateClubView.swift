@@ -1,14 +1,12 @@
 import SwiftUI
 import PhotosUI
 
-// The 14 fixed categories from web CreateClub.tsx `categories`.
 private let clubCategories = [
     "Technology", "Business", "Art", "Finance", "Gaming", "Sports",
     "Entertainment", "Science", "Education", "Health", "Travel", "Food",
     "Music", "Other",
 ]
 
-// The 7 fixed locations from web CreateClub.tsx `locations`.
 private let clubLocations = [
     "Global", "Asia", "Europe", "North America", "South America", "Africa", "Oceania",
 ]
@@ -18,7 +16,6 @@ private struct Validation {
     let message: String
 }
 
-/// Port of web `validateClubName`: 3-50 chars, no special chars, not only numbers.
 private func validateClubName(_ name: String) -> Validation {
     let t = name.trimmingCharacters(in: .whitespaces)
     if t.count < 3 || t.count > 50 {
@@ -36,7 +33,6 @@ private func validateClubName(_ name: String) -> Validation {
     return Validation(valid: true, message: "")
 }
 
-/// Port of web `validateClubId`: `^[a-z][a-z0-9_-]{2,29}$`.
 private func validateClubId(_ clubId: String) -> Validation {
     if clubId.range(of: "^[a-z][a-z0-9_-]{2,29}$", options: .regularExpression) != nil {
         return Validation(valid: true, message: "")
@@ -47,7 +43,6 @@ private func validateClubId(_ clubId: String) -> Validation {
     )
 }
 
-/// Port of web `generateClubId`.
 private func generateClubId(_ clubName: String) -> String {
     var s = clubName.lowercased().trimmingCharacters(in: .whitespaces)
     s = s.replacingOccurrences(of: "[^a-z0-9\\s-]", with: "", options: .regularExpression)
@@ -56,7 +51,6 @@ private func generateClubId(_ clubName: String) -> String {
     return String(s.prefix(30))
 }
 
-/// Port of web `validateRules`: min 20 / max 1000 chars.
 private func validateRules(_ rules: String) -> Validation {
     let t = rules.trimmingCharacters(in: .whitespacesAndNewlines)
     if t.count < 20 {
@@ -68,21 +62,11 @@ private func validateRules(_ rules: String) -> Validation {
     return Validation(valid: true, message: "")
 }
 
-/// Form to create a new club — mirrors Android `CreateClubScreen` / the web
-/// `CreateClub.tsx` page (STEP 1-4). On success it shows a confirmation modal,
-/// then navigates into the new club's detail via `onCreated` (parent wires
-/// this to push ClubDetail and dismiss the sheet).
-///
-/// Note: Club ID, Rules, Location and Website are UI-only fields on web (they
-/// are not sent in the createClub payload and the backend has no columns for
-/// them); this screen mirrors that — they are validated/collected but not
-/// persisted.
 struct CreateClubView: View {
     @Environment(\.dismiss) private var dismiss
 
     var onCreated: (Club) -> Void
 
-    // STEP 1
     @State private var name = ""
     @State private var clubId = ""
     @State private var clubIdTouched = false
@@ -95,17 +79,14 @@ struct CreateClubView: View {
     @State private var tagInput = ""
     @State private var tags: [String] = []
 
-    // STEP 2
     @State private var avatarPicker: PhotosPickerItem?
     @State private var bannerPicker: PhotosPickerItem?
     @State private var avatarURL: String?
     @State private var bannerURL: String?
     @State private var uploading = false
 
-    // STEP 3
     @State private var isPrivate = false
 
-    // STEP 4
     @State private var rules = ""
     @State private var location = "Global"
     @State private var website = ""
@@ -119,13 +100,11 @@ struct CreateClubView: View {
     private let service = ClubService()
     private let uploadService = UploadService()
 
-    /// yellow-500 — matches Android's 80% char-count warning color.
     private let yellow = Color(hex: 0xEAB308)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Header
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Create Your Club")
                         .font(LokipsFont.sans(24, .bold)).foregroundStyle(.lokipsInk)
@@ -140,7 +119,6 @@ struct CreateClubView: View {
 
                 Divider().overlay(Color.lokipsBorder).padding(.top, 6)
 
-                // Footer: guidelines + actions
                 Text("By creating a club, you agree to our Community Guidelines")
                     .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                 if let error {
@@ -195,15 +173,12 @@ struct CreateClubView: View {
         } message: {
             Text("Your club \(created?.name ?? "") has been created and is now live.")
         }
-        // On success: show the confirmation modal, then auto-redirect after 3s.
         .task(id: created?.id) {
             guard let club = created else { return }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             if !Task.isCancelled { onCreated(club) }
         }
     }
-
-    // MARK: - STEP 1: Basic Information
 
     @ViewBuilder
     private var step1: some View {
@@ -318,8 +293,6 @@ struct CreateClubView: View {
         }
     }
 
-    // MARK: - STEP 2: Club Appearance
-
     @ViewBuilder
     private var step2: some View {
         sectionLabel("STEP 2: CLUB APPEARANCE")
@@ -396,8 +369,6 @@ struct CreateClubView: View {
         }
     }
 
-    // MARK: - STEP 3: Privacy & Access
-
     @ViewBuilder
     private var step3: some View {
         sectionLabel("STEP 3: PRIVACY & ACCESS")
@@ -430,8 +401,6 @@ struct CreateClubView: View {
             ) { isPrivate = true }
         }
     }
-
-    // MARK: - STEP 4: Rules & Guidelines
 
     @ViewBuilder
     private var step4: some View {
@@ -468,8 +437,6 @@ struct CreateClubView: View {
                 .keyboardType(.URL)
         }
     }
-
-    // MARK: - Field chrome
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
@@ -511,7 +478,6 @@ struct CreateClubView: View {
         Text(message).font(LokipsFont.sans(12)).foregroundStyle(.lokipsError)
     }
 
-    /// Dropdown picker mirroring a web `<select>`.
     private func pickerField(
         value: String,
         placeholder: String,
@@ -540,7 +506,6 @@ struct CreateClubView: View {
         .buttonStyle(.plain)
     }
 
-    /// Selectable Public/Private option card with bullet list.
     private func visibilityOption(
         selected: Bool,
         systemImage: String,
@@ -589,10 +554,6 @@ struct CreateClubView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Field logic
-
-    /// Mirrors Android `setName`: cap at 50 chars and, until the user edits
-    /// the Club ID by hand, auto-suggest one from the name.
     private func onNameChanged(_ v: String) {
         if v.count > 50 {
             name = String(v.prefix(50))
@@ -608,8 +569,6 @@ struct CreateClubView: View {
         }
     }
 
-    /// Distinguishes user edits (mark `clubIdTouched`) from the programmatic
-    /// auto-suggestion driven by name typing.
     @State private var autoSettingClubId = false
 
     private func onClubIdEdited(_ v: String) {
@@ -645,8 +604,6 @@ struct CreateClubView: View {
         clubIdCheckTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             if Task.isCancelled { return }
-            // No backend availability endpoint (web checks localStorage, which
-            // is empty in practice) — treat a well-formed ID as available.
             clubIdChecking = false
             clubIdAvailable = true
             clubIdSuggestions = []
@@ -679,8 +636,6 @@ struct CreateClubView: View {
         tagInput = ""
     }
 
-    // MARK: - Upload
-
     private func upload(_ item: PhotosPickerItem?) async -> String? {
         guard let item else { return nil }
         guard let data = try? await item.loadTransferable(type: Data.self),
@@ -697,8 +652,6 @@ struct CreateClubView: View {
         }
     }
 
-    // MARK: - Submission
-
     private var hasFormData: Bool {
         !name.isEmpty || !description.isEmpty || !category.isEmpty
             || !tags.isEmpty || avatarURL != nil || bannerURL != nil
@@ -709,7 +662,6 @@ struct CreateClubView: View {
         if hasFormData { showDiscardDialog = true } else { dismiss() }
     }
 
-    /// Mirrors web `isFormValid`: name, id (available), description, category, rules.
     private var canSubmit: Bool {
         validateClubName(name).valid
             && validateClubId(clubId).valid
@@ -725,13 +677,10 @@ struct CreateClubView: View {
         isSubmitting = true
         defer { isSubmitting = false }
 
-        // Strip the leading # each chip carries (web `tags.map(t => t.replace(/^#/, ''))`).
         let cleanTags = tags
             .map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 }
             .filter { !$0.isEmpty }
 
-        // Club ID, Rules, Location, Website are intentionally NOT in the
-        // payload — matches Android/web (no backend columns for them).
         let payload = CreateClubPayload(
             name: name.trimmingCharacters(in: .whitespaces),
             description: description.trimmingCharacters(in: .whitespacesAndNewlines),

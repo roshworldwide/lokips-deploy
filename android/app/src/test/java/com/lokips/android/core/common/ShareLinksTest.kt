@@ -3,11 +3,6 @@ package com.lokips.android.core.common
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Share URLs must match web's `ROUTE_PATHS` (src/lib/index.ts) exactly — a
- * drifted shape has no route and the SPA catch-all dumps recipients on the
- * feed (client 2026-08-16, issue 7).
- */
 class ShareLinksTest {
 
     @Test

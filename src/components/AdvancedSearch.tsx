@@ -61,7 +61,6 @@ const defaultFilters: SearchFilters = {
   sortBy: 'relevance'
 };
 
-// Popular search suggestions
 const popularSearches = [
   'GPT-4 alternatives',
   'Image generation tools',
@@ -73,7 +72,6 @@ const popularSearches = [
   'Machine learning frameworks'
 ];
 
-// Trending hashtags
 const trendingHashtags = [
   '#AI', '#MachineLearning', '#DeepLearning', '#NLP', '#ComputerVision',
   '#DataScience', '#Automation', '#ChatGPT', '#OpenAI', '#TensorFlow'
@@ -100,14 +98,12 @@ export function AdvancedSearch({
   const [showFilters, setShowFilters] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Focus search input when opened
   useEffect(() => {
     if (isOpen && searchInputRef.current) {
       searchInputRef.current.focus();
     }
   }, [isOpen]);
 
-  // Perform search
   const performSearch = useMemo(() => {
     if (!query.trim()) return [];
 
@@ -116,34 +112,28 @@ export function AdvancedSearch({
     const searchResults: SearchResult[] = [];
     const queryLower = query.toLowerCase();
 
-    // Search AI Tools
     if (filters.type === 'all' || filters.type === 'tools') {
       demoAITools.forEach(tool => {
         let relevanceScore = 0;
         
-        // Title match (highest weight)
         if (tool.name.toLowerCase().includes(queryLower)) {
           relevanceScore += 10;
         }
         
-        // Description match
         if (tool.description.toLowerCase().includes(queryLower)) {
           relevanceScore += 5;
         }
         
-        // Category match
         if (tool.category.toLowerCase().includes(queryLower)) {
           relevanceScore += 3;
         }
         
-        // Tags match
         tool.tags.forEach(tag => {
           if (tag.toLowerCase().includes(queryLower)) {
             relevanceScore += 2;
           }
         });
 
-        // Apply filters
         if (filters.category && tool.category !== filters.category) return;
         if (filters.priceRange === 'free' && tool.price !== 'free') return;
         if (filters.priceRange === 'paid' && tool.price === 'free') return;
@@ -168,7 +158,6 @@ export function AdvancedSearch({
       });
     }
 
-    // Search Users
     if (filters.type === 'all' || filters.type === 'users') {
       demoUsers.forEach(user => {
         let relevanceScore = 0;
@@ -203,7 +192,6 @@ export function AdvancedSearch({
       });
     }
 
-    // Search Posts
     if (filters.type === 'all' || filters.type === 'posts') {
       demoPosts.forEach(post => {
         let relevanceScore = 0;
@@ -236,7 +224,6 @@ export function AdvancedSearch({
       });
     }
 
-    // Search Hashtags
     if (filters.type === 'all' || filters.type === 'hashtags') {
       trendingHashtags.forEach(hashtag => {
         if (hashtag.toLowerCase().includes(queryLower)) {
@@ -251,7 +238,6 @@ export function AdvancedSearch({
       });
     }
 
-    // Sort results
     searchResults.sort((a, b) => {
       switch (filters.sortBy) {
         case 'recent':
@@ -266,7 +252,7 @@ export function AdvancedSearch({
     });
 
     setTimeout(() => setIsSearching(false), 300);
-    return searchResults.slice(0, 50); // Limit results
+    return searchResults.slice(0, 50);
   }, [query, filters]);
 
   useEffect(() => {
@@ -307,7 +293,6 @@ export function AdvancedSearch({
           className="max-w-4xl mx-auto mt-20 bg-card border border-border rounded-2xl shadow-2xl overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Search Header */}
           <div className="p-6 border-b border-border">
             <div className="flex items-center gap-4">
               <div className="relative flex-1">
@@ -345,7 +330,6 @@ export function AdvancedSearch({
               </Button>
             </div>
 
-            {/* Filters */}
             <AnimatePresence>
               {showFilters && (
                 <motion.div
@@ -355,7 +339,6 @@ export function AdvancedSearch({
                   className="mt-4 p-4 bg-muted/30 rounded-xl"
                 >
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                    {/* Type Filter */}
                     <div>
                       <label className="text-sm font-medium mb-2 block">Type</label>
                       <select
@@ -371,7 +354,6 @@ export function AdvancedSearch({
                       </select>
                     </div>
 
-                    {/* Price Filter */}
                     <div>
                       <label className="text-sm font-medium mb-2 block">Price</label>
                       <select
@@ -385,7 +367,6 @@ export function AdvancedSearch({
                       </select>
                     </div>
 
-                    {/* Date Filter */}
                     <div>
                       <label className="text-sm font-medium mb-2 block">Date</label>
                       <select
@@ -401,7 +382,6 @@ export function AdvancedSearch({
                       </select>
                     </div>
 
-                    {/* Sort Filter */}
                     <div>
                       <label className="text-sm font-medium mb-2 block">Sort by</label>
                       <select
@@ -421,12 +401,9 @@ export function AdvancedSearch({
             </AnimatePresence>
           </div>
 
-          {/* Search Content */}
           <div className="max-h-96 overflow-y-auto">
             {!query ? (
-              // No query - show suggestions
               <div className="p-6 space-y-6">
-                {/* Recent Searches */}
                 {recentSearches.length > 0 && (
                   <div>
                     <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
@@ -450,7 +427,6 @@ export function AdvancedSearch({
 
                 <Separator />
 
-                {/* Popular Searches */}
                 <div>
                   <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
                     <TrendingUp className="w-4 h-4" />
@@ -471,7 +447,6 @@ export function AdvancedSearch({
 
                 <Separator />
 
-                {/* Trending Hashtags */}
                 <div>
                   <h3 className="text-sm font-semibold mb-3 flex items-center gap-2">
                     <Hash className="w-4 h-4" />
@@ -492,20 +467,17 @@ export function AdvancedSearch({
                 </div>
               </div>
             ) : isSearching ? (
-              // Loading state
               <div className="p-12 text-center">
                 <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-4" />
                 <p className="text-muted-foreground">Searching...</p>
               </div>
             ) : results.length === 0 ? (
-              // No results
               <div className="p-12 text-center">
                 <Search className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-50" />
                 <h3 className="text-lg font-semibold mb-2">No results found</h3>
                 <p className="text-muted-foreground">Try adjusting your search terms or filters</p>
               </div>
             ) : (
-              // Results
               <div className="p-6">
                 <div className="flex items-center justify-between mb-4">
                   <p className="text-sm text-muted-foreground">

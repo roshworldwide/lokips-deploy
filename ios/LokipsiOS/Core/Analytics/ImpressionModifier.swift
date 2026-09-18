@@ -1,16 +1,5 @@
 import SwiftUI
 
-/// Fires an impression event only after the view has been on screen for a
-/// dwell period, and at most once per id per session.
-///
-/// The spec defines `post_viewed` as "Post enters viewport ≥ 1s". A plain
-/// `onAppear` satisfies neither half: it fires the instant a cell is prepared
-/// — including for rows flicked past in a fast scroll — and again every time
-/// the list recycles that cell back into view. Both inflate the number, and
-/// the spec calls double-firing a blocker in its own right.
-///
-/// Cancelling the dwell task on disappear is what enforces the "≥ 1s": scroll
-/// past quickly and the event is never sent.
 struct ImpressionModifier: ViewModifier {
     let event: AnalyticsEvent
     let id: String
@@ -27,7 +16,6 @@ struct ImpressionModifier: ViewModifier {
 }
 
 extension View {
-    /// Track an impression for `id` once it has been visible for `dwell`.
     func trackImpression(
         _ event: AnalyticsEvent,
         id: String,

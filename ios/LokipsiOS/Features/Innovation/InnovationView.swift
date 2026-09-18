@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Innovation ideas marketplace. Single screen — list with inline save
-/// toggle + sheet for posting a new idea. Mirrors web's Innovation page.
 struct InnovationView: View {
     @Binding var path: NavigationPath
     @Environment(\.authStore) private var authStore
@@ -19,8 +17,6 @@ struct InnovationView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Branded "Can We?" tagline — mirrors the web page header
-            // (Innovation.tsx:148-151) and Android InnovationScreen.kt:139-146.
             Text("Can We?")
                 .font(LokipsFont.sans(22, .semibold))
                 .foregroundStyle(.lokipsMuted)
@@ -102,8 +98,6 @@ struct InnovationView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    // Both the avatar and the name open the profile (Android
-                    // InnovationScreen.kt:233-241); the handle/time do not.
                     Text(idea.authorName).font(LokipsFont.sans(13, .semibold))
                         .contentShape(Rectangle())
                         .onTapGesture { path.append(FeedTabView.Route.profile(idea.authorHandle)) }
@@ -128,8 +122,6 @@ struct InnovationView: View {
                     }
                 }
 
-                // Send Message — shown only when signed in and viewing someone
-                // else's idea (Innovation.tsx:198-203).
                 if let me = authStore.user?.id, me != idea.userId, !idea.userId.isEmpty {
                     HStack {
                         Spacer()
@@ -165,8 +157,6 @@ struct InnovationView: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
-    // MARK: - Data
-
     private func load() async {
         isLoading = ideas.isEmpty
         defer { isLoading = false }
@@ -186,10 +176,6 @@ struct InnovationView: View {
         }
     }
 
-    /// Find-or-create the DM with an idea's author and hand it to the Messages
-    /// tab. Messages is a root tab on iOS, so we broadcast rather than push
-    /// (same pattern as `ProfileView.openConversation` / `ToolDetailView`);
-    /// Android navigates to its `ConversationRoute` instead.
     private func openConversation(with idea: InnovationIdea) async {
         guard !isOpeningConversation else { return }
         isOpeningConversation = true
@@ -226,14 +212,6 @@ struct InnovationView: View {
     }
 }
 
-// MARK: - Create idea sheet
-
-/// PARITY-NOTE: Android `CreateInnovationIdeaSheet` / web `Innovation.tsx`
-/// collapse this to a single free-form field mapped to the title (empty body,
-/// no tags). iOS deliberately keeps title + body + tags — the API
-/// (`CreateInnovationIdeaPayload`) carries all three and `row(for:)` renders
-/// them, so converging would delete capture the list still draws. Divergence
-/// filed for the other two clients rather than fixed here.
 struct CreateInnovationIdeaView: View {
     @Environment(\.dismiss) private var dismiss
 

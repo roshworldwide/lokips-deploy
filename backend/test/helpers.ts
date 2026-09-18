@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/server.js';
 import { resetSchema } from '../src/db.js';
 
-/** Build a server backed by a freshly-reset Postgres schema (full schema + migrations). */
 export async function makeApp(): Promise<FastifyInstance> {
   await resetSchema();
   return buildServer();
@@ -20,12 +19,6 @@ export interface TestUser {
   auth: { authorization: string };
 }
 
-/**
- * Full signup: POST /auth/signup parks a pending registration and returns only
- * `{ pending, email, expiresAt, devCode }` — the account (and the token) is
- * created by /auth/email-verify/confirm. Tests want a usable account, so this
- * helper walks both steps.
- */
 export async function signup(app: FastifyInstance, over: Record<string, unknown> = {}): Promise<TestUser> {
   const s = uniqueSuffix();
   const payload = {

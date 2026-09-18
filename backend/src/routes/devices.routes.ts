@@ -4,18 +4,6 @@ import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
 import { parseBody } from '../lib/validate.js';
 
-/// Device-token registry for push notifications. iOS app POSTs its APNs
-/// device token here after authorization is granted; backend stores it
-/// in `devices` keyed on (user_id, apns_token). When something interesting
-/// happens (someone likes your post, sends a DM, etc.), the matching
-/// notification-creation path calls `pushTo(userId, ...)` from
-/// `lib/pushNotify.ts` and APNs delivers a banner.
-///
-/// Android registration would use the same endpoint with `platform="android"`
-/// and the FCM token in `apnsToken` — we keep the column name even though
-/// the value isn't really "apns" on Android because it's the single token-
-/// per-device the OS hands us.
-
 const RegisterBody = z
   .object({
     apnsToken: z.string().min(32).max(256),
@@ -36,10 +24,6 @@ const routes: FastifyPluginAsync = async (app) => {
     const now = Date.now();
     const db = getDb();
 
-    // INSERT OR REPLACE on the UNIQUE(apns_token) column. If the same token
-    // was previously bound to a different user (rare, but possible if a
-    // device hands phone to someone else and they sign in), this rebinds
-    // it to the current user — exactly what we want.
     await db.prepare(
       `INSERT INTO devices (user_id, apns_token, platform, created_at, last_seen_at)
        VALUES (?, ?, ?, ?, ?)

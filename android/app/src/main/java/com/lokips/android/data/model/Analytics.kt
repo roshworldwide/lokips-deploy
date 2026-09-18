@@ -2,7 +2,6 @@ package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
 
-/** `GET /analytics/dashboard`. */
 @Serializable
 data class AnalyticsDashboard(
     val overview: Overview,
@@ -28,10 +27,6 @@ data class AnalyticsDashboard(
     )
 }
 
-/**
- * `GET /analytics/revenue`.
- * Backend's revenue rate: 0.15 per post impression + 0.50 per ad impression.
- */
 @Serializable
 data class RevenueSummary(
     val posts: ImpressionsBlock,

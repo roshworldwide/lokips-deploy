@@ -1,15 +1,11 @@
 import Foundation
 
-/// 25 popular countries with flag emoji + ISO + dial code + accepted length.
-/// Mirrors `src/lib/phoneCountries.ts` exactly — keep in sync if web list
-/// changes. Length can be a single integer or a range (e.g., UK supports
-/// 10–11).
 struct PhoneCountry: Identifiable, Hashable, Sendable {
-    let code: String       // ISO-3166 alpha-2 (e.g., "IN")
-    let name: String       // "India"
-    let flag: String       // "🇮🇳"
-    let dialCode: String   // "+91"
-    let length: ClosedRange<Int>  // 10...10, UK is 10...11
+    let code: String
+    let name: String
+    let flag: String
+    let dialCode: String
+    let length: ClosedRange<Int>
 
     var id: String { code }
 
@@ -24,7 +20,6 @@ struct PhoneCountry: Identifiable, Hashable, Sendable {
         return "Enter a valid \(name) number (\(length.lowerBound)–\(length.upperBound) digits)."
     }
 
-    /// Short form for placeholders — web `lengthHint(country)` → "10 digits".
     var digitsHint: String {
         length.count == 1 ? "\(length.lowerBound) digits"
                           : "\(length.lowerBound)–\(length.upperBound) digits"
@@ -34,7 +29,6 @@ struct PhoneCountry: Identifiable, Hashable, Sendable {
 extension PhoneCountry {
     static let india = all.first { $0.code == "IN" }!
 
-    /// Default selected country when the user opens the gate.
     static var `default`: PhoneCountry { .india }
 
     static let all: [PhoneCountry] = [

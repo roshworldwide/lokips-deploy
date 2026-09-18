@@ -22,14 +22,10 @@ import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
 function getOtherParticipant(conv: ApiConversation, myId: string) {
   return conv.participants.find((p) => p.id !== myId) ?? conv.participants[0];
 }
 
-/** Pick the person we're talking to out of any participant list. */
-/** Shared style for rows in the long-press action sheet. */
 const sheetBtn: React.CSSProperties = {
   width: '100%',
   padding: '14px 16px',
@@ -47,18 +43,9 @@ function otherOf(participants: ConversationParticipant[], myId: string) {
   return participants.find((p) => p.id !== myId) ?? participants[0] ?? null;
 }
 
-/**
- * WhatsApp-style status ticks for the sender's own bubbles:
- *   read      → two blue ticks (recipient opened the chat)
- *   delivered → two ticks (recipient's app fetched the message)
- *   sent      → one tick (accepted by the server)
- * Sits next to the time in the bubble's lower-right corner.
- */
 function MessageTicks({ readAt, deliveredAt, createdAt }: { readAt: number | null; deliveredAt: number; createdAt: number }) {
   const size = { width: 15, height: 15, flexShrink: 0 } as const;
   if (readAt != null) {
-    // Blue that stays visible on the sender's blue bubble — WhatsApp's read-blue
-    // on a light chip; here the bubble is #1D9BF0, so use a light cyan.
     return <CheckCheck style={{ ...size, color: '#7FFFEF' }} aria-label="Read" />;
   }
   if (deliveredAt >= createdAt) {
@@ -90,13 +77,10 @@ function groupByDate(msgs: ChatMessage[]) {
   return groups;
 }
 
-// ─── NewMessageModal ──────────────────────────────────────────────────────────
-
 function NewMessageModal({ myId, onClose, onStart, openWith }: {
   myId: string;
   onClose: () => void;
   onStart: (convId: string) => void;
-  /** `useInbox().openWith` — creates the conversation AND refreshes the inbox. */
   openWith: (targetUserId: string) => Promise<string>;
 }) {
   const [q, setQ] = useState('');
@@ -125,14 +109,9 @@ function NewMessageModal({ myId, onClose, onStart, openWith }: {
   async function handleStart(userId: string) {
     setStarting(userId);
     try {
-      // Go through the inbox hook rather than POSTing directly: it also
-      // refreshes the conversation list, so the new thread is present by the
-      // time we select it (Issue 11).
       const conversationId = await openWith(userId);
       onStart(conversationId);
     } catch (e) {
-      // The server enforces the recipient's "who can message me" setting and
-      // returns the exact copy to show (e.g. "Follow @x to send a message").
       const err = e as { status?: number; message?: string };
       toast.error(
         err?.status === 403 && err.message ? err.message : 'Could not start this conversation',
@@ -204,8 +183,6 @@ function NewMessageModal({ myId, onClose, onStart, openWith }: {
     </div>
   );
 }
-
-// ─── ConversationList ─────────────────────────────────────────────────────────
 
 function ConversationList({ myId, conversations, loading, onSelect, activeConvId, onNew }: {
   myId: string;
@@ -284,9 +261,6 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
               onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = '#F7F9F9'; }}
               onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
             >
-              {/* The ENTIRE inbox row opens the chat — the avatar and name are
-                  intentionally not links here. Profile navigation lives in the
-                  open chat's header instead. */}
               <div
                 style={{
                   width: 48, height: 48, borderRadius: '50%', background: '#1D9BF0',
@@ -309,9 +283,6 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
                   >{other.name}</span>
                   {(() => {
                     const t = normalizeTier(other.subscriptionTier) ?? getUserSubscriptionTier(other.id);
-                    // alignSelf overrides the row's baseline alignment (an SVG
-                    // baselines on its bottom edge and would sit low); the auto
-                    // margin absorbs the free space so the timestamp stays right.
                     return t ? (
                       <span style={{ display: 'inline-flex', alignSelf: 'center', marginLeft: 4, marginRight: 'auto' }}>
                         <SubscriptionBadge tier={t} size={13} />
@@ -350,19 +321,15 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
   );
 }
 
-// ─── ChatHeaderMenu ───────────────────────────────────────────────────────────
-
 const menuItemStyle: React.CSSProperties = {
   display: 'block', width: '100%', padding: '10px 16px', border: 'none',
   background: 'transparent', textAlign: 'left', fontSize: 14, color: '#0F1419',
   cursor: 'pointer', whiteSpace: 'nowrap',
 };
 
-/** Overflow menu in the chat header: block, follow, mute, view profile. */
 function ChatHeaderMenu({ otherId, otherUsername, onBlocked }: {
   otherId: string;
   otherUsername: string;
-  /** Fired after a successful block so the caller can close the thread. */
   onBlocked: () => void;
 }) {
   const navigate = useNavigate();
@@ -374,13 +341,10 @@ function ChatHeaderMenu({ otherId, otherUsername, onBlocked }: {
   const [isFollowing, setIsFollowing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // Follow state comes from the live auth user, same as the profile page does.
   useEffect(() => {
     setIsFollowing(!!user?.followingList?.includes(otherId));
   }, [user?.followingList, otherId]);
 
-  // Block/mute state isn't carried on the conversation payload, so read the
-  // viewer's own lists — but only once the menu is actually opened.
   useEffect(() => {
     if (!open || !otherId) return;
     let cancelled = false;
@@ -390,7 +354,7 @@ function ChatHeaderMenu({ otherId, otherUsername, onBlocked }: {
         setIsBlocked(blocked.some((u) => u.id === otherId));
         setIsMuted(muted.some((u) => u.id === otherId));
       })
-      .catch(() => { /* menu still works; labels just show the default state */ });
+      .catch(() => { });
     return () => { cancelled = true; };
   }, [open, otherId]);
 
@@ -504,11 +468,8 @@ function ChatHeaderMenu({ otherId, otherUsername, onBlocked }: {
   );
 }
 
-// ─── ChatView ─────────────────────────────────────────────────────────────────
-
 function ChatView({ convId, conv, myId, markRead, onBack }: {
   convId: string;
-  /** Inbox row for this thread — null while the list hasn't caught up yet. */
   conv: ApiConversation | null;
   myId: string;
   markRead: (id: string) => void;
@@ -517,16 +478,12 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   const { toast: uiToast } = useToast();
   const navigate = useNavigate();
   const { messages, participants, loading, loadingOlder, hasOlder, loadOlderMessages, sendMessage, dropMessage, tombstoneMessage } = useChat(convId);
-  // ── Chat gestures (WhatsApp parity) ────────────────────────────────────
-  // Swipe a bubble sideways → reply to that specific message.
-  // Press and hold 1.5s → action sheet with Delete for me / Delete for
-  // everyone / Copy.
   const [swipeId, setSwipeId] = useState<string | null>(null);
   const [swipeDx, setSwipeDx] = useState(0);
   const [actionMsg, setActionMsg] = useState<ChatMessage | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const SWIPE_TRIGGER = 44; // px before the swipe counts as "reply"
+  const SWIPE_TRIGGER = 44;
   const LONG_PRESS_MS = 1500;
 
   const cancelLongPress = () => {
@@ -536,14 +493,10 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
     }
   };
 
-  /** Pointer handlers applied to every (non-deleted) bubble. */
   const bubbleGestures = (msg: ChatMessage) => ({
     onPointerDown: (e: React.PointerEvent) => {
       touchStart.current = { x: e.clientX, y: e.clientY };
-      // Capture the pointer so a fast drag that leaves the bubble's bounds
-      // (very easy with a mouse) keeps streaming move events here instead of
-      // aborting the swipe via pointerleave.
-      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* unsupported */ }
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { }
       cancelLongPress();
       longPressTimer.current = setTimeout(() => {
         setActionMsg(msg);
@@ -557,9 +510,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
       if (!start) return;
       const dx = e.clientX - start.x;
       const dy = e.clientY - start.y;
-      // Any real movement cancels the long-press.
       if (Math.abs(dx) > 6 || Math.abs(dy) > 6) cancelLongPress();
-      // Horizontal drag only; vertical wins go to the scroller.
       if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
         setSwipeId(msg.id);
         setSwipeDx(Math.max(-90, Math.min(90, dx)));
@@ -572,15 +523,12 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
       setSwipeDx(0);
       touchStart.current = null;
     },
-    // The browser cancels the pointer stream when it claims the gesture for
-    // scrolling — reset cleanly instead of leaving a half-dragged bubble.
     onPointerCancel: () => {
       cancelLongPress();
       setSwipeId(null);
       setSwipeDx(0);
       touchStart.current = null;
     },
-    // Desktop affordance retained.
     onDoubleClick: () => setReplyTo(msg),
   });
 
@@ -600,24 +548,15 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  // Prefer the inbox row, but fall back to the participants the messages
-  // endpoint returns so a just-created conversation still shows the person
-  // instead of a placeholder (Issue 11).
   const other = (conv ? getOtherParticipant(conv, myId) : null)
     ?? otherOf(participants, myId)
     ?? { id: '', name: 'Conversation', username: '', avatar: null };
-  // Delivery watermark for MY outgoing messages = the thread participants'
-  // entry for the OTHER person (only the /messages endpoint carries it).
   const otherDeliveredAt = otherOf(participants, myId)?.lastDeliveredAt ?? 0;
 
-  // Mark read on open and whenever conv changes.
   useEffect(() => {
     markRead(convId);
   }, [convId, markRead]);
 
-  // Also mark read whenever a new message lands while the chat is open — otherwise
-  // the inbox keeps a stale unread badge on a conversation the user is actively
-  // viewing.
   useEffect(() => {
     if (messages.length === 0) return;
     const last = messages[messages.length - 1];
@@ -626,7 +565,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
     }
   }, [messages, convId, markRead, myId]);
 
-  // Auto-scroll: on first load and whenever the message list grows.
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: messages.length <= 30 ? 'instant' : 'smooth' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -653,7 +591,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: '#fff' }}>
-      {/* Header */}
       <div style={{ padding: '12px 16px', borderBottom: '1px solid #EFF3F4', display: 'flex', alignItems: 'center', gap: 12 }}>
         <button onClick={onBack} className="lg:hidden" style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#0F1419', padding: 4 }}>←</button>
         <button
@@ -696,9 +633,7 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
         )}
       </div>
 
-      {/* Messages area */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
-        {/* Load older button */}
         {hasOlder && (
           <div style={{ textAlign: 'center', marginBottom: 12 }}>
             <button
@@ -791,10 +726,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
                   </div>
                 )}
                 {msg.body && <div style={{ marginBottom: 4 }}>{msg.body}</div>}
-                {/* Lower-right meta row: sent time (with AM/PM) then, for my
-                    messages, WhatsApp-style ticks — ✓ sent, ✓✓ delivered,
-                    ✓✓ blue once the recipient opens the chat, or a red "!"
-                    when delivery failed (e.g. the recipient blocked me). */}
                 <div style={{ fontSize: 11, opacity: 0.85, textAlign: 'right', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
                   {isFailed ? (
                     <span style={{ color: '#F4212E', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 3 }}>
@@ -817,7 +748,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Long-press action sheet (WhatsApp-style) */}
       {actionMsg && (
         <div
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 1000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
@@ -853,7 +783,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
         </div>
       )}
 
-      {/* Reply preview */}
       {replyTo && (
         <div style={{ padding: '8px 16px', background: '#F7F9F9', borderTop: '1px solid #EFF3F4', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ flex: 1 }}>
@@ -866,7 +795,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
         </div>
       )}
 
-      {/* Input area */}
       <div style={{ padding: '12px 16px', borderTop: '1px solid #EFF3F4', display: 'flex', alignItems: 'flex-end', gap: 8 }}>
         <textarea
           ref={inputRef}
@@ -901,8 +829,6 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
   );
 }
 
-// ─── MessagesPage ─────────────────────────────────────────────────────────────
-
 export default function MessagesPage() {
   const location = useLocation();
   const { user } = useAuth();
@@ -924,7 +850,6 @@ export default function MessagesPage() {
     if (conv.unreadCount > 0) markRead(conv.id);
   }
 
-  // Auto-open from URL params: ?user=<id>&name=…&username=… or ?to=<username>
   useEffect(() => {
     if (!user) return;
     const params = new URLSearchParams(location.search);
@@ -958,9 +883,6 @@ export default function MessagesPage() {
     />
   );
 
-  // Keyed on the id, not on the inbox row: a conversation that isn't in the
-  // list yet still gets a chat pane (it fills its header from the thread's own
-  // participants) instead of dropping through to the placeholder (Issue 11).
   const chatPanel = activeConvId ? (
     <ChatView
       key={activeConvId}
@@ -981,8 +903,6 @@ export default function MessagesPage() {
   );
 
   return (
-    // dvh (dynamic viewport height) so the layout contracts when the mobile
-    // on-screen keyboard opens, keeping the chat input row visible (issue #6).
     <div className="flex h-[100dvh] max-h-[100dvh]">
       <SEO
         title="Messages"

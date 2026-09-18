@@ -4,7 +4,6 @@ private let payoutOrange = Color(hex: 0xFF9500)
 private let payoutGreen = Color(hex: 0x00BA7C)
 private let payoutRed = Color(hex: 0xF4212E)
 
-// Indian digit grouping (12,34,567) — matches Android `NumberFormat en-IN`.
 private let inFormatter: NumberFormatter = {
     let f = NumberFormatter()
     f.numberStyle = .decimal
@@ -15,13 +14,6 @@ private func fmtMoney(_ n: Double) -> String {
     inFormatter.string(from: NSNumber(value: Int(n.rounded(.down)))) ?? "0"
 }
 
-/// Payout history + withdrawal flow — port of the web `RevenueAnalytics.tsx`
-/// `BankingSection` withdrawal card + payout history (mirrors the Android
-/// `PayoutsScreen`). A banking summary (tap → BankingDetailsView), a withdrawal
-/// card that requests the full estimated earnings after a confirmation dialog,
-/// and the payout history list. A withdrawal is money-out, so it is NOT gated
-/// by `purchasesEnabled`; instead it is gated on verified banking + the 30-day
-/// cooldown (the server 400s otherwise).
 struct PayoutsView: View {
     @Binding var path: NavigationPath
     @Environment(\.authStore) private var authStore
@@ -44,7 +36,6 @@ struct PayoutsView: View {
             } else {
                 List {
                     bankingSection
-                    // Withdrawal — only once banking is verified (mirrors web).
                     if banking?.verified == true {
                         withdrawalSection
                     }
@@ -64,8 +55,6 @@ struct PayoutsView: View {
             Text("Estimated amount: ₹\(fmtMoney(estimated))\n\nEarnings will reset after withdrawal. Next withdrawal available in 30 days.")
         }
     }
-
-    // MARK: - Banking
 
     @ViewBuilder
     private var bankingSection: some View {
@@ -102,8 +91,6 @@ struct PayoutsView: View {
         }
     }
 
-    // MARK: - Withdrawal
-
     private var withdrawalSection: some View {
         Section("Withdrawal") {
             HStack {
@@ -135,8 +122,6 @@ struct PayoutsView: View {
             .padding(.vertical, 4)
         }
     }
-
-    // MARK: - History
 
     @ViewBuilder
     private var payoutsSection: some View {
@@ -186,8 +171,6 @@ struct PayoutsView: View {
             .clipShape(Capsule())
     }
 
-    // MARK: - Data
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -202,9 +185,6 @@ struct PayoutsView: View {
         }
         let (payoutResults, bankingResults) = await (payoutsAsync, bankingAsync)
 
-        // Estimated earnings — mirrors the analytics revenue computation
-        // (video 24,285.71–42,500 / photo-text 300–500 per 1M impressions;
-        // tool impressions are not exposed by the backend).
         let videoImpr = posts.filter { $0.mediaType == .video }.reduce(0) { $0 + $1.impressions }
         let photoTextImpr = posts.filter { $0.mediaType != .video }.reduce(0) { $0 + $1.impressions }
         let totalImpr = videoImpr + photoTextImpr
@@ -212,13 +192,11 @@ struct PayoutsView: View {
         let totalHigh = Double(videoImpr) / 1_000_000.0 * 42_500.0 + Double(photoTextImpr) / 1_000_000.0 * 500.0
         let est = (totalLow + totalHigh) / 2
 
-        // Withdrawal timing — last completed payout, else 30d ago.
         let nowMs = Date().timeIntervalSince1970 * 1000
         let lastWithdrawal = payoutResults.first { $0.status == .completed }
             .map { Double($0.requestedAt) }
             ?? (nowMs - 30 * 24 * 60 * 60 * 1000)
         let daysInPeriod = Int(((nowMs - lastWithdrawal) / (24.0 * 60 * 60 * 1000)).rounded(.up))
-        // TEST MODE — mirrors web (requiredFollowers=1, requiredImpressions=1).
         let isEligible = (user?.followers ?? 0) >= 1 && totalImpr >= 1
 
         payouts = payoutResults
@@ -227,11 +205,6 @@ struct PayoutsView: View {
         daysRemaining = max(30 - daysInPeriod, 0)
         canWithdraw = daysInPeriod >= 30 && isEligible && bankingResults?.verified == true
 
-        // The follower/impression bar being met is the spec's "hits payout
-        // threshold" — reported independently of the 30-day window and the
-        // banking check, which gate the withdrawal, not the eligibility.
-        // trackOnce keeps it to one event per user per session rather than one
-        // per visit to this screen.
         if isEligible {
             await Analytics.shared.trackOnce(
                 .creatorEligibilityReached,
@@ -241,13 +214,11 @@ struct PayoutsView: View {
         }
     }
 
-    /// Withdraw the full estimated earnings (mirrors web `handleWithdraw`).
     private func request() async {
         let amount = Int(estimated.rounded())
         do {
             let payout = try await service.request(amount: amount)
             await Analytics.shared.track(.payoutRequested, ["amount": .double(Double(amount))])
-            // Earnings reset after withdrawal; next available in 30 days.
             payouts.insert(payout, at: 0)
             daysRemaining = 30
             canWithdraw = false

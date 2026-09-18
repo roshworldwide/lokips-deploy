@@ -1,11 +1,6 @@
 import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPost } from '@/lib/apiClient';
 
-/**
- * Blocks and mutes. A block is symmetric for visibility and also severs
- * messaging (the backend then answers `GET /users/:username` with a
- * `hasBlockedYou` stub); a mute only silences that user's notifications.
- */
 export interface BlockedUser {
   id: string;
   name: string;

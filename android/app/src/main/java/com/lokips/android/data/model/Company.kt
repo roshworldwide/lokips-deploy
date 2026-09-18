@@ -2,7 +2,6 @@ package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
 
-/** Mirrors `decorateCompany(...)` from `backend/src/routes/companies.routes.ts`. */
 @Serializable
 data class Company(
     val id: String,

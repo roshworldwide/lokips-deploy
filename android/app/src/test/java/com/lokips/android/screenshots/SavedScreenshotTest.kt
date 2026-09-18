@@ -38,11 +38,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the Saved bookmarks screen (Posts tab, populated) for
- * side-by-side review against iOS `SavedView`. Roborazzi renders the Composable
- * via Robolectric — no emulator. Run: `./gradlew recordRoborazziDebug`.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

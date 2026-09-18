@@ -4,10 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Round-trip contract with the web app's `src/lib/composer/attachments.ts`:
- * build → parse must recover prose, code snippets, and media URLs exactly.
- */
 class ReplyContentTest {
 
     @Test
@@ -28,7 +24,6 @@ class ReplyContentTest {
             videos = listOf("https://cdn.lokips.com/uploads/clip.mp4"),
             codeSnippets = listOf(code),
         )
-        // Web format: parts joined by blank lines — prose, code, then media.
         assertEquals(
             "Here you go\n\n```kotlin\nfun main() {\n    println(\"hi\")\n}\n```\n\n" +
                 "https://cdn.lokips.com/uploads/pic.jpg\n\nhttps://cdn.lokips.com/uploads/clip.mp4",

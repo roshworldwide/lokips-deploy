@@ -4,13 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * Contract test for the [TokenStore] semantics that SessionManager + the OkHttp
- * AuthInterceptor rely on (empty → null, clear → null, last write wins). The
- * production EncryptedSharedPreferences impl needs a device/keystore and is
- * verified by an instrumented test added in Phase 5; here we validate the
- * interface contract with an in-memory fake.
- */
 class TokenStoreContractTest {
     private class InMemoryTokenStore : TokenStore {
         private var value: String? = null

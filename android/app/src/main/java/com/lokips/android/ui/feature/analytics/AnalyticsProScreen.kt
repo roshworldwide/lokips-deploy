@@ -81,13 +81,6 @@ private val DashInk = Color(0xFF0F1419)
 private val inFmt: NumberFormat = NumberFormat.getInstance(Locale("en", "IN"))
 private fun grp(n: Int): String = inFmt.format(n.toLong())
 
-/**
- * Analytics Pro — port of the web `EnhancedDashboard.tsx`. Renders the data-driven
- * creator dashboard, or the Company Analytics variant when the signed-in account is
- * a company. Sections whose source metrics the mobile backend does not yet expose
- * (impression time-series, best-time-to-post, company tool viewers) render explicit
- * empty states.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyticsProScreen(
@@ -157,7 +150,6 @@ internal fun AnalyticsProContent(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 val recentProfileViews = ui.profileViews.filter { it.ts >= rangeStart(timeRange) }
-                // Overview stat cards
                 if (ui.isCompany) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
@@ -218,8 +210,6 @@ private fun TimeRangeSelector(timeRange: Int, onTimeRange: (Int) -> Unit) {
         }
     }
 }
-
-// ── User dashboard sections ──────────────────────────────────────────────────
 
 @Composable
 private fun UserSections(
@@ -318,13 +308,10 @@ private fun UserSections(
     }
 }
 
-// ── Company dashboard sections ───────────────────────────────────────────────
-
 @Composable
 private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileViews: List<ProfileVisit>) {
     val colors = LokipsTheme.colors
 
-    // Company identity row
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         UserAvatar(name = ui.name, imageUrl = ui.avatar, size = 48.dp)
         Column {
@@ -495,8 +482,6 @@ private fun BarRow(label: String, count: Int, fraction: Float, color: Color) {
     }
 }
 
-// ── Reusable pieces ──────────────────────────────────────────────────────────
-
 @Composable
 private fun DashSection(icon: String, title: String, content: @Composable () -> Unit) {
     val colors = LokipsTheme.colors
@@ -643,8 +628,6 @@ private fun QuickActionsRow(isCompany: Boolean, quick: QuickActions) {
     }
 }
 
-// MARK: - ViewModel
-
 @HiltViewModel
 class AnalyticsProViewModel @Inject constructor(
     private val analyticsRepository: AnalyticsRepository,
@@ -678,7 +661,7 @@ class AnalyticsProViewModel @Inject constructor(
         val totalTools: Int = 0,
         val followerCount: Int = 0,
         val followingCount: Int = 0,
-        val mutualCount: Int = -1,        // -1 = not available on backend
+        val mutualCount: Int = -1,
         val codeSnippets: Int = 0,
         val mediaPosts: Int = 0,
         val posts: List<PostStat> = emptyList(),
@@ -686,11 +669,9 @@ class AnalyticsProViewModel @Inject constructor(
         val profileViews: List<ProfileVisit> = emptyList(),
         val profileCompleteness: Int = 0,
         val missingProfileFields: List<String> = emptyList(),
-        // Follower demographics (fetched follower list).
         val followerSample: Int = 0,
         val topIndustries: List<Bar> = emptyList(),
         val topRoles: List<Bar> = emptyList(),
-        // Company-only.
         val campaigns: List<CampaignStat> = emptyList(),
         val activeCampaigns: Int = 0,
         val totalAdSpend: Int = 0,
@@ -712,11 +693,9 @@ class AnalyticsProViewModel @Inject constructor(
             val profileViews = runCatching { userRepository.profileViews(user.id) }.getOrDefault(emptyList())
             val followerUsers = runCatching { followRepository.followers(user.id) }.getOrDefault(emptyList())
 
-            // Mutual = followers I also follow (session carries my following ids).
             val followingIds = user.followingList.toSet()
             val mutual = if (followerUsers.isEmpty()) -1 else followerUsers.count { it.id in followingIds }
 
-            // Top industries of followers (comma-split, like web).
             val indMap = LinkedHashMap<String, Int>()
             followerUsers.forEach { f ->
                 f.industry?.split(",")?.forEach { raw ->
@@ -732,7 +711,6 @@ class AnalyticsProViewModel @Inject constructor(
             }
             val topRoles = roleMap.entries.sortedByDescending { it.value }.take(5).map { Bar(it.key, it.value) }
 
-            // Company ad data.
             var campaignStats = emptyList<CampaignStat>()
             var activeCampaigns = 0
             var totalAdSpend = 0

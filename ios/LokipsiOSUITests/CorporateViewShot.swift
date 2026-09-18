@@ -1,16 +1,5 @@
 import XCTest
 
-/// The profile's Corporate View banner.
-///
-/// This used to drive the native in-app Corporate View screen. The banner now
-/// links out to `corporateview.lokips.com/@{username}` — the same destination
-/// web and Android send people to — so what there is to check here is the
-/// banner itself: that it renders on an individual's profile, with the copy
-/// Android uses, and that tapping it hands off to the browser rather than
-/// pushing a screen. The native in-app screen has been removed — the subdomain
-/// is the single destination, so there is no second entry point to test.
-///
-/// Skips cleanly without the seeded harness session.
 final class CorporateViewShot: XCTestCase {
     private func shot(_ name: String) {
         try? FileManager.default.createDirectory(atPath: "/tmp/corpview", withIntermediateDirectories: true)
@@ -40,15 +29,12 @@ final class CorporateViewShot: XCTestCase {
         for _ in 0..<8 { if banner.exists && banner.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(banner.waitForExistence(timeout: 5), "profile must offer the Corporate View banner")
 
-        // Android's subtitle, verbatim — the banner is a port of that card.
         XCTAssertTrue(
             banner.label.contains("The full professional record"),
             "banner should carry the Android subtitle, got: \(banner.label)"
         )
         shot("1-banner")
 
-        // Tapping hands off to Safari: the app stays where it was, and no
-        // Corporate View screen is pushed on top of the profile.
         banner.tap()
         sleep(3)
         shot("2-after-tap")

@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Five-tab root for signed-in users.
-/// P5: Profile tab's overflow menu is now a real "More" sheet with entries
-/// for Clubs, Tools (P6), Premium (P7), etc. Each entry pushes
-/// a `MoreRoute` value onto the Profile NavigationStack.
 struct MainTabView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.feedStore) private var feedStore
@@ -15,8 +11,6 @@ struct MainTabView: View {
     @State private var profilePath = NavigationPath()
     @State private var drawerOpen = false
 
-    /// Web mobile has NO bottom tab bar — navigation is the drawer + in-page.
-    /// Flip to `true` to restore the native bottom tab bar (one-line revert).
     private let showBottomTabBar = false
     private var tabBarVisibility: Visibility { showBottomTabBar ? .visible : .hidden }
 
@@ -25,16 +19,11 @@ struct MainTabView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             tabShell
-                // Edge swipe-right opens the drawer (web behavior). Restricted to
-                // the left edge so it doesn't fight content scroll/taps.
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 25)
                         .onEnded { v in
                             if !drawerOpen, v.startLocation.x < 60,
                                v.translation.width > 70, abs(v.translation.height) < 60 {
-                                // Announce like every other drawer entry point so
-                                // listeners (e.g. Search's keyboard dismissal)
-                                // fire on the swipe path too.
                                 NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
                                 withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
                             }
@@ -46,16 +35,9 @@ struct MainTabView: View {
                     .transition(.opacity)
                     .onTapGesture { closeDrawer() }
                 NavDrawer(onNavigate: handleDrawer, onClose: closeDrawer)
-                    // Capped at 320 like both references (Android's fixed
-                    // 320.dp Surface, web's `w-[80%] max-w-xs`) — 85% alone
-                    // ran ~364pt on a Pro Max and far wider on iPad.
                     .frame(width: min(UIScreen.main.bounds.width * 0.85, 320))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .ignoresSafeArea(edges: .bottom)
-                    // Swipe the open drawer left to close it — Material's
-                    // ModalNavigationDrawer is drag-dismissible both ways.
-                    // Simultaneous so the drawer's own list still scrolls; the
-                    // horizontal/vertical thresholds keep a scroll from closing it.
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 25)
                             .onEnded { v in
@@ -68,31 +50,17 @@ struct MainTabView: View {
                     .zIndex(1)
             }
         }
-        // A tapped https://lokips.com/... link (WhatsApp, Mail, Safari) arrives
-        // here once the associated-domains entitlement + AASA are in place.
-        // Unrecognised paths return nil from the parser and are handed back to
-        // the system, which opens them in the browser as before.
         .onOpenURL { url in open(url) }
     }
 
-    /// Route a Universal Link to the screen that matches it.
-    ///
-    /// Everything is pushed onto the PROFILE tab's stack: it already declares
-    /// `navigationDestination` for both `FeedTabView.Route` and `MoreRoute`, so
-    /// posts, profiles and tools all have a destination there without adding a
-    /// parallel set to the home stack.
     private func open(_ url: URL) {
         guard let link = DeepLink.parse(url) else { return }
-        // `path` only — never the query string, which can carry campaign or
-        // personal parameters the spec does not allow us to store.
         Task {
             await Analytics.shared.track(.appOpenedFromDeepLink, ["path": .string(url.path)])
         }
         AnalyticsLaunch.note(.deep_link)
         closeDrawer()
         selection = .profile
-        // Drop any half-built stack so the link lands on a predictable screen
-        // rather than on top of whatever the user was browsing.
         profilePath = NavigationPath()
         switch link {
         case .post(let id):        profilePath.append(FeedTabView.Route.post(id))
@@ -161,16 +129,12 @@ struct MainTabView: View {
         case .section(let tab):
             selection = tab
         case .more(let route):
-            // Open drawer destinations on the home stack → "back" returns to the
-            // feed (the web's home), not Profile.
             selection = .social
             homePath.append(route)
         case .comingSoon(let name):
             ToastCenter.shared.show("\(name) is coming soon", systemImage: "clock")
         }
     }
-
-    // MARK: - Profile tab
 
     @ViewBuilder
     private var profileTab: some View {
@@ -214,8 +178,6 @@ struct MainTabView: View {
                 ProfileView(username: handle, path: $profilePath)
             }
         case .hashtag(let tag):
-            // A hashtag opens the SAME results a typed search does
-            // (client 2026-08-10).
             SearchResultsScreen(query: "#\(tag)", path: $profilePath)
         }
     }
@@ -235,10 +197,6 @@ struct MainTabView: View {
                     Button {
                         profilePath.append(MoreRoute.tools)
                     } label: { Label("Web Network", systemImage: "globe") }
-                    // Innovation temporarily hidden
-                    // Button {
-                    //     profilePath.append(MoreRoute.innovation)
-                    // } label: { Label("Innovation", systemImage: "lightbulb.fill") }
                 }
                 Section("You") {
                     Button {
@@ -259,8 +217,6 @@ struct MainTabView: View {
                     Button {
                         profilePath.append(MoreRoute.premium)
                     } label: {
-                        // No SF Symbol is a cut gem; GemIcon draws the same
-                        // silhouette the web build uses (lucide `Gem`).
                         Label { Text("Executive Room") } icon: { GemIcon(size: 18) }
                     }
                 }
@@ -290,8 +246,6 @@ struct MainTabView: View {
         }
     }
 
-    // MARK: - Push routing
-
     private func routeFromPush(_ payload: LokipsPushPayload) {
         switch payload.type {
         case .message:
@@ -312,9 +266,7 @@ struct MainTabView: View {
 }
 
 extension Notification.Name {
-    /// Posted by the home "search" affordance; MainTabView switches to the Search tab.
     static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
-    /// Posted by the hamburger on any screen; MainTabView opens the nav drawer.
     static let lokipsOpenDrawer = Notification.Name("LokipsOpenDrawer")
 }
 

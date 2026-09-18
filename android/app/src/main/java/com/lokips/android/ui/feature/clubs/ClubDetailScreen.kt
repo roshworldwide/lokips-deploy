@@ -91,14 +91,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Tabs in the club detail. */
 enum class ClubDetailTab { POSTS, ANNOUNCEMENTS, MEMBERS, ABOUT }
 
-/**
- * Single club — header, segmented Posts/Members/About tabs, join/leave action.
- * Port of iOS `ClubDetailView`. VM-bound shell collects state and delegates to
- * the stateless [ClubDetailContent] so it can be Roborazzi-rendered with a mock.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClubDetailScreen(
@@ -140,8 +134,6 @@ fun ClubDetailScreen(
             actions = {
                 if (club != null) {
                     IconButton(onClick = {
-                        // Share a real link (web /club/:id) — a bare string share
-                        // gave recipients nothing to open (issue 7).
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, "Check out the ${club.name} club on Lokips")
@@ -198,12 +190,6 @@ fun ClubDetailScreen(
     }
 }
 
-/**
- * Stateless club detail body. Takes all data + event lambdas as params — zero
- * VM/repo access — so the screenshot test can render it with a mock [Club].
- * (It reads [LocalFeedStore] only to seed the post cache for [PostCardView],
- * which the test must provide, exactly as the post card itself requires.)
- */
 @Composable
 internal fun ClubDetailContent(
     club: Club,
@@ -224,7 +210,6 @@ internal fun ClubDetailContent(
 ) {
     val colors = LokipsTheme.colors
 
-    // Seed the post cache so PostCardView (SSOT off LocalFeedStore) resolves them.
     val feedStore = LocalFeedStore.current
     LaunchedEffect(posts) { if (posts.isNotEmpty()) feedStore.cache(posts) }
 
@@ -271,7 +256,6 @@ private fun Header(
     onOpenAdmin: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    // Banner + overlapping avatar.
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(120.dp)) {
             val banner = club.banner
@@ -379,9 +363,6 @@ private fun ActionRow(
 ) {
     val colors = LokipsTheme.colors
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // The join affordance renders from the SERVER-fetched memberStatus (the
-        // detail refetches on entry), so a pending/declined request persists
-        // across navigation instead of resetting to "Request to join".
         if (club.memberStatus == ClubMemberStatus.DECLINED) {
             Text(
                 "Request declined",
@@ -391,7 +372,6 @@ private fun ActionRow(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                // Waiting on an admin — tap cancels the request.
                 club.memberStatus == ClubMemberStatus.PENDING -> OutlinedActionButton(
                     text = "Requested / Pending",
                     enabled = !isMutating && !isOwnerSelf,
@@ -399,7 +379,6 @@ private fun ActionRow(
                     modifier = Modifier.weight(1f),
                 )
 
-                // Declined — re-requesting moves the status back to 'pending'.
                 club.memberStatus == ClubMemberStatus.DECLINED -> FilledActionButton(
                     text = "Request to join",
                     enabled = !isMutating,
@@ -407,16 +386,13 @@ private fun ActionRow(
                     modifier = Modifier.weight(1f),
                 )
 
-                isMember -> // Leave — disabled for the owner (can't leave own club).
+                isMember ->
                     OutlinedActionButton(
                         text = "Leave",
                         enabled = !isMutating && !isOwnerSelf,
                         onClick = onLeave,
                         modifier = Modifier.weight(1f),
                     )
-                // BACKEND-GAP: iOS shows a filled "Post" CTA here for active members
-                // (ComposePostView(clubId:)). Android's ComposePost flow does not accept
-                // a clubId yet, so the in-club "Post" button is intentionally omitted.
 
                 else -> FilledActionButton(
                     text = if (club.requiresApproval) "Request to join" else "Join",
@@ -426,7 +402,6 @@ private fun ActionRow(
                 )
             }
 
-            // Owner / admin shortcut into the admin panel.
             if (memberRole == ClubRole.OWNER || memberRole == ClubRole.ADMIN) {
                 Box(
                     Modifier
@@ -533,7 +508,6 @@ private fun PostsTab(
 ) {
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxWidth()) {
-        // Active members can post in the club (reuses ComposePost with clubId).
         if (isMember) {
             Text(
                 "+ Post in this club",
@@ -555,7 +529,7 @@ private fun PostsTab(
                     post = post,
                     onOpenDetail = { onOpenPost(it.id) },
                     onOpenProfile = onOpenProfile,
-                    onOpenHashtag = { /* hashtag routing not exposed from club detail */ },
+                    onOpenHashtag = { },
                 )
             }
         }
@@ -564,8 +538,6 @@ private fun PostsTab(
 
 @Composable
 private fun AnnouncementsTab() {
-    // BACKEND-GAP: the web reads club announcements from localStorage; there is no
-    // `/clubs/:id/announcements` endpoint, so the app renders the empty state only.
     EmptyStateView(
         icon = Icons.Outlined.Campaign,
         title = "No announcements yet.",
@@ -637,10 +609,6 @@ private fun AboutTab(club: Club, members: List<ClubMember>) {
             }
         }
 
-        // BACKEND-GAP: the web "Club Rules" section reads club.rules; the backend
-        // club model has no rules field, so the section is omitted.
-
-        // Admins
         if (admins.isNotEmpty()) {
             SectionHeading(Icons.Filled.WorkspacePremium, "Admins")
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -648,7 +616,6 @@ private fun AboutTab(club: Club, members: List<ClubMember>) {
             }
         }
 
-        // Recent Members
         if (recentMembers.isNotEmpty()) {
             SectionHeading(Icons.Filled.People, "Recent Members")
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -656,7 +623,6 @@ private fun AboutTab(club: Club, members: List<ClubMember>) {
             }
         }
 
-        // Club Details
         SectionHeading(Icons.Filled.Schedule, "Club Details")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DetailRow("Created", RelativeTime.absolute(club.createdAt))
@@ -665,7 +631,6 @@ private fun AboutTab(club: Club, members: List<ClubMember>) {
             }
             DetailRow("Privacy", if (club.isPrivate) "Private" else "Public")
             DetailRow("Join Policy", joinPolicy)
-            // BACKEND-GAP: web shows a Location row from club.location; not in the model.
         }
     }
 }
@@ -786,8 +751,6 @@ class ClubDetailViewModel @Inject constructor(
             if (status != null) {
                 _ui.update { state ->
                     val c = state.club ?: return@update state.copy(isMutating = false)
-                    // 'active' on open clubs; 'pending' when approval is needed
-                    // (including a re-request after a declined one).
                     state.copy(
                         isMutating = false,
                         club = c.copy(

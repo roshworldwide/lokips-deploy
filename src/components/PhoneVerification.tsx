@@ -54,8 +54,6 @@ export function PhoneVerifyBanner() {
     <AnimatePresence>
       {showModal && (
         <div
-          // Bumped to z-[9999] and added explicit click handlers so clicks in
-          // the padding zone never reach the post cards underneath.
           className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
           style={{ pointerEvents: 'auto' }}
           onClick={handleDismiss}
@@ -126,10 +124,8 @@ export function PhoneVerifyBanner() {
 export function PhoneVerificationBlock() {
   const { user } = useAuth();
 
-  // Hooks first — never conditional. Render-gating happens at the bottom.
   const [step, setStep] = useState<'phone' | 'otp' | 'done'>('phone');
   const [country, setCountry] = useState<Country>(() => {
-    // Try to recover the previously-selected country from the user's existing phone (if any)
     const phone = (user as { phone?: string | null } | null)?.phone;
     if (phone) {
       const match = COUNTRIES.find((c) => phone.startsWith(c.dialCode));
@@ -167,8 +163,6 @@ export function PhoneVerificationBlock() {
     }
     setBusy(true);
     try {
-      // Request a real OTP. The backend rejects a number already verified by
-      // another account and enforces a UNIQUE INDEX on verified phones.
       await requestPhoneVerification(e164);
       setStep('otp');
     } catch (err) {
@@ -187,7 +181,6 @@ export function PhoneVerificationBlock() {
     setError('');
     setBusy(true);
     try {
-      // Confirm the OTP; the backend sets phone + phoneVerified server-side.
       try {
         await confirmPhoneVerification(e164, code);
       } catch (err) {
@@ -202,12 +195,6 @@ export function PhoneVerificationBlock() {
       }
       setStep('done');
       window.dispatchEvent(new Event('lokips-user-updated'));
-      // Full reload to /#/social guarantees:
-      //   - the latest bundle is loaded (no stale HMR / cached JS)
-      //   - the user state resyncs from /auth/me with phoneVerified=true,
-      //     so the gate doesn't re-engage
-      //   - any leftover splash / portal nodes are torn down cleanly
-      // We use replace so the back button doesn't return to the gate.
       if (typeof window !== 'undefined') {
         window.location.replace(window.location.origin + window.location.pathname + '#/social');
         window.location.reload();
@@ -254,7 +241,6 @@ export function PhoneVerificationBlock() {
                 placeholder={`${lengthHint(country)} (digits only)`}
                 value={local}
                 onChange={(e) => {
-                  // Strip non-digits and clamp to the max valid length for the picked country.
                   const digits = e.target.value.replace(/\D/g, '');
                   const max = Array.isArray(country.length) ? country.length[1] : country.length;
                   setLocal(digits.slice(0, max));

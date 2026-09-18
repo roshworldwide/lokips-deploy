@@ -43,18 +43,6 @@ import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Lokips Services — mirror of web `Services.tsx` list. A flat list of bookable
- * consulting/dev/registration services (the hardcoded [LokipsService.all]
- * client catalog). "View Details" opens the detail screen; the primary CTA opens
- * the booking flow directly. srv-4 ("AI for Everyone") is special-cased: every
- * entry point redirects to the external education site instead. srv-2
- * ("Incorporation Certificate") is company-only. PUSHED from the drawer, so a
- * back arrow.
- *
- * Physical/in-person services (App/Play 3.1.5(a)): booked here, paid offline —
- * NOT gated behind PURCHASES_ENABLED.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServicesListScreen(
@@ -72,23 +60,17 @@ fun ServicesListScreen(
         ui.toast?.let { toast.show(it); vm.consumeToast() }
     }
 
-    // Issue 1: "Incorporation Certificate" (srv-2) is a company-only benefit —
-    // hide it from individual (and club) accounts. Mirrors the web filter.
     val isCompany = currentUser?.type == UserType.COMPANY
     val visibleServices = remember(isCompany) {
         if (isCompany) LokipsService.all else LokipsService.all.filter { it.id != "srv-2" }
     }
 
-    // Issue 2: "AI for Everyone" (srv-4) is a redirect, not an in-app detail.
-    // Every entry point (card tap / View Details / Apply Now) opens the external
-    // education site in the browser instead of navigating to ServiceDetailScreen.
     val openEducation: () -> Unit = {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LokipsService.EDUCATION_URL)))
         }
         Unit
     }
-    // srv-1 "Developer Help" redirects to its external site, same as srv-4.
     val openDeveloperHelp: () -> Unit = {
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LokipsService.DEVELOPER_HELP_URL)))
@@ -125,12 +107,6 @@ fun ServicesListScreen(
     }
 }
 
-/**
- * STATELESS services list body — the "Services" top bar plus the scrollable
- * catalog of [ServiceCard]s (mirror of web `Services.tsx`). Stateless so the
- * screenshot test can render it directly. [onPrimary] receives the tapped
- * service so the VM-bound shell can route srv-4 to detail vs. open the sheet.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ServicesListContent(
@@ -169,9 +145,6 @@ private fun ServiceCard(service: LokipsService, onViewDetails: () -> Unit, onPri
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            // A tap anywhere on the card opens its detail page. onViewDetails
-            // routes external-redirect services (srv-4, srv-1) to the browser
-            // and everything else to the in-app ServiceDetailScreen (issue #15).
             .clickable { onViewDetails() }
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

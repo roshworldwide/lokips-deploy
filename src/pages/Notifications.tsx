@@ -37,7 +37,6 @@ const FILTERS: { id: NotificationFilter; label: string }[] = [
   { id: 'messages', label: 'Messages' },
 ];
 
-/** Adapt the wire shape to the legacy {@link Notification} that NotificationItem expects. */
 function toLegacy(n: ApiNotification): Notification {
   const p = n.payload || {};
   const get = (k: string) => (p as Record<string, unknown>)[k];
@@ -75,8 +74,6 @@ export default function Notifications() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  // Tracks the most recent in-flight request so late responses from a
-  // superseded filter don't clobber the current view.
   const reqIdRef = useRef(0);
   const [pendingRequests, setPendingRequests] = useState<FollowRequester[]>([]);
   const [pendingBusy, setPendingBusy] = useState<Record<string, 'accepting' | 'declining' | null>>({});
@@ -86,7 +83,6 @@ export default function Notifications() {
       const reqs = await fetchPendingFollowRequests();
       setPendingRequests(reqs);
     } catch {
-      /* fail silently — section just won't render */
     }
   }, []);
 
@@ -94,11 +90,6 @@ export default function Notifications() {
     void loadPendingRequests();
   }, [loadPendingRequests]);
 
-  /**
-   * Find the follow_request notification this requester sent and mark it read,
-   * so the badge count doesn't show a phantom after we remove the row from the
-   * pending section.
-   */
   async function markRequestNotifRead(requesterId: string) {
     const target = items.find((n) => n.type === 'follow_request' && n.actorId === requesterId && !n.isRead);
     if (!target) return;
@@ -118,7 +109,6 @@ export default function Notifications() {
       setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
       void markRequestNotifRead(req.id);
     } catch {
-      /* leave row visible */
     } finally {
       setPendingBusy((b) => ({ ...b, [req.id]: null }));
     }
@@ -131,7 +121,6 @@ export default function Notifications() {
       setPendingRequests((prev) => prev.filter((r) => r.id !== req.id));
       void markRequestNotifRead(req.id);
     } catch {
-      /* leave row visible */
     } finally {
       setPendingBusy((b) => ({ ...b, [req.id]: null }));
     }
@@ -179,12 +168,10 @@ export default function Notifications() {
     void loadFirstPage(filter);
   }, [filter, loadFirstPage]);
 
-  // Refresh the bell on mount so the badge matches what we just rendered.
   useEffect(() => {
     void refreshUnreadCount();
   }, []);
 
-  // Surface real-time push events from the bell poller into the open list.
   useEffect(() => {
     function onNew(e: Event) {
       const detail = (e as CustomEvent<ApiNotification>).detail;
@@ -195,10 +182,6 @@ export default function Notifications() {
     return () => window.removeEventListener('lokips-new-notification', onNew);
   }, []);
 
-  // ── Seen-on-view ──────────────────────────────────────────────────────────
-  // A notification is marked SEEN the moment it is actually on screen (≥60%
-  // visible), not only when clicked. Scrolling through the page clears the
-  // unread state batch-by-batch; the rows stay in place, just marked read.
   const seenObserverRef = useRef<IntersectionObserver | null>(null);
   const pendingSeenRef = useRef<Set<string>>(new Set());
   const seenFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -249,7 +232,6 @@ export default function Notifications() {
     if (seenFlushTimer.current) clearTimeout(seenFlushTimer.current);
   }, []);
 
-  // Infinite scroll via IntersectionObserver on the sentinel below the list.
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el || !hasMore) return;
@@ -264,11 +246,7 @@ export default function Notifications() {
   }, [hasMore, loadNextPage]);
 
   async function handleClick(legacy: Notification) {
-    // The in-app notification list. A web push tap is a separate surface and
-    // is not wired here; this is the "user taps notification" the spec means
-    // for anyone reading the feed rather than the OS banner.
     track('notification_opened', { type: legacy.type ?? 'unknown' });
-    // Optimistic UI: flip the row + decrement the bell instantly.
     const wasUnread = !legacy.isRead;
     setItems((prev) => prev.map((n) => (n.id === legacy.id ? { ...n, isRead: true } : n)));
     if (wasUnread) decrementUnreadCount(1);
@@ -277,7 +255,6 @@ export default function Notifications() {
       try {
         await markNotificationRead(legacy.id);
       } catch {
-        // Roll back on failure so the badge and row stay in sync.
         setItems((prev) => prev.map((n) => (n.id === legacy.id ? { ...n, isRead: false } : n)));
         void refreshUnreadCount();
       }
@@ -372,7 +349,6 @@ export default function Notifications() {
           </div>
         )}
 
-        {/* Follow Requests section — only renders when there are pending requests */}
         {(filter === 'all' || filter === 'follows') && pendingRequests.length > 0 && (
           <div className="border-b">
             <div className="px-4 py-3 text-sm font-semibold text-foreground">

@@ -4,30 +4,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * Pins [PasswordPolicy] to the SERVER policy in
- * `backend/src/routes/auth.routes.ts` (assertPasswordPolicy).
- *
- * The three clients each carry their own copy of the rule so a user sees it
- * while typing; the copies are only useful if they agree with the server. These
- * vectors were run against the live API during the 2026-08-24 security audit —
- * the `expectAccepted` column is what the backend actually returned, not what
- * the rule was assumed to do.
- */
 class PasswordPolicyTest {
 
     private val vectors = listOf(
-        "short1!" to false,          // under 8
-        "abcdefgh" to false,         // no digit or symbol
-        "12345678" to false,         // no letter
-        "password" to false,         // no digit or symbol
-        "password123" to false,      // on the common list
-        "PASSWORD1" to false,        // common list is case-insensitive
-        "!!!!!!!!" to false,         // no letter
-        "Passw0rd" to false,         // on the common list
+        "short1!" to false,
+        "abcdefgh" to false,
+        "12345678" to false,
+        "password" to false,
+        "password123" to false,
+        "PASSWORD1" to false,
+        "!!!!!!!!" to false,
+        "Passw0rd" to false,
         "Correct#Horse4" to true,
         "Lokips#Test7" to true,
-        "aaaaaaa1" to true,          // dull, but it satisfies every rule
+        "aaaaaaa1" to true,
     )
 
     @Test

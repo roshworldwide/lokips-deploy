@@ -26,7 +26,6 @@ export async function createIdea(payload: { title: string; body?: string; tags?:
   return r.idea;
 }
 
-/** Toggle save; returns the new saved state. */
 export async function toggleSaveIdea(id: string): Promise<{ isSaved: boolean }> {
   return apiPost<{ isSaved: boolean }>(`/innovation/ideas/${encodeURIComponent(id)}/save`);
 }

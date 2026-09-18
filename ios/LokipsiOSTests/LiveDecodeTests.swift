@@ -1,21 +1,12 @@
 import XCTest
 @testable import LokipsiOS
 
-/// Live decode smoke against the local dev backend (`localhost:4000`) seeded
-/// with `npm run seed`. It fetches every flow's real JSON and decodes it into
-/// the iOS models with the same plain `JSONDecoder` the app uses — so any
-/// model/serializer drift (wrong key, casing, optionality, nested shape) fails
-/// here with the exact offending field, instead of silently blanking a screen.
-///
-/// Skips the whole suite if the backend isn't reachable (or ATS blocks the test
-/// bundle from `http://localhost`), so it never fails CI where no backend runs.
 final class LiveDecodeTests: XCTestCase {
     private let base = "http://localhost:4000/api/v1"
-    private let decoder = JSONDecoder() // mirrors HTTPClient's plain decoder
+    private let decoder = JSONDecoder()
     private var token = ""
 
     override func setUp() async throws {
-        // Reachability — skip the suite if the dev backend isn't up.
         do {
             var req = URLRequest(url: URL(string: "http://localhost:4000/health")!)
             req.timeoutInterval = 3
@@ -44,7 +35,6 @@ final class LiveDecodeTests: XCTestCase {
         await decode("innovation", InnovationIdeaListEnvelope.self, "/innovation/ideas")
         await decode("ads", AdCampaignListEnvelope.self, "/ads/campaigns")
 
-        // List → detail, exercising the per-item models with real ids.
         let tools = try decoder.decode(ToolListEnvelope.self, from: try await get("/tools?limit=10"))
         XCTAssertFalse(tools.tools.isEmpty, "seed should publish tools")
         if let t = tools.tools.first { await decode("toolDetail", ToolEnvelope.self, "/tools/\(t.id)") }
@@ -56,8 +46,6 @@ final class LiveDecodeTests: XCTestCase {
         }
 
     }
-
-    // MARK: - Helpers
 
     private func decode<T: Decodable>(_ name: String, _ type: T.Type, _ path: String) async {
         do {

@@ -1,14 +1,5 @@
-/**
- * Verified Badge System & Portfolio Components
- * - VerifiedBadge: reusable blue checkmark SVG
- * - VerifySuccessAnimation: in-app overlay for verification success
- * - PortfolioPage: public portfolio display component
- * - ShareProfileMenu: bottom sheet for sharing profile & portfolio
- * - isUserVerified: cached verification check utility
- */
 import React, { useState, useEffect } from 'react';
 
-// ─── Verified Users Cache ──────────────────────────────────────────────────────
 let verifiedUsersCache: Set<string> | null = null;
 
 export function loadVerifiedCache() {
@@ -30,17 +21,6 @@ export function invalidateVerifiedCache() {
   verifiedUsersCache = null;
 }
 
-// ─── SubscriptionBadge (tier insignia) ────────────────────────────────────────
-// One seal, two metals (design "lokips-tier-badges-v3", Aug 2026): an identical
-// hexagon + crown on both tiers, distinguished only by colourway —
-// crimson for Bureaucrat, cobalt for Portfolio. Replaces the old outline crown
-// (gold/red), which shared its silhouette with nothing else in the product and
-// dissolved into noise at feed size.
-//
-// Drawn rather than served as a file so it stays crisp at any size and needs no
-// extra network request per row.
-
-/** Vertical 3-stop gradient per tier, plus the matching rim/edge inks. */
 const TIER_INK = {
   bureaucrat: {
     stops: ['#FF9C86', '#DC2F2A', '#8A1014'],
@@ -58,12 +38,10 @@ const TIER_INK = {
   },
 } as const;
 
-/** Outer hexagon, the crown glyph + its base bar, and the inset rim. */
 const HEX = 'M12 1 L21.5 6.5 L21.5 17.5 L12 23 L2.5 17.5 L2.5 6.5 Z';
 const CROWN =
   'M7.3 15.2 L7.3 8 L10.15 10.9 L12 6.8 L13.85 10.9 L16.7 8 L16.7 15.2 Z ' +
   'M7.3 16.4 h9.4 v1.7 h-9.4 z';
-/** The reference draws the sweep only at profile scale. */
 const SHINE_MIN_PX = 40;
 
 const RIM = 'M12 1.8 L20.83 6.9 L20.83 17.1 L12 22.2 L3.17 17.1 L3.17 6.9 Z';
@@ -75,14 +53,10 @@ export function SubscriptionBadge({
   tier: 'portfolio' | 'bureaucrat';
   size?: number;
 }) {
-  // Gradients are referenced by id, so every badge on the page needs its own —
-  // otherwise the first one rendered wins and later badges inherit its metal.
   const uid = React.useId().replace(/:/g, '');
   const ink = TIER_INK[tier];
   const gradientId = `lokips-tier-${uid}`;
   const glowId = `lokips-glow-${uid}`;
-  // "static below 40px — shine is for profile screens only" (reference note).
-  // At feed size the sweep reads as noise against a wall of rows.
   const shine = size >= SHINE_MIN_PX;
 
   return (
@@ -93,7 +67,6 @@ export function SubscriptionBadge({
       fill="none"
       role="img"
       aria-label={tier === 'bureaucrat' ? 'Bureaucrat tier' : 'Portfolio tier'}
-      // overflow must stay visible or the blurred glow is clipped at the box.
       style={{ flexShrink: 0, display: 'inline-block', verticalAlign: 'middle', overflow: 'visible' }}
     >
       <defs>
@@ -151,12 +124,6 @@ export function normalizeTier(tier: unknown): 'portfolio' | 'bureaucrat' | null 
   return null;
 }
 
-// Resolve a user's subscription tier for the crown badge. The old implementation
-// only looked in a legacy `lokips_all_users` array that the API-driven app never
-// populates, so the badge never appeared after an upgrade. Primary source is now
-// the logged-in user cache (which carries subscriptionTier), so the current
-// user's crown shows the moment they upgrade — on their profile and everywhere
-// their id appears. (Issue 9.)
 export function getUserSubscriptionTier(userId: string): 'portfolio' | 'bureaucrat' | null {
   try {
     const cur = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
@@ -169,8 +136,6 @@ export function getUserSubscriptionTier(userId: string): 'portfolio' | 'bureaucr
   }
 }
 
-// ─── VerifiedBadge ─────────────────────────────────────────────────────────────
-// Blue (#1D9BF0) for individual / club users, yellow (#F5A623) for company users.
 export type VerifiedUserType = 'individual' | 'company' | 'club' | 'user';
 
 export function VerifiedBadge({
@@ -198,7 +163,6 @@ export function VerifiedBadge({
   );
 }
 
-// ─── VerifySuccessAnimation ────────────────────────────────────────────────────
 export function VerifySuccessAnimation({ onDone }: { onDone?: () => void }) {
   const [phase, setPhase] = useState<'animating' | 'message'>('animating');
 
@@ -256,7 +220,6 @@ export function VerifySuccessAnimation({ onDone }: { onDone?: () => void }) {
   );
 }
 
-// ─── PortfolioPage ─────────────────────────────────────────────────────────────
 export function PortfolioPage({ username }: { username: string }) {
   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
   const user = allUsers.find((u: any) => u.username === username);
@@ -270,8 +233,6 @@ export function PortfolioPage({ username }: { username: string }) {
     );
   }
 
-  // NOTE: PortfolioPage is currently unused (no importers). Tools are served by
-  // the backend now; this legacy localStorage source is intentionally empty.
   const allToolsSrc: any[] = [];
   const userTools = allToolsSrc
     .filter((t: any) => (t.publisherId || t.userId || t.sellerId) === user.id)
@@ -295,7 +256,6 @@ export function PortfolioPage({ username }: { username: string }) {
 
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', background: '#FFFFFF' }}>
-      {/* Header band */}
       <div style={{ background: '#0F1419', padding: '32px 24px 24px', color: '#FFFFFF' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>
           <div style={{
@@ -330,7 +290,6 @@ export function PortfolioPage({ username }: { username: string }) {
 
       </div>
 
-      {/* Stats row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', borderBottom: '1px solid #EFF3F4' }}>
         {[
           { value: user.followers || 0, label: 'Followers' },
@@ -347,7 +306,6 @@ export function PortfolioPage({ username }: { username: string }) {
         ))}
       </div>
 
-      {/* Skills tags */}
       {skillsArray.length > 0 && (
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Skills</p>
@@ -362,7 +320,6 @@ export function PortfolioPage({ username }: { username: string }) {
         </div>
       )}
 
-      {/* Published Projects */}
       {userTools.length > 0 && (
         <div style={{ padding: '20px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Projects</p>
@@ -383,7 +340,6 @@ export function PortfolioPage({ username }: { username: string }) {
         </div>
       )}
 
-      {/* Recent Posts */}
       {userPosts.length > 0 && (
         <div style={{ padding: '20px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Recent Posts</p>
@@ -405,7 +361,6 @@ export function PortfolioPage({ username }: { username: string }) {
         </div>
       )}
 
-      {/* Links */}
       {(user.linkedIn || user.github || user.portfolio || user.website) && (
         <div style={{ padding: '20px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 8px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Links</p>
@@ -432,7 +387,6 @@ export function PortfolioPage({ username }: { username: string }) {
         </div>
       )}
 
-      {/* CTA */}
       <div style={{ padding: '24px 20px', textAlign: 'center' as const }}>
         <a href="https://lokips.com" style={{
           display: 'inline-block', padding: '14px 32px', borderRadius: 9999,
@@ -445,26 +399,11 @@ export function PortfolioPage({ username }: { username: string }) {
   );
 }
 
-// ─── ShareProfileMenu ──────────────────────────────────────────────────────────
 export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => void }) {
   const [copied, setCopied] = useState('');
   const [showPortfolioPreview, setShowPortfolioPreview] = useState(false);
 
-  // `/profile/:username` is the REAL route (ROUTE_PATHS.PROFILE). This shared
-  // `/@username` instead, which matches no route at all — recipients hit the
-  // SPA catch-all rather than the profile, on web and in the app alike.
-  //
-  // www, not the apex: the apex 308-redirects to www, and iOS does NOT follow
-  // redirects when validating a Universal Link, so an apex link opens Safari
-  // instead of the app.
   const profileUrl = `https://www.lokips.com/profile/${user.username}`;
-  // The public portfolio is the Corporate View subdomain, which server-renders
-  // per-user share metadata (corporateview/api/profile-meta.ts). This used to
-  // point at `/u/:username`, which matches no route in ROUTE_PATHS — recipients
-  // hit the SPA catch-all. `PortfolioPage` below is NOT a substitute: it reads
-  // `lokips_all_users`, a cache of users the local browser has already seen, so
-  // it renders "User not found" for exactly the case that matters — a stranger
-  // opening someone else's link.
   const portfolioUrl = `https://corporateview.lokips.com/@${user.username}`;
 
   function copyToClipboard(url: string, type: string) {
@@ -494,7 +433,6 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
           background: '#FFFFFF', borderRadius: 16, width: '100%', maxWidth: 500,
           maxHeight: '85vh', overflow: 'auto',
         }} onClick={(e) => e.stopPropagation()}>
-          {/* Header */}
           <div style={{
             padding: '12px 16px', borderBottom: '1px solid #EFF3F4',
             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -506,16 +444,12 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
             }}>✕</button>
           </div>
 
-          {/* The live page, not a local re-render of it. `PortfolioPage` draws
-              from `lokips_all_users` and would show the owner a preview that
-              differs from what every recipient actually receives. */}
           <iframe
             src={portfolioUrl}
             title="Portfolio preview"
             style={{ display: 'block', width: '100%', height: '60vh', border: 'none' }}
           />
 
-          {/* Copy link bar */}
           <div style={{
             padding: '12px 16px', borderTop: '1px solid #EFF3F4',
             display: 'flex', alignItems: 'center', gap: 8,
@@ -547,12 +481,10 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
         padding: '8px 0 20px',
       }} onClick={(e) => e.stopPropagation()}>
 
-        {/* Handle bar */}
         <div style={{ width: 40, height: 4, borderRadius: 2, background: '#CFD9DE', margin: '8px auto 16px' }} />
 
         <p style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', padding: '0 20px', margin: '0 0 4px' }}>Share Profile</p>
 
-        {/* Option 1: Copy Profile Link */}
         <div
           onClick={() => copyToClipboard(profileUrl, 'profile')}
           style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
@@ -567,7 +499,6 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
           {copied === 'profile' && <span style={{ fontSize: 13, color: '#2E7D32', fontWeight: 600 }}>Copied!</span>}
         </div>
 
-        {/* Option 2: Share Portfolio Page */}
         <div
           onClick={() => setShowPortfolioPreview(true)}
           style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
@@ -582,7 +513,6 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
           <span style={{ color: '#CFD9DE' }}>›</span>
         </div>
 
-        {/* Option 3: Copy Portfolio Link directly */}
         <div
           onClick={() => copyToClipboard(portfolioUrl, 'portfolioLink')}
           style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
@@ -597,7 +527,6 @@ export function ShareProfileMenu({ user, onClose }: { user: any; onClose: () => 
           {copied === 'portfolioLink' && <span style={{ fontSize: 13, color: '#2E7D32', fontWeight: 600 }}>Copied!</span>}
         </div>
 
-        {/* Social share platforms */}
         <div style={{ padding: '8px 20px 0', display: 'flex', gap: 12, justifyContent: 'center', borderTop: '1px solid #EFF3F4', marginTop: 8, paddingTop: 16 }}>
           {[
             { name: 'WhatsApp', icon: '💬', url: `https://wa.me/?text=Check out my portfolio on Lokips: ${portfolioUrl}` },

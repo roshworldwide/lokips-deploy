@@ -60,19 +60,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-// Status colors — match iOS `.green` / `.orange` / `.gray`.
 private val StatusGreen = Color(0xFF00BA7C)
 private val StatusOrange = Color(0xFFFF9500)
 private val StatusGray = Color(0xFF8E8E93)
 private val AdBlue = Color(0xFF1D9BF0)
 
-/**
- * "Ads Office" — port of iOS `AdsOfficeView`. Lists the user's ad campaigns, each
- * tapping into [onOpenCampaignAnalytics]. Creating a campaign is gated behind
- * [BuildConfig.PURCHASES_ENABLED] (App/Play 3.1.1 — funding a campaign triggers a
- * payment order, so it's a digital good): when false, the create entry points are
- * hidden and the empty-state copy points to the web. Active campaigns still list.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdsOfficeScreen(
@@ -94,7 +86,6 @@ fun AdsOfficeScreen(
     )
 }
 
-/** Stateless body of [AdsOfficeScreen] — see that screen's doc for behavior. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdsOfficeContent(
@@ -247,10 +238,7 @@ private fun statusColor(status: AdStatus): Color = when (status) {
     AdStatus.DRAFT -> StatusGray
 }
 
-/** "Active" — mirrors iOS `status.rawValue.capitalized`. */
 internal fun AdStatus.label(): String = name.lowercase().replaceFirstChar { it.uppercase() }
-
-// Shared display helpers — match iOS `prettyType` / `prettyGoal`.
 
 internal fun prettyType(type: AdCampaignType): String = when (type) {
     AdCampaignType.SOCIAL_FEED -> "Social Feed"
@@ -261,14 +249,11 @@ internal fun prettyType(type: AdCampaignType): String = when (type) {
     AdCampaignType.PROFILE -> "Profile Enrichment"
 }
 
-/** Goal label — mirrors web GOAL_NAMES (src/pages/AdsOffice.tsx:43-47). */
 internal fun prettyGoal(goal: AdGoal): String = when (goal) {
     AdGoal.PROFILE_VISIT -> "Profile Visits"
     AdGoal.WEBSITE_VISIT -> "Website Visits"
     AdGoal.MESSAGE -> "Messages"
 }
-
-// MARK: - ViewModel
 
 @HiltViewModel
 class AdsOfficeViewModel @Inject constructor(

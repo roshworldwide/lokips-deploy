@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Single club — header, segmented Posts/Announcements/Members/About tabs,
-/// join/leave with the full member-status state machine. Mirrors Android
-/// `ClubDetailScreen`.
 struct ClubDetailView: View {
     let clubId: String
     @Binding var path: NavigationPath
@@ -48,8 +45,6 @@ struct ClubDetailView: View {
         .toolbar {
             if let club {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    // Share a real link (web /club/:id) — a bare string share
-                    // gave recipients nothing to open (same class as issue 7).
                     ShareLink(
                         item: ShareLinks.club(club.id),
                         subject: Text("Check out the \(club.name) club on Lokips")
@@ -68,9 +63,6 @@ struct ClubDetailView: View {
             await load()
         }
         .refreshable { await load() }
-        // Membership changed on another clubs surface (e.g. the list under
-        // this screen, or a second detail of the same club) — patch in place
-        // so this header never renders a stale Join/Request button.
         .onReceive(NotificationCenter.default.publisher(for: .lokipsClubMembershipChanged)) { note in
             guard note.userInfo?["clubId"] as? String == clubId else { return }
             let status = (note.userInfo?["status"] as? String).flatMap(ClubMemberStatus.init(rawValue:))
@@ -80,16 +72,12 @@ struct ClubDetailView: View {
             if let club {
                 NavigationStack {
                     ComposePostView(clubId: club.id) { newPost in
-                        // Optimistic prepend without going through FeedStore
-                        // (club posts are filtered out of the global feeds).
                         posts.insert(newPost, at: 0)
                     }
                 }
             }
         }
     }
-
-    // MARK: - Body content
 
     @ViewBuilder
     private func content(_ club: Club) -> some View {
@@ -176,9 +164,6 @@ struct ClubDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    /// The join affordance renders from the SERVER-fetched memberStatus (the
-    /// detail refetches on entry), so a pending/declined request persists
-    /// across navigation instead of resetting to "Request to join".
     @ViewBuilder
     private func actionRow(for club: Club) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -189,17 +174,14 @@ struct ClubDetailView: View {
             }
             HStack(spacing: 8) {
                 if club.memberStatus == .pending {
-                    // Waiting on an admin — tap cancels the request.
                     outlinedAction("Requested / Pending", enabled: !isMutating && !isOwnerSelf) {
                         Task { await leave(club) }
                     }
                 } else if club.memberStatus == .declined {
-                    // Declined — re-requesting moves the status back to 'pending'.
                     filledAction("Request to join", enabled: !isMutating) {
                         Task { await join(club) }
                     }
                 } else if club.isMember == true {
-                    // Leave — disabled for the owner (can't leave own club).
                     outlinedAction("Leave", enabled: !isMutating && !isOwnerSelf) {
                         Task { await leave(club) }
                     }
@@ -210,7 +192,6 @@ struct ClubDetailView: View {
                     }
                 }
 
-                // Owner / admin shortcut into the admin panel.
                 if club.memberRole == .owner || club.memberRole == .admin {
                     Button {
                         path.append(MoreRoute.clubAdmin(club.id))
@@ -258,8 +239,6 @@ struct ClubDetailView: View {
         .disabled(!enabled)
     }
 
-    // MARK: - Tabs
-
     private var tabBar: some View {
         HStack(spacing: 0) {
             tabButton("Posts", .posts)
@@ -299,7 +278,6 @@ struct ClubDetailView: View {
 
     @ViewBuilder
     private func postsTab(_ club: Club) -> some View {
-        // Active members can post in the club (reuses ComposePost with clubId).
         if club.isMember == true {
             Button { showCompose = true } label: {
                 Text("+ Post in this club")
@@ -332,9 +310,6 @@ struct ClubDetailView: View {
         }
     }
 
-    /// BACKEND-GAP (same as Android/web): the web reads club announcements from
-    /// localStorage; there is no `/clubs/:id/announcements` endpoint, so the
-    /// app renders the empty state only.
     private var announcementsTab: some View {
         EmptyStateView(
             systemImage: "megaphone",
@@ -343,8 +318,6 @@ struct ClubDetailView: View {
         )
     }
 
-    /// Members tab — `service.members` returns only ACTIVE members
-    /// (server-filtered), matching Android.
     @ViewBuilder
     private var membersTab: some View {
         LazyVStack(spacing: 0) {
@@ -370,8 +343,6 @@ struct ClubDetailView: View {
             }
         }
     }
-
-    // MARK: - About
 
     private func aboutTab(_ club: Club) -> some View {
         let joinPolicy = club.requiresApproval ? "Join with approval"
@@ -401,10 +372,6 @@ struct ClubDetailView: View {
                 }
             }
 
-            // BACKEND-GAP (same as Android): the web "Club Rules" section reads
-            // club.rules; the backend club model has no rules field, so the
-            // section is omitted.
-
             if !admins.isEmpty {
                 sectionHeading("crown.fill", "Admins")
                 VStack(spacing: 10) {
@@ -427,8 +394,6 @@ struct ClubDetailView: View {
                 }
                 detailRow("Privacy", club.isPrivate ? "Private" : "Public")
                 detailRow("Join Policy", joinPolicy)
-                // BACKEND-GAP (same as Android): web shows a Location row from
-                // club.location; not in the model.
             }
         }
         .padding(16)
@@ -479,8 +444,6 @@ struct ClubDetailView: View {
         }
     }
 
-    // MARK: - Loading + actions
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -491,17 +454,9 @@ struct ClubDetailView: View {
         if let c { club = c }
         posts = p
         members = m
-        // Seed the SSOT cache only so engagement counts stay live — never
-        // `prepend`, which would splice club posts into the Home For You tab.
-        // Club posts are excluded from the main feeds server-side
-        // (`p.club_id IS NULL`). Mirrors Android's `feedStore.cache(posts)`.
         feedStore.cache(p)
     }
 
-    /// Patch membership from a `.lokipsClubMembershipChanged` broadcast (the
-    /// viewer joined/left via the clubs LIST while this detail is in the
-    /// stack). Idempotent for self-posted notifications — the count only
-    /// moves on an actual active⇄non-active transition.
     private func applyMembershipChange(_ status: ClubMemberStatus?) {
         guard var c = club else { return }
         let wasActive = c.isMember == true
@@ -514,8 +469,6 @@ struct ClubDetailView: View {
         club = c
     }
 
-    /// Join / re-request. 'active' on open clubs; 'pending' when approval is
-    /// needed (including a re-request after a declined one).
     private func join(_ club: Club) async {
         guard !isMutating else { return }
         isMutating = true
@@ -527,8 +480,6 @@ struct ClubDetailView: View {
             self.club?.memberStatus = status
             self.club?.memberRole = status == .active ? .member : nil
             if status == .active { self.club?.memberCount += 1 }
-            // Tell the clubs list (and any other surface) so the state
-            // survives pop-back instead of reverting to "Join"/"Request".
             postClubMembershipChange(clubId: club.id, status: status)
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't join",
@@ -539,7 +490,6 @@ struct ClubDetailView: View {
         }
     }
 
-    /// Leave the club — also cancels a pending request (server no-ops the row).
     private func leave(_ club: Club) async {
         guard !isMutating else { return }
         isMutating = true
@@ -553,7 +503,6 @@ struct ClubDetailView: View {
             if wasActive, let count = self.club?.memberCount, count > 0 {
                 self.club?.memberCount = count - 1
             }
-            // Covers leave AND cancel-request — the list's row resets too.
             postClubMembershipChange(clubId: club.id, status: nil)
         } catch let err as APIError {
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't leave",

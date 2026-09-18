@@ -24,11 +24,6 @@ describe('payments + entitlements (dev provider auto-settles)', () => {
     expect((await app.inject({ method: 'GET', url: `${BASE}/premium/me`, headers: u.auth })).json().tier).toBe('portfolio');
   });
 
-  /**
-   * Work was retired on 12 Sep 2026, and hot job posts / hot applications went
-   * with it. Nothing may be able to buy a job credit any more — not the old
-   * dedicated endpoints, and not `POST /payments/orders` with the old kind.
-   */
   it('the retired job-credit purchase paths are gone', async () => {
     const u = await signup(app);
     for (const url of [`${BASE}/me/job-credits`, `${BASE}/jobs`]) {
@@ -37,7 +32,6 @@ describe('payments + entitlements (dev provider auto-settles)', () => {
     expect(
       (await app.inject({ method: 'POST', url: `${BASE}/me/job-credits/buy`, headers: u.auth, payload: { kind: 'hot_job', quantity: 2 } })).statusCode,
     ).toBe(404);
-    // The generic order endpoint must reject the kind outright, not price it.
     const viaOrders = await app.inject({
       method: 'POST',
       url: `${BASE}/payments/orders`,
@@ -59,10 +53,8 @@ describe('payments + entitlements (dev provider auto-settles)', () => {
     const u = await signup(app);
     const camp = (await app.inject({ method: 'POST', url: `${BASE}/ads/campaigns`, headers: u.auth, payload: { type: 'social_feed', amount: 1500, durationDays: 7 } })).json().campaign;
     expect(camp.status).toBe('draft');
-    // PATCH to active is blocked
     const patch = await app.inject({ method: 'PATCH', url: `${BASE}/ads/campaigns/${camp.id}`, headers: u.auth, payload: { status: 'active' } });
     expect(patch.statusCode).toBe(403);
-    // paying activates it
     await app.inject({ method: 'POST', url: `${BASE}/payments/orders`, headers: u.auth, payload: { kind: 'ads', ref: { campaignId: camp.id } } });
     const after = (await app.inject({ method: 'GET', url: `${BASE}/ads/campaigns`, headers: u.auth })).json().campaigns.find((c: { id: string }) => c.id === camp.id);
     expect(after.status).toBe('active');

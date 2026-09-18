@@ -2,16 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/**
- * "Who to follow" must NEVER be empty (client 2026-08-10). Before this the web
- * panel was hardcoded to `[]` and no endpoint existed, so new users saw a blank
- * card with nothing to act on. The rules that are easy to regress:
- *
- *  - random fill so a viewer with zero signal still gets real accounts;
- *  - the viewer, people they already follow, and blocked parties never appear;
- *  - interests can be passed on the query string, because at SIGNUP the
- *    account has no saved interests yet.
- */
 describe('GET /users/suggested — who to follow', () => {
   let app: FastifyInstance;
   let viewer: TestUser;
@@ -33,7 +23,6 @@ describe('GET /users/suggested — who to follow', () => {
     viewer = await signup(app);
     other = await signup(app);
     followed = await signup(app);
-    // A handful of extra accounts so the random tier has something to draw on.
     for (let i = 0; i < 5; i += 1) await signup(app);
   });
   afterAll(async () => {

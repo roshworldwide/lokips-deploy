@@ -24,19 +24,10 @@ import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Compact "Who to follow" card — a few suggested users with a Follow action.
- * Port of the iOS `SocialDiscoverSection` who-to-follow card.
- *
- * In the Android Social feed this is interleaved after every 10th post (see
- * `FeedScreen`), not shown once at the top. Trending is intentionally NOT part of
- * the feed — it lives only in the Search section.
- */
 @Composable
 fun WhoToFollowCard(
     onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
-    // Null under inspection/screenshot rendering so the card renders without a Hilt host.
     viewModel: DiscoverViewModel? =
         if (androidx.compose.ui.platform.LocalInspectionMode.current) null
         else hiltViewModel(),

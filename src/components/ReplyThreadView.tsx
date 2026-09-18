@@ -8,16 +8,6 @@ import { fetchPost } from '@/lib/api/posts';
 import { type Post } from '@/lib/index';
 import { FeedErrorState } from '@/components/feed/FeedStates';
 
-/**
- * A REPLY OPENED AS A POST — the X/Twitter conversation model.
- *
- * Every reply is a post: opening one makes it the HERO of its own page, with
- * the conversation that led to it above (ancestors, tappable) and its own
- * direct replies below (tappable, each opening as a post in turn — arbitrarily
- * deep). Before this, `/post/:id/thread/:replyId` still rendered the ORIGINAL
- * post as the hero and demoted the reply to a small row, so a reply-to-a-reply
- * had nowhere to live and looked like it "didn't show" (client 2026-08-05).
- */
 interface ReplyThreadViewProps {
   postId: string;
   replyId: string;
@@ -52,8 +42,6 @@ export function ReplyThreadView({ postId, replyId }: ReplyThreadViewProps) {
   const { hydrateReplyFlags, getReplyCount } = useReplies();
 
   const [hero, setHero] = useState<Reply | null>(null);
-  // The conversation above this reply: the root post, then every ancestor
-  // reply in order (oldest first) — exactly what X shows for context.
   const [ancestors, setAncestors] = useState<Reply[]>([]);
   const [rootPost, setRootPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,9 +60,6 @@ export function ReplyThreadView({ postId, replyId }: ReplyThreadViewProps) {
       });
       setHero(focused);
 
-      // Walk up the parent chain. Depth is small in practice; each hop is a
-      // cheap single-row read, and a broken link just shortens the context
-      // rather than failing the page.
       const chain: Reply[] = [];
       let cursor = focused.parentReplyId;
       let guard = 0;
@@ -131,16 +116,11 @@ export function ReplyThreadView({ postId, replyId }: ReplyThreadViewProps) {
     );
   }
 
-  // BACK = ONE STEP UP THE CONVERSATION, not "all the way to the feed"
-  // (client 2026-08-05). A reply's parent is either another reply or the post.
   const goBack = () => {
     if (hero.parentReplyId) navigate(`/post/${hero.postId}/thread/${hero.parentReplyId}`);
     else navigate(`/post/${hero.postId}`);
   };
 
-  // The SAME component the post page uses — so the reply page is identical
-  // chrome: "Post" header, hero, stats row, action bar, collapsed composer and
-  // reply rows. Only the hero and the reply bucket differ.
   return (
     <InlinePostDetail
       post={rootPost ?? ({

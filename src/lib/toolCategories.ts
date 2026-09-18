@@ -1,27 +1,5 @@
-/**
- * Lokips Web Network tool taxonomy
- * ---------------------------------
- * Mirrors the TAAFT.com "tasks" taxonomy so uploaders and filters share a
- * single vocabulary across the platform.
- *
- * Eight top-level groups, each holding the concrete "task" categories an
- * uploader picks from. The leaf strings are what gets stored on the tool —
- * keep them stable, since `tools.category` is filtered/queried on equality.
- *
- * Updated for the 2026-09 tool-database overhaul (backend/scripts/audit): the
- * "Customer Support (Chatbots)" bucket that held ChatGPT next to Zendesk is
- * split into "General AI Assistants" + "Customer Support Automation",
- * "Automation Workflows" into "AI Agent Frameworks" / "No-Code Automation" /
- * "Personalization & CDP", Gaming → Game Development, Science & Research →
- * Research Assistant, Regex Generation → Code Assistant, and the 194
- * imported tools add the consumer / India-specific categories.
- * Mirrored in ios/…/ToolCategories.swift and android/…/ToolCategories.kt.
- */
-
 export interface ToolCategoryGroup {
-  /** Display label shown above the group in the select. */
   group: string;
-  /** Leaf category values stored on a tool. */
   tasks: readonly string[];
 }
 
@@ -181,21 +159,14 @@ export const TOOL_CATEGORY_GROUPS: readonly ToolCategoryGroup[] = [
   },
 ] as const;
 
-/** Flat list of every leaf category, in taxonomy order. */
 export const TOOL_CATEGORIES_FLAT: readonly string[] = TOOL_CATEGORY_GROUPS.flatMap(
   (g) => g.tasks,
 );
 
-/** Set used for cheap membership checks (form validation, filter chips). */
 const TOOL_CATEGORIES_SET = new Set<string>(TOOL_CATEGORIES_FLAT);
 
-/** True when `value` is a known TAAFT leaf category. */
 export function isKnownToolCategory(value: string): boolean {
   return TOOL_CATEGORIES_SET.has(value);
 }
 
-/**
- * Default category shown when the publish form first opens. Picked because
- * it's the most common upload type on TAAFT.
- */
 export const DEFAULT_TOOL_CATEGORY = 'Code Assistant';

@@ -7,30 +7,21 @@ export type FeedKind = 'forYou' | 'following';
 
 export interface UseFeedResult {
   posts: Post[];
-  isLoading: boolean;       // initial fetch in flight
-  isLoadingMore: boolean;   // a "load more" call in flight
-  isRefreshing: boolean;    // a refresh-from-top is in flight
-  error: ApiError | null;   // populated only when the *last* call failed
-  hasMore: boolean;         // false once the API returns nextCursor: null
+  isLoading: boolean;
+  isLoadingMore: boolean;
+  isRefreshing: boolean;
+  error: ApiError | null;
+  hasMore: boolean;
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
-  /** Optimistically prepend a post (e.g. after a successful create). */
   prependPost: (post: Post) => void;
-  /** Mutate a single post in-place (used after PATCH). */
   patchPost: (postId: string, updates: Partial<Post>) => void;
-  /** Drop a post (used after DELETE). */
   removePost: (postId: string) => void;
-  /** Replace the whole list (rarely needed). */
   setPosts: (posts: Post[]) => void;
 }
 
 const PAGE_SIZE = 20;
 
-/**
- * Fetches the feed once on mount, supports infinite scroll via `loadMore()`,
- * a pull-to-refresh via `refresh()`, and exposes loading + error state for
- * skeleton / retry UI.
- */
 export function useFeed(kind: FeedKind = 'forYou', enabled: boolean = true): UseFeedResult {
   const [posts, setPosts] = useState<Post[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -44,7 +35,6 @@ export function useFeed(kind: FeedKind = 'forYou', enabled: boolean = true): Use
 
   const fetcher = kind === 'following' ? fetchFollowingFeed : fetchFeed;
 
-  /** First-page load: replaces everything. */
   const loadInitial = useCallback(async () => {
     if (!enabled) return;
     inFlightRef.current?.abort();

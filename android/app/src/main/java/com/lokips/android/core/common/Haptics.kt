@@ -9,11 +9,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Light affirmative haptic for like/repost/follow — port of iOS `Haptics`.
- * An interface so stores depending on it (e.g. [com.lokips.android.store.FeedStore])
- * stay unit-testable without an Android Context.
- */
 interface Haptics {
     fun lightTap()
 }

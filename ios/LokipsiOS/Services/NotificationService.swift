@@ -33,8 +33,6 @@ struct NotificationService {
         return r.count
     }
 
-    /// POST /notifications/read — bulk mark-seen, fired with the ids the user
-    /// has actually scrolled into view.
     func markSeen(_ ids: [String]) async throws {
         guard !ids.isEmpty else { return }
         try await client.request(

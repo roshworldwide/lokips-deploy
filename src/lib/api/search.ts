@@ -19,12 +19,10 @@ export interface SearchResults {
   posts?: ApiPost[];
   hashtagPosts?: ApiPost[];
   hashtag?: string;
-  /** FULL decorated tool rows (backend upgraded 2026-07-27) — render real cards. */
   tools?: ApiTool[];
   clubs?: SearchClub[];
 }
 
-/** GET /search?q=&type=&limit= */
 export async function searchAll(q: string, type: SearchType = 'all', limit = 20): Promise<SearchResults> {
   const params = new URLSearchParams({ q, type, limit: String(limit) });
   return apiGet<SearchResults>(`/search?${params}`);

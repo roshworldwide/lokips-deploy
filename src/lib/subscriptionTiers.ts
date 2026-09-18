@@ -1,39 +1,12 @@
-/**
- * Lokips subscription tier benefits
- * ----------------------------------
- * One source of truth for what each tier *gives you*, separated by account
- * kind because individuals and companies have completely different plan
- * mechanics (project uploads, dev consultations, ad credits, etc.).
- *
- * Nothing here may promise jobs, hot job posts or hot applications: Work was
- * retired on 12 Sep 2026 and a plan card must not sell a feature that is gone.
- *
- * Source: PDF specs "Individual accounts subscriptions.pdf" and
- * "Company account subscriptions.pdf" (May 2026). Bullet strings are
- * stored verbatim so the UI matches the published plan sheet 1:1.
- *
- * The TIER_KEYS match `users.subscription_tier` on the backend; UI labels
- * (Basic / Portfolio / Bureaucrat) are decoupled from the storage key.
- */
-
 export type TierKey = 'free' | 'portfolio' | 'bureaucrat';
 export type AccountKind = 'individual' | 'company';
 
 export interface TierSpec {
-  /** Storage key — what the backend records on `users.subscription_tier`. */
   key: TierKey;
-  /** Display label shown on the card. 'free' shows as "Basic". */
   label: 'Basic' | 'Portfolio' | 'Bureaucrat';
-  /** Bullet points verbatim from the plan PDF. */
   features: string[];
 }
 
-/**
- * Per-account-kind tier benefits.
- *
- * Order matters: cards render left-to-right in this order (Basic → Portfolio
- * → Bureaucrat).
- */
 export const TIER_BENEFITS: Record<AccountKind, TierSpec[]> = {
   individual: [
     {
@@ -132,7 +105,6 @@ export const TIER_BENEFITS: Record<AccountKind, TierSpec[]> = {
   ],
 };
 
-/** Lookup helper — returns a specific tier spec for a given account kind. */
 export function getTierSpec(kind: AccountKind, key: TierKey): TierSpec {
   const spec = TIER_BENEFITS[kind].find((t) => t.key === key);
   if (!spec) {
@@ -141,11 +113,6 @@ export function getTierSpec(kind: AccountKind, key: TierKey): TierSpec {
   return spec;
 }
 
-/**
- * Side-by-side comparison rows used by the "Compare Plans" table. Each row
- * maps a feature label to the value shown under each tier column for the
- * given account kind. '—' means "not included".
- */
 export interface CompareRow {
   feature: string;
   free: string;

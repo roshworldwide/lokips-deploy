@@ -1,13 +1,5 @@
 import SwiftUI
 
-/// The signed-in user's profile picture used as the left-top "open navigation"
-/// button (replaces the old hamburger icon) — port of Android
-/// `ui/components/DrawerAvatar.kt`.
-///
-/// Reads the current user from the environment `AuthStore`, so any screen's top
-/// bar can show the avatar without threading the user through parameters. The
-/// default tap broadcasts `.lokipsOpenDrawer` (MainTabView opens the drawer);
-/// pass `action` when the caller wires the drawer directly.
 struct DrawerAvatar: View {
     @Environment(\.authStore) private var authStore
 

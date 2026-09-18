@@ -18,15 +18,10 @@ import { ApiError, friendlyErrorMessage, isOfflineError } from '@/lib/apiClient'
 import { PostSkeleton, FeedErrorState } from '@/components/feed/FeedStates';
 
 export default function SinglePostPage() {
-  // `replyId` set = the X-style "reply as its own thread" view: same post
-  // header, but the replies section shows only that reply + its subtree.
   const { postId, replyId } = useParams<{ postId: string; replyId?: string }>();
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
   const { hydratePost } = useUniversalPostActions();
-  // Reply counter: whichever is larger of the server's count and the number of
-  // replies we've actually loaded/optimistically inserted for this post, so the
-  // number ticks up the moment a reply is posted.
   const { getReplyCount } = useReplies();
 
   const [post, setPost] = useState<Post | null>(null);
@@ -41,7 +36,6 @@ export default function SinglePostPage() {
       const fetched = await fetchPost(postId);
       setPost(fetched);
       hydratePost(fetched);
-      // Fire-and-forget impression log so view counts increment.
       void logImpression(postId);
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load post'));
@@ -54,8 +48,6 @@ export default function SinglePostPage() {
     void load();
   }, [load]);
 
-  // A REPLY opens as its own post page (X model): the reply is the hero, the
-  // conversation above it is context, and its own replies are listed below.
   if (replyId) {
     return <ReplyThreadView postId={postId ?? ''} replyId={replyId} />;
   }
@@ -111,9 +103,6 @@ export default function SinglePostPage() {
     );
   }
 
-  // ONE UI everywhere (client 2026-08-05): the post page, the feed overlay and
-  // the reply-as-post page all render InlinePostDetail, so the chrome is
-  // identical by construction rather than by two look-alike implementations.
   return (
     <>
       <SEO
@@ -122,11 +111,6 @@ export default function SinglePostPage() {
       />
       <InlinePostDetail
         post={post}
-        // A post is the TOP of a conversation, so back leaves it for the feed.
-        // `navigate(-1)` walked BROWSER history instead, which — after opening
-        // replies — pointed further INTO the thread you were trying to leave
-        // (client 2026-08-05). Replies still step one rung up; only the post,
-        // which has no rung above it, exits to the feed.
         onBack={() => navigate(ROUTE_PATHS.HOME)}
         onLike={() => {}}
         onRepost={() => {}}

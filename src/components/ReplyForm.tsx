@@ -27,7 +27,6 @@ export function ReplyForm({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    // Auto-focus on mount
     textareaRef.current?.focus();
   }, []);
 
@@ -35,7 +34,6 @@ export function ReplyForm({
     if (!content.trim()) return;
 
     setIsSubmitting(true);
-    // Simulate API call
     await new Promise((resolve) => setTimeout(resolve, 500));
     onSubmit(content);
     setContent('');
@@ -44,7 +42,6 @@ export function ReplyForm({
 
   return (
     <div className="border border-border rounded-lg p-4 bg-accent/20 mb-3">
-      {/* Replying To Label */}
       <div className="flex items-center justify-between mb-3">
         <span className="text-sm text-muted-foreground">
           Replying to <span className="text-primary">@{replyingTo}</span>
@@ -59,7 +56,6 @@ export function ReplyForm({
         </Button>
       </div>
 
-      {/* Reply Input */}
       <div className="flex gap-3">
         <Avatar className="w-10 h-10 flex-shrink-0">
           <AvatarImage src={currentUser.avatar} />

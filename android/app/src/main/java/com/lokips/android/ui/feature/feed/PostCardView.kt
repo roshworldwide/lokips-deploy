@@ -79,11 +79,6 @@ import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Single feed-row post — port of iOS `PostCardView`. The most-seen surface, so
- * layout/spacing/colors mirror iOS exactly. The card receives a [Post] resolved
- * from the SSOT [LocalFeedStore], so optimistic engagement anywhere reflects here.
- */
 @Composable
 fun PostCardView(
     post: Post,
@@ -91,16 +86,9 @@ fun PostCardView(
     onOpenDetail: (Post) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
-    // Tapping a video's media area opens the reels player on that video.
     onOpenVideo: (Post) -> Unit = {},
-    // Feed autoplay: the feed's shared inline player, non-null only while this
-    // post is the active (predominantly visible) video. Default keeps previews,
-    // screenshot tests and non-feed hosts on the static poster.
     inlineVideoPlayer: androidx.media3.common.Player? = null,
-    // Profile-only: draws the "📌 Pinned" marker above the post header.
     showPinBadge: Boolean = false,
-    // Actions needing a repo (follow / reply-permission / reply-submit). Null under
-    // inspection/screenshot rendering so the card renders without a Hilt host.
     actionsVm: PostCardActionsViewModel? =
         if (androidx.compose.ui.platform.LocalInspectionMode.current) null
         else androidx.hilt.navigation.compose.hiltViewModel(),
@@ -128,10 +116,8 @@ fun PostCardView(
             )
         }
 
-        // Web CardHeader mobile override: padding 10px 12px 0 12px.
         Header(post, onOpenProfile, actionsVm, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
 
-        // Web CardContent mobile override: padding 2px 12px 8px 12px (text hugs author row).
         BodyText(
             post = post,
             showFullText = showFullText,
@@ -153,14 +139,12 @@ fun PostCardView(
             )
         }
 
-        // Web: CardContent pb (8) + CardFooter px-3 py-2 (top 8, bottom 8) → 16 above, 8 below.
         PostActionsBar(
             post = post,
             onReplyTap = { showReplyComposer = true },
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
         )
 
-        // Web card is border-b border-border/50.
         HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.5f))
     }
 
@@ -249,7 +233,6 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     text = { Text(if (pinned) "Unpin from profile" else "Pin to profile", color = colors.ink) },
                     onClick = {
                         open = false
-                        // Server-side pin (users.pinned_post_id) — the profile lifts it to the top.
                         actionsVm?.togglePin(post.id, pinned) { nowPinned ->
                             pinned = nowPinned
                             toast.show(if (nowPinned) "Pinned to your profile" else "Unpinned from profile")
@@ -340,8 +323,6 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
     }
 }
 
-/** "Post Impressions" dialog — port of MeatballMenu's impressions modal. */
-/** Web-parity report modal: same reason list, sent to `POST /posts/:id/report`. */
 @Composable
 private fun ReportPostDialog(onSelect: (reason: String, label: String) -> Unit, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -434,7 +415,6 @@ private fun StatLine(label: String, value: Int) {
     }
 }
 
-/** "Who can reply?" dialog — port of MeatballMenu's reply-settings modal. */
 @Composable
 private fun ReplySettingsDialog(
     current: com.lokips.android.data.model.ReplyPermission,
@@ -475,22 +455,8 @@ private fun ReplySettingsDialog(
     )
 }
 
-/** Web XReplyModal `characterLimit`. */
 private const val REPLY_CHARACTER_LIMIT = 280
 
-/**
- * X.com-style reply modal — a faithful port of the web's
- * `src/components/XReplyModal.tsx` (what the feed's reply icon opens there),
- * matching iOS `PostReplyComposerSheet`. Anatomy (top → bottom, exactly as web):
- *   ✕ header · the ORIGINAL post quoted (avatar + name + badge + @handle +
- *   relative time, content, first media) with a vertical thread rail running
- *   from the author's avatar down to YOUR avatar · a muted "Replying to
- *   @handle" line (handle in blue) · the composer row ("Post your reply",
- *   auto-focused) · footer with the reply-audience line, the shared attachment
- *   toolbar (image · video · code · emoji), the 280-char progress ring and the
- *   blue "Reply" pill (disabled until there is text or an attachment).
- * On success the cached comment count bumps in the SSOT feed store (+ toast).
- */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?, onDismiss: () -> Unit) {
@@ -502,22 +468,15 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
     var text by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     val draft = remember { ReplyDraftAttachments() }
-    // Web parity: the modal shows an audience selector; like the web's local
-    // `replyPermission` state it is presentational (the reply endpoint takes
-    // no audience field).
     var replyPermission by remember { mutableStateOf(ReplyPermission.EVERYONE) }
 
     val remainingChars = REPLY_CHARACTER_LIMIT - text.length
     val isOverLimit = remainingChars < 0
     val charFraction = text.length.toFloat() / REPLY_CHARACTER_LIMIT
 
-    // Web `canSubmit`: text OR an attachment is a complete reply, within the
-    // limit, and nothing mid-flight.
     val canReply = (text.trim().isNotEmpty() || draft.hasAny) &&
         !isOverLimit && !submitting && !draft.uploading
 
-    // Media pickers + uploads — the same ReplyAttachController contract the
-    // post-detail composers use, backed by this card's actions VM.
     var pendingImage by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
     var pendingVideo by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -553,8 +512,6 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
 
     val focusRequester = remember { FocusRequester() }
 
-    // Large sheet (iOS `.large` detent; web is a near-full-height modal on
-    // mobile) — the quoted post needs room, so not a small strip.
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -567,7 +524,6 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
                 .fillMaxHeight()
                 .imePadding(),
         ) {
-            // ── Header — ✕ only (web: the Reply pill lives in the footer) ──
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -585,7 +541,6 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
             }
             HorizontalDivider(color = colors.border)
 
-            // ── Scrollable middle: quoted post + thread rail + composer row ──
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -605,10 +560,8 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
                 )
             }
 
-            // ── Footer — audience line, toolbar, char ring, Reply pill ──
             HorizontalDivider(color = colors.border)
             Column(Modifier.fillMaxWidth().background(colors.background)) {
-                // Reply-audience line (web labels verbatim; presentational).
                 var showPermissionMenu by remember { mutableStateOf(false) }
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
                     Row(
@@ -655,7 +608,6 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Shared attachment toolbar — image · video · code · emoji.
                     ReplyToolbar(draft = draft, attach = attach, onEmoji = { text += it })
                     Box(Modifier.weight(1f))
                     if (text.isNotEmpty()) {
@@ -664,7 +616,6 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
                             remaining = remainingChars,
                         )
                     }
-                    // Blue Reply pill — Replying…/Uploading… while mid-flight.
                     Text(
                         when {
                             submitting -> "Replying…"
@@ -677,8 +628,6 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
                             .clip(RoundedCornerShape(50))
                             .background(if (canReply) colors.blue else colors.blueDisabled)
                             .clickable(enabled = canReply) {
-                                // Attachments ride inside `content` (web format —
-                                // ReplyContent.build via the draft).
                                 val content = draft.buildContent(text.trim())
                                 if (content.isEmpty()) return@clickable
                                 submitting = true
@@ -702,25 +651,16 @@ private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?,
         }
     }
 
-    // Focus the composer once the sheet is up (web focuses after ~100ms too).
     LaunchedEffect(Unit) {
         delay(100)
         runCatching { focusRequester.requestFocus() }
     }
 }
 
-/**
- * The ORIGINAL post quoted inside the reply modal, with the 2dp thread rail
- * running from the author's avatar down toward the composer avatar (web
- * `w-0.5 bg-border flex-1 my-1`) and the "Replying to @handle" line.
- */
 @Composable
 private fun QuotedOriginalPost(post: Post) {
     val colors = LokipsTheme.colors
     Box {
-        // Thread connector rail, behind the row, centered on the 40dp avatar
-        // column (19dp in = (40 − 2)/2), from just under the avatar (40 + 4)
-        // to just above the composer avatar below.
         Box(
             Modifier
                 .matchParentSize()
@@ -737,7 +677,7 @@ private fun QuotedOriginalPost(post: Post) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             UserAvatar(name = post.authorName, imageUrl = post.authorAvatar, size = 40.dp)
             Column(
-                modifier = Modifier.weight(1f).padding(bottom = 12.dp), // web pb-3
+                modifier = Modifier.weight(1f).padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -767,7 +707,6 @@ private fun QuotedOriginalPost(post: Post) {
                     )
                 }
 
-                // Web: "Replying to <blue @handle>".
                 Text(
                     buildAnnotatedString {
                         append("Replying to ")
@@ -784,7 +723,6 @@ private fun QuotedOriginalPost(post: Post) {
     }
 }
 
-/** First-media preview inside the quoted post — rounded 16dp, 140dp tall. */
 @Composable
 private fun QuotedMediaPreview(url: String, isVideo: Boolean, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -818,7 +756,6 @@ private fun QuotedMediaPreview(url: String, isVideo: Boolean, modifier: Modifier
     }
 }
 
-/** Composer row — your avatar + the auto-focused "Post your reply" field + draft previews. */
 @Composable
 private fun ReplySheetComposerRow(
     ownName: String,
@@ -841,7 +778,7 @@ private fun ReplySheetComposerRow(
                     Text(
                         "Post your reply",
                         style = LokipsType.sans(15),
-                        color = colors.muted.copy(alpha = 0.6f), // web placeholder:text-muted-foreground/60
+                        color = colors.muted.copy(alpha = 0.6f),
                     )
                 }
                 BasicTextField(
@@ -859,16 +796,11 @@ private fun ReplySheetComposerRow(
     }
 }
 
-/**
- * Circular 280-character counter — web: blue ring → yellow at 80% (remaining
- * count shown) → red over the limit. The yellows are web's tailwind
- * `yellow-500` / `yellow-600` (no Lokips token exists for them).
- */
 @Composable
 private fun ReplyCharRing(fraction: Float, remaining: Int) {
     val colors = LokipsTheme.colors
-    val warnRing = Color(0xFFEAB308) // web text-yellow-500
-    val warnText = Color(0xFFCA8A04) // web text-yellow-600
+    val warnRing = Color(0xFFEAB308)
+    val warnText = Color(0xFFCA8A04)
     val ringColor = when {
         fraction >= 1f -> colors.error
         fraction >= 0.8f -> warnRing
@@ -969,7 +901,6 @@ private fun CodeBlock(segment: ContentSegment) {
 
 private data class ContentSegment(val text: String, val isCode: Boolean, val language: String)
 
-/** Splits ```fenced``` code blocks out of the body — port of iOS parseContentSegments. */
 private fun parseContentSegments(content: String): List<ContentSegment> {
     if (!content.contains("```")) return listOf(ContentSegment(content, false, ""))
     val segments = mutableListOf<ContentSegment>()

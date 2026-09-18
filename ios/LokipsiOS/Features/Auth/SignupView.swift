@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// Create-account wizard — native rendering of the web "Create your account"
-/// modal (`src/pages/Auth.tsx`). Three steps: name + email + date of birth →
-/// username (with live availability check) → password. On submit the account
-/// is created; the post-signup EmailVerification gate handles step 4 (the
-/// backend has no pre-account email OTP, so verification happens there — same
-/// visual flow as the web).
 struct SignupView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
@@ -63,7 +57,6 @@ struct SignupView: View {
                 Image("LokipsLogo").resizable().scaledToFill().frame(width: 32, height: 32).clipShape(Circle())
             }
         }
-        // Fires when the create-account flow is opened, once per appearance.
         .task { await Analytics.shared.track(.signupStarted, ["method": .string("email")]) }
     }
 
@@ -74,8 +67,6 @@ struct SignupView: View {
         default: return "You'll need a password"
         }
     }
-
-    // MARK: - Step 1: name + email + DOB
 
     private var step1: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -89,8 +80,6 @@ struct SignupView: View {
                 Text("Date of birth").font(LokipsFont.sans(15, .bold)).foregroundStyle(.lokipsInk)
                 Text("This will not be shown publicly. Confirm your own age, even if this account is for a business, a pet, or something else.")
                     .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                // Month is deliberately wider than Day/Year so the long month
-                // names fit (web `flex-[2]`/`flex-1`; Android weights 1.4/1/1.1).
                 GeometryReader { row in
                     let unit = max(row.size.width - 16, 0) / 3.5
                     HStack(spacing: 8) {
@@ -128,8 +117,6 @@ struct SignupView: View {
         }
     }
 
-    // MARK: - Step 2: username
-
     private var step2: some View {
         VStack(alignment: .leading, spacing: 16) {
             LokipsFloatingField(label: "@ username", text: $username)
@@ -164,8 +151,6 @@ struct SignupView: View {
         }
     }
 
-    // MARK: - Step 3: password
-
     private var step3: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(PasswordPolicy.hint).font(LokipsFont.sans(15)).foregroundStyle(.lokipsMuted)
@@ -190,8 +175,6 @@ struct SignupView: View {
         }
     }
 
-    // MARK: - Logic
-
     private func back() {
         stepError = nil
         if step > 1 { step -= 1 } else { dismiss() }
@@ -213,14 +196,14 @@ struct SignupView: View {
             usernameStatus = .invalid; return
         }
         usernameStatus = .checking
-        try? await Task.sleep(nanoseconds: 300_000_000)   // debounce
+        try? await Task.sleep(nanoseconds: 300_000_000)
         guard username == u else { return }
         do {
             let results = try await userService.search(u, limit: 10)
             guard username == u else { return }
             usernameStatus = results.contains { $0.username.lowercased() == u } ? .taken : .available
         } catch {
-            usernameStatus = .available   // fail open, like the web
+            usernameStatus = .available
         }
     }
 
@@ -232,11 +215,6 @@ struct SignupView: View {
         await authStore.signUp(name: name, username: username.lowercased(), email: submitted,
                                password: password, type: .individual)
         isLoading = false
-        // Signup returns no token/user any more — success is exactly: the call
-        // went through and we are parked on THIS email awaiting its code (the
-        // root gate then shows the email-verification screen). Judging by
-        // "is anyone signed in" misreads a failed add-account signup while
-        // signed in as A as success.
         let success = authStore.lastError == nil &&
             authStore.pendingEmail?.caseInsensitiveCompare(submitted) == .orderedSame
         if success {

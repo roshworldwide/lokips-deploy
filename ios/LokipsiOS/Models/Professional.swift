@@ -1,17 +1,5 @@
 import Foundation
 
-/// Structured professional details — the data behind each user's Corporate
-/// View page and the "Professional Details" section of Edit Profile. Mirrors
-/// `backend/src/routes/professional.routes.ts` (`ProfessionalSchema`).
-///
-/// The backend schema is strict and `PUT /professional/me` REPLACES the whole
-/// document: every key it accepts has to live here, or a save from iOS quietly
-/// wipes whatever the web or Android client wrote into the fields we left out
-/// (projects, languages, awards, the extra links…). Keep this field-for-field
-/// with the Zod schema and Android's `Professional.kt`.
-///
-/// Every field decodes with a default: the backend merges `EMPTY_PROFESSIONAL`
-/// server-side, but stored documents from older versions may omit keys.
 struct ProfessionalData: Codable, Hashable, Sendable {
     var currentRole: String = ""
     var currentCompany: String = ""
@@ -76,8 +64,6 @@ struct ProfessionalData: Codable, Hashable, Sendable {
         dribbbleUrl = try c.decodeIfPresent(String.self, forKey: .dribbbleUrl) ?? ""
     }
 
-    /// True when nothing has been filled in yet — the resume block opens
-    /// expanded in that case (Android `initiallyExpanded`).
     var isEmpty: Bool {
         currentRole.isEmpty && currentCompany.isEmpty && industry.isEmpty
             && yearsOfExperience.isEmpty && summary.isEmpty
@@ -87,19 +73,7 @@ struct ProfessionalData: Codable, Hashable, Sendable {
     }
 }
 
-/// One work-experience entry.
 struct ProfessionalExperience: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
     var company: String = ""
@@ -135,19 +109,7 @@ struct ProfessionalExperience: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// One education entry.
 struct ProfessionalEducation: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
     var institution: String = ""
@@ -178,19 +140,7 @@ struct ProfessionalEducation: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// One certification entry.
 struct ProfessionalCertification: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
     var name: String = ""
@@ -219,30 +169,12 @@ struct ProfessionalCertification: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// A skill with a proficiency. Written by the resume parser; the form edits the
-/// plain `skills` list (Android parity), so this rides along untouched — which
-/// is exactly why it has to be modelled: a save that dropped it would erase it.
 struct ProfessionalSkillLevel: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
-    /// The backend rejects an empty `skill` — blank entries are filtered out
-    /// before the PUT, never sent.
     var skill: String = ""
-    /// Beginner · Intermediate · Advanced · Expert (backend enum).
     var proficiency: String = "Intermediate"
 
-    /// The values the backend accepts — anything else is a 400 on save.
     static let proficiencies = ["Beginner", "Intermediate", "Advanced", "Expert"]
 
     enum CodingKeys: String, CodingKey { case skill, proficiency }
@@ -257,19 +189,7 @@ struct ProfessionalSkillLevel: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// One portfolio project.
 struct ProfessionalProject: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
     var title: String = ""
@@ -298,26 +218,12 @@ struct ProfessionalProject: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// One spoken language.
 struct ProfessionalLanguage: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
     var language: String = ""
-    /// Native · Fluent · Professional · Intermediate · Beginner (backend enum).
     var proficiency: String = "Professional"
 
-    /// The values the backend accepts — anything else is a 400 on save.
     static let proficiencies = ["Native", "Fluent", "Professional", "Intermediate", "Beginner"]
 
     enum CodingKeys: String, CodingKey { case language, proficiency }
@@ -332,19 +238,7 @@ struct ProfessionalLanguage: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// One award / honour.
 struct ProfessionalAward: Codable, Hashable, Sendable, Identifiable {
-    /// Stable row identity for SwiftUI.
-    ///
-    /// The editor's `ForEach`s keyed on `Array.indices`, so deleting a row left
-    /// the removed row's bindings subscripting an index that no longer existed
-    /// — `Fatal error: Index out of range`, reproduced by deleting a single
-    /// Work Experience row. Identity has to belong to the element, not its
-    /// position.
-    ///
-    /// Deliberately absent from `CodingKeys`: it is never encoded (the backend
-    /// document schema is strict and would reject it) and never decoded, so a
-    /// freshly-decoded row simply gets a new one.
     let id = UUID()
 
     var title: String = ""
@@ -365,19 +259,12 @@ struct ProfessionalAward: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-// MARK: - Envelopes
-
-/// `GET /professional/me`.
 struct MyProfessionalResponse: Decodable {
     let data: ProfessionalData
     var resumeName: String?
     var parsedAt: Int64?
     var parsingAvailable: Bool = false
-    /// Corporate View is live on the Lokips profile. Saving details does NOT
-    /// set this — only the explicit switch does (Bapu, 12 Sep 2026).
     var published: Bool = false
-    /// There is enough saved (resume, experience, education or skills) for
-    /// publishing to be allowed at all.
     var canPublish: Bool = false
 
     enum CodingKeys: String, CodingKey {
@@ -395,7 +282,6 @@ struct MyProfessionalResponse: Decodable {
     }
 }
 
-/// `PUT /professional/me/publish` → `{ ok, published }`.
 struct PublishProfessionalResponse: Decodable {
     var ok: Bool = true
     var published: Bool = false
@@ -409,12 +295,10 @@ struct PublishProfessionalResponse: Decodable {
     }
 }
 
-/// Body for `PUT /professional/me/publish`.
 struct PublishProfessionalBody: Encodable {
     let published: Bool
 }
 
-/// `PUT /professional/me` → `{ ok, data }`.
 struct SaveProfessionalResponse: Decodable {
     var ok: Bool = true
     let data: ProfessionalData
@@ -428,12 +312,6 @@ struct SaveProfessionalResponse: Decodable {
     }
 }
 
-/// `POST /professional/me/resume` — the file goes up (PDF, DOCX, text or an
-/// image), the server extracts and AI-parses it, and the structured result
-/// comes back FOR REVIEW. Nothing is saved: an explicit `PUT /me` commits it.
-///
-/// A file that couldn't be read is a 200 with `parsed: false` and a `message`
-/// explaining why — not an error — so the form behind it stays usable by hand.
 struct ResumeUploadResponse: Decodable {
     var ok: Bool = true
     var resumeName: String?
@@ -453,12 +331,9 @@ struct ResumeUploadResponse: Decodable {
     }
 }
 
-/// `GET /professional/:username` — public read for Corporate View.
 struct PublicProfessionalResponse: Decodable {
     let data: ProfessionalData
     var updatedAt: Int64?
-    /// True when the owner is private and the viewer doesn't follow them —
-    /// `data` comes back empty rather than the request failing.
     var isLocked: Bool = false
 
     enum CodingKeys: String, CodingKey { case data, updatedAt, isLocked }

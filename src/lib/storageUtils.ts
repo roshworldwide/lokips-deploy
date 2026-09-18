@@ -1,12 +1,3 @@
-// Image compression utilities and minimal localStorage helpers for tool publishing.
-
-// ─── Image Compression ────────────────────────────────────────────────────────
-
-/**
- * Compress a base64 image to a small thumbnail.
- * Resizes to max 400px wide (banner) or 120px (avatar), JPEG 70% quality.
- * Reduces a 1–2 MB base64 image down to ~10–40 KB.
- */
 export function compressBase64Image(
   base64: string,
   maxWidth = 400,
@@ -14,12 +5,10 @@ export function compressBase64Image(
   quality = 0.7
 ): Promise<string> {
   return new Promise((resolve) => {
-    // If not a data URL or already tiny, return as-is
     if (!base64 || !base64.startsWith('data:image')) {
       resolve(base64);
       return;
     }
-    // If already small enough (< 60KB), skip compression
     if (base64.length < 80000) {
       resolve(base64);
       return;
@@ -30,7 +19,6 @@ export function compressBase64Image(
       const canvas = document.createElement('canvas');
       let { width, height } = img;
 
-      // Maintain aspect ratio
       if (width > maxWidth) {
         height = Math.round((height * maxWidth) / width);
         width = maxWidth;
@@ -49,21 +37,15 @@ export function compressBase64Image(
       const compressed = canvas.toDataURL('image/jpeg', quality);
       resolve(compressed);
     };
-    img.onerror = () => resolve(base64); // fallback: keep original
+    img.onerror = () => resolve(base64);
     img.src = base64;
   });
 }
 
-/**
- * Compress an avatar image (small, square-ish).
- */
 export function compressAvatarImage(base64: string): Promise<string> {
   return compressBase64Image(base64, 120, 120, 0.75);
 }
 
-/**
- * Compress a banner/hero image.
- */
 export function compressBannerImage(base64: string): Promise<string> {
   return compressBase64Image(base64, 400, 200, 0.70);
 }
@@ -77,13 +59,11 @@ export function safeSetItem(key: string, value: string): boolean {
       console.warn('⚠️ localStorage quota exceeded — running cleanup...');
       runStorageCleanup();
 
-      // Retry once after cleanup
       try {
         localStorage.setItem(key, value);
         return true;
       } catch (e2) {
         console.error('❌ Still exceeded after cleanup:', key);
-        // Dispatch a custom event so any component can show an error
         window.dispatchEvent(new CustomEvent('lokips-storage-full', {
           detail: { key }
         }));
@@ -97,24 +77,16 @@ export function safeSetItem(key: string, value: string): boolean {
 
 export function runStorageCleanup() {
   try {
-    // 1. Strip large base64 images from posts (videos + image media > 100KB)
     cleanLargeMediaFromPosts();
 
-    // 2. LEGACY quota-cleanup helper: strip large base64 images from any tool
-    //    rows still left in localStorage from before the backend migration.
-    //    These keys are no longer a source of truth (tools live in the backend);
-    //    this only frees quota for leftover rows.
     cleanLargeImagesFromTools('lokips_user_tools');
     cleanLargeImagesFromTools('lokips_offline_tools');
     cleanLargeImagesFromTools('lokips_tools');
 
-    // 3. Trim impression log to last 200 entries
     trimArray('lokips_impression_log', 200);
 
-    // 4. Trim profile views to last 100
     trimArray('lokips_profile_views', 100);
 
-    // 5. Trim notifications to last 50 per user
     const cu = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
     if (cu?.id) {
       trimArray(`lokips_notifications_${cu.id}`, 50);
@@ -131,7 +103,6 @@ function cleanLargeMediaFromPosts() {
     const posts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     let changed = false;
     const cleaned = posts.map((p: any) => {
-      // Strip large base64 video data
       if (p.videos && Array.isArray(p.videos)) {
         const newVids = p.videos.filter((v: string) => !isLargeBase64(v));
         if (newVids.length !== p.videos.length) { changed = true; return { ...p, videos: newVids }; }
@@ -144,7 +115,6 @@ function cleanLargeMediaFromPosts() {
         const newMedia = p.media.filter((m: string) => !isLargeBase64(m));
         if (newMedia.length !== p.media.length) { changed = true; return { ...p, media: newMedia }; }
       }
-      // Strip large base64 image attachments
       if (p.images && Array.isArray(p.images)) {
         const newImgs = p.images.filter((img: string) => !isLargeBase64(img));
         if (newImgs.length !== p.images.length) { changed = true; return { ...p, images: newImgs }; }
@@ -188,6 +158,5 @@ function trimArray(key: string, maxCount: number) {
 }
 
 function isLargeBase64(str: any): boolean {
-  return typeof str === 'string' && str.startsWith('data:') && str.length > 100000; // > ~75KB
+  return typeof str === 'string' && str.startsWith('data:') && str.length > 100000;
 }
-

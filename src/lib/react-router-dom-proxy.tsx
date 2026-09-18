@@ -1,23 +1,18 @@
 import * as React from "react";
 
-// Runtime import of the real library under a different name (see vite.config alias)
 // @ts-expect-error - This is resolved at runtime by Vite alias
 import * as RRD from "react-router-dom-original";
 
-// Re-export everything so other imports keep working
 // @ts-expect-error - This is resolved at runtime by Vite alias
 export * from "react-router-dom-original";
 
-/** --------------------- Outbound: route list (once) --------------------- */
 let routesPosted = false;
 
-// Create a promise that resolves once routes are posted
 let resolveRoutesReady: (() => void) | null = null;
 const routesReadyPromise = new Promise<void>((res) => {
   resolveRoutesReady = res;
 });
 
-// Optional: avoid waiting forever if <Routes> never mounts
 const routesReadyOrTimeout = (ms = 1200) =>
   Promise.race([routesReadyPromise, new Promise<void>((r) => setTimeout(r, ms))]);
 
@@ -60,18 +55,15 @@ function postAllRoutesOnce(children: AnyEl) {
   try {
     const list = Array.from(flattenRoutes(children)).sort();
     
-    // Always log routes in development for debugging
     if (process.env.NODE_ENV === 'development') {
       console.log('Routes:', list);
     }
     
-    // Check if route messaging is enabled
     if (!__ROUTE_MESSAGING_ENABLED__) {
       return;
     }
     
     if (window.top && window.top !== window) {
-      // Use the same format as ROUTES_INFO in use-route-messenger
       const routesForMessage = list.map(route => ({
         path: route
       }));
@@ -86,19 +78,16 @@ function postAllRoutesOnce(children: AnyEl) {
     }
   } finally {
     routesPosted = true;
-    // signal readiness exactly once
     resolveRoutesReady?.();
     resolveRoutesReady = null;
   }
 }
 
-/** Our patched <Routes/>: same API, just posts route list once. */
 export function Routes(props: React.ComponentProps<typeof RRD.Routes>) {
   React.useEffect(() => { postAllRoutesOnce(props.children); }, []);
   return React.createElement(RRD.Routes, { ...props });
 }
 
-/** --------------------- Outbound: route change events --------------------- */
 let lastEmittedPath = "";
 
 function emitRouteChange(location: ReturnType<typeof RRD.useLocation>) {
@@ -106,7 +95,6 @@ function emitRouteChange(location: ReturnType<typeof RRD.useLocation>) {
   if (path === lastEmittedPath) return;
   lastEmittedPath = path;
   
-  // Check if route messaging is enabled
   if (!__ROUTE_MESSAGING_ENABLED__) {
     return;
   }
@@ -126,7 +114,6 @@ function emitRouteChange(location: ReturnType<typeof RRD.useLocation>) {
   }
 }
 
-/** --------------------- Inbound: commands from parent --------------------- */
 type IframeCmd =
   | { type: "ROUTE_CONTROL"; action: "navigate"; path: string; replace?: boolean; }
   | { type: "ROUTE_CONTROL"; action: "back"; }
@@ -134,15 +121,13 @@ type IframeCmd =
   | { type: "ROUTE_CONTROL"; action: "replace"; path: string; }
   | { type: "RELOAD"; };
 
-/** A component that lives inside the router context and bridges both ways */
 function RouterBridge(): null {
   const location = RRD.useLocation();
   const navigate = RRD.useNavigate();
 
   React.useEffect(() => {
     (async () => {
-      // Ensure ROUTES_INFO is delivered first
-      await routesReadyOrTimeout();   // waits for <Routes/> to post, or times out (dev-safety)
+      await routesReadyOrTimeout();
       emitRouteChange(location);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,7 +138,6 @@ function RouterBridge(): null {
       const data = e.data as IframeCmd | any;
       if (!data) return;
       
-      // Check if route messaging is enabled
       if (!__ROUTE_MESSAGING_ENABLED__) {
         return;
       }
@@ -211,8 +195,6 @@ function RouterBridge(): null {
   return null;
 }
 
-/** Wrap routers so the bridge lives inside router context, with zero app changes. */
-// Make children mount before <RouterBridge/>, so <Routes/> effect runs first.
 function withBridge(children: React.ReactNode) {
   return (
     <>

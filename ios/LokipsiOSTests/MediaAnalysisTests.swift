@@ -3,12 +3,7 @@ import UIKit
 import XCTest
 @testable import LokipsiOS
 
-/// Verifies the iOS client against the MEDIA_ANALYSIS spec: the gates and
-/// their exact wording, the response contract including its degraded form,
-/// and the mapping onto the shared tool card.
 final class MediaAnalysisTests: XCTestCase {
-
-    // MARK: - Client gates (spec: "the client checks the same things")
 
     func test_allowedImageTypesUnderLimitPass() {
         for ext in ["jpg", "jpeg", "png", "webp", "JPG", "PNG"] {
@@ -48,14 +43,9 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertEqual(MediaGate.mime(forExt: "mov"), "video/quicktime")
     }
 
-    // MARK: - Plan limits (spec table; display only, server is authoritative)
-
-    // MARK: - Response contract
-
     private let decoder = JSONDecoder()
 
     func test_decodesTheSpecSuccessPayload() throws {
-        // Verbatim from the spec's "Success:" block.
         let json = """
         {
           "success": true,
@@ -88,7 +78,6 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertEqual(r.guidance[0].phase, "Start here")
         XCTAssertEqual(r.guidance[0].category, "Video Editing")
         XCTAssertEqual(r.tools[0].name, "CapCut")
-        // snake_case on the wire, camelCase in the model.
         XCTAssertEqual(r.tools[0].logoUrl, "https://x/logo.png")
         XCTAssertEqual(r.tools[0].website, "https://capcut.com")
         XCTAssertEqual(r.beginnerFriendlyStartingPoint, "If you're new, start with CapCut on your phone")
@@ -97,8 +86,6 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_grokOnlyFallbackDecodesAndIsUsable() throws {
-        // Spec "Degradation": success:true, guidance:[], a note, tools still
-        // attached, and no difficultyRealityCheck at all.
         let json = """
         {
           "success": true,
@@ -132,11 +119,8 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertEqual(r.expiresAt, 1757721600000)
     }
 
-    // MARK: - Guidance grouping
-
     func test_guidanceGroupsByPhaseInSpecOrderAndCapsAtEight() throws {
         var steps: [String] = []
-        // 10 steps, deliberately delivered out of phase order.
         let phases = ["Go deeper", "Start here", "Next steps", "Start here", "Go deeper",
                       "Next steps", "Start here", "Go deeper", "Next steps", "Start here"]
         for (i, p) in phases.enumerated() {
@@ -147,7 +131,6 @@ final class MediaAnalysisTests: XCTestCase {
         let grouped = r.guidanceByPhase
         XCTAssertEqual(grouped.map(\.phase), ["Start here", "Next steps", "Go deeper"])
         XCTAssertEqual(grouped.flatMap(\.steps).count, 8, "spec caps guidance at 8")
-        // Steps inside a phase keep step order.
         XCTAssertEqual(grouped[0].steps.map(\.step), grouped[0].steps.map(\.step).sorted())
     }
 
@@ -156,8 +139,6 @@ final class MediaAnalysisTests: XCTestCase {
         let r = try decoder.decode(MediaAnalysisResult.self, from: Data(json.utf8))
         XCTAssertEqual(r.guidanceByPhase.map(\.phase), ["Start here", "Bonus"])
     }
-
-    // MARK: - Tool card mapping
 
     func test_toolMapsOntoTheSharedCard() throws {
         let t = try decoder.decode(MediaAnalysisTool.self, from: Data(
@@ -169,13 +150,9 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertEqual(tool.description, "Edit on phone")
         XCTAssertEqual(tool.image, "https://l/x.png")
         XCTAssertEqual(tool.websiteUrl, "https://capcut.com")
-        // The card shows "Unknown / @" for a nil publisher; a real tool
-        // should never render that way.
         XCTAssertNotNil(tool.publisherName)
         XCTAssertTrue(tool.isPublished)
     }
-
-    // MARK: - userQuery cap (spec: "<=500 chars", counted as the server counts)
 
     func test_serverQueryIsNilForBlankAndUntouchedWhenShort() {
         XCTAssertNil(MediaGate.serverQuery(nil))
@@ -184,19 +161,13 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_serverQueryCapsByUTF16UnitsNotCharacters() {
-        // One family emoji is a single Character but 11 UTF-16 units — zod's
-        // max(500) counts the latter. 500 of them must not go up as-is.
         let family = "👨‍👩‍👧‍👦"
         let q = String(repeating: family, count: 500)
         let capped = MediaGate.serverQuery(q)!
         XCTAssertLessThanOrEqual(capped.utf16.count, 500)
-        // Cut on a character boundary, never mid-glyph.
         XCTAssertEqual(capped.utf16.count % family.utf16.count, 0)
-        // A plain 600-letter question keeps exactly 500.
         XCTAssertEqual(MediaGate.serverQuery(String(repeating: "a", count: 600))?.count, 500)
     }
-
-    // MARK: - Failure → action (spec "Errors" table)
 
     func test_planLimit403OffersUpgrade() {
         let f = MediaFailure.from(APIError.forbidden(
@@ -250,8 +221,6 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertFalse(f.uploadGone)
     }
 
-    // MARK: - Photo-library normalisation
-
     private func png(width: Int, height: Int) -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).pngData { ctx in
             UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -264,7 +233,6 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_unsupportedButDecodableFormatIsRejectedLikeTheFilesPath() throws {
-        // A GIF opens fine in ImageIO; the spec still says jpg/png/webp only.
         let src = try XCTUnwrap(CGImageSourceCreateWithData(png(width: 8, height: 8) as CFData, nil))
         let out = NSMutableData()
         let dest = try XCTUnwrap(CGImageDestinationCreateWithData(out, "com.compuserve.gif" as CFString, 1, nil))
@@ -277,8 +245,6 @@ final class MediaAnalysisTests: XCTestCase {
     func test_heicIsTranscodedToJPEGAndFitsTheGate() throws {
         let src = try XCTUnwrap(CGImageSourceCreateWithData(png(width: 64, height: 64) as CFData, nil))
         let out = NSMutableData()
-        // HEIC encoding needs hardware on device; the simulator can't always
-        // write it, in which case the test is skipped rather than passed.
         guard let dest = CGImageDestinationCreateWithData(out, "public.heic" as CFString, 1, nil),
               CGImageDestinationAddImageFromSource(dest, src, 0, nil) == (),
               CGImageDestinationFinalize(dest), out.length > 0 else {
@@ -293,8 +259,6 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_oversizeAcceptedFormatIsDownscaledToFit() throws {
-        // A noisy 3000×3000 PNG is far over the 1 MB cap used here; the
-        // normaliser must step it down rather than bounce it.
         let size = 3000
         var bytes = [UInt8](repeating: 0, count: size * size * 4)
         var seed: UInt32 = 12345
@@ -316,8 +280,6 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_webPPassesThroughAsWebP() throws {
-        // A 4×4 lossless WebP (Pillow-generated). ImageIO can read WebP but
-        // not write it, so the fixture is embedded.
         let webp = try XCTUnwrap(Data(base64Encoded: "UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAdQvHoUuf+BiOh/AAA="))
         XCTAssertEqual(MediaImageNormalizer.normalize(webp), .ready(data: webp, ext: "webp"))
         XCTAssertEqual(MediaGate.check(ext: "webp", byteCount: webp.count), .ok(.image))
@@ -330,8 +292,6 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertNotNil(img)
         XCTAssertLessThanOrEqual(img?.size.width ?? 999, 160)
     }
-
-    // MARK: - Result view helpers
 
     func test_displayToolsAreDedupedAndCappedAtTwelve() throws {
         let json = """
@@ -360,9 +320,6 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_mediaResultMapsOntoTheSharedInsightBlock() throws {
-        // The text search's StructuredInsightBlock takes AiInsightMeta; the
-        // media result must arrive in that shape with its phases intact and
-        // its tools grouped as sections.
         let json = """
         {"success":true,"aiInsight":"A short vertical video.",
          "guidance":[{"step":1,"phase":"Start here","title":"Plan","description":"Sketch it.","category":"Design"},
@@ -373,7 +330,6 @@ final class MediaAnalysisTests: XCTestCase {
         let r = try JSONDecoder().decode(MediaAnalysisResult.self, from: Data(json.utf8))
         let meta = r.asInsightMeta
         XCTAssertEqual(meta.insight, "A short vertical video.")
-        // Spec phase order, not step order.
         XCTAssertEqual(meta.guidance.map(\.phase), ["Start here", "Next steps", "Go deeper"])
         XCTAssertEqual(meta.guidance.map(\.title), ["Plan", "Cut", "Grade"])
         XCTAssertEqual(meta.guidance.first?.body, "Sketch it.")
@@ -384,8 +340,6 @@ final class MediaAnalysisTests: XCTestCase {
     }
 
     func test_textSearchGuidanceStepStillDecodesWithoutPhase() throws {
-        // A text search's steps have no phase/category; they must keep
-        // decoding (and rendering as the flat list) after the fields were added.
         let step = try JSONDecoder().decode(GuidanceStep.self, from: Data(#"{"title":"t","body":"b"}"#.utf8))
         XCTAssertNil(step.phase)
         XCTAssertNil(step.category)
@@ -405,11 +359,7 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertEqual(AIToolCard.host(of: "not a url"), "")
     }
 
-    // MARK: - The return key while a file is attached
-
     func test_submitActionIgnoresWhileInFlightRegardlessOfAttachment() {
-        // The pre-upload window: the pick is still being read, lastMedia is
-        // nil — the pick must not be discarded for a text search.
         XCTAssertEqual(ToolsListView.submitAction(hasAttachment: false, mediaState: .uploading(.video)), .ignoreInFlight)
         XCTAssertEqual(ToolsListView.submitAction(hasAttachment: true, mediaState: .uploading(.image)), .ignoreInFlight)
         XCTAssertEqual(ToolsListView.submitAction(hasAttachment: true, mediaState: .analyzing(.video)), .ignoreInFlight)
@@ -424,12 +374,8 @@ final class MediaAnalysisTests: XCTestCase {
 
     func test_submitActionIsATextSearchWithoutAnAttachment() {
         XCTAssertEqual(ToolsListView.submitAction(hasAttachment: false, mediaState: .idle), .textSearch)
-        // A gate rejection on screen with nothing attached: text search, and
-        // the caller clears the error card.
         XCTAssertEqual(ToolsListView.submitAction(hasAttachment: false, mediaState: .failed(.local(MediaGate.unsupportedMessage))), .textSearch)
     }
-
-    // MARK: - api_error screen masking
 
     func test_apiErrorScreenKeepsTheMediaRoutesLiteral() {
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/web-network/analyze-media"), "/web-network/analyze-media")

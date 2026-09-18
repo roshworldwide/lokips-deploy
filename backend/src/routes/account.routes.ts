@@ -21,16 +21,6 @@ import {
   emailProvider,
 } from '../providers/email.js';
 
-/**
- * Account lifecycle — deactivate, schedule deletion, reactivate, cancel
- * (client spec 2026-08-24).
- *
- * Deactivation is reversible and hides everything; scheduled deletion behaves
- * identically for a 31-day grace period and only then becomes irreversible.
- * Both require the password, because both are destructive from the user's
- * point of view and a stolen session should not be able to perform them.
- */
-
 const ReasonBody = z
   .object({
     password: z.string().min(1).max(200),
@@ -60,11 +50,6 @@ async function loadUser(userId: string): Promise<UserStatusRow> {
   return row;
 }
 
-/**
- * Password confirmation. Accounts with no local password (OAuth-only) cannot
- * be asked for one, so they are re-authenticated by their existing session
- * alone — the spec's Case 7.
- */
 async function confirmPassword(row: UserStatusRow, password: string): Promise<void> {
   if (!row.password_hash) return;
   const ok = await verifyPassword(password, row.password_hash);
@@ -77,12 +62,10 @@ async function sendQuietly(req: FastifyRequest, msg: EmailMessage & { to: string
   try {
     await emailProvider().send(msg);
   } catch (err) {
-    // Never let a mail failure block an account action the user just confirmed.
     req.log.error({ err }, 'account lifecycle email failed to send');
   }
 }
 
-/** Everything the clients need to render the reactivation modal. */
 function statusPayload(row: UserStatusRow) {
   const status = (row.status ?? 'active') as AccountStatus;
   return {
@@ -94,12 +77,10 @@ function statusPayload(row: UserStatusRow) {
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  /** GET /account/status — current lifecycle state of the signed-in account. */
   app.get('/status', { preHandler: requireUser }, async (req) => {
     return statusPayload(await loadUser(currentUserId(req)));
   });
 
-  /** POST /account/deactivate — reversible hide. Sessions are revoked. */
   app.post('/deactivate', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, ReasonBody);
@@ -119,8 +100,6 @@ const routes: FastifyPluginAsync = async (app) => {
            WHERE id = ?`,
         )
         .run(now, body.reason, body.reasonOtherText ?? null, now, userId);
-      // Ad campaigns pause immediately; spend history is untouched so billing
-      // and audit still reconcile (spec rule 10).
       await db
         .prepare("UPDATE ad_campaigns SET status = 'paused' WHERE owner_id = ? AND status = 'active'")
         .run(userId);
@@ -131,7 +110,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { success: true, message: 'Account deactivated' };
   });
 
-  /** POST /account/delete — schedules permanent deletion after the grace period. */
   app.post('/delete', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, ReasonBody);
@@ -166,12 +144,6 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  /**
-   * POST /account/reactivate — restores a deactivated account.
-   * POST /account/cancel-deletion — cancels a scheduled deletion.
-   * Both land on the same restore, so the client can call whichever matches
-   * the state it is showing.
-   */
   for (const path of ['/reactivate', '/cancel-deletion']) {
     app.post(path, { preHandler: requireUser }, async (req) => {
       const userId = currentUserId(req);
@@ -192,8 +164,6 @@ const routes: FastifyPluginAsync = async (app) => {
         .run(now, userId);
       await recordStatusChange(userId, wasPendingDeletion ? 'deletion_cancelled' : 'reactivated');
       await sendQuietly(req, accountReactivatedEmail(row.name), row.email);
-      // Ad campaigns stay paused on purpose (spec rule 10) — the user resumes
-      // them deliberately rather than having spend restart behind their back.
       return {
         success: true,
         message: wasPendingDeletion ? 'Deletion cancelled. Account restored.' : 'Account reactivated',

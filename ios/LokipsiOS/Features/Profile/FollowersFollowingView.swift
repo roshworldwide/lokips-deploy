@@ -1,18 +1,8 @@
 import SwiftUI
 
-/// Tabbed followers / following / requests lists — port of Android
-/// `FollowersFollowingScreen` / web `FollowersFollowing.tsx`.
-///
-/// - Requests tab (pending follow requests, Accept/Decline) shows only on
-///   the viewer's OWN profile when it's private or requests are pending.
-/// - A private account's lists are gated for non-followers.
-/// - Own lists get per-row actions: Followers → "Remove", Following →
-///   "Unfollow" (both optimistic with rollback).
 struct FollowersFollowingView: View {
     enum Tab: Hashable { case followers, following, requests }
 
-    /// Kept for existing call sites (MainTabView passes the signed-in user's
-    /// id). When `username` is provided it wins — Android loads by username.
     let userId: String
     var username: String? = nil
     @State var initialTab: Tab = .followers
@@ -25,7 +15,6 @@ struct FollowersFollowingView: View {
     @State private var followers: [User] = []
     @State private var following: [User] = []
     @State private var pendingRequests: [User] = []
-    /// Per-row in-flight guard (keyed by user id).
     @State private var busy: Set<String> = []
     @State private var isLoading = false
     @State private var loaded = false
@@ -45,8 +34,6 @@ struct FollowersFollowingView: View {
         return isSelf && (profileUser.isPrivate == true || !pendingRequests.isEmpty)
     }
 
-    /// Followers/following lists are hidden on a private account unless the
-    /// viewer is the owner or a follower.
     private var canSeeLists: Bool {
         guard let profileUser else { return false }
         let isPrivate = profileUser.isPrivate == true
@@ -54,7 +41,6 @@ struct FollowersFollowingView: View {
             || (authStore.user?.followingList.contains(profileUser.id) ?? false)
     }
 
-    /// Fall back to Followers if the Requests tab isn't available.
     private var activeTab: Tab {
         (selectedTab == .requests && !showRequests) ? .followers : selectedTab
     }
@@ -71,9 +57,6 @@ struct FollowersFollowingView: View {
                 Spacer()
             } else if let owner = profileUser {
                 Picker("Tab", selection: $selectedTab) {
-                    // Clamped: counts must never render below zero (the
-                    // "-1/-2" report — stale payloads predating the backend's
-                    // locked-profile count fix could still carry negatives).
                     Text("\(max(0, owner.followers)) Followers").tag(Tab.followers)
                     Text("\(max(0, owner.following)) Following").tag(Tab.following)
                     if showRequests {
@@ -112,8 +95,6 @@ struct FollowersFollowingView: View {
         .task { await load() }
     }
 
-    // MARK: - Tab content
-
     @ViewBuilder
     private func content(owner: User) -> some View {
         switch activeTab {
@@ -131,7 +112,6 @@ struct FollowersFollowingView: View {
                 .padding(.top, 40)
                 Spacer()
             } else {
-                // On your OWN list you can drop a follower.
                 userList(followers, actionLabel: isSelf ? "Remove" : nil) { user in
                     removeFollower(user)
                 }
@@ -201,8 +181,6 @@ struct FollowersFollowingView: View {
         .padding(.horizontal, 24)
     }
 
-    // MARK: - Rows
-
     private func userList(_ users: [User], actionLabel: String?, onAction: @escaping (User) -> Void) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
@@ -226,7 +204,6 @@ struct FollowersFollowingView: View {
         }
     }
 
-    /// Avatar + name/@handle/bio row (Android `UserRow`).
     private func userRow(_ user: User, @ViewBuilder trailing: () -> some View) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
@@ -291,17 +268,12 @@ struct FollowersFollowingView: View {
         }
     }
 
-    // MARK: - Loading
-
     private func load() async {
         guard !loaded else { return }
         loaded = true
         isLoading = true
         defer { isLoading = false }
 
-        // Resolve the profile owner. Username wins (Android parity); the
-        // userId-only path serves existing call sites, which always pass the
-        // signed-in user.
         var owner: User?
         if let username, !username.isEmpty {
             owner = try? await userService.byUsername(username)
@@ -321,8 +293,6 @@ struct FollowersFollowingView: View {
         let allowed = !isPrivate || ownProfile
             || (authStore.user?.followingList.contains(owner.id) ?? false)
         if allowed {
-            // A 403 on a private account's lists falls through to empty —
-            // the gate above is what the viewer sees.
             async let f = (try? followService.followers(of: owner.id)) ?? []
             async let g = (try? followService.following(of: owner.id)) ?? []
             followers = await f
@@ -333,11 +303,6 @@ struct FollowersFollowingView: View {
         }
     }
 
-    // MARK: - Actions
-
-    /// Drop a follower from MY followers list (owner-only, optimistic). The
-    /// header count moves with the row — clamped at zero (never "-1", client
-    /// 2026-08-16) — and rolls back to the exact prior value on failure.
     private func removeFollower(_ target: User) {
         guard !busy.contains(target.id) else { return }
         busy.insert(target.id)
@@ -348,7 +313,6 @@ struct FollowersFollowingView: View {
             do {
                 try await followService.removeFollower(target.id)
             } catch {
-                // Roll the row back if the server refused.
                 followers = (followers + [target]).sorted { $0.name < $1.name }
                 if let previousCount { profileUser?.followers = max(0, previousCount) }
             }
@@ -356,8 +320,6 @@ struct FollowersFollowingView: View {
         }
     }
 
-    /// Stop following someone from MY following list (optimistic; same
-    /// clamped count adjustment + exact rollback as removeFollower).
     private func unfollow(_ target: User) {
         guard !busy.contains(target.id) else { return }
         busy.insert(target.id)
@@ -382,15 +344,12 @@ struct FollowersFollowingView: View {
             do {
                 try await followService.acceptRequest(requester.id)
                 pendingRequests.removeAll { $0.id == requester.id }
-                // The accepted user is now a follower — count and list both
-                // move (the header count previously stayed frozen).
                 profileUser?.followers += 1
                 if let owner = profileUser,
                    let refreshed = try? await followService.followers(of: owner.id) {
                     followers = refreshed
                 }
             } catch {
-                // keep the row so the user can retry
             }
             busy.remove(requester.id)
         }
@@ -404,7 +363,6 @@ struct FollowersFollowingView: View {
                 try await followService.declineRequest(requester.id)
                 pendingRequests.removeAll { $0.id == requester.id }
             } catch {
-                // keep the row so the user can retry
             }
             busy.remove(requester.id)
         }

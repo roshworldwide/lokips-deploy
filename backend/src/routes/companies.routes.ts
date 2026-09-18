@@ -15,8 +15,6 @@ const CreateCompanyBody = z
     country: z.string().max(80).optional(),
     city: z.string().max(80).optional(),
     address: z.string().max(400).optional(),
-    // Public contact address for the company — deliberately separate from the
-    // owner account's email (an identity field tied to verification).
     contactEmail: z.string().email().max(320).nullable().optional(),
     description: z.string().max(4000).default(''),
     tagline: z.string().max(200).optional(),
@@ -100,8 +98,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { company: decorate(row) };
   });
 
-  // GET /mine — viewer's owned companies. MUST be declared before /:id
-  // below, otherwise Fastify routes /mine → /:id with id="mine".
   app.get('/mine', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const rows = (await getDb()

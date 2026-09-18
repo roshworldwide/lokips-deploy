@@ -1,13 +1,5 @@
 import type { AnalyticsEventName } from './events';
 
-/**
- * Base URL and token are read here rather than imported from `apiClient`.
- *
- * apiClient reports api_error through this module, so importing it back would
- * make the two circular — which ES modules tolerate only as long as nothing
- * touches a binding during module initialisation. Duplicating two constants
- * is cheaper than depending on that staying true.
- */
 const TOKEN_KEY = 'lokips_token';
 const API_BASE_URL: string =
   (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000/api/v1';
@@ -28,11 +20,6 @@ export interface AnalyticsEnvelope {
   properties: AnalyticsProps;
 }
 
-/**
- * Property names the spec forbids sending, enforced here rather than trusted
- * to call sites: "Do not send passwords, OTP codes, raw tokens, or full
- * message bodies." Mirrors the iOS list and the server-side one.
- */
 const FORBIDDEN_KEYS = new Set([
   'password', 'passwd', 'otp', 'otp_code', 'code', 'token', 'access_token',
   'refresh_token', 'auth', 'authorization', 'secret', 'body', 'message_body',
@@ -42,12 +29,6 @@ const FORBIDDEN_KEYS = new Set([
 const QUEUE_KEY = 'lokips_analytics_queue';
 const SESSION_KEY = 'lokips_analytics_session';
 const MAX_BATCH = 40;
-/**
- * Ceiling on undelivered events. Failures are retained for retry, which is
- * right for a flaky network and wrong for a missing endpoint — a backend
- * without the ingest route rejects every flush, and the queue would otherwise
- * grow until localStorage throws.
- */
 const MAX_QUEUED = 500;
 const FLUSH_DELAY_MS = 5000;
 
@@ -76,12 +57,9 @@ function persist(): void {
   try {
     localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
   } catch {
-    // Quota or private mode. Losing persistence is acceptable; throwing here
-    // would take down whatever the user was doing.
   }
 }
 
-/** Identity for the global property bag. Call on sign-in, sign-out and plan change. */
 export function identify(opts: {
   userId: string | null;
   accountType: string | null;
@@ -96,10 +74,6 @@ export function identify(opts: {
   };
 }
 
-/**
- * Decides the spec's `is_internal` flag — "true for staff and seeded
- * accounts" — which weekly reports filter out. Same rule as iOS.
- */
 export function isInternalAccount(email?: string | null, username?: string | null): boolean {
   const u = (username ?? '').toLowerCase();
   if (['qa_reviewer', 'lokips', 'lokipsofficial', 'admin', 'test', 'demo'].includes(u)) return true;
@@ -112,10 +86,6 @@ export function isInternalAccount(email?: string | null, username?: string | nul
 
 export type SessionSource = 'cold' | 'notif' | 'deep_link';
 
-/**
- * Idempotent. A tab can fire visibilitychange repeatedly for one visit, and
- * each of those is the same session.
- */
 export function startSession(source: SessionSource): void {
   if (sessionActive) return;
   sessionActive = true;
@@ -124,11 +94,10 @@ export function startSession(source: SessionSource): void {
   firedOnce = new Set();
   try {
     sessionStorage.setItem(SESSION_KEY, sessionId);
-  } catch { /* private mode */ }
+  } catch { }
   track('session_started', { source });
 }
 
-/** No-op unless a session is open, so a stray blur cannot invent one. */
 export function endSession(): void {
   if (!sessionActive) return;
   sessionActive = false;
@@ -136,10 +105,6 @@ export function endSession(): void {
   flush(true);
 }
 
-/**
- * Record an event. Never throws: analytics that can break a page is worse
- * than no analytics.
- */
 export function track(event: AnalyticsEventName, properties: AnalyticsProps = {}): void {
   try {
     const props: AnalyticsProps = { ...globals };
@@ -162,16 +127,9 @@ export function track(event: AnalyticsEventName, properties: AnalyticsProps = {}
     persist();
     scheduleFlush(queue.length >= MAX_BATCH);
   } catch {
-    // Swallow: a tracking failure must never surface to the user.
   }
 }
 
-/**
- * Fire at most once per key per session.
- *
- * The spec calls double-firing a blocker, and impression events re-fire every
- * time a list re-renders or a card scrolls back into view without this.
- */
 export function trackOnce(
   event: AnalyticsEventName,
   key: string,
@@ -192,13 +150,6 @@ function scheduleFlush(immediate: boolean): void {
   flushTimer = setTimeout(() => void flush(), FLUSH_DELAY_MS);
 }
 
-/**
- * Deliver a batch.
- *
- * `beacon` uses navigator.sendBeacon, the only transport that survives the
- * page being closed — a normal fetch is cancelled on unload, which is exactly
- * when session_ended fires.
- */
 export async function flush(beacon = false): Promise<void> {
   if (queue.length === 0) return;
   const count = Math.min(queue.length, MAX_BATCH);
@@ -226,23 +177,17 @@ export async function flush(beacon = false): Promise<void> {
       body: payload,
       keepalive: true,
     });
-    if (!res.ok) return; // keep for retry
-    // Remove by COUNT, not by value: events tracked while the request was in
-    // flight must survive.
+    if (!res.ok) return;
     queue = queue.slice(count);
     persist();
   } catch {
-    // Keep the batch for the next attempt.
   }
 }
 
-/** Reload anything a previous page load could not deliver, and wire lifecycle. */
 export function initAnalytics(): void {
   queue = readQueue();
   startSession('cold');
 
-  // visibilitychange is the only event that reliably fires on mobile Safari;
-  // 'unload' does not. pagehide covers bfcache navigation.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') endSession();
     else startSession('cold');
@@ -250,7 +195,6 @@ export function initAnalytics(): void {
   window.addEventListener('pagehide', () => endSession());
 }
 
-/** Test seam. */
 export function __analyticsInternals() {
   return {
     getQueue: () => queue,
@@ -260,7 +204,7 @@ export function __analyticsInternals() {
       firedOnce = new Set();
       sessionActive = false;
       sessionId = '';
-      try { localStorage.removeItem(QUEUE_KEY); } catch { /* ignore */ }
+      try { localStorage.removeItem(QUEUE_KEY); } catch { }
     },
   };
 }

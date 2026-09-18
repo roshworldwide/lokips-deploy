@@ -8,7 +8,6 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** `/analytics/` — port of iOS `AnalyticsService`. */
 @Singleton
 class AnalyticsRepository @Inject constructor(
     private val api: LokipsApi,

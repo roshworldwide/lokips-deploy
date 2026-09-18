@@ -17,16 +17,9 @@ private const val EXTRA_PUSH_POST_ID = "lokips.push.postId"
 private const val EXTRA_PUSH_CONVO_ID = "lokips.push.conversationId"
 private const val EXTRA_PUSH_ACTOR_ID = "lokips.push.actorId"
 
-/**
- * Builds + posts an FCM notification whose tap re-opens [MainActivity] carrying the
- * [PushPayload] as intent extras; MainActivity hands it to [DeepLinkBus] for routing
- * (mirrors iOS `AppDelegate.didReceive` → `routeFromPush`). No-ops if the user hasn't
- * granted POST_NOTIFICATIONS.
- */
 object NotificationPublisher {
 
     fun show(context: Context, title: String, body: String, payload: PushPayload?) {
-        // POST_NOTIFICATIONS (33+) must be granted; also respect a user-disabled channel.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -69,7 +62,6 @@ object NotificationPublisher {
         runCatching { manager.notify(requestCode, notification) }
     }
 
-    /** Decode a tap intent's extras back into a [PushPayload] (null if not a push tap). */
     fun payloadFromIntent(intent: Intent?): PushPayload? {
         val type = intent?.getStringExtra(EXTRA_PUSH_TYPE) ?: return null
         return PushPayload(

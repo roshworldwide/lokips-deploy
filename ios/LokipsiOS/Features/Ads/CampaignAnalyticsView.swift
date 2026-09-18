@@ -11,9 +11,6 @@ private func grouped(_ n: Int) -> String {
     return f.string(from: NSNumber(value: n)) ?? "\(n)"
 }
 
-/// One campaign's running totals — impressions / clicks / CTR plus a status
-/// segmented control to pause/resume. Copy mirrors the Android
-/// `CampaignAnalyticsScreen`.
 struct CampaignAnalyticsView: View {
     let campaign: AdCampaign
     @Environment(\.dismiss) private var dismiss
@@ -151,7 +148,6 @@ struct CampaignAnalyticsView: View {
             _ = try await service.update(campaign.id, UpdateAdCampaignPayload(status: status))
             ToastCenter.shared.show("Status updated", systemImage: "checkmark.circle.fill", tint: .green)
         } catch {
-            // Revert on failure.
             self.status = previous
             if let err = error as? APIError {
                 ToastCenter.shared.show(err.errorDescription ?? "Failed",

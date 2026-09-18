@@ -81,13 +81,6 @@ private val inFormat: NumberFormat = NumberFormat.getInstance(Locale("en", "IN")
 private fun fmtInt(n: Number): String = inFormat.format(n.toLong())
 private fun fmtMoney(n: Double): String = inFormat.format(floor(n).toLong())
 
-/**
- * Revenue & Analytics — port of the web `RevenueAnalytics.tsx`. Shows an
- * eligibility gate until the creator qualifies, then a tabbed earnings view
- * (Overview / Video Posts / Posts / Web Network). Earnings (money-out) so NOT
- * gated by `PURCHASES_ENABLED`. Banking lives in the separate Payouts screen,
- * reachable from the toolbar rupee action.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RevenueAnalyticsScreen(
@@ -216,8 +209,6 @@ private fun RevenueTabBar(active: RevenueTab, onSelect: (RevenueTab) -> Unit) {
     }
 }
 
-// ── Eligibility gate ─────────────────────────────────────────────────────────
-
 @Composable
 private fun EligibilityCard(ui: RevenueAnalyticsViewModel.UiState) {
     val colors = LokipsTheme.colors
@@ -245,7 +236,6 @@ private fun EligibilityCard(ui: RevenueAnalyticsViewModel.UiState) {
             }
         }
 
-        // Requirements card
         Column(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(colors.surface).padding(20.dp),
@@ -269,7 +259,6 @@ private fun EligibilityCard(ui: RevenueAnalyticsViewModel.UiState) {
             )
         }
 
-        // Tier comparison
         Column(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.hover).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -328,12 +317,9 @@ private fun TierChip(tier: String, req: String, active: Boolean, modifier: Modif
     }
 }
 
-// ── Overview ───────────────────────────────────────────────────────────────
-
 @Composable
 private fun OverviewSection(ui: RevenueAnalyticsViewModel.UiState, onWithdraw: () -> Unit) {
     val colors = LokipsTheme.colors
-    // Estimated earnings hero
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF0F1419)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -360,14 +346,12 @@ private fun OverviewSection(ui: RevenueAnalyticsViewModel.UiState, onWithdraw: (
         }
     }
 
-    // Category breakdown cards
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         EarningsCategoryCard("🎬", "Video Posts", ui.video, AccentPurple, Modifier.weight(1f))
         EarningsCategoryCard("📱", "Posts", ui.posts, AccentBlue, Modifier.weight(1f))
         EarningsCategoryCard("🔧", "Web Network", ui.tools, AccentGreen, Modifier.weight(1f))
     }
 
-    // Revenue split
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .background(colors.surface).padding(16.dp),
@@ -392,7 +376,6 @@ private fun OverviewSection(ui: RevenueAnalyticsViewModel.UiState, onWithdraw: (
         }
     }
 
-    // Current rates
     RateCard()
 }
 
@@ -483,8 +466,6 @@ private fun InfoTooltip(title: String, info: String) {
     }
 }
 
-// ── Category detail pane ─────────────────────────────────────────────────────
-
 @Composable
 private fun CategorySection(
     title: String,
@@ -499,7 +480,6 @@ private fun CategorySection(
             Text(title, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
             Text("₹${fmtMoney(cat.low)} — ₹${fmtMoney(cat.high)} estimated", style = LokipsType.sans(13), color = colors.muted)
         }
-        // Rate info row
         Row(
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.surface).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -507,7 +487,6 @@ private fun CategorySection(
             Text(rateLabel, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
             InfoTooltip(title, rateInfo)
         }
-        // 3-stat grid
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatBox(fmtInt(cat.impressions), "Total Impressions", Modifier.weight(1f))
             StatBox(fmtInt(cat.adImpressions), "Ad Impressions", Modifier.weight(1f))
@@ -578,8 +557,6 @@ private fun WithdrawConfirmDialog(amount: Double, onConfirm: () -> Unit, onCance
     )
 }
 
-// MARK: - ViewModel
-
 @HiltViewModel
 class RevenueAnalyticsViewModel @Inject constructor(
     private val postRepository: PostRepository,
@@ -611,8 +588,6 @@ class RevenueAnalyticsViewModel @Inject constructor(
         val daysRemaining: Int = 30,
         val canWithdraw: Boolean = false,
     ) {
-        // Followers gate is a flat 500 for every tier. The impression gate scales
-        // down for paid tiers: Basic/free 1M, Portfolio 500K, Bureaucrat 200K.
         val requiredFollowers: Int get() = 500
         val requiredImpressions: Int get() = when (subscriptionTier) {
             SubscriptionTier.BUREAUCRAT -> 200_000
@@ -640,7 +615,7 @@ class RevenueAnalyticsViewModel @Inject constructor(
             val nonVideoPosts = posts.filter { it.mediaType != PostMediaType.VIDEO }
             val videoImpr = videoPosts.sumOf { it.impressions }
             val photoTextImpr = nonVideoPosts.sumOf { it.impressions }
-            val toolImpr = 0 // tool impressions not exposed by backend
+            val toolImpr = 0
             val totalImpr = videoImpr + photoTextImpr + toolImpr
 
             fun cat(impr: Int, lowRate: Double, highRate: Double, adDivisor: Int) = Category(
@@ -662,7 +637,6 @@ class RevenueAnalyticsViewModel @Inject constructor(
                 impressions = impr,
             )
 
-            // Withdrawal timing — last completed payout, else 30d ago.
             val lastWithdrawal = payouts.firstOrNull { it.status == Payout.PayoutStatus.COMPLETED }?.requestedAt
                 ?: (System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000)
             val daysInPeriod = ((System.currentTimeMillis() - lastWithdrawal) / (24.0 * 60 * 60 * 1000)).let { Math.ceil(it).toInt() }

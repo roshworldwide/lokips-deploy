@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Unauthenticated welcome — a native rendering of the web `/#/auth` landing
-/// (`src/pages/Auth.tsx`): real circular logo, "It Starts Here / Join Now.",
-/// Google/Apple → or → Create account (blue) → Sign in (outline, blue text),
-/// terms, footer. Buttons open the Sign-in / Create-account sheets.
 struct AuthLandingView: View {
     @State private var showLogin = false
     @State private var showSignup = false
@@ -14,7 +10,6 @@ struct AuthLandingView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // Company Account — top-right outline pill (web mobile label: "Company")
                 HStack {
                     Spacer()
                     Button { showCreateCompany = true } label: {
@@ -31,7 +26,6 @@ struct AuthLandingView: View {
 
                 Spacer(minLength: 24)
 
-                // Brand
                 Image("LokipsLogo")
                     .resizable()
                     .scaledToFill()
@@ -52,7 +46,6 @@ struct AuthLandingView: View {
                     .foregroundStyle(.lokipsInk)
                     .padding(.bottom, 32)
 
-                // Button stack
                 VStack(spacing: 12) {
                     socialButton("Sign up with Google") {
                         Image("GoogleG").resizable().scaledToFit().frame(width: 20, height: 20)
@@ -61,7 +54,6 @@ struct AuthLandingView: View {
                         Image(systemName: "apple.logo").font(.system(size: 18)).foregroundStyle(.lokipsInk)
                     }
 
-                    // "or" divider
                     HStack(spacing: 8) {
                         Rectangle().fill(Color.lokipsBorder).frame(height: 1)
                         Text("or").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
@@ -83,7 +75,6 @@ struct AuthLandingView: View {
                         .foregroundStyle(.lokipsInk)
                         .padding(.top, 24)
 
-                    // Sign in — grey border, blue text (matches web welcome)
                     Button { showLogin = true } label: {
                         Text("Sign in")
                             .font(LokipsFont.sans(15, .bold))
@@ -98,8 +89,6 @@ struct AuthLandingView: View {
 
                 Spacer(minLength: 40)
 
-                // Footer — each label opens ITS document (LegalLinks SSOT),
-                // not the marketing-site root (client 2026-08-10).
                 VStack(spacing: 8) {
                     HStack(spacing: 16) {
                         footerLink("About", url: LegalLinks.about)
@@ -118,10 +107,6 @@ struct AuthLandingView: View {
         .background(Color.lokipsBackground.ignoresSafeArea())
         .sheet(isPresented: $showLogin) {
             NavigationStack {
-                // Login's "Sign up" (and its social "Create account") route
-                // back here: the landing already owns the Signup sheet, so
-                // close Login first and open Signup on the next turn — two
-                // sheets can't hand over in the same frame.
                 LoginView(onSignUp: {
                     showLogin = false
                     Task { @MainActor in
@@ -134,11 +119,6 @@ struct AuthLandingView: View {
         .sheet(isPresented: $showSignup) {
             NavigationStack { SignupView() }
         }
-        // Driven by local state; survives the mid-wizard auth-phase flips
-        // (signedOut → pendingEmailVerification → signedIn) because the wizard
-        // asks AuthStore to HOLD phase publication while it's on screen — so
-        // RootView keeps this landing (the cover's host) mounted until the
-        // wizard dismisses and releases the held phase.
         .fullScreenCover(isPresented: $showCreateCompany) {
             NavigationStack { CreateCompanyView() }
         }
@@ -169,14 +149,7 @@ struct AuthLandingView: View {
     }
 }
 
-// MARK: - Shared "social sign-in coming soon" alert
-
 extension View {
-    /// The ONE Google/Apple placeholder dialog, shared by the landing and the
-    /// sign-in sheet exactly as the references share theirs (web renders a
-    /// single `socialAuthMessage` modal for both; Android reproduces it in
-    /// `AuthLandingScreen` and `LoginScreen` verbatim). The two iOS copies had
-    /// drifted on both the body copy and the action set.
     func socialComingSoonAlert(provider: String,
                                isPresented: Binding<Bool>,
                                onCreateAccount: @escaping () -> Void) -> some View {

@@ -1,20 +1,9 @@
-/* ========================================================================
-   COMPLETE MOBILE RESPONSIVE OVERHAUL - PHONE VERSION ONLY
-   Based on X.com mobile design patterns
-   ======================================================================== */
-
 @media (max-width: 640px) {
   
-  /* ====================================================================
-     CRITICAL FIX 1: HEADER - Remove duplicate, keep original
-     ==================================================================== */
-  
-  /* Hide the mobile header tabs that appear at top */
   header > div:first-child > div:first-child {
     display: none !important;
   }
   
-  /* Keep only the original header with Social/Web Network tabs */
   header {
     position: sticky !important;
     top: 0 !important;
@@ -23,16 +12,10 @@
     border-bottom: 1px solid var(--border) !important;
   }
   
-  /* Header should not hide on scroll */
   header.header-hidden {
     transform: none !important;
   }
   
-  /* ====================================================================
-     CRITICAL FIX 2: SOCIAL PAGE - Full width posts, no square box
-     ==================================================================== */
-  
-  /* Main feed container - full width */
   main,
   main > div,
   [class*="feed"],
@@ -43,7 +26,6 @@
     margin: 0 !important;
   }
   
-  /* Post cards - full width, no box */
   article,
   [class*="post"],
   [class*="PostCard"],
@@ -57,7 +39,6 @@
     border-radius: 0 !important;
   }
   
-  /* Remove the square box wrapper */
   article > div:first-child,
   [class*="post"] > div:first-child {
     border: none !important;
@@ -66,13 +47,11 @@
     padding: 0 !important;
   }
   
-  /* Post content padding */
   article .p-4,
   [class*="post"] .p-4 {
     padding: 0.75rem 1rem !important;
   }
   
-  /* Post header - fix user info layout */
   article header,
   [class*="post"] header,
   .post-header {
@@ -82,7 +61,6 @@
     padding: 0.75rem 1rem !important;
   }
   
-  /* User avatar in posts */
   article header img,
   article header [class*="avatar"] {
     width: 2.5rem !important;
@@ -90,7 +68,6 @@
     flex-shrink: 0 !important;
   }
   
-  /* User name and handle */
   article header > div {
     display: flex !important;
     flex-direction: column !important;
@@ -113,11 +90,6 @@
     line-height: 1.25rem !important;
   }
   
-  /* ====================================================================
-     CRITICAL FIX 3: WEB NETWORK - 2 columns, YouTube Shorts size
-     ==================================================================== */
-  
-  /* FORCE 2 columns */
   .tools-grid,
   div[class*="grid"][class*="auto-rows"] {
     display: grid !important;
@@ -126,13 +98,11 @@
     padding: 0.5rem !important;
   }
   
-  /* Tool cards - compact size */
   .mobile-tool-card,
   [class*="AIToolCard"] {
     font-size: 0.75rem !important;
   }
   
-  /* Tool card padding - reduce everywhere */
   .mobile-tool-card > *,
   [class*="AIToolCard"] > * {
     padding: 0.5rem !important;
@@ -144,7 +114,6 @@
     padding: 0.5rem !important;
   }
   
-  /* Tool card header - user info */
   .mobile-tool-card header,
   [class*="AIToolCard"] header {
     padding: 0.5rem !important;
@@ -168,25 +137,21 @@
     line-height: 0.9rem !important;
   }
   
-  /* Tool card image */
   .mobile-tool-card [class*="aspect-video"] {
     aspect-ratio: 16 / 10 !important;
   }
   
-  /* Tool card title */
   .mobile-tool-card h3 {
     font-size: 0.8rem !important;
     line-height: 1.1rem !important;
     margin-bottom: 0.25rem !important;
   }
   
-  /* Tool card description */
   .mobile-tool-card p {
     font-size: 0.7rem !important;
     line-height: 0.95rem !important;
   }
   
-  /* Tool card category badge */
   .mobile-tool-card [class*="badge"],
   .mobile-tool-card .badge {
     font-size: 0.625rem !important;
@@ -194,29 +159,21 @@
     white-space: nowrap !important;
   }
   
-  /* Tool card stats */
   .mobile-tool-card .text-sm {
     font-size: 0.7rem !important;
   }
   
-  /* Tool card icons */
   .mobile-tool-card svg {
     width: 0.9rem !important;
     height: 0.9rem !important;
   }
   
-  /* Tool card interaction bar */
   .mobile-tool-card [class*="interaction"],
   .mobile-tool-card footer {
     padding: 0.5rem !important;
     gap: 0.5rem !important;
   }
   
-  /* ====================================================================
-     CRITICAL FIX 6-7: SEARCH BAR - 80% width, proper layout
-     ==================================================================== */
-  
-  /* Search bar container */
   [class*="search-container"],
   .search-container {
     width: 80% !important;
@@ -224,7 +181,6 @@
     max-width: 80% !important;
   }
   
-  /* Search input */
   [class*="search-container"] input,
   .search-container input {
     width: 100% !important;
@@ -235,7 +191,6 @@
     font-size: 0.9375rem !important;
   }
   
-  /* Search icon - left side */
   [class*="search-container"] svg:first-of-type {
     position: absolute !important;
     left: 0.75rem !important;
@@ -243,7 +198,6 @@
     height: 1.125rem !important;
   }
   
-  /* Plus icon and Mic icon - right side inside search bar */
   [class*="search-container"] + button,
   [class*="search-container"] button[class*="absolute"] {
     position: absolute !important;
@@ -253,7 +207,6 @@
     padding: 0.25rem !important;
   }
   
-  /* Filter and Manage icons - 20% width */
   [class*="filter"],
   [class*="manage"],
   .category-filter-container {
@@ -275,11 +228,6 @@
     height: 1.125rem !important;
   }
   
-  /* ====================================================================
-     GENERAL MOBILE FIXES
-     ==================================================================== */
-  
-  /* Prevent horizontal scroll */
   body,
   html,
   #root {
@@ -287,14 +235,12 @@
     max-width: 100vw !important;
   }
   
-  /* All containers full width */
   .container {
     max-width: 100% !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
   
-  /* Remove mx-auto centering */
   .mx-auto {
     margin-left: 0 !important;
     margin-right: 0 !important;

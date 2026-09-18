@@ -32,17 +32,14 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
   const [charCount, setCharCount] = useState(0);
   const maxChars = 280;
 
-  // Prevent body scroll when modal is open - X.com style
   useEffect(() => {
     if (isOpen) {
-      // Save current scroll position
       const scrollY = window.scrollY;
       document.body.style.position = 'fixed';
       document.body.style.top = `-${scrollY}px`;
       document.body.style.width = '100%';
       document.body.style.overflow = 'hidden';
     } else {
-      // Restore scroll position
       const scrollY = document.body.style.top;
       document.body.style.position = '';
       document.body.style.top = '';
@@ -74,7 +71,6 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
       onSubmit(replyContent);
       setReplyContent('');
       setCharCount(0);
-      // Small delay to ensure smooth scroll restoration
       setTimeout(() => {
         onClose();
       }, 100);
@@ -94,15 +90,12 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-end lg:items-start justify-center lg:pt-12 px-0 lg:px-4">
-      {/* Backdrop */}
       <div 
         className="absolute inset-0 z-0"
         onClick={onClose}
       />
       
-      {/* X.com Style Bottom Sheet Modal - Mobile First */}
       <div className="relative z-10 bg-background rounded-t-2xl lg:rounded-2xl w-full max-w-2xl shadow-2xl min-h-[50vh] max-h-[90vh] lg:max-h-[85vh] overflow-hidden border border-border">
-          {/* Header - X.com Style */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border">
             <button
               onClick={onClose}
@@ -115,9 +108,7 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
             </Button>
           </div>
 
-          {/* Content Area */}
           <div className="overflow-y-auto max-h-[calc(85vh-120px)]">
-            {/* Original Post - X.com Style */}
             <div className="px-4 py-3">
               <div className="flex gap-3">
                 <div className="flex flex-col items-center">
@@ -162,7 +153,6 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
               </div>
             </div>
 
-            {/* Reply Input - X.com Style (No Border) */}
             <div className="px-4 pb-4">
               <div className="flex gap-3">
                 <Avatar className="w-10 h-10">
@@ -188,10 +178,8 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
             </div>
           </div>
 
-          {/* Footer - X.com Style */}
           <div className="border-t border-border px-4 py-3">
             <div className="flex items-center justify-between">
-              {/* Media Options */}
               <div className="flex items-center gap-1">
                 <button className="p-2 hover:bg-primary/10 rounded-full transition-colors">
                   <ImageIcon className="w-5 h-5 text-primary" />
@@ -210,7 +198,6 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
                 </button>
               </div>
 
-              {/* Character Count and Reply Button */}
               <div className="flex items-center gap-3">
                 {charCount > 0 && (
                   <div className="flex items-center gap-2">

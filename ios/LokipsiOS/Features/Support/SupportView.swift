@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Help & support hub. Lists the viewer's tickets + two action buttons:
-/// File a ticket, Request a callback. Each opens its own sheet.
 struct SupportView: View {
     @State private var tickets: [SupportTicket] = []
     @State private var isLoading = false
@@ -54,8 +52,6 @@ struct SupportView: View {
                     .foregroundStyle(.lokipsMuted)
                     .padding(.vertical, 8)
 
-                // Direct contacts — mirrors SupportScreen.kt:112-136 /
-                // ContactSupport.tsx:319-332.
                 Text("You can also reach us directly:")
                     .font(LokipsFont.sans(13))
                     .foregroundStyle(.lokipsMuted)

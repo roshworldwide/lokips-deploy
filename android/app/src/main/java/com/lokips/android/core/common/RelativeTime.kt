@@ -6,13 +6,8 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Relative-time + date formatting for feed timestamps — port of iOS `RelativeTime`.
- * Backend sends Unix-ms. (java.time is available on minSdk 24 via desugaring.)
- */
 object RelativeTime {
 
-    /** `…` → "now" / "5m" / "3h" / "2d", or a compact date when older than a week. */
     fun short(unixMs: Long): String {
         val seconds = (System.currentTimeMillis() - unixMs) / 1000.0
         return when {
@@ -24,14 +19,12 @@ object RelativeTime {
         }
     }
 
-    /** "May 14" (adds ", yyyy" when not the current year). */
     fun absolute(unixMs: Long): String {
         val date = zoned(unixMs)
         val pattern = if (date.year == zoned(System.currentTimeMillis()).year) "MMM d" else "MMM d, yyyy"
         return DateTimeFormatter.ofPattern(pattern, Locale.US).format(date)
     }
 
-    /** "3:49 PM · May 14, 2026" — matches the web post-detail header. */
     fun fullDateTime(unixMs: Long): String =
         DateTimeFormatter.ofPattern("h:mm a '·' MMM d, yyyy", Locale.US).format(zoned(unixMs))
 

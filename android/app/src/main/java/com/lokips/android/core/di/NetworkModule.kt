@@ -46,8 +46,6 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(client: OkHttpClient, json: Json): Retrofit {
         val contentType = "application/json".toMediaType()
-        // Base URL must end with "/" so the relative @GET("auth/me") paths resolve
-        // under /api/v1/ (rather than dropping it).
         val base = BuildConfig.API_BASE_URL.let { if (it.endsWith("/")) it else "$it/" }
         return Retrofit.Builder()
             .baseUrl(base)

@@ -8,22 +8,6 @@ import {
   recordToolView,
 } from '@/lib/api/tools';
 
-/**
- * SERVER-TRUTH engagement state for Web Network tools.
- *
- * The bug this exists to kill (client report, 2026-07-29): the web app tracked
- * tool likes in `localStorage` only and NEVER called the API, so a like made on
- * desktop was invisible to every other account and device — while Android/iOS,
- * which do call the API, worked. On top of that the card list and the detail
- * page each held their own copy of the counts, so a like inside the detail page
- * never moved the number on the card behind it.
- *
- * Everything now flows through this one store:
- *   • `seed()` writes the server's counts whenever a list or detail page loads.
- *   • `toggleLike` / `toggleSave` update optimistically, call the REAL endpoint,
- *     and roll back on failure.
- *   • Any surface reading `get(tool)` sees the same numbers instantly.
- */
 export interface ToolEngagement {
   likes: number;
   isLiked: boolean;
@@ -34,19 +18,11 @@ export interface ToolEngagement {
 }
 
 interface ToolInteractionsContextType {
-  /**
-   * Merge a tool's server payload into the store. Absent-only by default so a
-   * stale list row can never clobber a fresh optimistic like; pass
-   * `{ force: true }` right after a first-party fetch of that tool.
-   */
   seed: (tools: ApiTool[] | ApiTool, opts?: { force?: boolean }) => void;
-  /** Current engagement for a tool, falling back to whatever the row carries. */
   get: (tool: { id: string; likesCount?: number; isLiked?: boolean; savesCount?: number; isSaved?: boolean; commentsCount?: number; viewsCount?: number }) => ToolEngagement;
   toggleLike: (toolId: string) => Promise<void>;
   toggleSave: (toolId: string) => Promise<void>;
-  /** Bump the comment count after the viewer posts one. */
   bumpComments: (toolId: string, delta?: number) => void;
-  /** Record a view (deduped per session); the server dedups per hour too. */
   recordView: (toolId: string) => void;
 }
 
@@ -54,10 +30,7 @@ const ToolInteractionsContext = createContext<ToolInteractionsContextType | unde
 
 export function ToolInteractionsProvider({ children }: { children: React.ReactNode }) {
   const [map, setMap] = useState<Record<string, ToolEngagement>>({});
-  // Tools whose view we already recorded this session — avoids re-POSTing on
-  // every remount while the user scrolls back and forth.
   const viewedRef = useRef<Set<string>>(new Set());
-  // Guards against a seed() landing mid-flight and clobbering an optimistic flip.
   const inflightRef = useRef<Set<string>>(new Set());
 
   const seed = useCallback((input: ApiTool[] | ApiTool, opts?: { force?: boolean }) => {
@@ -69,7 +42,7 @@ export function ToolInteractionsProvider({ children }: { children: React.ReactNo
       const next = { ...prev };
       for (const t of tools) {
         if (!t?.id || inflightRef.current.has(t.id)) continue;
-        if (!force && prev[t.id]) continue; // keep the live value
+        if (!force && prev[t.id]) continue;
         const incoming: ToolEngagement = {
           likes: t.likesCount ?? 0,
           isLiked: !!t.isLiked,
@@ -124,7 +97,6 @@ export function ToolInteractionsProvider({ children }: { children: React.ReactNo
       if (wasLiked) await unlikeToolApi(toolId);
       else await likeToolApi(toolId);
     } catch {
-      // Roll the optimistic flip back — the server never took it.
       setMap((prev) => {
         const cur = prev[toolId];
         if (!cur) return prev;
@@ -182,7 +154,6 @@ export function ToolInteractionsProvider({ children }: { children: React.ReactNo
         });
       })
       .catch(() => {
-        // A missed view is not worth surfacing; allow a retry next mount.
         viewedRef.current.delete(toolId);
       });
   }, []);

@@ -1,28 +1,10 @@
--- Lokips backend schema — PostgreSQL port.
---
--- This single file recreates the FULL current schema as it exists after the
--- SQLite baseline (schema.sql, version 1) plus all migrations 002–016 are
--- applied. It is idempotent and safe to re-run.
---
--- Translation notes (SQLite -> PostgreSQL):
---   * Boolean/flag columns stay `integer` (the app reads them as JS numbers and
---     compares `= 1` / `= 0`), NOT native boolean.
---   * Epoch-millisecond timestamps (Date.now()) are `bigint`.
---   * `*_json` columns stay `text` (the app JSON.parse/stringify them).
---   * `INTEGER PRIMARY KEY AUTOINCREMENT` -> `bigint GENERATED ALWAYS AS IDENTITY`.
---   * Case-insensitive UNIQUE columns that were `COLLATE NOCASE` are `citext`.
---   * Denormalized post-count triggers (migration 004) are plpgsql triggers.
---   * Tables are ordered so every FK target is created before it is referenced.
-
 CREATE EXTENSION IF NOT EXISTS citext;
 
--- ─── SCHEMA VERSION ──────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS schema_version (
   version    integer PRIMARY KEY,
   applied_at bigint NOT NULL
 );
 
--- ─── USERS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
   id                      text PRIMARY KEY,
   name                    text NOT NULL,
@@ -44,7 +26,6 @@ CREATE TABLE IF NOT EXISTS users (
   joined_date             text NOT NULL,
   created_at              bigint NOT NULL,
   updated_at              bigint NOT NULL,
-  -- profile fields
   tagline                 text,
   industry                text,
   company_size            text,
@@ -52,32 +33,23 @@ CREATE TABLE IF NOT EXISTS users (
   city                    text,
   address                 text,
   description             text,
-  "current_role"          text,   -- quoted: current_role is a reserved word in PostgreSQL
+  "current_role"          text,
   professional_company    text,
   company_link            text,
   website                 text,
   location                text,
   open_to_work            integer NOT NULL DEFAULT 0,
   is_hiring               integer NOT NULL DEFAULT 0,
-  -- subscription
   subscription_tier       text NOT NULL DEFAULT 'free' CHECK(subscription_tier IN ('free','portfolio','bureaucrat')),
   subscription_started_at bigint,
-  -- migration 014_account_deletion
   deleted_at              bigint,
-  -- migration 015_follow_requests
   is_private              integer NOT NULL DEFAULT 0,
-  -- migration 016_message_privacy: 'everyone' | 'following' | 'followers'
-  -- 'following' = only people this user follows may open a chat with them.
-  -- 'followers' = only this user's followers may open a chat with them.
   who_can_message         text NOT NULL DEFAULT 'everyone'
 );
 CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
--- Applied on every boot so existing databases pick the column up (the CREATE
--- TABLE above only runs for a brand-new database).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS who_can_message text NOT NULL DEFAULT 'everyone';
 CREATE INDEX IF NOT EXISTS idx_users_email    ON users(email);
--- migration 007_unique_verified_phone: only VERIFIED phones must be unique.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_verified_unique
   ON users(phone) WHERE phone IS NOT NULL AND phone_verified = 1;
 
@@ -87,18 +59,12 @@ CREATE TABLE IF NOT EXISTS user_interests (
   PRIMARY KEY (user_id, interest)
 );
 
--- ─── EMAIL / PASSWORD VERIFICATION ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS email_verifications (
   email      citext PRIMARY KEY,
   code       text NOT NULL,
   expires_at bigint NOT NULL
 );
 
--- migration 017: pending (unverified) signups.
--- A signup no longer creates a `users` row. It parks the registration here until
--- the email OTP is confirmed, so an abandoned signup never permanently burns a
--- username. Rows are swept once `expires_at` passes (24h TTL), which frees the
--- username/email again. Uniqueness is enforced here AND against `users`.
 CREATE TABLE IF NOT EXISTS pending_signups (
   id             text PRIMARY KEY,
   name           text NOT NULL,
@@ -117,11 +83,9 @@ CREATE TABLE IF NOT EXISTS password_resets (
   user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at bigint NOT NULL,
   used       integer NOT NULL DEFAULT 0,
-  -- migration 009_password_reset_code
   code       text
 );
 
--- ─── SESSIONS (migration 002) ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS sessions (
   id           text PRIMARY KEY,
   user_id      text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -132,7 +96,6 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, revoked_at);
 
--- ─── PHONE OTPS (migration 008) ──────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS phone_otps (
   user_id    text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   phone      text NOT NULL,
@@ -142,7 +105,6 @@ CREATE TABLE IF NOT EXISTS phone_otps (
   created_at bigint NOT NULL
 );
 
--- ─── FOLLOWS ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS follows (
   follower_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   followed_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -151,9 +113,6 @@ CREATE TABLE IF NOT EXISTS follows (
   CHECK (follower_id <> followed_id)
 );
 
--- migration 017_blocking: server-backed blocks (previously client-local only).
--- A block hides BOTH directions across the platform: neither party sees the
--- other's profile, posts, tools, comments or clubs, and neither can message.
 CREATE TABLE IF NOT EXISTS user_blocks (
   blocker_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   blocked_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -163,8 +122,6 @@ CREATE TABLE IF NOT EXISTS user_blocks (
 );
 CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks(blocked_id);
 
--- Mute is one-directional and cosmetic: it only silences notifications from
--- that user. It never hides content, unlike a block.
 CREATE TABLE IF NOT EXISTS user_mutes (
   muter_id   text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   muted_id   text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -174,7 +131,6 @@ CREATE TABLE IF NOT EXISTS user_mutes (
 );
 CREATE INDEX IF NOT EXISTS idx_follows_followed ON follows(followed_id);
 
--- migration 015_follow_requests
 CREATE TABLE IF NOT EXISTS follow_requests (
   requester_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -184,7 +140,6 @@ CREATE TABLE IF NOT EXISTS follow_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_follow_requests_target ON follow_requests(target_id, created_at DESC);
 
--- ─── CLUBS (created before posts/notifications which reference clubs) ─────────
 CREATE TABLE IF NOT EXISTS clubs (
   id                text PRIMARY KEY,
   name              text NOT NULL,
@@ -217,7 +172,6 @@ CREATE TABLE IF NOT EXISTS club_tags (
   PRIMARY KEY (club_id, tag)
 );
 
--- ─── TOOLS (created before posts/notifications which reference tools) ─────────
 CREATE TABLE IF NOT EXISTS tools (
   id           text PRIMARY KEY,
   owner_id     text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -236,8 +190,6 @@ CREATE TABLE IF NOT EXISTS tools (
 );
 CREATE INDEX IF NOT EXISTS idx_tools_owner ON tools(owner_id);
 
--- Tool-database overhaul (migration 037): audience tier, pricing and status
--- tags the Web Network AI Insight filters on, plus the seed publisher.
 ALTER TABLE tools
   ADD COLUMN IF NOT EXISTS tier text
     CHECK (tier IN ('consumer', 'professional', 'enterprise')),
@@ -259,8 +211,6 @@ CREATE INDEX IF NOT EXISTS idx_tools_tier ON tools(tier);
 CREATE INDEX IF NOT EXISTS idx_tools_status ON tools(status);
 CREATE INDEX IF NOT EXISTS idx_tools_category_tier ON tools(category, tier);
 
--- Tool views (migration 024). Append-only; the route dedups to one row per
--- viewer per hour and the trigger below maintains tools.views_count.
 CREATE TABLE IF NOT EXISTS tool_views (
   id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   tool_id   text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
@@ -270,8 +220,6 @@ CREATE TABLE IF NOT EXISTS tool_views (
 CREATE INDEX IF NOT EXISTS idx_tool_views_tool ON tool_views(tool_id, ts);
 CREATE INDEX IF NOT EXISTS idx_tool_views_viewer ON tool_views(tool_id, viewer_id, ts);
 
--- Relevance search infrastructure (mirrors migration 020 for fresh databases).
--- pg_trgm is optional: search degrades to FTS-only when the host disallows it.
 DO $ext$ BEGIN
   CREATE EXTENSION IF NOT EXISTS pg_trgm;
 EXCEPTION WHEN OTHERS THEN
@@ -320,12 +268,8 @@ CREATE TABLE IF NOT EXISTS tool_comments (
   created_at bigint NOT NULL
 );
 
--- migration 038: Corporate View is opt-in. A Lokips profile shows no CV tag
--- until the user has professional content AND has explicitly published it;
--- the "has content" half is enforced on the write paths.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS cv_published integer NOT NULL DEFAULT 0;
 
--- migration 023: structured professional details behind Corporate View.
 CREATE TABLE IF NOT EXISTS user_professional (
   user_id        text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   resume_url     text,
@@ -353,7 +297,6 @@ CREATE TABLE IF NOT EXISTS tool_collaboration_requests (
   responded_at  bigint
 );
 
--- migration 011_tool_versions
 CREATE TABLE IF NOT EXISTS tool_versions (
   id           text PRIMARY KEY,
   tool_id      text NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
@@ -368,7 +311,6 @@ CREATE TABLE IF NOT EXISTS tool_versions (
 CREATE INDEX IF NOT EXISTS idx_tool_versions_tool ON tool_versions(tool_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tool_versions_uploader ON tool_versions(uploader_id, created_at DESC);
 
--- ─── CONVERSATIONS / MESSAGES ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS conversations (
   id              text PRIMARY KEY,
   created_at      bigint NOT NULL,
@@ -383,10 +325,7 @@ CREATE TABLE IF NOT EXISTS conversation_participants (
   PRIMARY KEY (conversation_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_cp_user ON conversation_participants(user_id);
--- Delivery receipts (migration 021): bumped when this participant's client
--- fetches the inbox or a thread; senders derive the 2nd grey tick from it.
 ALTER TABLE conversation_participants ADD COLUMN IF NOT EXISTS last_delivered_at bigint NOT NULL DEFAULT 0;
--- migration 023: pinned post + individual-profile fields that had nowhere to save.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS pinned_post_id text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS birthday text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS skills_json text NOT NULL DEFAULT '[]';
@@ -403,13 +342,9 @@ CREATE TABLE IF NOT EXISTS messages (
   read_at         bigint
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
--- migration 023: WhatsApp-style deletion. `deleted_for_everyone` tombstones the
--- row for both sides ("This message was deleted"); `deleted_for_json` lists the
--- user ids who deleted it only for themselves.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_for_everyone integer NOT NULL DEFAULT 0;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_for_json text NOT NULL DEFAULT '[]';
 
--- ─── POSTS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS posts (
   id                text PRIMARY KEY,
   user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -424,25 +359,19 @@ CREATE TABLE IF NOT EXISTS posts (
   reply_permission  text NOT NULL DEFAULT 'everyone' CHECK(reply_permission IN ('everyone','following','mentioned','verified')),
   created_at        bigint NOT NULL,
   deleted_at        bigint,
-  -- migration 004_post_counts: denormalized engagement counts (trigger-maintained)
   likes_count       integer NOT NULL DEFAULT 0,
   reposts_count     integer NOT NULL DEFAULT 0,
   replies_count     integer NOT NULL DEFAULT 0,
   shares_count      integer NOT NULL DEFAULT 0,
   impressions_count integer NOT NULL DEFAULT 0,
-  -- migration 017: scheduled publishing. Epoch millis, UTC (absolute instant, the
-  -- client picks the timezone). NULL = published immediately. Feeds filter on
-  -- `scheduled_at IS NULL OR scheduled_at <= now`, so no scheduler is required.
   scheduled_at      bigint
 );
--- Applied on every boot so existing databases pick the column up.
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS scheduled_at bigint;
 CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user    ON posts(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_club    ON posts(club_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_thread  ON posts(thread_id);
 CREATE INDEX IF NOT EXISTS idx_posts_scheduled ON posts(scheduled_at) WHERE scheduled_at IS NOT NULL;
--- Personalized-feed keyset scan (tier is computed, but this covers the base set).
 CREATE INDEX IF NOT EXISTS idx_posts_feed ON posts(created_at DESC, id DESC)
   WHERE deleted_at IS NULL AND club_id IS NULL;
 
@@ -454,7 +383,6 @@ CREATE TABLE IF NOT EXISTS post_likes (
 );
 CREATE INDEX IF NOT EXISTS idx_post_likes_user ON post_likes(user_id);
 
--- migration 023: post reports (the "Report post" action in the meatball menu).
 CREATE TABLE IF NOT EXISTS post_reports (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   post_id      text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -498,7 +426,6 @@ CREATE TABLE IF NOT EXISTS post_impressions (
 );
 CREATE INDEX IF NOT EXISTS idx_post_impressions_post ON post_impressions(post_id, ts);
 
--- migration 005_post_hashtags
 CREATE TABLE IF NOT EXISTS post_hashtags (
   post_id text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   tag     text NOT NULL,
@@ -506,7 +433,6 @@ CREATE TABLE IF NOT EXISTS post_hashtags (
 );
 CREATE INDEX IF NOT EXISTS idx_post_hashtags_tag ON post_hashtags(tag);
 
--- ─── REPLIES ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS replies (
   id                   text PRIMARY KEY,
   post_id              text NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -535,7 +461,6 @@ CREATE TABLE IF NOT EXISTS reply_reposts (
   PRIMARY KEY (reply_id, user_id)
 );
 
--- reply_saves (baseline + migration 016_reply_saves; identical definition)
 CREATE TABLE IF NOT EXISTS reply_saves (
   reply_id   text NOT NULL REFERENCES replies(id) ON DELETE CASCADE,
   user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -543,7 +468,6 @@ CREATE TABLE IF NOT EXISTS reply_saves (
   PRIMARY KEY (reply_id, user_id)
 );
 
--- ─── CLUB POST REPORTS (references posts, created after posts) ────────────────
 CREATE TABLE IF NOT EXISTS club_post_reports (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   club_id     text NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
@@ -553,7 +477,6 @@ CREATE TABLE IF NOT EXISTS club_post_reports (
   created_at  bigint NOT NULL
 );
 
--- ─── NOTIFICATIONS (references posts, tools, clubs, conversations) ───────────
 CREATE TABLE IF NOT EXISTS notifications (
   id              text PRIMARY KEY,
   user_id         text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -569,7 +492,6 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, created_at DESC);
 
--- ─── DEVICES (APNs / FCM tokens for push notifications) ──────────────────────
 CREATE TABLE IF NOT EXISTS devices (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id       text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -580,7 +502,6 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
 
--- ─── JOBS ────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS jobs (
   id           text PRIMARY KEY,
   publisher_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -614,22 +535,17 @@ CREATE TABLE IF NOT EXISTS job_applications (
   status       text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','shortlisted','accepted','rejected')),
   is_hot       integer NOT NULL DEFAULT 0,
   applied_at   bigint NOT NULL,
-  -- The rest of the apply form (migration 025). Publishers read these in the
-  -- application detail view; all optional, older rows have none of them.
   phone           text,
   applicant_role  text,
   experience      text,
   expected_salary text,
   notice_period   text,
   why_interested  text,
-  -- One application per person per job, forever: re-applying is not allowed
-  -- (client 2026-08-11), and withdrawal is refused by the route.
   PRIMARY KEY (job_id, applicant_id)
 );
 CREATE INDEX IF NOT EXISTS idx_job_apps_job       ON job_applications(job_id, applied_at DESC);
 CREATE INDEX IF NOT EXISTS idx_job_apps_applicant ON job_applications(applicant_id, applied_at DESC);
 
--- ─── COMPANIES ───────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS companies (
   id          text PRIMARY KEY,
   owner_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -649,7 +565,6 @@ CREATE TABLE IF NOT EXISTS companies (
   created_at  bigint NOT NULL
 );
 
--- ─── ADS ─────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS ad_campaigns (
   id            text PRIMARY KEY,
   owner_id      text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -676,7 +591,6 @@ CREATE TABLE IF NOT EXISTS ad_events (
 );
 CREATE INDEX IF NOT EXISTS idx_ad_events_campaign ON ad_events(campaign_id, ts);
 
--- ─── SUPPORT ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS support_tickets (
   id         text PRIMARY KEY,
   user_id    text REFERENCES users(id) ON DELETE SET NULL,
@@ -696,7 +610,6 @@ CREATE TABLE IF NOT EXISTS support_callbacks (
   created_at bigint NOT NULL
 );
 
--- ─── INNOVATION IDEAS ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS innovation_ideas (
   id         text PRIMARY KEY,
   author_id  text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -713,7 +626,6 @@ CREATE TABLE IF NOT EXISTS innovation_saves (
   PRIMARY KEY (idea_id, user_id)
 );
 
--- ─── PROFILE VIEWS ───────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS profile_views (
   id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   viewer_id text REFERENCES users(id) ON DELETE SET NULL,
@@ -722,7 +634,6 @@ CREATE TABLE IF NOT EXISTS profile_views (
 );
 CREATE INDEX IF NOT EXISTS idx_profile_views_viewed ON profile_views(viewed_id, ts DESC);
 
--- ─── PAYOUTS / BANKING ───────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS payouts (
   id              text PRIMARY KEY,
   user_id         text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -748,15 +659,14 @@ CREATE TABLE IF NOT EXISTS banking_details (
   updated_at     bigint NOT NULL
 );
 
--- ─── ORDERS + PAYMENT EVENTS (migration 010) ─────────────────────────────────
 CREATE TABLE IF NOT EXISTS orders (
   id                text PRIMARY KEY,
   user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind              text NOT NULL,                 -- premium | job_credits | ads | service
-  ref_json          text NOT NULL DEFAULT '{}',    -- kind-specific params
+  kind              text NOT NULL,
+  ref_json          text NOT NULL DEFAULT '{}',
   amount_inr        integer NOT NULL,
   currency          text NOT NULL DEFAULT 'INR',
-  provider          text NOT NULL,                 -- razorpay | dev
+  provider          text NOT NULL,
   provider_order_id text,
   status            text NOT NULL DEFAULT 'created'
                       CHECK(status IN ('created','paid','failed','refunded')),
@@ -774,11 +684,9 @@ CREATE TABLE IF NOT EXISTS payment_events (
   payload_json      text NOT NULL DEFAULT '{}',
   created_at        bigint NOT NULL
 );
--- Idempotency: a given provider event is processed at most once.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_events_eventid
   ON payment_events(provider_event_id) WHERE provider_event_id IS NOT NULL;
 
--- ─── FUND LISTINGS (migration 012) ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS fund_listings (
   id                    text PRIMARY KEY,
   publisher_id          text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -810,7 +718,6 @@ CREATE TABLE IF NOT EXISTS fund_listings (
 CREATE INDEX IF NOT EXISTS idx_fund_listings_publisher ON fund_listings(publisher_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fund_listings_created ON fund_listings(created_at DESC);
 
--- ─── SERVICE BOOKINGS (migration 013) ────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS service_bookings (
   id          text PRIMARY KEY,
   user_id     text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -824,10 +731,6 @@ CREATE TABLE IF NOT EXISTS service_bookings (
 );
 CREATE INDEX IF NOT EXISTS idx_service_bookings_user ON service_bookings(user_id, created_at DESC);
 
--- ─── DENORMALIZED POST COUNTS — TRIGGERS (migration 004) ─────────────────────
--- Each engagement table bumps the matching posts.*_count on INSERT and
--- decrements it (floored at 0) on DELETE. GREATEST(0, …) replaces SQLite MAX(0,…).
-
 CREATE OR REPLACE FUNCTION fn_post_likes_count() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF (TG_OP = 'INSERT') THEN
@@ -838,9 +741,6 @@ BEGIN
   RETURN NULL;
 END;
 $$;
--- Created only if absent. A DROP + CREATE on every boot would open a window in
--- which concurrently-inserted rows are not counted (that is how the counters
--- drifted to 0 in the first place); this is a no-op once installed.
 DO $do$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_post_likes_count' AND NOT tgisinternal) THEN
@@ -859,9 +759,6 @@ BEGIN
   RETURN NULL;
 END;
 $$;
--- Created only if absent. A DROP + CREATE on every boot would open a window in
--- which concurrently-inserted rows are not counted (that is how the counters
--- drifted to 0 in the first place); this is a no-op once installed.
 DO $do$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_post_reposts_count' AND NOT tgisinternal) THEN
@@ -880,9 +777,6 @@ BEGIN
   RETURN NULL;
 END;
 $$;
--- Created only if absent. A DROP + CREATE on every boot would open a window in
--- which concurrently-inserted rows are not counted (that is how the counters
--- drifted to 0 in the first place); this is a no-op once installed.
 DO $do$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_replies_count' AND NOT tgisinternal) THEN
@@ -901,9 +795,6 @@ BEGIN
   RETURN NULL;
 END;
 $$;
--- Created only if absent. A DROP + CREATE on every boot would open a window in
--- which concurrently-inserted rows are not counted (that is how the counters
--- drifted to 0 in the first place); this is a no-op once installed.
 DO $do$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_post_shares_count' AND NOT tgisinternal) THEN
@@ -939,9 +830,6 @@ BEGIN
   RETURN NULL;
 END;
 $$;
--- Created only if absent. A DROP + CREATE on every boot would open a window in
--- which concurrently-inserted rows are not counted (that is how the counters
--- drifted to 0 in the first place); this is a no-op once installed.
 DO $do$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_post_impressions_count' AND NOT tgisinternal) THEN
@@ -950,22 +838,11 @@ BEGIN
 END
 $do$;
 
--- ─── SCHEMA VERSION SEED ─────────────────────────────────────────────────────
--- Mark the DB as already at the latest version (1 baseline + migrations 2..16)
--- so the app's migration runner sees nothing to apply. applied_at is 0 because
--- a real timestamp is irrelevant for a fresh install.
 INSERT INTO schema_version (version, applied_at) VALUES
   (1,0),(2,0),(3,0),(4,0),(5,0),(6,0),(7,0),(8,0),
   (9,0),(10,0),(11,0),(12,0),(13,0),(14,0),(15,0),(16,0)
 ON CONFLICT DO NOTHING;
 
--- ─── AUTH THROTTLE (brute-force lockout, security audit 2026-08-24) ──────────
--- Lives in the BASELINE rather than only in migration 029. `initDb()` executes
--- this file unconditionally on every boot, whereas the migration runner skips
--- anything with `version <= MAX(schema_version)` — on 2026-08-26 that gate meant
--- 029 never ran in production and, because assertNotLocked precedes everything
--- else in the login handler, every sign-in returned 500. Declaring the table
--- here makes its existence independent of the version bookkeeping.
 CREATE TABLE IF NOT EXISTS auth_throttle (
   key          text PRIMARY KEY,
   attempts     integer NOT NULL DEFAULT 0,
@@ -975,15 +852,6 @@ CREATE TABLE IF NOT EXISTS auth_throttle (
 );
 CREATE INDEX IF NOT EXISTS idx_auth_throttle_updated ON auth_throttle(updated_at);
 
--- ─── ROW LEVEL SECURITY (Supabase hardening) ─────────────────────────────────
--- Supabase auto-exposes the `public` schema through PostgREST, and the anon key
--- is public/embeddable. Enabling RLS with NO policies makes the auto-API expose
--- NOTHING to the anon/authenticated roles (default-deny). This backend connects
--- as the `postgres` role — which has BYPASSRLS on Supabase — so it is unaffected;
--- authorization stays enforced in the application layer, exactly as before.
--- Idempotent (re-enabling is a no-op) and covers every current + future table in
--- `public`. If you ever want to serve a table via PostgREST directly, add an
--- explicit policy for it.
 DO $$
 DECLARE t text;
 BEGIN
@@ -992,8 +860,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- Product event tracking (Lokips tracking spec). Also created by migration 36;
--- kept here so a fresh database has it without replaying migrations.
 CREATE TABLE IF NOT EXISTS analytics_events (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   event           text NOT NULL,

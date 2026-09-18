@@ -2,13 +2,6 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/**
- * Client 2026-08-21, issue 5: "poll icon is not responding". Every client has
- * shipped a poll button since launch with nothing behind it — `CreatePostBody`
- * is `.strict()` and had no `poll` key, so the web's payload was rejected and
- * iOS showed a "coming soon" toast. These cover the storage that finally backs
- * it, and in particular that one account cannot vote twice.
- */
 describe('post polls', () => {
   let app: FastifyInstance;
   let author: TestUser;

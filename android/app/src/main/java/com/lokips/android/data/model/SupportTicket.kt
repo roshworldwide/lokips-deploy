@@ -2,14 +2,13 @@ package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
 
-/** Mirrors `support_tickets` row + GET /support/tickets/me response. */
 @Serializable
 data class SupportTicket(
     val id: String,
     val type: SupportTicketType,
     val subject: String,
     val message: String,
-    val status: String,   // open / in-progress / resolved / closed — server is free-form
+    val status: String,
     val createdAt: Long,
 )
 

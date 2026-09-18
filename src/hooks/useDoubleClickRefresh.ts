@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 
 interface UseDoubleClickRefreshOptions {
   onRefresh: () => Promise<void>;
-  delay?: number; // Time window for double click detection
+  delay?: number;
 }
 
 export function useDoubleClickRefresh({ 
@@ -25,17 +25,15 @@ export function useDoubleClickRefresh({
     }
 
     if (clickCount === 0) {
-      // First click - start timer
       const timer = setTimeout(() => {
         setClickCount(0);
         setClickTimer(null);
       }, delay);
       setClickTimer(timer);
     } else {
-      // Second click - trigger refresh
       setClickCount(0);
       setIsRefreshing(true);
-      setHasNewContent(false); // Clear indicator
+      setHasNewContent(false);
 
       try {
         await onRefresh();

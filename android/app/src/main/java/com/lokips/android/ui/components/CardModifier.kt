@@ -11,10 +11,6 @@ import androidx.compose.ui.unit.dp
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 
-/**
- * Web `rounded-2xl` card surface — port of iOS `LokipsCardModifier`: 16dp
- * corners, surface fill, 1dp border, inner padding.
- */
 fun Modifier.lokipsCard(padding: Dp = 16.dp): Modifier = composed {
     val colors = LokipsTheme.colors
     this

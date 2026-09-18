@@ -46,13 +46,8 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** One selectable timezone in the schedule dialog. */
 internal data class ScheduleZone(val id: ZoneId, val label: String)
 
-/**
- * Curated timezone list — device default first, then ~15 majors. The full
- * `ZoneId.getAvailableZoneIds()` set (600+) is deliberately not offered.
- */
 internal fun scheduleZones(device: ZoneId = ZoneId.systemDefault()): List<ScheduleZone> {
     val majors = listOf(
         "Asia/Kolkata" to "India Standard Time",
@@ -82,11 +77,6 @@ internal fun scheduleZones(device: ZoneId = ZoneId.systemDefault()): List<Schedu
     return listOf(deviceEntry) + rest
 }
 
-/**
- * Schedule-post dialog — date + time + timezone. Confirms with the chosen local
- * date-time in the chosen zone converted to UTC epoch millis; past instants are
- * rejected with an inline error.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SchedulePostDialog(
@@ -97,7 +87,6 @@ internal fun SchedulePostDialog(
     val colors = LokipsTheme.colors
     val zones = remember { scheduleZones() }
     var zone by remember { mutableStateOf(zones.first()) }
-    // Default: an hour from now, rounded to the top of the hour (device zone).
     val initial = remember {
         initialMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()) }
             ?: ZonedDateTime.now().plusHours(1).withMinute(0)
@@ -114,7 +103,6 @@ internal fun SchedulePostDialog(
         title = { Text("Schedule post", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Date row → nested date picker.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -135,7 +123,6 @@ internal fun SchedulePostDialog(
 
                 TimeInput(state = timeState)
 
-                // Timezone dropdown — device default first, then the majors.
                 Box {
                     Row(
                         modifier = Modifier
@@ -182,7 +169,6 @@ internal fun SchedulePostDialog(
     )
 
     if (showDatePicker) {
-        // DatePickerState works in UTC-midnight millis — convert both ways via UTC.
         val dateState = rememberDatePickerState(
             initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         )

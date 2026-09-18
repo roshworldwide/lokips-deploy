@@ -48,7 +48,6 @@ export function EmojiPicker({ isOpen, onClose, onEmojiSelect }: EmojiPickerProps
       
       <div className="relative h-full flex items-center justify-center p-4">
         <div className="bg-background rounded-2xl w-full max-w-md shadow-2xl max-h-[80vh] overflow-hidden">
-          {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-border">
             <h2 className="text-lg font-semibold">Choose an emoji</h2>
             <button
@@ -59,7 +58,6 @@ export function EmojiPicker({ isOpen, onClose, onEmojiSelect }: EmojiPickerProps
             </button>
           </div>
 
-          {/* Category Tabs */}
           <div className="flex border-b border-border overflow-x-auto">
             {Object.entries(emojiCategories).map(([key, category]) => (
               <button
@@ -76,7 +74,6 @@ export function EmojiPicker({ isOpen, onClose, onEmojiSelect }: EmojiPickerProps
             ))}
           </div>
 
-          {/* Emoji Grid */}
           <div className="p-4 max-h-80 overflow-y-auto">
             <div className="grid grid-cols-8 gap-2">
               {emojiCategories[activeCategory as keyof typeof emojiCategories].emojis.map((emoji, index) => (

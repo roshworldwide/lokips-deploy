@@ -65,13 +65,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/**
- * Public company profile — port of iOS `CompanyProfileView`. Owner-aware: shows
- * an "Edit" action when the viewer owns the company, else read-only data.
- *
- * VM-bound shell collects state and delegates to the stateless
- * [CompanyProfileContent] so it can be Roborazzi-rendered with a mock [Company].
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CompanyProfileScreen(
@@ -137,12 +130,6 @@ fun CompanyProfileScreen(
     }
 }
 
-/**
- * Stateless company profile body. Takes all data + event lambdas as params —
- * zero VM/repo access — so the screenshot test can render it with a mock
- * [Company]. The [isOwner] / [onEdit] params are exposed for parity with the
- * owner-aware bar but the body itself is read-only.
- */
 @Composable
 internal fun CompanyProfileContent(
     company: Company,
@@ -152,7 +139,6 @@ internal fun CompanyProfileContent(
     val colors = LokipsTheme.colors
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        // Banner.
         Box(Modifier.fillMaxWidth().height(140.dp)) {
             val banner = company.banner
             if (!banner.isNullOrBlank()) {
@@ -171,7 +157,6 @@ internal fun CompanyProfileContent(
             }
         }
 
-        // Overlapping avatar — overlaps the banner by 36dp.
         Box(
             Modifier
                 .padding(start = 16.dp)
@@ -185,7 +170,6 @@ internal fun CompanyProfileContent(
         Column(
             modifier = Modifier
                 .padding(horizontal = 16.dp)
-                // Pull the content up to fill the avatar's negative offset (iOS .padding(.bottom, -36)).
                 .offset(y = (-28).dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -246,7 +230,6 @@ private fun DetailsList(c: Company) {
     }
 }
 
-/** Icon + 13sp caption, the metadata-row style (iOS `Label(...).font(13)`). */
 @Composable
 private fun MetaLabel(icon: ImageVector, text: String, tint: Color) {
     Row(
@@ -258,7 +241,6 @@ private fun MetaLabel(icon: ImageVector, text: String, tint: Color) {
     }
 }
 
-/** Icon + 14sp caption, the details-list style (iOS `Label(...).font(14)`). */
 @Composable
 private fun DetailLabel(icon: ImageVector, text: String, tint: Color) {
     Row(

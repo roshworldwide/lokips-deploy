@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
-/** Client 2026-08-17 issues 1, 4, 5. */
 describe('private profiles keep their counts; change-password; OTP-only reset', () => {
   let app: FastifyInstance;
 
@@ -24,7 +23,6 @@ describe('private profiles keep their counts; change-password; OTP-only reset', 
     }
     await app.inject({ method: 'POST', url: `/api/v1/follows/${followers[0].user.id}`, headers: b.auth });
 
-    // B goes private — existing follows must be untouched.
     await app.inject({ method: 'PATCH', url: '/api/v1/users/me', headers: b.auth, payload: { isPrivate: true } });
 
     const stranger = await signup(app);
@@ -32,10 +30,9 @@ describe('private profiles keep their counts; change-password; OTP-only reset', 
       await app.inject({ method: 'GET', url: `/api/v1/users/${b.user.username}`, headers: stranger.auth })
     ).json();
     expect(view.isLocked).toBe(true);
-    expect(view.user.followers).toBe(3);   // was: undefined → rendered as 0
+    expect(view.user.followers).toBe(3);
     expect(view.user.following).toBe(1);
 
-    // An existing follower still sees the full profile with the counts.
     const fView = (
       await app.inject({ method: 'GET', url: `/api/v1/users/${b.user.username}`, headers: followers[0].auth })
     ).json();
@@ -56,7 +53,6 @@ describe('private profiles keep their counts; change-password; OTP-only reset', 
     });
     expect(ok.statusCode).toBe(200);
 
-    // Old password dead, new password lives.
     const oldLogin = await app.inject({
       method: 'POST', url: '/api/v1/auth/login',
       payload: { identifier: u.user.username, password: 'Lokips#Test7' },

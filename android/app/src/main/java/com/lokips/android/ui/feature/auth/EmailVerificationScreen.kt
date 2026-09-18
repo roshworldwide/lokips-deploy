@@ -44,7 +44,6 @@ data class EmailVerificationUiState(
     val error: String? = null,
     val isSubmitting: Boolean = false,
     val resendCooldown: Int = 30,
-    /** Address the code went to. For a pending signup there is no user to read it from. */
     val email: String = "",
 )
 
@@ -60,20 +59,10 @@ class EmailVerificationViewModel @Inject constructor(
 
     val email: String get() = _state.value.email
 
-    /** True while no account exists yet — the confirm call is what creates it. */
     private val isPendingSignup: Boolean get() = sessionManager.pendingEmail != null
 
     private var didRequest = false
 
-    /**
-     * Fire the initial OTP request once (iOS `.task { guard !didRequest }`).
-     *
-     * [pendingEmail] is supplied by the root gate for the post-signup flow, where
-     * there is no signed-in user to read an address from.
-     *
-     * Signup now sends the verification email itself, so in the pending flow we
-     * only start the resend timer — re-requesting would email a second code.
-     */
     fun onAppear(pendingEmail: String? = null) {
         val resolved = pendingEmail?.takeIf { it.isNotBlank() }
             ?: sessionManager.pendingEmail
@@ -101,12 +90,6 @@ class EmailVerificationViewModel @Inject constructor(
         _state.value = _state.value.copy(code = code)
     }
 
-    /**
-     * Confirm the code. For a pending signup this is the call that CREATES the
-     * account: SessionManager persists the returned token + user and flips to
-     * SignedIn, so the gate advances to onboarding. For an existing account it
-     * just refreshes `me`. Either way the gate routes away — no manual onDone.
-     */
     fun verify() {
         if (_state.value.isSubmitting) return
         _state.value = _state.value.copy(isSubmitting = true)
@@ -131,14 +114,6 @@ class EmailVerificationViewModel @Inject constructor(
         }
     }
 
-    /**
-     * "← Go back" — abandon this half-finished signup and return to the previous
-     * account if there is one (else the landing flow). For a pending signup there
-     * is nothing to remove or revoke: the account was never created. For a legacy
-     * unverified account it drops the entry from the local switcher WITHOUT
-     * calling signOut(), which used to revoke the brand-new session → "session
-     * expired" when re-selecting it later.
-     */
     fun goBack() {
         viewModelScope.launch { sessionManager.cancelPendingAccount() }
     }
@@ -154,20 +129,6 @@ class EmailVerificationViewModel @Inject constructor(
     }
 }
 
-/**
- * Post-signup email-verification gate — port of iOS `EmailVerificationView`.
- * Centred: 📧 circle, masked email, six auto-advancing code boxes that auto-submit
- * on the sixth digit, a 30s resend timer, and "← Go back".
- *
- * Two entry points, both handled by the same VM:
- *  - `AuthPhase.PendingEmailVerification` — no account exists yet; the gate passes
- *    the reserved [pendingEmail] and confirming the code creates the account;
- *  - `AuthPhase.SignedIn` with `emailVerified == false` (e.g. a legacy account) —
- *    [pendingEmail] is null and the address comes from the signed-in user.
- *
- * On success SessionManager updates the phase and the root gate routes onward —
- * no manual onDone needed.
- */
 @Composable
 fun EmailVerificationScreen(
     pendingEmail: String? = null,
@@ -190,10 +151,6 @@ fun EmailVerificationScreen(
     )
 }
 
-/**
- * Stateless body of [EmailVerificationScreen] — the centred email-OTP form.
- * Extracted for headless rendering.
- */
 @Composable
 internal fun EmailVerificationContent(
     state: EmailVerificationUiState,
@@ -271,7 +228,6 @@ internal fun EmailVerificationContent(
     }
 }
 
-/** Web: `email.replace(/(.{2})(.*)(@.*)/, …)` — keep 2, star up to 5, keep domain. */
 private fun maskEmail(email: String): String {
     val at = email.indexOf('@')
     if (at < 0) return email

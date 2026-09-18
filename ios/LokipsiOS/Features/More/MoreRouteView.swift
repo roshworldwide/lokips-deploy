@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Renders the destination for a `MoreRoute`, given the navigation path it lives
-/// on. Shared so the home (feed) stack and the profile stack can both navigate
-/// to any drawer/menu destination — and "back" returns to wherever you came
-/// from rather than always landing on Profile.
 struct MoreRouteView: View {
     let route: MoreRoute
     @Binding var path: NavigationPath

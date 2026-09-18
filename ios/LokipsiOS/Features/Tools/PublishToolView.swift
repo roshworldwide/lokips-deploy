@@ -1,18 +1,10 @@
 import SwiftUI
 import PhotosUI
 
-/// Publish Your AI Innovation — full in-app create form (port of the web
-/// `src/pages/Publish.tsx` + `PublishToolForm`, mirrored from Android's
-/// `PublishToolScreen`): a "Listing on" selector (Web Network Live vs Profile
-/// Offline), core fields (name/category/custom category/tagline/description),
-/// banner upload, technical info (website URL, libraries, tech stacks),
-/// contact info (live only), pricing (live only) and keywords (live only),
-/// plus a "Publish to Lokips" submit backed by `ToolService.create`.
 struct PublishToolView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authStore) private var authStore
 
-    // Form state
     @State private var listingLive = true
     @State private var name = ""
     @State private var category = DEFAULT_TOOL_CATEGORY
@@ -28,15 +20,12 @@ struct PublishToolView: View {
     @State private var price = ""
     @State private var keywords = ""
 
-    // Banner upload
     @State private var bannerPicker: PhotosPickerItem?
     @State private var bannerImage: UIImage?
 
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    // Success state — set once `create` lands; short-circuits the whole form
-    // (Android `PublishToolViewModel.UiState.publishedToolName/publishedLive`).
     @State private var publishedToolName: String?
     @State private var publishedLive = false
 
@@ -51,7 +40,6 @@ struct PublishToolView: View {
     var body: some View {
         Group {
             if !authStore.isSignedIn {
-                // Authentication Required — mirrors Publish.tsx:212-227.
                 EmptyStateView(
                     systemImage: "shield",
                     title: "Authentication Required",
@@ -79,11 +67,6 @@ struct PublishToolView: View {
         }
     }
 
-    // MARK: - Success state
-
-    /// Full-screen confirmation once the tool is created — mirrors Android's
-    /// `PublishSuccessState` / web's `ToolPublishSuccessModal`. Keeps the
-    /// "Publish" title bar and its back arrow; "Done" pops the screen.
     private func publishSuccess(_ toolName: String) -> some View {
         VStack(spacing: 0) {
             Spacer()
@@ -112,7 +95,6 @@ struct PublishToolView: View {
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // Header
                 VStack(spacing: 8) {
                     Text("Publish Your AI Innovation ✨")
                         .font(LokipsFont.sans(24, .bold)).foregroundStyle(.lokipsInk)
@@ -123,7 +105,6 @@ struct PublishToolView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                // Duplicate / error banner — Publish.tsx:240-268.
                 if let message = errorMessage {
                     HStack(alignment: .top) {
                         Text(message)
@@ -162,7 +143,6 @@ struct PublishToolView: View {
                               multiline: true, minHeight: 120)
                 }
 
-                // Tool Banner
                 formSection("Tool Banner") {
                     fieldLabel("Tool Banner *")
                     PhotosPicker(selection: $bannerPicker, matching: .images) {
@@ -189,7 +169,6 @@ struct PublishToolView: View {
                         .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                 }
 
-                // Technical Information
                 formSection("Technical Information") {
                     fieldLabel(listingLive ? "Website or Tool URL *" : "Website or Tool URL (Optional)")
                     formField($websiteUrl, "https://yourtool.com", autocapitalize: false, keyboard: .URL)
@@ -211,7 +190,6 @@ struct PublishToolView: View {
                 }
 
                 if listingLive {
-                    // Contact Information — live only
                     formSection("Contact Information") {
                         fieldLabel("Contact Email (Optional)")
                         formField($contactEmail, "contact@yourcompany.com", autocapitalize: false, keyboard: .emailAddress)
@@ -228,7 +206,6 @@ struct PublishToolView: View {
                         )
                     }
 
-                    // Pricing — live only
                     formSection("Pricing") {
                         labeledSwitch(
                             title: "Free of Charge",
@@ -242,7 +219,6 @@ struct PublishToolView: View {
                         }
                     }
 
-                    // Keywords — live only
                     formSection(nil, footer: "Enter up to 5 keywords separated by commas. These will be used as hashtags for search.") {
                         fieldLabel("Keywords (Max 5)")
                         formField($keywords, "AI, MachineLearning, OpenSource, Python, API", autocapitalize: false)
@@ -260,8 +236,6 @@ struct PublishToolView: View {
             .padding(16)
         }
     }
-
-    // MARK: - Listing on: selector (prominent)
 
     private var listingSelector: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -297,8 +271,6 @@ struct PublishToolView: View {
         .buttonStyle(.plain)
     }
 
-    /// Grouped category dropdown — mirrors the web `<Select>` grouped by
-    /// `TOOL_CATEGORY_GROUPS` with a trailing "Other" option.
     private var groupedCategoryPicker: some View {
         Menu {
             ForEach(TOOL_CATEGORY_GROUPS, id: \.group) { group in
@@ -321,8 +293,6 @@ struct PublishToolView: View {
             .contentShape(Rectangle())
         }
     }
-
-    // MARK: - Reusable form pieces
 
     @ViewBuilder
     private func formSection(_ header: String?, footer: String? = nil,
@@ -375,17 +345,11 @@ struct PublishToolView: View {
         .tint(.lokipsBlue)
     }
 
-    // MARK: - Submit
-
-    /// Resize+upload the banner (if any), then create the tool. Mirrors the web
-    /// `createTool()` payload: only name/tagline/description/category/image/
-    /// websiteUrl/priceInr/isPublished/tags are persisted server-side.
     private func submit() async {
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
 
-        // Resolve category: "Other" → user's custom category.
         let custom = customCategory.trimmingCharacters(in: .whitespaces)
         let resolvedCategory = (category == "Other" && !custom.isEmpty) ? custom : category
 
@@ -412,13 +376,8 @@ struct PublishToolView: View {
                 isPublished: listingLive,
                 tags: Array(keywordList.prefix(5))
             ))
-            // Swap the form for the confirmation state rather than toasting and
-            // popping — the offline-project explanation is easy to miss otherwise.
             publishedLive = listingLive
             publishedToolName = created.name
-            // `listingLive` is the Web Network / private choice on the form.
-            // size_mb is the banner image; the tool itself is a listing, not
-            // an uploaded artifact, so there is no package size to report.
             await Analytics.shared.track(.wnToolUploaded, [
                 "visibility": .string(listingLive ? "network" : "private"),
                 "size_mb": .double(Double(bannerImage?.jpegData(compressionQuality: 0.9)?.count ?? 0) / 1_048_576.0),

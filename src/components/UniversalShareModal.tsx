@@ -38,21 +38,17 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
 
-  // Get author/creator info based on item type
   const getAuthorInfo = () => {
     if (itemType === 'tool') {
       return demoUsers.find(u => u.id === item.creatorId) || { name: 'Creator', username: 'creator' };
     } else {
-      // Try to find user in demoUsers first
       const demoUser = demoUsers.find(u => u.id === item.userId);
       if (demoUser) return demoUser;
       
-      // Check localStorage users
       const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
       const localUser = allUsers.find((u: any) => u.id === item.userId);
       if (localUser) return localUser;
       
-      // Use embedded author data from post
       if (item.authorName || item.authorHandle) {
         return {
           name: item.authorName || 'User',
@@ -61,7 +57,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
         };
       }
       
-      // Final fallback
       return { name: 'User', username: 'user' };
     }
   };
@@ -134,7 +129,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
         shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${url}`;
         break;
       case 'instagram':
-        // Instagram doesn't support direct URL sharing, so copy to clipboard
         handleCopyLink();
         return;
       default:
@@ -172,7 +166,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -181,14 +174,12 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
           onClick={onClose}
         />
         
-        {/* Modal - Mobile-first design */}
         <motion.div
           initial={{ opacity: 0, y: 100 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 100 }}
           className="relative w-full max-w-lg mx-4 mb-4 sm:mb-0 bg-background rounded-t-2xl sm:rounded-2xl shadow-xl border"
         >
-          {/* Header */}
           <div className="flex items-center justify-between p-4 border-b">
             <h2 className="text-lg font-semibold">Share</h2>
             <Button variant="ghost" size="sm" onClick={onClose}>
@@ -196,9 +187,7 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
             </Button>
           </div>
 
-          {/* Content */}
           <div className="p-4 space-y-4">
-            {/* Item Preview */}
             <div className="p-3 border rounded-lg bg-muted/30">
               <div className="flex gap-3 mb-2">
                 <Avatar className="w-8 h-8">
@@ -215,9 +204,7 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
               </p>
             </div>
 
-            {/* Quick Actions Grid - X.com Style */}
             <div className="grid grid-cols-4 gap-3">
-              {/* Copy Link */}
               <Button
                 onClick={handleCopyLink}
                 variant="outline"
@@ -229,7 +216,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
                 <span className="text-xs">{copied ? 'Copied!' : 'Copy'}</span>
               </Button>
 
-              {/* Send Message */}
               <Button
                 onClick={handleSendMessage}
                 variant="outline"
@@ -241,7 +227,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
                 <span className="text-xs">Send</span>
               </Button>
 
-              {/* Bookmark */}
               <Button
                 onClick={handleSaveToBookmarks}
                 variant="outline"
@@ -253,7 +238,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
                 <span className="text-xs">Save</span>
               </Button>
 
-              {/* Download */}
               <Button
                 onClick={handleDownload}
                 variant="outline"
@@ -266,7 +250,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
               </Button>
             </div>
 
-            {/* Social Media Grid */}
             <div className="grid grid-cols-4 gap-3">
               <Button
                 onClick={() => handleSocialShare('twitter')}
@@ -313,7 +296,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
               </Button>
             </div>
 
-            {/* Email Option */}
             <Button
               onClick={handleEmailShare}
               variant="outline"
@@ -325,7 +307,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
               <span>Share via Email</span>
             </Button>
 
-            {/* Native Share (Mobile) */}
             {navigator.share && (
               <Button
                 onClick={handleNativeShare}
@@ -340,7 +321,6 @@ export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: 
               </Button>
             )}
 
-            {/* Link Preview */}
             <div className="p-3 bg-muted/30 rounded-lg">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Link2 className="w-4 h-4" />

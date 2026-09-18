@@ -26,13 +26,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the compose-post screen with a draft in progress — avatar,
- * body text, the media/emoji/schedule toolbar, reply-audience trigger and the
- * character counter — for side-by-side review against iOS `ComposePostView`.
- * Roborazzi renders [ComposePostContent] via Robolectric.
- * Run: `./gradlew recordRoborazziDebug`.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -31,11 +31,6 @@ import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Engagement row under every post — port of iOS `PostActionsBar` (web's
- * UniversalPostActions): a justify-between row of reply · repost · like · share ·
- * views · save. State + mutations go through the SSOT [LocalFeedStore].
- */
 @Composable
 fun PostActionsBar(
     post: Post,
@@ -55,8 +50,6 @@ fun PostActionsBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Label is "Reply" (a response to a post is a reply here); the underlying
-        // `post.comments` wire field keeps its API name.
         Action(Icons.AutoMirrored.Outlined.Comment, post.comments, colors.muted, iconSize, countSize, "Reply", onReplyTap)
 
         Action(
@@ -76,10 +69,6 @@ fun PostActionsBar(
         ) { store.toggleLike(post.id) }
 
         Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize, "Share") {
-            // Canonical web URL appended to the text (Android share sheets carry
-            // ONE text field) — recipients land on lokips.com/post/<id>. Before
-            // this the share carried only static text with no link (client
-            // 2026-08-16, issue 7).
             val text = post.content.ifEmpty { "Check out this post on Lokips" }
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -103,10 +92,6 @@ fun PostActionsBar(
     }
 }
 
-/**
- * One action atom. Shared with the REPLY action bar so a reply's row is
- * visually identical to a post's — a reply IS a post (client 2026-08-05).
- */
 @Composable
 internal fun Action(
     icon: ImageVector,

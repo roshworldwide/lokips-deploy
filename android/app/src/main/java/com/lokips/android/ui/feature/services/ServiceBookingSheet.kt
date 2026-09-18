@@ -48,10 +48,6 @@ import com.lokips.android.ui.components.LokipsTextField
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-/**
- * Static option lists for service booking forms — mirror of the web
- * `STARTUP_INDUSTRIES`, `INDIA_STATES`, `INCORPORATION_TYPES`, `JOB_TYPES`.
- */
 object ServiceForms {
     val states = listOf(
         "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
@@ -59,7 +55,6 @@ object ServiceForms {
         "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram",
         "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
         "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
-        // Union Territories
         "Andaman and Nicobar Islands", "Chandigarh",
         "Dadra and Nagar Haveli and Daman and Diu", "Delhi (National Capital Territory)",
         "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
@@ -111,13 +106,6 @@ object ServiceForms {
     val pageCounts = listOf("2", "4", "6", "8", "10+")
 }
 
-/**
- * Service-aware booking form — mirror of the per-service web modals
- * (BookingModal / IncorporationModal / StartupConsultationModal / MockPitchModal /
- * DayBeforeInterviewModal / PitchYourProjectModal / WebDev + MobileApp modals).
- * One adaptive form keyed on the service's [LokipsService.id]. Physical service →
- * booked here, paid on contact.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServiceBookingSheet(
@@ -138,7 +126,7 @@ fun ServiceBookingSheet(
     var companyName by remember { mutableStateOf("") }
     var directors by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
-    var stateRegion by remember { mutableStateOf(ServiceForms.states[13]) } // Maharashtra
+    var stateRegion by remember { mutableStateOf(ServiceForms.states[13]) }
     var pincode by remember { mutableStateOf("") }
     var incType by remember { mutableStateOf(ServiceForms.incorporationTypes[0]) }
     var legalName by remember { mutableStateOf("") }
@@ -159,7 +147,6 @@ fun ServiceBookingSheet(
     var details by remember { mutableStateOf("") }
 
     val ui by vm.ui.collectAsStateWithLifecycle()
-    // srv-2/3/5/7 collect no Name field (web parity) — gate on their primary field.
     val primaryFilled = when (id) {
         "srv-2" -> companyName.trim().isNotEmpty()
         "srv-3", "srv-5", "srv-7" -> legalName.trim().isNotEmpty()
@@ -223,7 +210,6 @@ fun ServiceBookingSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Header — title + inline submit action.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -388,7 +374,6 @@ internal fun FieldGroup(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** A labelled field row with an optional helper line below. */
 @Composable
 internal fun LabeledField(
     label: String,
@@ -405,7 +390,6 @@ internal fun LabeledField(
     }
 }
 
-/** Segmented single-choice control (web Tech/Non-Tech toggle). */
 @Composable
 internal fun SegmentToggle(
     label: String,
@@ -436,9 +420,6 @@ internal fun SegmentToggle(
     }
 }
 
-/** PDF upload control — captures a document name for display (mirror of the web
- * pitch-deck / resume dashed upload). The web collects the file client-side only,
- * so we surface the chosen file name without transmitting it. */
 @Composable
 internal fun FileUploadField(
     label: String,
@@ -481,7 +462,6 @@ internal fun FileUploadField(
     }
 }
 
-/** Dropdown-backed picker styled like [LokipsTextField]. */
 @Composable
 internal fun PickerField(
     label: String,

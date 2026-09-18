@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Edit Tool — port of web `src/pages/EditTool.tsx` (Android `EditToolScreen`).
-/// Prefills from `ToolService.fetch`, enforces owner-only edit, and saves
-/// through `ToolService.update`. Fields: Tool Name, Description, Category
-/// (8 fixed web options), Website URL, Price ("Free" or ₹value) and
-/// comma-separated Tags.
 struct EditToolView: View {
     let toolId: String
     var onSaved: () -> Void = {}
@@ -88,8 +83,6 @@ struct EditToolView: View {
         }
     }
 
-    // MARK: - Pieces
-
     private func editField(_ label: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(LokipsFont.sans(13, .semibold)).foregroundStyle(.lokipsInk)
@@ -115,7 +108,6 @@ struct EditToolView: View {
             .frame(minHeight: minHeight, alignment: .topLeading)
     }
 
-    /// The 8 fixed category options the web Edit Tool page offers.
     private var categoryDropdown: some View {
         Menu {
             ForEach(EDIT_TOOL_CATEGORIES, id: \.self) { opt in
@@ -132,15 +124,12 @@ struct EditToolView: View {
         }
     }
 
-    // MARK: - Data
-
     private func load() async {
         guard isLoadingTool else { return }
         guard let tool = try? await service.fetch(toolId) else {
             dismiss()
             return
         }
-        // Owner-only edit (the backend also enforces this on save).
         if let meId = authStore.user?.id, !tool.ownerId.isEmpty, tool.ownerId != meId {
             dismiss()
             return

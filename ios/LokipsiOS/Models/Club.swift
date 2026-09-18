@@ -1,8 +1,5 @@
 import Foundation
 
-/// Mirrors `decorateClub(row, …)` output from `backend/src/routes/clubs.routes.ts`.
-/// The membership-aware fields (`isMember`, `memberRole`, `memberStatus`)
-/// are populated by the backend when the requester is authenticated.
 struct Club: Codable, Identifiable, Hashable, Sendable {
     let id: String
     var name: String
@@ -18,18 +15,14 @@ struct Club: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Int64
     var tags: [String]
 
-    // Discovery metadata from decorateClub.
     var activityLevel: String?
     var isVerified: Bool = false
     var adminIds: [String] = []
 
-    // Viewer state — nil when unauthenticated.
     var isMember: Bool?
     var memberRole: ClubRole?
     var memberStatus: ClubMemberStatus?
 
-    // decorateClub sends `isJoined` (not isMember). memberRole isn't sent
-    // (decodeIfPresent → nil); the rest match by name.
     enum CodingKeys: String, CodingKey {
         case id, name, slug, description, category, isPrivate, requiresApproval
         case avatar, banner, ownerId, memberCount, createdAt, tags
@@ -94,20 +87,15 @@ struct UpdateClubPayload: Encodable {
     var tags: [String]?
 }
 
-/// Wraps a member row returned by `/clubs/:id/members`.
 struct ClubMember: Codable, Identifiable, Hashable, Sendable {
     let user: UserStub
     let role: ClubRole
     let status: ClubMemberStatus
     let joinedAt: Int64
 
-    /// Conform to Identifiable via the nested user.
     var id: String { user.id }
 }
 
-/// `GET /clubs/:id/members` → `{ members, pending? }`. `members` contains
-/// ONLY active members (server-filtered); `pending` is present only when the
-/// viewer is the club owner/admin and holds the outstanding join requests.
 struct ClubMemberListEnvelope: Decodable {
     let members: [ClubMember]
     var pending: [ClubMember]?
@@ -121,7 +109,6 @@ struct ClubMemberListEnvelope: Decodable {
     }
 }
 
-/// Response from POST /clubs/:id/join.
 struct JoinClubResponse: Decodable {
-    let status: ClubMemberStatus  // 'active' on open clubs, 'pending' on requires-approval
+    let status: ClubMemberStatus
 }

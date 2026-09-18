@@ -1,10 +1,5 @@
 package com.lokips.android.core.push
 
-/**
- * Decoded FCM data payload — the Android parallel of iOS `LokipsPushPayload`.
- * The backend sends the same `{ type, postId, conversationId, actorId }` keys to
- * both APNs and FCM, so post-tap deep-link routing is identical.
- */
 data class PushPayload(
     val type: String,
     val postId: String? = null,

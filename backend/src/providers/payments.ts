@@ -1,22 +1,15 @@
-/**
- * Payment provider abstraction. Dev impl auto-confirms (no real charge);
- * Razorpay impl creates real orders + verifies webhook signatures.
- * Selected by env: PAYMENTS_ENABLED + RAZORPAY_* → Razorpay, else dev.
- */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../env.js';
 
 export interface ProviderOrder {
   providerOrderId: string;
-  keyId: string | null; // public key id for the client Checkout (null in dev)
+  keyId: string | null;
 }
 
 export interface PaymentProvider {
   readonly name: string;
-  /** Whether real payment confirmation is required before fulfilling. */
   readonly requiresConfirmation: boolean;
   createOrder(amountInr: number, receipt: string, notes: Record<string, string>): Promise<ProviderOrder>;
-  /** Verify a webhook payload's signature against the configured secret. */
   verifyWebhook(rawBody: string, signature: string | undefined): boolean;
 }
 
@@ -46,7 +39,7 @@ class RazorpayPaymentProvider implements PaymentProvider {
       method: 'POST',
       headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        amount: amountInr * 100, // paise
+        amount: amountInr * 100,
         currency: 'INR',
         receipt,
         notes,

@@ -65,12 +65,6 @@ private val StatGreen = Color(0xFF00BA7C)
 private val StatPurple = Color(0xFF7856FF)
 private val StatusAmber = Color(0xFFF57F17)
 
-/**
- * One campaign's running totals — port of iOS `CampaignAnalyticsView`. Shows
- * impressions / clicks / CTR plus a status segmented control to pause/resume.
- * iOS receives the [AdCampaign] in-process; here the [campaignId] is resolved via
- * the campaigns list (the backend has no single-campaign GET — see report).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CampaignAnalyticsScreen(
@@ -93,7 +87,6 @@ fun CampaignAnalyticsScreen(
     )
 }
 
-/** Stateless body of [CampaignAnalyticsScreen] — see that screen's doc for behavior. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CampaignAnalyticsContent(
@@ -245,8 +238,6 @@ private fun StatusControl(
     }
 }
 
-// MARK: - ViewModel
-
 @HiltViewModel
 class CampaignAnalyticsViewModel @Inject constructor(
     private val adRepository: AdRepository,
@@ -269,7 +260,6 @@ class CampaignAnalyticsViewModel @Inject constructor(
         campaignId = id
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = it.campaign == null) }
-            // Resolve the campaign from the list (no single-campaign GET endpoint).
             val campaign = runCatching { adRepository.myCampaigns().firstOrNull { it.id == id } }.getOrNull()
             val summary = runCatching { adRepository.summary(id) }.getOrNull()
             _ui.update {
@@ -294,7 +284,6 @@ class CampaignAnalyticsViewModel @Inject constructor(
                 _ui.update { it.copy(isUpdating = false) }
                 onDone()
             } else {
-                // Revert on failure.
                 _ui.update { it.copy(status = previous, isUpdating = false) }
             }
         }

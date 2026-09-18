@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Idempotent deploy for the self-hosted VPS option (backend + Caddy). The database
-# is external (Supabase Postgres) — set DATABASE_URL in deploy/.env.production.
-# For a fully-managed deploy, prefer Fly.io/Render (see deploy/SUPABASE_DEPLOY.md).
-#   ./deploy/deploy.sh            # build + (re)start backend + caddy
-#   ./deploy/deploy.sh --pull     # git pull first, then deploy
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

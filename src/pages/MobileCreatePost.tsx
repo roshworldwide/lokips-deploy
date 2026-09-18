@@ -14,14 +14,8 @@ import { SchedulePostPicker } from '@/components/SchedulePostPicker';
 import { LocationPicker } from '@/components/LocationPicker';
 import { formatScheduleLabel, type ScheduleSelection } from '@/lib/timezone';
 
-// Reject oversized media client-side; media is uploaded to /uploads and only
-// the hosted URL is attached to the post (never base64 in the JSON body).
-const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50MB
+const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 
-/**
- * Mobile-only full-page post creation interface
- * Matches X.com mobile posting experience
- */
 export default function MobileCreatePost() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -34,7 +28,6 @@ export default function MobileCreatePost() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Upload each picked image/video to /uploads; store only the hosted URL.
   const handleMediaFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     for (const file of Array.from(files)) {
@@ -68,10 +61,8 @@ export default function MobileCreatePost() {
     }
   };
 
-  // Thread posts state — mirrors InlinePostCreator logic
   const [threadPosts, setThreadPosts] = useState<Array<{ id: string; content: string }>>([]);
 
-  // State for all post creation features
   const [showPoll, setShowPoll] = useState(false);
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
@@ -97,7 +88,6 @@ export default function MobileCreatePost() {
       const mediaType = hasVideos ? 'video' : hasImages ? 'image' : undefined;
       const media = hasVideos ? selectedVideos : hasImages ? selectedImages : null;
 
-      // Create new post
       const newPost = {
         id: `post-${Date.now()}`,
         userId: user?.id || 'current_user',
@@ -119,16 +109,13 @@ export default function MobileCreatePost() {
         ...(schedule ? { scheduledAt: schedule.epochMs } : {}),
       };
 
-      // Save to localStorage
       const existingPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
       const updatedPosts = [newPost, ...existingPosts];
       localStorage.setItem('lokips_all_posts', JSON.stringify(updatedPosts));
 
-      // Dispatch event to notify other components
       window.dispatchEvent(new CustomEvent('lokips-posts-loaded'));
       window.dispatchEvent(new CustomEvent('lokips-post-created', { detail: { post: newPost } }));
 
-      // Navigate back to Social feed
       navigate(ROUTE_PATHS.HOME);
     } catch (error) {
       console.error('❌ Failed to create post:', error);
@@ -141,7 +128,6 @@ export default function MobileCreatePost() {
     navigate(-1);
   };
 
-  // Thread: add a new thread post (same logic as InlinePostCreator)
   const handleAddThreadPost = () => {
     if (threadPosts.length === 0 && !content.trim()) return;
     if (threadPosts.length > 0 && !threadPosts[threadPosts.length - 1].content.trim()) return;
@@ -162,14 +148,12 @@ export default function MobileCreatePost() {
     });
   };
 
-  // Auto-focus textarea
   useEffect(() => {
     setTimeout(() => {
       textareaRef.current?.focus();
     }, 100);
   }, []);
 
-  // Auto-resize textarea as content grows
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -182,7 +166,6 @@ export default function MobileCreatePost() {
   return (
     <div className="fixed inset-0 bg-background z-[9999] flex flex-col">
 
-      {/* ─── Top bar: only X (close) icon ─── */}
       <div className="flex items-center px-4 py-3 border-b border-border flex-shrink-0">
         <button
           onClick={handleCancel}
@@ -191,17 +174,13 @@ export default function MobileCreatePost() {
         >
           <X className="w-5 h-5" />
         </button>
-        {/* spacer so X stays left-aligned */}
         <div className="flex-1" />
       </div>
 
-      {/* ─── Scrollable content area ─── */}
       <div className="flex-1 overflow-y-auto">
         <div className="p-4">
 
-          {/* ── Main post row: avatar + textarea + Cancel/Post ── */}
           <div className="flex gap-3">
-            {/* Avatar */}
             <div className="flex-shrink-0 pt-1">
               <UserAvatar
                 name={user?.name || 'User'}
@@ -210,10 +189,8 @@ export default function MobileCreatePost() {
               />
             </div>
 
-            {/* Text + buttons (mirrors desktop InlinePostCreator layout) */}
             <div className="flex-1">
               <div className="flex items-start gap-2">
-                {/* Textarea */}
                 <div className="flex-1" style={{ position: 'relative' }}>
                   <MentionInput
                     textareaRef={textareaRef}
@@ -226,7 +203,6 @@ export default function MobileCreatePost() {
                   />
                 </div>
 
-                {/* Cancel + Post buttons — right side of textarea, just like desktop */}
                 <div className="flex flex-col items-end gap-2 flex-shrink-0 pt-1">
                   <Button
                     variant="ghost"
@@ -250,7 +226,6 @@ export default function MobileCreatePost() {
             </div>
           </div>
 
-          {/* ── Media previews + upload progress ── */}
           {uploadingMedia > 0 && (
             <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -288,7 +263,6 @@ export default function MobileCreatePost() {
             </div>
           )}
 
-          {/* ── Thread posts ── */}
           {threadPosts.map((post, index) => (
             <div key={post.id} className="flex gap-3 mt-4 pt-4 border-t border-border/50">
               <div className="flex-shrink-0 pt-1">
@@ -319,7 +293,6 @@ export default function MobileCreatePost() {
             </div>
           ))}
 
-          {/* ── Reply Permission ── */}
           <div className="mt-4 pt-3 border-t border-border relative">
             <button
               onClick={() => setShowReplyDropdown(!showReplyDropdown)}
@@ -358,10 +331,8 @@ export default function MobileCreatePost() {
             )}
           </div>
 
-          {/* ── Media Toolbar ── */}
           <div className="mt-4 pt-3 border-t border-border">
             <div className="flex items-center gap-1 overflow-x-auto">
-              {/* Image/Video */}
               <button
                 onClick={() => fileInputRef.current?.click()}
                 className="p-2 text-primary hover:bg-primary/10 rounded-full transition-colors flex-shrink-0"
@@ -381,7 +352,6 @@ export default function MobileCreatePost() {
                 }}
               />
 
-              {/* Poll */}
               <button
                 onClick={() => setShowPoll(!showPoll)}
                 className={`p-2 rounded-full transition-colors flex-shrink-0 ${showPoll ? 'text-primary bg-primary/10' : 'text-primary hover:bg-primary/10'}`}
@@ -390,7 +360,6 @@ export default function MobileCreatePost() {
                 <BarChart3 className="w-5 h-5" />
               </button>
 
-              {/* Thread / Add another post */}
               <button
                 onClick={handleAddThreadPost}
                 disabled={threadPosts.length >= 9}
@@ -400,7 +369,6 @@ export default function MobileCreatePost() {
                 <Plus className="w-5 h-5" />
               </button>
 
-              {/* Code snippet */}
               <button
                 onClick={() => setShowCodeEditor(true)}
                 className="p-2 rounded-full transition-colors flex-shrink-0 text-primary hover:bg-primary/10"
@@ -410,7 +378,6 @@ export default function MobileCreatePost() {
                 &lt;/&gt;
               </button>
 
-              {/* Schedule */}
               <div className="relative flex-shrink-0">
                 <button
                   onClick={() => setShowSchedulePicker(!showSchedulePicker)}
@@ -432,7 +399,6 @@ export default function MobileCreatePost() {
                 )}
               </div>
 
-              {/* Location */}
               <div className="relative flex-shrink-0">
                 <button
                   onClick={() => setShowLocationPicker(!showLocationPicker)}
@@ -454,7 +420,6 @@ export default function MobileCreatePost() {
               </div>
             </div>
 
-            {/* Scheduled / Location labels */}
             {(schedule || location) && (
               <div className="mt-3 space-y-1">
                 {schedule && (
@@ -475,7 +440,6 @@ export default function MobileCreatePost() {
             )}
           </div>
 
-          {/* Code snippet previews */}
           {codeSnippets.length > 0 && (
             <div style={{ marginTop: 10 }}>
               {codeSnippets.map((snippet, i) => (
@@ -490,7 +454,6 @@ export default function MobileCreatePost() {
         </div>
       </div>
 
-      {/* Code Editor Modal */}
       {showCodeEditor && (
         <CodeEditorModal
           onSubmit={(snippet) => {

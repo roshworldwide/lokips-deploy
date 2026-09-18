@@ -1,9 +1,6 @@
 import XCTest
 @testable import LokipsiOS
 
-/// Round-trip contract with the web app's `src/lib/composer/attachments.ts`
-/// (and Android `ReplyContentTest.kt`): build → parse must recover prose,
-/// code snippets, and media URLs exactly.
 final class ReplyContentTests: XCTestCase {
 
     func test_plainTextPassesThroughUntouched() {
@@ -22,7 +19,6 @@ final class ReplyContentTests: XCTestCase {
             videos: ["https://cdn.lokips.com/uploads/clip.mp4"],
             codeSnippets: [code]
         )
-        // Web format: parts joined by blank lines — prose, code, then media.
         XCTAssertEqual(
             built,
             "Here you go\n\n```kotlin\nfun main() {\n    println(\"hi\")\n}\n```\n\n"

@@ -49,14 +49,12 @@ describe('club join-request lifecycle', () => {
     expect(j.statusCode).toBe(200);
     expect(j.json().status).toBe('pending');
 
-    // Anonymous + non-admin viewers: only active members, no pending key at all.
     for (const viewer of [null, stranger, requester]) {
       const m = await members(app, club.id, viewer);
       expect(m.members.map((x) => x.user.id)).toEqual([owner.user.id]);
       expect(m.pending).toBeUndefined();
     }
 
-    // Owner: same members, plus the pending request for the approval UI.
     const asOwner = await members(app, club.id, owner);
     expect(asOwner.members.map((x) => x.user.id)).toEqual([owner.user.id]);
     expect(asOwner.pending?.map((x) => x.user.id)).toEqual([requester.user.id]);
@@ -92,11 +90,9 @@ describe('club join-request lifecycle', () => {
     expect(c.memberStatus).toBe('declined');
     expect(c.isJoined).toBe(false);
 
-    // The clubs list carries the viewer's memberStatus so cards can render it.
     const list = (await app.inject({ method: 'GET', url: `${BASE}/clubs`, headers: requester.auth })).json().clubs as Club[];
     expect(list.find((x) => x.id === club.id)?.memberStatus).toBe('declined');
 
-    // Declined users are in neither the members list nor the owner's pending list.
     const asOwner = await members(app, club.id, owner);
     expect(asOwner.members.map((x) => x.user.id)).toEqual([owner.user.id]);
     expect(asOwner.pending).toEqual([]);
@@ -141,7 +137,6 @@ describe('club join-request lifecycle', () => {
     expect(asOwner.members.map((x) => x.user.id).sort()).toEqual([owner.user.id, requester.user.id].sort());
     expect(asOwner.pending).toEqual([]);
 
-    // An active NON-admin member still gets no pending data.
     const asMember = await members(app, club.id, requester);
     expect(asMember.pending).toBeUndefined();
   });
@@ -160,7 +155,6 @@ describe('club join-request lifecycle', () => {
     });
     expect(deny.statusCode).toBe(403);
 
-    // Active member joining again is still a conflict.
     const open = await createClub(app, owner, { requiresApproval: false });
     const j = await join(app, open.id, requester);
     expect(j.json().status).toBe('active');

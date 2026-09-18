@@ -20,13 +20,6 @@ export interface ApiClub {
   tags: string[];
   memberCount: number;
   isJoined: boolean;
-  /**
-   * The viewer's relationship to this club:
-   * - 'pending'  — requested to join, awaiting owner/admin approval
-   * - 'active'   — member
-   * - 'declined' — request was denied (joining again re-requests)
-   * - null       — no relationship
-   */
   memberStatus: 'pending' | 'active' | 'declined' | null;
   createdAt: number;
 }
@@ -84,7 +77,6 @@ export async function updateClub(id: string, payload: UpdateClubPayload): Promis
 
 export async function joinClub(id: string): Promise<{ status: 'pending' | 'active' }> {
   const res = await apiPost<{ status: 'pending' | 'active' }>(`/clubs/${encodeURIComponent(id)}/join`);
-  // After the server confirms — a rejected join is not a join.
   track('club_joined', { club_id: id });
   return res;
 }
@@ -94,9 +86,7 @@ export async function leaveClub(id: string): Promise<void> {
 }
 
 export interface ClubMembersResponse {
-  /** Active members only (server-filtered). */
   members: ApiClubMember[];
-  /** Pending join requests — present only when the viewer is owner/admin. */
   pending: ApiClubMember[];
 }
 
@@ -116,7 +106,6 @@ export async function approveMember(clubId: string, userId: string): Promise<voi
   await apiPost<{ ok: true }>(`/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(userId)}/approve`);
 }
 
-/** Deny a pending join request — sets the requester's status to 'declined'. */
 export async function denyMember(clubId: string, userId: string): Promise<void> {
   await apiPost<{ ok: true }>(`/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(userId)}/deny`);
 }
@@ -130,5 +119,4 @@ export async function reportClubPost(clubId: string, postId: string, reason?: st
   track('report_submitted', { target_type: 'club_post', reason: reason ?? 'unspecified' });
 }
 
-// Helper not used after the revert (was needed for Supabase circular import workaround)
 export const acceptClubMember = approveMember;

@@ -7,7 +7,6 @@ import android.net.Uri
 import java.io.ByteArrayOutputStream
 import kotlin.math.min
 
-/** Decode → downscale to ≤[maxEdge]px long edge → JPEG (mirror of iOS uploadImage). */
 object ImageUpload {
     fun resizeToJpegBytes(context: Context, uri: Uri, maxEdge: Int = 2048, quality: Int = 85): ByteArray? {
         val original = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null

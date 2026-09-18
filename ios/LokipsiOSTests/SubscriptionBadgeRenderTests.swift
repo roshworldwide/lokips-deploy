@@ -2,11 +2,6 @@ import XCTest
 import SwiftUI
 @testable import LokipsiOS
 
-/// Renders the tier insignia to a PNG so the drawn result can be compared
-/// against the design ("lokips-tier-badges-v3"), rather than trusting that the
-/// paths were transcribed correctly. Also asserts the seal is actually opaque
-/// where it should be — a mis-scaled path renders as an empty frame, which a
-/// compile check would never catch.
 @MainActor
 final class SubscriptionBadgeRenderTests: XCTestCase {
     private func render(_ tier: SubscriptionTier, size: CGFloat) -> UIImage? {
@@ -37,13 +32,10 @@ final class SubscriptionBadgeRenderTests: XCTestCase {
             try? FileManager.default.createDirectory(atPath: "/tmp/badge-check", withIntermediateDirectories: true)
             try image.pngData()?.write(to: URL(fileURLWithPath: "/tmp/badge-check/ios-\(name).png"))
 
-            // Centre sits inside the crown glyph — the darkest ink of the
-            // colourway, so it must be far from white.
             let centre = try XCTUnwrap(colour(image, atFraction: CGPoint(x: 0.5, y: 0.55)))
             XCTAssertLessThan(centre.r + centre.g + centre.b, 400,
                               "\(name): centre should be the dark crown, got \(centre)")
 
-            // Upper middle is the bright end of the gradient on the hexagon.
             let upper = try XCTUnwrap(colour(image, atFraction: CGPoint(x: 0.5, y: 0.12)))
             if tier == .bureaucrat {
                 XCTAssertGreaterThan(upper.r, upper.b, "bureaucrat should read red at the top, got \(upper)")
@@ -53,8 +45,6 @@ final class SubscriptionBadgeRenderTests: XCTestCase {
         }
     }
 
-    /// The seal must still be legible at feed size, i.e. actually drawn — not
-    /// collapsed to nothing by the 24pt-artboard scale.
     func test_sixteenPointBadgeIsNotBlank() throws {
         let image = try XCTUnwrap(render(.portfolio, size: 16))
         let centre = try XCTUnwrap(colour(image, atFraction: CGPoint(x: 0.5, y: 0.55)))

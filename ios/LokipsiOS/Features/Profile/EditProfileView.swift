@@ -4,27 +4,18 @@ import PhotosUI
 #endif
 import UniformTypeIdentifiers
 
-/// Edit the signed-in user's profile — port of Android `EditProfileScreen` /
-/// web `EditProfile.tsx`. Company accounts get the company field set
-/// (name/tagline/description/industry/size/contact/address); the
-/// individual branch gets birthday, skills and the
-/// "💼 Professional Details (Optional)" card with the company autocomplete,
-/// industry/experience dropdowns, certifications and the work toggles.
 struct EditProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authStore) private var authStore
 
-    /// A single certification row — mirrors web `{ name, file }`.
     struct Cert: Hashable {
         var name: String
         var file: String = ""
     }
 
 
-    // Account type drives which field set is rendered.
     @State private var isCompany = false
 
-    // Shared / individual fields
     @State private var name = ""
     @State private var bio = ""
     @State private var location = ""
@@ -43,7 +34,6 @@ struct EditProfileView: View {
     @State private var certName = ""
     @State private var showCertImporter = false
 
-    // Company-only fields
     @State private var companyName = ""
     @State private var companyDescription = ""
     @State private var companySize = ""
@@ -53,36 +43,24 @@ struct EditProfileView: View {
     @State private var city = ""
     @State private var address = ""
 
-    // Images
     @State private var avatarImage: UIImage?
     @State private var avatarURL: String?
     @State private var bannerImage: UIImage?
     @State private var bannerURL: String?
     @State private var avatarPicker: PhotosPickerItem?
     @State private var bannerPicker: PhotosPickerItem?
-    /// Which tile is currently uploading, so only that one shows a spinner.
     @State private var uploadingAvatar = false
     @State private var uploadingBanner = false
 
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    /// Id of the account the form was seeded from. `.onAppear` fires again
-    /// every time a pushed child (Professional Details) is popped, and a
-    /// re-hydrate there would reset every field to the server's values —
-    /// silently discarding what the user typed, and reverting a
-    /// just-uploaded avatar/banner (those live in local state until Save).
-    /// Keyed on the user id, so switching accounts still re-seeds.
-    /// Mirrors web `seededForUserId` (EditProfile.tsx) and Android's
-    /// once-per-VM `init` seed (EditProfileViewModel.kt).
     @State private var seededUserId: String?
 
     private let uploadService = UploadService()
 
     private var uploadInProgress: Bool { uploadingAvatar || uploadingBanner }
 
-    /// Characters disallowed in display names — checkmarks, crowns, badge
-    /// emojis. Mirrors the web's VERIFY_CHARS regex.
     private static let verifyCharSet: CharacterSet = {
         var set = CharacterSet()
         set.insert(charactersIn: "✅✓✔☑👑♔♕🟡🟦🟨🔵")
@@ -92,7 +70,6 @@ struct EditProfileView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // Banner + overlapping avatar, both tappable to change.
                 ZStack(alignment: .bottomLeading) {
                     bannerView.frame(height: 150).frame(maxWidth: .infinity).clipped()
                     avatarView.padding(.leading, 16).offset(y: 48)
@@ -100,7 +77,6 @@ struct EditProfileView: View {
                 .padding(.bottom, 52)
 
                 VStack(alignment: .leading, spacing: 18) {
-                    // Common fields (both account types).
                     labeled("Name", counter: "\(name.count)/50") {
                         TextField("Your name", text: $name)
                             .textInputAutocapitalization(.words)
@@ -124,7 +100,6 @@ struct EditProfileView: View {
                     }
 
                     if !isCompany {
-                        // Birthday (individual only).
                         labeled("Birthday", helper: "This won't be shown publicly. It helps us show you relevant content and ads.") {
                             TextField("YYYY-MM-DD", text: $birthday)
                                 .keyboardType(.numbersAndPunctuation)
@@ -135,7 +110,6 @@ struct EditProfileView: View {
                     if isCompany {
                         companyForm
                     } else {
-                        // Skills (individual only).
                         labeled("Skills", helper: "Add up to 5 skills that represent your expertise") {
                             plainField("AI, Machine Learning, Python (comma separated)", text: $skills, limit: 100)
                         }
@@ -166,17 +140,12 @@ struct EditProfileView: View {
         .onChange(of: avatarPicker) { _, item in Task { await upload(item, avatar: true) } }
         .onChange(of: bannerPicker) { _, item in Task { await upload(item, avatar: false) } }
         .fileImporter(isPresented: $showCertImporter, allowedContentTypes: [.pdf]) { result in
-            // Android parity: picking a PDF adds the row with the typed name;
-            // the file itself isn't uploaded (certifications aren't in the
-            // backend update schema yet).
             if case .success = result {
                 addCertification(certName.isEmpty ? "Certificate" : certName)
                 certName = ""
             }
         }
     }
-
-    // MARK: - Header (banner + avatar)
 
     private var bannerView: some View {
         PhotosPicker(selection: $bannerPicker, matching: .images) {
@@ -200,7 +169,6 @@ struct EditProfileView: View {
                             .font(.system(size: 22)).foregroundStyle(.white)
                             .frame(width: 40, height: 40)
                             .background(Color.black.opacity(0.5)).clipShape(Circle())
-                        // Banner remove (X) — clears the current banner. Mirrors web.
                         if (bannerURL != nil && !(bannerURL ?? "").isEmpty) || bannerImage != nil {
                             Button {
                                 bannerURL = nil
@@ -248,9 +216,6 @@ struct EditProfileView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Company branch
-
-    /// Company-account field set. Mirrors the web `isCompany` branch.
     @ViewBuilder
     private var companyForm: some View {
         labeled("Company Name") {
@@ -300,8 +265,6 @@ struct EditProfileView: View {
 
     }
 
-    // MARK: - Individual "💼 Professional Details (Optional)" card
-
     private var professionalDetailsCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
@@ -310,12 +273,6 @@ struct EditProfileView: View {
                 Text("(Optional)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
             }
 
-            // Resume-first, matching web's ProfessionalDetailsSection: uploading a
-            // resume auto-fills experience, education, projects, languages, awards
-            // and links inside the full editor. Led with rather than buried — the
-            // old inline flat fields for those lived here but never persisted
-            // (save() only sends role/company/industry/skills), so they read as a
-            // stale form. They now live in the one editor that actually saves them.
             NavigationLink {
                 ProfessionalDetailsView()
             } label: {
@@ -339,8 +296,6 @@ struct EditProfileView: View {
             }
             .buttonStyle(.plain)
 
-            // The headline fields that DO persist via PATCH /users/me stay inline
-            // so they can be set without opening the full editor.
             labeled("Current Role / Title") {
                 plainField("e.g. Senior AI Engineer", text: $currentRole, limit: 100)
             }
@@ -359,7 +314,6 @@ struct EditProfileView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
     }
 
-    /// Certifications list + name field + "Upload PDF".
     private var certificationsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Certifications").font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsInk)
@@ -410,8 +364,6 @@ struct EditProfileView: View {
         certifications.append(Cert(name: trimmed, file: ""))
     }
 
-    // MARK: - Field helpers
-
     private func labeled(_ label: String, counter: String? = nil, helper: String? = nil,
                          @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -454,11 +406,8 @@ struct EditProfileView: View {
         .tint(tint)
     }
 
-    // MARK: - Data
-
     private func hydrate() {
         guard let user = authStore.user else { return }
-        // Seed once per account — see `seededUserId`.
         guard seededUserId != user.id else { return }
         seededUserId = user.id
         let company = user.type == .company
@@ -473,7 +422,6 @@ struct EditProfileView: View {
         industry = user.industry ?? ""
         birthday = user.birthday ?? ""
         skills = user.skills.joined(separator: ", ")
-        // Company prefill
         companyName = company ? user.name : ""
         companyDescription = user.description ?? ""
         companySize = user.companySize ?? ""
@@ -486,7 +434,6 @@ struct EditProfileView: View {
         bannerURL = user.banner
     }
 
-    /// Loads + uploads the picked image, driving the picked tile's spinner.
     private func upload(_ item: PhotosPickerItem?, avatar: Bool) async {
         guard let item else { return }
         guard let data = try? await item.loadTransferable(type: Data.self),
@@ -530,8 +477,6 @@ struct EditProfileView: View {
                 website: website.isEmpty ? nil : website,
                 address: address.isEmpty ? nil : address,
                 phone: phone.isEmpty ? nil : phone
-                // NOTE: company email is the account email (identity field) —
-                // not editable here.
             )
         } else {
             payload = UpdateProfilePayload(
@@ -549,8 +494,6 @@ struct EditProfileView: View {
                 skills: skills.split(separator: ",")
                     .map { $0.trimmingCharacters(in: .whitespaces) }
                     .filter { !$0.isEmpty }
-                // NOTE: experience/education/portfolio/achievements/
-                // certifications still aren't in the backend update schema.
             )
         }
 
@@ -564,15 +507,10 @@ struct EditProfileView: View {
     }
 
     private func strip(_ s: String) -> String {
-        // Drop bad chars; preserve everything else (including multi-space).
         return s.unicodeScalars.filter { !Self.verifyCharSet.contains($0) }.map(Character.init).reduce(into: "") { $0.append($1) }
     }
 }
 
-// MARK: - Company autocomplete
-
-/// Searchable company field backed by the `ProfileFormData.companies` catalog
-/// with a "+ Add" option (Android `CompanyAutocompleteField`).
 private struct CompanyAutocompleteField: View {
     @Binding var value: String
     @State private var query = ""
@@ -652,10 +590,6 @@ private struct CompanyAutocompleteField: View {
     }
 }
 
-// MARK: - Select field
-
-/// Label + a tap-to-open single-select dropdown (web `<select>` equivalent,
-/// Android `SelectField`).
 private struct SelectField: View {
     let label: String
     @Binding var value: String

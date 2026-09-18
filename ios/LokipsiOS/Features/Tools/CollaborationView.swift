@@ -1,18 +1,5 @@
 import SwiftUI
 
-/// Collaboration project-management page — port of the web
-/// `CollaborationSection` (Android `CollaborationScreen`). Header ("Back to
-/// Project" · Collaboration · Project: {name} · owner-only Invite
-/// Collaborator), a Main Library card (Version/Files/Last Updated/Owner +
-/// Download and owner Update Main Library), and a "Collaborators (N)" list
-/// where each item shows the collaborator + a Working-Library sub-card with
-/// status/visibility badges, stats, and role-gated actions.
-///
-/// The web page is a mock/preview: the "library files" concept is not backed by
-/// the tools API, so each collaborator's working library is derived from their
-/// latest version submission (status pending → Ready for Review, approved →
-/// Published) and library/main-library management actions surface a
-/// "coming soon" toast to mirror the web's non-functional buttons.
 struct CollaborationView: View {
     let toolId: String
 
@@ -21,7 +8,6 @@ struct CollaborationView: View {
 
     @State private var tool: Tool?
     @State private var collaborators: [ToolCollaborator] = []
-    /// Each collaborator's version submissions (most-recent first) → working library.
     @State private var versionsByUser: [String: [ToolVersion]] = [:]
     @State private var mainVersion = "1.0"
     @State private var isLoading = false
@@ -78,8 +64,6 @@ struct CollaborationView: View {
         }
     }
 
-    // MARK: - Header
-
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button { dismiss() } label: {
@@ -107,8 +91,6 @@ struct CollaborationView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
     }
-
-    // MARK: - Main Library
 
     private func mainLibraryCard(_ tool: Tool) -> some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -146,10 +128,7 @@ struct CollaborationView: View {
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBlue.opacity(0.2), lineWidth: 2))
     }
 
-    // MARK: - Collaborator card
-
     private func collaboratorCard(_ collaborator: ToolCollaborator, latestVersion: ToolVersion?) -> some View {
-        // Map the version submission status onto the web working-library statuses.
         let status: String = {
             switch latestVersion?.status {
             case "approved": return "published"
@@ -177,7 +156,6 @@ struct CollaborationView: View {
                 }
             }
 
-            // Working Library sub-card
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     HStack(spacing: 6) {
@@ -226,8 +204,6 @@ struct CollaborationView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.lokipsBorder, lineWidth: 1))
     }
-
-    // MARK: - Pieces
 
     private func statGrid(_ stats: [(String, String)]) -> some View {
         HStack(spacing: 12) {
@@ -294,14 +270,10 @@ struct CollaborationView: View {
         .buttonStyle(.plain)
     }
 
-    /// Library/main-library management is not backed by the tools API yet —
-    /// mirror the web's non-functional buttons with a deliberate toast.
     private func comingSoon() {
         ToastCenter.shared.show("Library management is coming soon",
                                 systemImage: "sparkles", tint: .lokipsBlue)
     }
-
-    // MARK: - Data
 
     private func load() async {
         guard tool == nil else { return }
@@ -315,7 +287,6 @@ struct CollaborationView: View {
         collaborators = collab?.collaboratorsByTool[toolId] ?? []
         let versions = rawVersions.sorted { $0.createdAt > $1.createdAt }
         versionsByUser = Dictionary(grouping: versions, by: \.uploaderId)
-        // Newest approved version drives the "main library" version number.
         mainVersion = versions.first { $0.status == "approved" }?.version ?? "1.0"
     }
 }

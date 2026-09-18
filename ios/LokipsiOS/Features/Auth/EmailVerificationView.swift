@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Post-signup email-verification gate — a native rendering of the web
-/// `EmailVerification` step (src/components/EmailVerification.tsx). Centered
-/// layout: 📧 circle, masked email, six auto-advancing code boxes that
-/// auto-submit on the sixth digit, a 30s resend timer, and "← Go back".
 struct EmailVerificationView: View {
     @Environment(\.authStore) private var authStore
 
@@ -13,10 +9,8 @@ struct EmailVerificationView: View {
     @State private var didRequest = false
     @State private var resendCooldown = 30
 
-    /// Pending signup first (no account yet), else the signed-in re-verify path.
     private var email: String { authStore.pendingEmail ?? authStore.user?.email ?? "" }
 
-    /// Web: `email.replace(/(.{2})(.*)(@.*)/, (a,b,c) => a + '*'×min(b,5) + c)`.
     private var maskedEmail: String {
         guard let at = email.firstIndex(of: "@") else { return email }
         let local = String(email[email.startIndex..<at])
@@ -69,10 +63,6 @@ struct EmailVerificationView: View {
 
             Button {
                 Task {
-                    // A pending signup has nothing to revoke — restore whoever
-                    // was signed in before. A legacy signed-in-but-unverified
-                    // account is dropped from the switcher WITHOUT revoking its
-                    // session server-side; cancelPendingSignup handles both.
                     await authStore.cancelPendingSignup()
                 }
             } label: {
@@ -87,9 +77,6 @@ struct EmailVerificationView: View {
         .task {
             guard !didRequest else { return }
             didRequest = true
-            // Pending signup: the signup call itself already emailed THE code —
-            // re-requesting here would send a second code that invalidates the
-            // first. Just start the resend timer.
             if authStore.pendingEmail != nil {
                 startCooldown()
                 return

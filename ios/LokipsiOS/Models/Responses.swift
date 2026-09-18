@@ -1,10 +1,5 @@
 import Foundation
 
-/// Small response / request-body wrappers shared across services — the iOS
-/// counterpart of Android's centralized `Responses.kt` / `RequestBodies.kt`.
-/// Each maps to exactly one backend JSON shape.
-
-/// `{ ok: true }` — generic ack for void-ish endpoints that still return a body.
 struct OkResponse: Decodable {
     var ok: Bool = true
 
@@ -16,7 +11,6 @@ struct OkResponse: Decodable {
     }
 }
 
-/// `POST/DELETE /posts/:id/pin` — the profile's (single) pinned post after the call.
 struct PinResponse: Decodable {
     var ok: Bool = true
     var isPinned: Bool = false
@@ -32,7 +26,6 @@ struct PinResponse: Decodable {
     }
 }
 
-/// `GET /auth/exists` — is this email/username registered?
 struct ExistsResponse: Decodable {
     var exists: Bool = false
     var userId: String?
@@ -46,7 +39,6 @@ struct ExistsResponse: Decodable {
     }
 }
 
-/// `{ ok, isBlocked }` — POST/DELETE `/blocks/:userId`.
 struct IsBlockedResponse: Decodable {
     var ok: Bool = true
     let isBlocked: Bool
@@ -60,7 +52,6 @@ struct IsBlockedResponse: Decodable {
     }
 }
 
-/// `{ ok, isMuted }` — POST/DELETE `/mutes/:userId`.
 struct IsMutedResponse: Decodable {
     var ok: Bool = true
     let isMuted: Bool
@@ -74,7 +65,6 @@ struct IsMutedResponse: Decodable {
     }
 }
 
-/// `{ blocked }` — `GET /blocks`. Rows also carry `createdAt`, which we drop.
 struct BlockedListResponse: Decodable {
     var blocked: [UserStub] = []
 
@@ -86,7 +76,6 @@ struct BlockedListResponse: Decodable {
     }
 }
 
-/// `{ muted }` — `GET /mutes`.
 struct MutedListResponse: Decodable {
     var muted: [UserStub] = []
 
@@ -98,7 +87,6 @@ struct MutedListResponse: Decodable {
     }
 }
 
-/// `POST /notifications/read` — bulk mark-seen as items scroll into view.
 struct NotificationSeenBody: Encodable {
     let ids: [String]
 }

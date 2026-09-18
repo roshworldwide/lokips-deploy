@@ -1,12 +1,5 @@
 import { apiGet, apiPost } from '@/lib/apiClient';
 
-/**
- * Thin Razorpay Checkout wrapper. The backend computes amounts and grants
- * entitlements only on a verified webhook (production). In dev
- * (PAYMENTS_ENABLED=false) the order comes back already `paid`, so the whole
- * flow resolves immediately without opening Checkout.
- */
-
 export type OrderKind = 'premium' | 'ads';
 
 export interface ApiOrder {
@@ -75,7 +68,6 @@ export interface PurchaseOpts {
   description?: string;
 }
 
-/** Complete an already-created order (e.g. returned by /premium/subscribe). */
 export async function completePayment(res: OrderResponse, opts: PurchaseOpts = {}): Promise<PurchaseResult> {
   const { order, razorpay } = res;
   if (order.status === 'paid' || !razorpay || !razorpay.orderId || !razorpay.keyId) {
@@ -95,7 +87,6 @@ export async function completePayment(res: OrderResponse, opts: PurchaseOpts = {
       description: opts.description ?? order.kind,
       prefill: { name: opts.name, email: opts.email },
       theme: { color: '#1D9BF0' },
-      // Server webhook is the source of truth — poll the order until it settles.
       handler: () => {
         pollOrder(order.id).then(resolve).catch(() => resolve(false));
       },
@@ -107,7 +98,6 @@ export async function completePayment(res: OrderResponse, opts: PurchaseOpts = {
   return { paid, orderId: order.id };
 }
 
-/** Create an order and run it to completion. */
 export async function purchase(kind: OrderKind, ref: Record<string, unknown>, opts: PurchaseOpts = {}): Promise<PurchaseResult> {
   const res = await apiPost<OrderResponse>('/payments/orders', { kind, ref });
   return completePayment(res, opts);

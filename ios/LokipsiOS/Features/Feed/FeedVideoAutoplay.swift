@@ -1,33 +1,16 @@
 import SwiftUI
 import AVFoundation
 
-// MARK: - Open-the-reels notification
-
 extension Notification.Name {
-    /// Posted when a feed/detail video is tapped: opens the Videos reel
-    /// positioned at that post. `userInfo["postId"]` carries the post id.
-    // PARITY-TODO(2H): VideosView consumes .lokipsOpenVideos startPostId
     static let lokipsOpenVideos = Notification.Name("LokipsOpenVideos")
 
-    /// Pause any inline video that is currently sounding. Posted whenever
-    /// something covers the feed WITHOUT unmounting it — a sheet presentation
-    /// does not fire `onDisappear` on its presenter, so the composer used to
-    /// slide up over a still-playing, still-audible clip (client 2026-08-21).
     static let lokipsPauseVideos = Notification.Name("LokipsPauseVideos")
 
-    /// Hard stop: pause AND drop the item. Posted when the feed is being torn
-    /// down for reasons `onDisappear` may not cover in time — chiefly an auth
-    /// phase change swapping the root out for Login/Signup.
     static let lokipsStopVideos = Notification.Name("LokipsStopVideos")
 }
 
-// MARK: - Visibility tracking
-
-/// A feed video item must be at least this fraction on-screen to autoplay.
 let feedVideoMinVisibleFraction: CGFloat = 0.6
 
-/// Video-post frames (in the feed's scroll-viewport coordinate space) keyed by
-/// post id — reported by each video card, reduced by the feed.
 struct FeedVideoFramesPreferenceKey: PreferenceKey {
     static var defaultValue: [String: CGRect] { [:] }
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -35,9 +18,6 @@ struct FeedVideoFramesPreferenceKey: PreferenceKey {
     }
 }
 
-/// Which video post should autoplay: the FIRST (in feed order) visible video
-/// item whose bounds are >= 60% inside the viewport. Mirrors Android's
-/// `rememberActiveVideoPostId`.
 func activeFeedVideoPostId(
     frames: [String: CGRect],
     viewportHeight: CGFloat,
@@ -52,35 +32,23 @@ func activeFeedVideoPostId(
     return nil
 }
 
-// MARK: - Shared feed player
-
-/// The ONE AVPlayer shared by every feed card (memory: never one per card).
-/// Full volume + looping + no controls; `setActive(url:)` swaps the clip (nil
-/// pauses and clears). The owning screen releases it on disappear and pauses
-/// it on scene-phase background (Android `rememberFeedVideoPlayer` parity).
 @MainActor
 @Observable
 final class FeedVideoPlayerController {
     let player = AVPlayer()
     private(set) var activeURL: URL?
 
-    /// Mute state for the lower-right toggle. Autoplay starts WITH sound
-    /// (volume 1) — product decision mirrored from Android.
     var isMuted: Bool = false {
         didSet { player.isMuted = isMuted }
     }
 
     private var loopObserver: NSObjectProtocol?
-    // nonisolated so `deinit` (a nonisolated context) can unregister them.
-    // They are only ever assigned once, in init.
     private nonisolated(unsafe) var pauseObserver: NSObjectProtocol?
     private nonisolated(unsafe) var stopObserver: NSObjectProtocol?
 
     init() {
         player.volume = 1
         player.actionAtItemEnd = .none
-        // Global overlays (composer sheet) and root swaps (sign-out) announce
-        // themselves here rather than every presenter reaching for a player.
         pauseObserver = NotificationCenter.default.addObserver(
             forName: .lokipsPauseVideos, object: nil, queue: .main
         ) { [weak self] _ in
@@ -113,7 +81,6 @@ final class FeedVideoPlayerController {
         }
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
-        // Loop one — seek back to zero when the clip ends.
         loopObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
         ) { [weak player] _ in
@@ -124,22 +91,15 @@ final class FeedVideoPlayerController {
         player.play()
     }
 
-    /// Pause on app background — keeps the current item so `resume()` restores.
     func pause() { player.pause() }
 
-    /// Resume playback (only meaningful while a clip is loaded).
     func resume() {
         if player.currentItem != nil { player.play() }
     }
 
-    /// Stop + clear — call when the owning screen leaves.
     func release() { setActive(url: nil) }
 }
 
-// MARK: - Player surface
-
-/// Controller-less AVPlayerLayer surface for inline feed playback (fills its
-/// bounds, aspect-fill). Taps pass through to SwiftUI overlays.
 struct FeedPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
 
@@ -166,10 +126,6 @@ struct FeedPlayerLayerView: UIViewRepresentable {
     }
 }
 
-// MARK: - Poster frames
-
-/// Real first-frame posters for video cards (instead of a static placeholder).
-/// Decoded once per URL via AVAssetImageGenerator and cached in-memory.
 enum PosterFrameCache {
     private static let cache = NSCache<NSURL, UIImage>()
 

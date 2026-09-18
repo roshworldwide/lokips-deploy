@@ -6,10 +6,6 @@ import { parseBody } from '../lib/validate.js';
 import { createOrder, publicOrder } from '../lib/orders.js';
 import { BadRequest, Conflict } from '../lib/errors.js';
 
-/**
- * StoreKit product ids (launch guide 2026-08-21) → tier + period. The ids are
- * the contract with App Store Connect — copy exactly, never re-derive.
- */
 const APPLE_PRODUCTS: Record<string, { tier: 'portfolio' | 'bureaucrat'; period: 'monthly' | 'yearly' }> = {
   'com.lokips.portfolio.monthly': { tier: 'portfolio', period: 'monthly' },
   'com.lokips.portfolio.yearly': { tier: 'portfolio', period: 'yearly' },
@@ -21,7 +17,6 @@ const APPLE_BUNDLE_ID = 'com.lokips.ios';
 
 const AppleTransactionBody = z.object({ signedTransaction: z.string().min(20).max(20_000) }).strict();
 
-/** Decode the payload segment of a StoreKit 2 signed transaction (JWS). */
 function decodeJwsPayload(jws: string): Record<string, unknown> {
   const parts = jws.split('.');
   if (parts.length !== 3) throw BadRequest('signedTransaction is not a JWS');
@@ -56,8 +51,6 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/subscribe', { preHandler: requireUser }, async (req, reply) => {
-    // Subscriptions are now PAID: create an order. The tier is granted only when
-    // the order is paid (auto in dev / via verified webhook in production).
     const userId = currentUserId(req);
     const body = parseBody(req, SubscribeBody);
     const { order, keyId } = await createOrder(userId, 'premium', {
@@ -72,27 +65,10 @@ const routes: FastifyPluginAsync = async (app) => {
         order.status === 'paid'
           ? null
           : { keyId, orderId: order.provider_order_id, amount: order.amount_inr * 100, currency: order.currency },
-      // back-compat: present only when already settled (dev / free)
       tier: order.status === 'paid' ? body.tier : undefined,
     };
   });
 
-  /**
-   * Apple In-App Purchase redemption (launch guide 2026-08-21). The iOS app
-   * verifies the transaction ON DEVICE with StoreKit 2 (`VerificationResult`
-   * cryptographic check) and forwards the signed transaction here so the tier
-   * exists server-side — surviving reinstalls and applying on web/Android too.
-   *
-   * Validation here: JWS payload decodes, bundle id matches, the product id is
-   * one of ours, the subscription hasn't expired, and the ORIGINAL transaction
-   * id isn't already attached to a different account (an Apple subscription
-   * unlocks exactly one Lokips account; Restore on the same account is
-   * idempotent).
-   *
-   * HARDENING TODO (flagged at launch): the JWS signature chain is not yet
-   * re-verified server-side — device-side StoreKit verification is trusted.
-   * Follow up with App Store Server API lookup or x5c chain verification.
-   */
   app.post('/apple', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, AppleTransactionBody);

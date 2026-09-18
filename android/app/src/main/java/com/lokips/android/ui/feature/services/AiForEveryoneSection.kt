@@ -150,11 +150,6 @@ private val AI_TRACKS = listOf(
     ),
 )
 
-/**
- * AI for Everyone (srv-4) — 3-tab marketing section with per-track Apply buttons.
- * Mirror of web `AiForEveryoneSection`. [onApply] fires with the track key
- * ("student"/"professional"/"business") to open its application sheet.
- */
 @Composable
 internal fun AiForEveryoneSection(
     onApply: (String) -> Unit,
@@ -165,7 +160,6 @@ internal fun AiForEveryoneSection(
     val track = AI_TRACKS.first { it.key == active }
 
     Column(modifier) {
-        // Tab selector (horizontal scroll).
         Row(
             modifier = Modifier
                 .horizontalScroll(rememberScrollState()),
@@ -197,7 +191,6 @@ internal fun AiForEveryoneSection(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Track header.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(colors.surface),
@@ -212,7 +205,6 @@ internal fun AiForEveryoneSection(
             Text(track.headline, style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
             Text(track.body, style = LokipsType.sans(14), color = colors.muted)
 
-            // Callout box.
             Column(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
@@ -246,7 +238,6 @@ internal fun AiForEveryoneSection(
     }
 }
 
-// ─── Option lists for the AI application sheets ──────────────────────────────
 private val ACADEMIC_LEVELS = listOf(
     "High School Student (Class 9–12)", "Undergraduate (UG)", "Postgraduate (PG)",
     "Diploma / Polytechnic", "Doctoral (PhD)",
@@ -272,7 +263,6 @@ private val TEAM_SIZES = listOf(
     "Solo (just me)", "2–5 people", "6–15 people", "16–50 people", "50+ people",
 )
 
-/** Track-specific application sheet for AI for Everyone (srv-4). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AiTrackSheet(

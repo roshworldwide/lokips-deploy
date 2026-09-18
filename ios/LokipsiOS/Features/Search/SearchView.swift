@@ -1,19 +1,8 @@
 import SwiftUI
 
-/// The Search section — mirror of Android `SearchScreen` / desktop
-/// `src/pages/SearchPage.tsx`:
-/// - Browse mode: rounded pill search bar + three underline tabs
-///   (Trending | News | People, default Trending).
-/// - Live autocomplete dropdown while typing (300 ms debounce): hashtags,
-///   people, then a "Search for …" row.
-/// - Results mode on submit: Posts / Web Network / People / Work sections
-///   with Top·Latest sort pills for Posts. Back steps out of results into
-///   browse (never out of the app).
-/// - Voice search: full-screen SFSpeechRecognizer overlay from the mic.
 struct SearchView: View {
     @Environment(\.feedStore) private var feedStore
 
-    /// The browse tab set — mirrors web `SearchPage` (`SearchTab`).
     enum BrowseTab: String, CaseIterable {
         case trending = "Trending"
         case news = "News"
@@ -28,15 +17,11 @@ struct SearchView: View {
         }
     }
 
-    /// Tabs of the submitted-search results view (desktop/Android parity).
     enum ResultTab: String, CaseIterable {
         case posts = "Posts"
         case webNetwork = "Web Network"
         case people = "People"
 
-        /// The spec's tab vocabulary (posts / web_network / people / work).
-        /// `rawValue` is the on-screen label and must not be shipped as data —
-        /// it would break the moment the label is reworded or localised.
         var analyticsName: String {
             switch self {
             case .posts:      return "posts"
@@ -46,39 +31,29 @@ struct SearchView: View {
         }
     }
 
-    /// Sort for the Posts results: Top = most engaged, Latest = newest.
     enum PostSortOption: String, CaseIterable {
         case top = "Top"
         case latest = "Latest"
     }
 
-    // MARK: - State
-
     @State private var query: String = ""
     @State private var browseTab: BrowseTab = .trending
 
-    // Trending
     @State private var topics: [TrendingTopic] = []
     @State private var topicsLoading = false
 
-    // News (cursor-paged)
     @State private var news: [Post] = []
     @State private var newsCursor: String?
     @State private var newsLoading = false
     @State private var newsLoadingMore = false
 
-    // People (live user search)
     @State private var people: [User] = []
     @State private var isSearching = false
-    /// Per-user follow state, keyed by user id (default = not following).
     @State private var followState: [String: Bool] = [:]
 
-    // Autocomplete (desktop parity): suggestions appear AS YOU TYPE.
     @State private var suggestions: SearchResults?
     @State private var suggestLoading = false
 
-    // Submitted-search RESULTS mode. The fetch + tab UI live in
-    // `SearchResultsPane` (shared with the pushed hashtag results screen).
     @State private var searchSubmitted = false
     @State private var submittedQuery = ""
 
@@ -86,11 +61,6 @@ struct SearchView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var showVoiceSearch = false
 
-    /// Deliberate keyboard management (client issues 4+5): the field owns the
-    /// keyboard, and every "the user moved on" signal — browse tab switch,
-    /// drawer open, navigation push, submit, scroll — drops focus. The ONE
-    /// exception is the ✕-clear inside the field, which keeps focus because
-    /// the user is about to retype.
     @FocusState private var searchFocused: Bool
 
     @State private var path = NavigationPath()
@@ -115,15 +85,8 @@ struct SearchView: View {
                 }
             }
             .background(Color.lokipsBackground)
-            // Starting to scroll ANY list on this screen exits the keyboard
-            // immediately (issue 5) — environment value, so it covers the
-            // browse tabs, recents, autocomplete AND the embedded results pane.
             .scrollDismissesKeyboard(.immediately)
-            // Navigating away (post / profile / hashtag / tool push)
-            // takes the keyboard down with it.
             .onChange(of: path.count) { _, _ in searchFocused = false }
-            // The drawer can also be opened by other posters (edge affordances
-            // route through the same notification MainTabView listens to).
             .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
                 searchFocused = false
             }
@@ -132,14 +95,10 @@ struct SearchView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if searchSubmitted {
-                        // Back steps OUT of results into browse — never out of
-                        // the section (Android BackHandler parity).
                         Button { exitResults() } label: {
                             Image(systemName: "chevron.backward").foregroundStyle(.lokipsInk)
                         }
                     } else {
-                        // Dismiss the keyboard BEFORE asking for the drawer, so
-                        // the panel never slides over a live keyboard (issue 4).
                         DrawerAvatar {
                             searchFocused = false
                             NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
@@ -151,13 +110,9 @@ struct SearchView: View {
                 switch route {
                 case .post(let id):        PostDetailView(postId: id, path: $path)
                 case .profile(let handle): ProfileView(username: handle, path: $path)
-                // A hashtag opens the SAME results a typed search does
-                // (client 2026-08-10).
                 case .hashtag(let tag):    SearchResultsScreen(query: "#\(tag)", path: $path)
                 }
             }
-            // Tool results push through the shared MoreRoute table —
-            // same way the home stack reaches ToolDetailView.
             .navigationDestination(for: MoreRoute.self) { route in
                 MoreRouteView(route: route, path: $path)
             }
@@ -167,11 +122,6 @@ struct SearchView: View {
                         showVoiceSearch = false
                         let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !t.isEmpty else { return }
-                        // FILL the field only — both references stop here
-                        // (Android `viewModel.onQueryChange(spoken)`, web
-                        // `setSearchQuery(transcript)`), so a misheard phrase
-                        // can be corrected in the autocomplete step instead of
-                        // running a full search and polluting recents.
                         query = t
                     },
                     onCancel: { showVoiceSearch = false }
@@ -179,23 +129,14 @@ struct SearchView: View {
             }
             .task {
                 await Analytics.shared.track(.searchPageOpened)
-                // Restore whatever this SESSION already fetched — instant
-                // paint even if the view (and all its @State) was recreated.
-                // Only fills empty state, so paged-in news never rolls back.
                 if topics.isEmpty, let cached = SearchSessionCache.topics {
                     topics = cached
                 }
                 if news.isEmpty, let cached = SearchSessionCache.news {
-                    // Re-seed the SSOT post store: PostCardView renders by id.
                     feedStore.cache(cached)
                     news = cached
                     newsCursor = SearchSessionCache.newsCursor
                 }
-                // Then (re)fetch only what's missing or stale. This runs on
-                // every re-entry, so a first load cancelled by an early tab
-                // switch (the old `didLoad` guard swallowed it and blanked the
-                // tab for the whole session) self-heals; with content on
-                // screen it refreshes silently instead of blanking.
                 async let trendingRefresh: Void = refreshTrending()
                 async let newsRefresh: Void = refreshNews()
                 _ = await (trendingRefresh, newsRefresh)
@@ -203,10 +144,6 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Search field
-
-    /// Rounded pill search field with a leading search icon (spinner while a
-    /// search is in flight) and a trailing mic/clear.
     private var searchField: some View {
         HStack(spacing: 8) {
             if isSearching {
@@ -250,15 +187,11 @@ struct SearchView: View {
         .onChange(of: query) { _, _ in scheduleSearch() }
     }
 
-    // MARK: - Browse tabs (Trending | News | People)
-
     private var browseTabBar: some View {
         HStack(spacing: 0) {
             ForEach(BrowseTab.allCases, id: \.self) { tab in
                 let isSelected = browseTab == tab
                 Button {
-                    // Shifting sections means the user is done typing — the
-                    // keyboard exits with the switch (issue 5).
                     searchFocused = false
                     browseTab = tab
                 } label: {
@@ -295,11 +228,6 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Trending tab
-
-    /// One ScrollView for every state (spinner / empty / rows) so
-    /// pull-to-refresh — the manual refresh path — is always available, and
-    /// the spinner is only ever shown when there is NO cached content.
     private var trendingTab: some View {
         ScrollView {
             if topicsLoading && topics.isEmpty {
@@ -346,10 +274,6 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - News tab
-
-    /// Same single-ScrollView shape as `trendingTab`: pull-to-refresh from any
-    /// state, spinner only when nothing is cached.
     private var newsTab: some View {
         ScrollView {
             if newsLoading && news.isEmpty {
@@ -369,7 +293,6 @@ struct SearchView: View {
                             onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) }
                         )
                         .onAppear {
-                            // Cursor paging: reaching the last card loads more.
                             if post.id == news.last?.id { Task { await loadMoreNews() } }
                         }
                     }
@@ -381,8 +304,6 @@ struct SearchView: View {
         }
         .refreshable { await refreshNews(force: true) }
     }
-
-    // MARK: - People tab (browse)
 
     @ViewBuilder
     private var peopleTab: some View {
@@ -415,7 +336,6 @@ struct SearchView: View {
         }
     }
 
-    /// Recent search terms — most-recent first, per-item delete + Clear.
     private var recentsList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -426,11 +346,6 @@ struct SearchView: View {
                         .font(LokipsFont.sans(14, .semibold)).foregroundStyle(.lokipsBlue)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                // The ✕ is a SIBLING of the row button, not a control nested in
-                // its label — SwiftUI gives a nested control no reliable hit
-                // target, so tapping ✕ used to re-type the term instead of
-                // deleting it (Android gives the close icon its own
-                // `clickable`).
                 ForEach(recentSearches, id: \.self) { term in
                     HStack(spacing: 12) {
                         Button { query = term } label: {
@@ -456,10 +371,6 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Autocomplete dropdown
-
-    /// Live autocomplete — hashtags first, then people, then a row that runs
-    /// the full search. Debounced 300 ms.
     private var suggestionsList: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         let hashtags = suggestionHashtags
@@ -528,7 +439,6 @@ struct SearchView: View {
                     ProgressView().tint(.lokipsBlue).padding(28).frame(maxWidth: .infinity)
                 }
 
-                // Always offer the full search, exactly like pressing enter.
                 Divider().overlay(Color.lokipsBorder)
                 Button { submitSearch() } label: {
                     HStack(spacing: 10) {
@@ -546,8 +456,6 @@ struct SearchView: View {
         }
     }
 
-    /// Hashtag suggestions: the echoed query hashtag first, then hashtags
-    /// embedded in matching posts. Distinct, capped at 4.
     private var suggestionHashtags: [String] {
         let needle = query.trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: "#", with: "").lowercased()
@@ -564,10 +472,6 @@ struct SearchView: View {
         return Array(out.prefix(4))
     }
 
-    // MARK: - Shared rows
-
-    /// Person row with a Follow/Following pill — used by the browse People
-    /// tab and the results People tab.
     @ViewBuilder
     private func userRow(_ user: User) -> some View {
         VStack(spacing: 0) {
@@ -605,12 +509,6 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Data
-
-    /// Fetch trending topics unless the session cache is still fresh. With
-    /// rows on screen this is a SILENT background refresh (content swapped in
-    /// place); the spinner only ever covers a truly empty tab. A failed or
-    /// cancelled fetch keeps whatever is showing — it never blanks the tab.
     private func refreshTrending(force: Bool = false) async {
         guard force || topics.isEmpty || SearchSessionCache.isStale(SearchSessionCache.topicsFetchedAt) else { return }
         if topics.isEmpty { topicsLoading = true }
@@ -621,8 +519,6 @@ struct SearchView: View {
         SearchSessionCache.topicsFetchedAt = Date()
     }
 
-    /// Fetch news page 1 unless the session cache is still fresh — same
-    /// silent-refresh / never-blank contract as `refreshTrending`.
     private func refreshNews(force: Bool = false) async {
         guard force || news.isEmpty || SearchSessionCache.isStale(SearchSessionCache.newsFetchedAt) else { return }
         if news.isEmpty { newsLoading = true }
@@ -647,15 +543,10 @@ struct SearchView: View {
         newsCursor = page.nextCursor
     }
 
-    /// Debounced (300 ms) live search: users for the People tab, plus the
-    /// autocomplete payload (hashtags + accounts).
     private func scheduleSearch() {
         searchTask?.cancel()
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else {
-            // Empty query = BROWSE, not "no results": fill the People tab with
-            // who-to-follow suggestions so it isn't blank until you type
-            // (client 2026-08-10). Search RESULTS stay query-driven.
             isSearching = false
             suggestions = nil
             suggestLoading = false
@@ -672,8 +563,6 @@ struct SearchView: View {
             isSearching = true
             suggestLoading = true
             if let users = try? await userService.search(q, limit: 20), !Task.isCancelled {
-                // Pre-warm the profile cache with every user list we receive,
-                // so a result → profile tap paints instantly (issue 6).
                 ProfileCache.warm(users)
                 people = users
             }
@@ -686,17 +575,10 @@ struct SearchView: View {
         }
     }
 
-    /// Enter RESULTS mode (Posts / Web Network / People / Work) for the typed
-    /// query, leaving the browse tabs untouched. The fetch itself lives in
-    /// `SearchResultsPane`.
     private func submitSearch() {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
-        // A submitted search means reading results, not typing — this also
-        // covers the tappable "Search for …" autocomplete row, which doesn't
-        // move focus by itself the way the return key does.
         searchFocused = false
-        // query_len only — same redaction rule as the Web Network search.
         Task {
             await Analytics.shared.track(.globalSearchSubmitted, [
                 "query_len": .int(q.count),
@@ -711,15 +593,12 @@ struct SearchView: View {
         searchSubmitted = true
     }
 
-    /// Leave results mode (back chevron) — back to Trending/News/People.
     private func exitResults() {
         searchSubmitted = false
         submittedQuery = ""
     }
 
     private func clearQuery() {
-        // Deliberately does NOT touch `searchFocused`: the ✕ means "retype",
-        // so the keyboard stays up ready for the next query (issue 5).
         exitResults()
         searchTask?.cancel()
         searchTask = nil
@@ -730,7 +609,6 @@ struct SearchView: View {
         suggestLoading = false
     }
 
-    /// Follow / unfollow a matched account.
     private func toggleFollow(_ userId: String) {
         let currentlyFollowing = followState[userId] ?? false
         Task {
@@ -740,7 +618,6 @@ struct SearchView: View {
                     : try await followService.follow(userId)
                 followState[userId] = now
             } catch {
-                // Leave state unchanged on failure.
             }
         }
     }
@@ -752,29 +629,15 @@ struct SearchView: View {
         .environment(\.feedStore, FeedStore())
 }
 
-/// Session cache for the Search browse tabs — trending topics + news page 1.
-///
-/// All of SearchView's data used to live in view-local `@State` behind a
-/// view-local `didLoad` guard, so ANY identity reset (drawer navigation
-/// rebuilding the shell, an interrupted first load, memory-pressure teardown)
-/// restarted the tabs from a blank spinner (client 2026-08-16, issue 6).
-/// Static storage survives the view; `.task` restores it instantly on entry
-/// and only refetches when `isStale` says the data has aged out — a silent
-/// background refresh, never a blank-and-reload.
 @MainActor
 enum SearchSessionCache {
     static var topics: [TrendingTopic]?
     static var topicsFetchedAt: Date?
 
-    /// News PAGE 1 only — deeper pages stay view-local, `newsCursor` here is
-    /// page 1's continuation so restored state can page seamlessly.
     static var news: [Post]?
     static var newsCursor: String?
     static var newsFetchedAt: Date?
 
-    /// Matches `ProfileCache.freshFor`: within it, cached content is served
-    /// with no refetch at all; beyond it, it still paints instantly but a
-    /// background refresh revalidates.
     static let freshFor: TimeInterval = 30
 
     static func isStale(_ fetchedAt: Date?) -> Bool {
@@ -782,9 +645,6 @@ enum SearchSessionCache {
         return Date().timeIntervalSince(fetchedAt) >= freshFor
     }
 
-    /// Wipe on account switch / sign-out: the cached news posts carry the
-    /// VIEWER's isLiked/isSaved flags, so they must not survive into another
-    /// account's session (client 2026-08-18, issue 1).
     static func removeAll() {
         topics = nil
         topicsFetchedAt = nil
@@ -794,7 +654,6 @@ enum SearchSessionCache {
     }
 }
 
-/// Recent search terms (UserDefaults). Most-recent first, capped at 10.
 enum RecentSearches {
     private static let key = "lokips_recent_searches"
     static var all: [String] { (UserDefaults.standard.array(forKey: key) as? [String]) ?? [] }

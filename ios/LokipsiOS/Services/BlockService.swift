@@ -1,8 +1,5 @@
 import Foundation
 
-/// `/blocks` + `/mutes` — server-side block/mute lists, so a block applies
-/// across devices. The local `AccountBlockStore` mirror is refreshed from
-/// these endpoints (`replaceBlocked` / `replaceMuted`).
 struct BlockService {
     let client: HTTPClient
 
@@ -10,9 +7,6 @@ struct BlockService {
         self.client = client
     }
 
-    // MARK: - Blocks
-
-    /// POST /blocks/:userId. Server-side a block also unfollows both ways.
     @discardableResult
     func block(_ userId: String) async throws -> Bool {
         let isBlocked = try await client.request(
@@ -23,7 +17,6 @@ struct BlockService {
         return isBlocked
     }
 
-    /// DELETE /blocks/:userId.
     @discardableResult
     func unblock(_ userId: String) async throws -> Bool {
         try await client.request(
@@ -32,7 +25,6 @@ struct BlockService {
         ).isBlocked
     }
 
-    /// GET /blocks — everyone the viewer has blocked.
     func blockedUsers() async throws -> [UserStub] {
         try await client.request(
             Endpoint(path: "/blocks", method: .GET),
@@ -40,9 +32,6 @@ struct BlockService {
         ).blocked
     }
 
-    // MARK: - Mutes
-
-    /// POST /mutes/:userId.
     @discardableResult
     func mute(_ userId: String) async throws -> Bool {
         try await client.request(
@@ -51,7 +40,6 @@ struct BlockService {
         ).isMuted
     }
 
-    /// DELETE /mutes/:userId.
     @discardableResult
     func unmute(_ userId: String) async throws -> Bool {
         try await client.request(
@@ -60,7 +48,6 @@ struct BlockService {
         ).isMuted
     }
 
-    /// GET /mutes — everyone the viewer has muted.
     func mutedUsers() async throws -> [UserStub] {
         try await client.request(
             Endpoint(path: "/mutes", method: .GET),

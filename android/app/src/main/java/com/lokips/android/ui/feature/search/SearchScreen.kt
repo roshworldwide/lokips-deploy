@@ -94,28 +94,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** The Search page's tab set — mirrors web `SearchPage` (`SearchTab`). */
 enum class SearchTab(val label: String) {
     TRENDING("Trending"),
     NEWS("News"),
     PEOPLE("People"),
 }
 
-/**
- * The Search section — rebuilt to match the desktop `src/pages/SearchPage.tsx`:
- * a rounded pill search bar, then exactly three tabs (Trending | News | People,
- * default Trending). Trending is the ranked list from `GET trending/topics`
- * (tap → hashtag feed); News pages `GET posts/news` as standard post cards;
- * People is the live user search (typing also filters News client-side).
- * Section → hamburger top bar; the voice-search mic affordance is kept.
- */
 @Composable
 fun SearchScreen(
-    /**
-     * Set = open straight into submitted RESULTS for this query. Hashtag taps
-     * pass `#tag` so they land on the same Posts / Web Network / People
-     * results a typed search gives (client 2026-08-10).
-     */
     initialQuery: String? = null,
     onOpenDrawer: () -> Unit,
     onOpenPost: (String) -> Unit,
@@ -127,8 +113,6 @@ fun SearchScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val feedStore = LocalFeedStore.current
 
-    // Seed + submit once per incoming query, so re-tapping the same hashtag from
-    // within results still re-runs it (a new nav entry = a new composition).
     LaunchedEffect(initialQuery) {
         if (!initialQuery.isNullOrBlank()) {
             viewModel.onQueryChange(initialQuery)
@@ -171,10 +155,6 @@ fun SearchScreen(
     )
 }
 
-/**
- * Stateless body of [SearchScreen] — takes the resolved [SearchViewModel.UiState]
- * plus callbacks so it can be previewed/screenshot-tested without a Hilt host.
- */
 @Composable
 internal fun SearchContent(
     ui: SearchViewModel.UiState,
@@ -201,8 +181,6 @@ internal fun SearchContent(
 ) {
     val colors = LokipsTheme.colors
 
-    // System back must step OUT of the search (results → browse → previous
-    // screen), never quit the app — the reported bug was back/X closing Lokips.
     androidx.activity.compose.BackHandler(enabled = ui.searchSubmitted || ui.query.isNotEmpty()) {
         if (ui.searchSubmitted) onExitResults() else onClear()
     }
@@ -222,9 +200,6 @@ internal fun SearchContent(
             onVoice = onVoice,
         )
 
-        // ── RESULTS mode: Posts / Web Network / People ───────────────
-        // The browse tabs (Trending / News / People) stay browse-only; a
-        // submitted search shows its own sectioned results (desktop/iOS parity).
         if (ui.searchSubmitted) {
             SearchResultsSection(
                 ui = ui,
@@ -241,10 +216,6 @@ internal fun SearchContent(
             return
         }
 
-        // ── Live autocomplete (desktop parity) ──────────────────────────────
-        // While typing (before submitting), show matching hashtags and people
-        // straight under the field instead of the browse tabs. Android had no
-        // autocomplete at all (client 2026-07-29, issue 6).
         if (ui.query.isNotBlank()) {
             SearchSuggestions(
                 query = ui.query,
@@ -295,11 +266,6 @@ internal fun SearchContent(
     }
 }
 
-/**
- * Live autocomplete dropdown — the mobile twin of the desktop search page's
- * "Search results for …" panel. Hashtags first, then people, then a row that
- * runs the full search. Debounced 300 ms in the ViewModel.
- */
 @Composable
 private fun SearchSuggestions(
     query: String,
@@ -312,7 +278,6 @@ private fun SearchSuggestions(
     val colors = LokipsTheme.colors
     val hashtags = buildList {
         suggestions?.hashtag?.let { add(it.removePrefix("#")) }
-        // Hashtags embedded in matching posts make useful secondary suggestions.
         suggestions?.posts.orEmpty()
             .flatMap { it.hashtags }
             .filter { it.contains(query.removePrefix("#"), ignoreCase = true) }
@@ -396,7 +361,6 @@ private fun SearchSuggestions(
             }
         }
 
-        // Always offer the full search, exactly like pressing enter.
         item {
             HorizontalDivider(color = colors.border)
             Row(
@@ -418,7 +382,6 @@ private fun SearchSuggestions(
     }
 }
 
-/** Sectioned results of a submitted search — Posts / Web Network / People. */
 @Composable
 private fun SearchResultsSection(
     ui: SearchViewModel.UiState,
@@ -434,7 +397,6 @@ private fun SearchResultsSection(
 ) {
     val colors = LokipsTheme.colors
 
-    // Result tab pills.
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -471,7 +433,6 @@ private fun SearchResultsSection(
 
     when (ui.resultTab) {
         ResultTab.POSTS -> {
-            // Hashtag queries return hashtagPosts; plain queries return posts.
             val basePosts = (results.posts ?: emptyList()) + (results.hashtagPosts ?: emptyList())
             val posts = basePosts.distinctBy { it.id }.let { list ->
                 when (ui.postSort) {
@@ -481,7 +442,6 @@ private fun SearchResultsSection(
             }
             LaunchedEffect(posts) { if (posts.isNotEmpty()) cachePosts(posts) }
             Column(Modifier.fillMaxSize()) {
-                // Top / Latest toggle (desktop parity).
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -514,7 +474,6 @@ private fun SearchResultsSection(
         }
 
         ResultTab.WEB_NETWORK -> {
-            // FULL tool cards, exactly like the Web Network grid — not names.
             val tools = results.tools ?: emptyList()
             if (tools.isEmpty()) {
                 ResultsEmpty("No tools or projects found for \"${ui.query.trim()}\"")
@@ -588,10 +547,6 @@ private fun SearchTopBar(onOpenDrawer: () -> Unit) {
     }
 }
 
-/**
- * Rounded pill search field with a leading search icon (spinner while a search
- * is in flight) and a trailing mic/clear — visual mirror of the web page's bar.
- */
 @Composable
 private fun SearchField(
     query: String,
@@ -646,7 +601,6 @@ private fun SearchField(
     }
 }
 
-/** Trending | News | People — icon + label with an underline, like web's X-style tabs. */
 @Composable
 private fun TabBar(selected: SearchTab, onSelect: (SearchTab) -> Unit) {
     val colors = LokipsTheme.colors
@@ -696,8 +650,6 @@ private val SearchTab.icon: ImageVector
         SearchTab.NEWS -> Icons.Filled.Newspaper
         SearchTab.PEOPLE -> Icons.Filled.People
     }
-
-// ─────────────────────────────── TRENDING ───────────────────────────────
 
 @Composable
 private fun TrendingTab(
@@ -753,8 +705,6 @@ private fun TrendingRow(rank: Int, topic: TrendingTopic, onOpenHashtag: (String)
     }
 }
 
-// ─────────────────────────────── NEWS ───────────────────────────────
-
 @Composable
 private fun NewsTab(
     posts: List<Post>,
@@ -797,7 +747,6 @@ private fun NewsTab(
             }
             if (hasMore) {
                 item(key = "news-load-more") {
-                    // Cursor paging: reaching the sentinel loads the next page.
                     LaunchedEffect(Unit) { onLoadMore() }
                     Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
                         if (isLoadingMore) {
@@ -809,8 +758,6 @@ private fun NewsTab(
         }
     }
 }
-
-// ─────────────────────────────── PEOPLE ───────────────────────────────
 
 @Composable
 private fun PeopleTab(
@@ -829,7 +776,6 @@ private fun PeopleTab(
     val trimmed = query.trim()
 
     when {
-        // No query yet: recent searches (existing pattern), else a hint.
         trimmed.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
             if (recents.isEmpty()) {
                 item {
@@ -926,7 +872,6 @@ private fun UserRow(
     }
 }
 
-/** Compact Follow/Following toggle — port of web's rounded-full pill button. */
 @Composable
 private fun FollowButton(isFollowing: Boolean, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -947,7 +892,6 @@ private fun FollowButton(isFollowing: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Recent search terms, most-recent first, capped at 10 — port of iOS `RecentSearches`. */
 private object RecentSearches {
     private const val PREFS = "lokips_search"
     private const val KEY = "recent_searches"
@@ -981,11 +925,8 @@ private fun voiceIntent(): Intent =
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Lokips")
     }
 
-/** Tabs of the submitted-search results view (desktop/iOS parity). */
-/** Work was retired on 12 Sep 2026 — Posts | Web Network | People only. */
 enum class ResultTab(val label: String) { POSTS("Posts"), WEB_NETWORK("Web Network"), PEOPLE("People") }
 
-/** Sort for the Posts results: Top = most engaged, Latest = newest. */
 enum class PostSort(val label: String) { TOP("Top"), LATEST("Latest") }
 
 @HiltViewModel
@@ -1001,26 +942,17 @@ class SearchViewModel @Inject constructor(
     data class UiState(
         val query: String = "",
         val tab: SearchTab = SearchTab.TRENDING,
-        // Trending
         val topics: List<TrendingTopic> = emptyList(),
         val topicsLoading: Boolean = false,
-        // News (cursor-paged)
         val news: List<Post> = emptyList(),
         val newsCursor: String? = null,
         val newsLoading: Boolean = false,
         val newsLoadingMore: Boolean = false,
-        // People
         val people: List<User> = emptyList(),
         val isSearching: Boolean = false,
-        /** Per-user follow state, keyed by user id (default = not following). */
         val followState: Map<String, Boolean> = emptyMap(),
         val recents: List<String> = emptyList(),
         val error: ApiError? = null,
-        // ── Submitted-search RESULTS mode (desktop/iOS parity) ──────────────
-        // Searching shows Posts / Web Network / People sections; the
-        // browse tabs (Trending / News / People) never absorb search results.
-        // ── Live autocomplete (desktop parity): suggestions appear AS YOU TYPE,
-        // before submitting. Hashtags + people, debounced 300 ms.
         val suggestions: SearchResults? = null,
         val suggestLoading: Boolean = false,
         val searchSubmitted: Boolean = false,
@@ -1029,7 +961,6 @@ class SearchViewModel @Inject constructor(
         val resultTab: ResultTab = ResultTab.POSTS,
         val postSort: PostSort = PostSort.TOP,
     ) {
-        /** News, filtered client-side by the live query (web parity). */
         val filteredNews: List<Post>
             get() {
                 val q = query.trim()
@@ -1050,7 +981,6 @@ class SearchViewModel @Inject constructor(
     init {
         loadTrending()
         loadNews()
-        // Seed the People tab so it shows who-to-follow before anything is typed.
         schedulePeopleSearch()
     }
 
@@ -1103,7 +1033,6 @@ class SearchViewModel @Inject constructor(
         _ui.update { it.copy(tab = tab) }
     }
 
-    /** Follow / unfollow a matched account. */
     fun toggleFollow(userId: String) {
         val currentlyFollowing = _ui.value.followState[userId] == true
         viewModelScope.launch {
@@ -1112,7 +1041,6 @@ class SearchViewModel @Inject constructor(
                 else followRepository.follow(userId)
                 _ui.update { it.copy(followState = it.followState + (userId to now)) }
             } catch (_: ApiError) {
-                // leave state unchanged on failure
             }
         }
     }
@@ -1124,7 +1052,6 @@ class SearchViewModel @Inject constructor(
         _ui.update { it.copy(query = "", people = emptyList(), isSearching = false, suggestions = null, suggestLoading = false) }
     }
 
-    /** On submit: persist the term as a recent (matches iOS `.onSubmit`). */
     fun commitRecent() {
         val q = _ui.value.query.trim()
         if (q.length >= 2) {
@@ -1133,9 +1060,6 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Run the submitted search → RESULTS mode (Posts / Web Network / People), leaving the browse tabs untouched. Desktop/iOS parity.
-     */
     fun submitSearch() {
         val q = _ui.value.query.trim()
         if (q.isEmpty()) return
@@ -1147,7 +1071,6 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    /** Leave results mode (system back / X) — back to Trending/News/People. */
     fun exitResults() {
         _ui.update { it.copy(searchSubmitted = false, results = null, resultsLoading = false) }
     }
@@ -1160,7 +1083,6 @@ class SearchViewModel @Inject constructor(
         _ui.update { it.copy(postSort = sort) }
     }
 
-    /** Like/unlike a tool card shown in the Web Network results. */
     fun toggleToolLike(tool: com.lokips.android.data.model.Tool) {
         viewModelScope.launch {
             val liked = tool.isLiked
@@ -1185,14 +1107,10 @@ class SearchViewModel @Inject constructor(
         _ui.update { it.copy(recents = emptyList()) }
     }
 
-    /** Debounced (300ms) user search backing the People tab. */
     private fun schedulePeopleSearch() {
         searchJob?.cancel()
         val q = _ui.value.query.trim()
         if (q.isEmpty()) {
-            // Empty query = BROWSE, not "no results": fill the People tab with
-            // who-to-follow suggestions so it isn't blank until you type
-            // (client 2026-08-10). Search RESULTS stay query-driven.
             _ui.update { it.copy(isSearching = false, suggestions = null, suggestLoading = false) }
             viewModelScope.launch {
                 val fallback = runCatching { userRepository.suggested(limit = 10) }.getOrDefault(emptyList())
@@ -1211,8 +1129,6 @@ class SearchViewModel @Inject constructor(
             } finally {
                 _ui.update { it.copy(isSearching = false) }
             }
-            // Autocomplete payload (hashtags + accounts), same endpoint the
-            // desktop dropdown uses.
             val sugg = runCatching { searchRepository.search(q, SearchScope.ALL, limit = 8) }.getOrNull()
             _ui.update { it.copy(suggestions = sugg, suggestLoading = false) }
         }

@@ -39,7 +39,6 @@ async function notifyAuthor(
     }),
     Date.now(),
   );
-  // APNs push (no-op if APNS_* env not set).
   void pushTo(post.user_id, {
     title: me?.name ?? 'Someone',
     body: type === 'like' ? 'liked your post' : 'reposted your post',

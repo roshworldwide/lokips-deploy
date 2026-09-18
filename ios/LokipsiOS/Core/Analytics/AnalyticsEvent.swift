@@ -1,19 +1,7 @@
 import Foundation
 
-/// Every event name in the Lokips tracking spec, verbatim.
-///
-/// The spec's first implementation rule is that all three clients use the same
-/// exact snake_case names — "Do not invent LikeClicked on Android and
-/// post_liked on iOS". A closed enum is what makes that enforceable rather
-/// than aspirational: a typo is a compile error, and the full catalogue is
-/// reviewable in one place against the PDF.
-///
-/// Priorities are the spec's own (P0 ships next build, P1 within two weeks,
-/// P2 after 10k users) and are recorded in `priority` so coverage can be
-/// asserted in tests.
 enum AnalyticsEvent: String, CaseIterable, Sendable {
 
-    // MARK: - P0 · Auth
     case signupStarted                  = "signup_started"
     case signupCompleted                = "signup_completed"
     case loginSucceeded                 = "login_succeeded"
@@ -28,7 +16,6 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case sessionStarted                 = "session_started"
     case sessionEnded                   = "session_ended"
 
-    // MARK: - P0 · Social feed
     case feedViewed                     = "feed_viewed"
     case feedRefreshed                  = "feed_refreshed"
     case postCreated                    = "post_created"
@@ -40,14 +27,12 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case userFollowed                   = "user_followed"
     case userUnfollowed                 = "user_unfollowed"
 
-    // MARK: - P0 · Videos
     case videoStarted                   = "video_started"
     case videoWatched3s                 = "video_watched_3s"
     case videoCompleted                 = "video_completed"
     case videoLiked                     = "video_liked"
     case videoSwiped                    = "video_swiped"
 
-    // MARK: - P0 · Web Network
     case wnSearchSubmitted              = "wn_search_submitted"
     case wnInsightShown                 = "wn_insight_shown"
     case wnGuidanceShown                = "wn_guidance_shown"
@@ -59,11 +44,9 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case wnCollaborationAccepted        = "wn_collaboration_accepted"
     case wnLibraryOpened                = "wn_library_opened"
 
-    // MARK: - P0 · Notifications
     case notificationReceived           = "notification_received"
     case notificationOpened             = "notification_opened"
 
-    // MARK: - P0 · Money
     case paywallViewed                  = "paywall_viewed"
     case subscriptionStarted            = "subscription_started"
     case subscriptionCancelled          = "subscription_cancelled"
@@ -72,13 +55,11 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case devhelpCallConnected           = "devhelp_call_connected"
     case devhelpCallCompleted           = "devhelp_call_completed"
 
-    // MARK: - P1 · Global search
     case searchPageOpened               = "search_page_opened"
     case globalSearchSubmitted          = "global_search_submitted"
     case searchTabChanged               = "search_tab_changed"
     case searchResultClicked            = "search_result_clicked"
 
-    // MARK: - P1 · Profile & Corporate View
     case profileViewed                  = "profile_viewed"
     case corporateViewOpened            = "corporate_view_opened"
     case resumeUploaded                 = "resume_uploaded"
@@ -86,8 +67,6 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case resumeParseFailed              = "resume_parse_failed"
     case zadranQuerySent                = "zadran_query_sent"
 
-    // MARK: - P1 · Clubs, ads, creator
-    // The job_* / hot_* events retired with the Work section (12 Sep 2026).
     case clubOpened                     = "club_opened"
     case clubJoined                     = "club_joined"
     case clubPostCreated                = "club_post_created"
@@ -97,7 +76,6 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case creatorEligibilityReached      = "creator_eligibility_reached"
     case payoutRequested                = "payout_requested"
 
-    // MARK: - P2 · Later
     case reportSubmitted                = "report_submitted"
     case userBlocked                    = "user_blocked"
     case shareExternal                  = "share_external"

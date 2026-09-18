@@ -3,15 +3,8 @@ import CryptoKit
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// Web Network marketplace — port of the web `Marketplace` page ("Web
-/// Network" tab), kept in lock-step with Android's `ToolsListScreen`. Search
-/// capsule (autocomplete + typewriter placeholder) · category filter from the
-/// TAAFT taxonomy · grid heading + count · AI-insight search states · a 2-up
-/// `AIToolCard` grid with cursor pagination.
 struct ToolsListView: View {
     @Binding var path: NavigationPath
-    /// When embedded in the home's "Web Network" tab, suppress its own nav
-    /// title/toolbar so the feed's header (logo/bell) stays.
     var embedded: Bool = false
 
     @State private var tools: [Tool] = []
@@ -22,53 +15,24 @@ struct ToolsListView: View {
     @State private var searchSubmitted = false
     @State private var insightTitle: String?
     @State private var insightContent: String?
-    /// Structured category-aware insight (Insight → Guidance → Recommended → groups).
     @State private var aiInsight: AiInsightMeta?
     @State private var suggestions: [String] = []
     @State private var allSuggestions: [String] = []
-    /// Cursor for the next page; nil once the full catalogue is loaded.
     @State private var nextCursor: String?
     @State private var loadTask: Task<Void, Never>?
     @State private var animatedPlaceholder = ""
     @State private var showVoiceSearch = false
 
-    // MARK: Media analysis (MEDIA_ANALYSIS spec)
-    //
-    // An image or short video attached to the search gets the same
-    // Insight / Guidance / Tools guide a text query does. `mediaState` owns
-    // the whole lifecycle so the body has one switch to render.
     @State private var mediaItem: PhotosPickerItem?
     @State private var showMediaFileImporter = false
-    /// The photo library is opened with `.photosPicker(isPresented:)` on the
-    /// container, NOT with a `PhotosPicker` view inside the plus Menu: a
-    /// `PhotosPicker` used as a menu item never presents (menu rows are
-    /// UIKit `UIMenu` elements, and the picker needs to be a live view to
-    /// open its sheet), which is why the Photos / Videos entries were dead.
     @State private var showPhotoPicker = false
-    /// Photos and Videos are separate entries in the plus menu; one picker,
-    /// filter set by whichever was tapped.
     @State private var photoPickerFilter: PHPickerFilter = .images
     @State private var mediaState: MediaSearchState = .idle
-    /// The attachment that passed the client gate, kept so "Try again" after
-    /// a 502 can re-run analysis without another upload, a question typed
-    /// afterwards can be asked of the same file, and an expired upload can be
-    /// re-sent from the phone. nil whenever nothing is attached — a gate
-    /// rejection never leaves an older file behind for "Try again" to reuse.
     @State private var lastMedia: AttachedMedia?
     @State private var lastUpload: MediaUploadResponse?
-    /// The question the user committed for the attachment: the field at pick
-    /// time, or at the return key. Read by `analyze` instead of the live
-    /// field, so a sentence still being typed when the upload lands isn't
-    /// sent as a fragment.
     @State private var pendingQuestion = ""
-    /// The question last counted as a wn_search_submitted for this
-    /// attachment (nil: not counted yet), so a retry with an edited question
-    /// counts as a new search and one with the same question doesn't.
     @State private var lastQuestion: String?
     @State private var mediaTask: Task<Void, Never>?
-    /// Keeps the process alive for a while after the app leaves the
-    /// foreground — a video analysis can run past a minute, and a user who
-    /// switches apps to wait shouldn't come back to a dead request.
     @State private var mediaGrace = BackgroundGrace()
     private let mediaService = WebNetworkMediaService()
 
@@ -87,43 +51,20 @@ struct ToolsListView: View {
         }
     }
 
-    /// What the return key does, given the media state. Pure so the fork
-    /// (which is timing-sensitive: `lastMedia` is nil until the pick has
-    /// been read) is testable.
     enum SubmitAction: Equatable { case textSearch, askAttachment, ignoreInFlight }
 
     static func submitAction(hasAttachment: Bool, mediaState: MediaSearchState) -> SubmitAction {
-        // Reading or uploading: the caller commits the field as the question
-        // (`pendingQuestion`) and the analysis that follows the upload sends
-        // it — the pick is never discarded for a text search. Analysing: the
-        // request is already out; a second one would cost a second plan
-        // slot, so the user re-submits once the result is in.
         if mediaState.inFlight { return .ignoreInFlight }
-        // A file is attached (chip showing): the field is the question about it.
         if hasAttachment { return .askAttachment }
         return .textSearch
     }
-    /// Set right before a PROGRAMMATIC `query` write (suggestion tap, voice
-    /// transcript). SwiftUI's `.onChange(of:)` fires regardless of the source,
-    /// so without this the assignment re-entered `onQueryChange`, re-opened the
-    /// autocomplete dropdown and cleared `searchSubmitted` — cancelling the
-    /// search that had just been submitted. Android is immune because
-    /// `onQueryChange` is only wired to the text field's own onValueChange.
     @State private var suppressQueryChange = false
-    /// Guards the `.task` initial load (issue 11): `.task` re-runs on EVERY
-    /// re-appearance — including popping back from a pushed tool detail
-    /// (NavigationStack sends the covered list onDisappear on push, onAppear
-    /// on pop). Without this, that re-fire refetched the submitted search —
-    /// spinner, AI insight and all — the moment the user hit back.
     @State private var hasLoadedOnce = false
-    /// Cache key of the search currently on screen (issue 11) — lets a
-    /// deliberate re-submit of the same query be treated as a refresh.
     @State private var displayedSearchKey = ""
     @FocusState private var searchFocused: Bool
 
     private let service = ToolService()
 
-    /// Typewriter placeholder phrases (web Marketplace search animation).
     private let placeholderPhrases = [
         "i want to build a mobile app without coding",
         "i saw this video online, how can I make one?",
@@ -132,7 +73,6 @@ struct ToolsListView: View {
         "i want to automate my social media posting",
     ]
 
-    /// Filter list: 'All' + TAAFT flat taxonomy + 'Other' (web `AI_CATEGORIES`).
     private let categories: [String] = AI_CATEGORIES
 
     private var hasMore: Bool { nextCursor != nil }
@@ -142,9 +82,6 @@ struct ToolsListView: View {
             mainContent
         } else {
             mainContent
-                // "Web Network" everywhere — Android's ToolsTopBar, the web
-                // tab and the drawer row all use it, and "Services" is a
-                // different screen (Features/Services/ServicesView).
                 .navigationTitle("Web Network")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -167,19 +104,11 @@ struct ToolsListView: View {
         }
         .background(Color.lokipsBackground)
         .task {
-            // Load once per view lifetime. @State (tools/insight/query)
-            // survives a push-and-pop, so returning from a tool restores the
-            // exact results the user left — no reload (issue 11a).
             guard !hasLoadedOnce else { return }
             hasLoadedOnce = true
             load()
         }
-        // Pull-to-refresh deliberately bypasses the session cache: it calls
-        // loadAsync directly, refetches, and overwrites the cached entry.
         .refreshable { await loadAsync() }
-        // Real speech recognition, same overlay the Search tab uses — Android
-        // and web both run a live recognizer here (this used to be a
-        // "coming soon" toast).
         .fullScreenCover(isPresented: $showVoiceSearch) {
             VoiceSearchOverlay(
                 onSubmit: { spoken in
@@ -191,32 +120,21 @@ struct ToolsListView: View {
                 onCancel: { showVoiceSearch = false }
             )
         }
-        // Presented here, on the container that outlives the plus menu —
-        // see `showPhotoPicker`.
         .photosPicker(isPresented: $showPhotoPicker, selection: $mediaItem,
                       matching: photoPickerFilter, photoLibrary: .shared())
         .onChange(of: mediaItem) { _, item in
             guard let item else { return }
-            // Reset so the same asset can be picked again — onChange doesn't
-            // fire for an identical selection.
             mediaItem = nil
             handlePicked(item)
         }
-        // `.data` is deliberately in the list: some File Providers report a
-        // perfectly good MP4 or PNG as a generic binary, and a strict filter
-        // greys those rows out with no explanation. The extension check in
-        // handlePickedFile is the real gate.
         .fileImporter(isPresented: $showMediaFileImporter,
                       allowedContentTypes: [.jpeg, .png, .webP, .mpeg4Movie, .quickTimeMovie, .movie, .image, .data]) { result in
             if case .success(let url) = result { handlePickedFile(url) }
         }
     }
 
-    // MARK: - Search row
-
     private var searchField: some View {
         HStack(spacing: 6) {
-            // Search capsule (search icon · field · clear · + upload · mic)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.lokipsMuted)
                 ZStack(alignment: .leading) {
@@ -224,8 +142,6 @@ struct ToolsListView: View {
                         Text(animatedPlaceholder.isEmpty ? "Search Web Network..." : animatedPlaceholder)
                             .foregroundStyle(.lokipsMuted).lineLimit(1).allowsHitTesting(false)
                     }
-                    // Single-line on purpose: a vertical-axis field turns the
-                    // return key into a newline and never fires onSubmit.
                     TextField("", text: $query)
                         .focused($searchFocused)
                         .textInputAutocapitalization(.never)
@@ -238,14 +154,6 @@ struct ToolsListView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                     }.buttonStyle(.plain)
                 }
-                // Attach an image or video for analysis: Photos, Videos and
-                // Files, each landing in the same flow. Every entry is a plain
-                // Button that flips a presentation flag — see `showPhotoPicker`
-                // for why a PhotosPicker can't live in here — and the flip is
-                // deferred past the menu's dismissal, because a sheet
-                // requested while the menu is still animating away is
-                // sometimes dropped by SwiftUI (the intermittently dead
-                // Files entry).
                 Menu {
                     Button {
                         presentAfterMenuDismiss { photoPickerFilter = .images; showPhotoPicker = true }
@@ -270,7 +178,6 @@ struct ToolsListView: View {
             .padding(.horizontal, 14).padding(.vertical, 11)
             .background(Color.lokipsHover).clipShape(Capsule())
 
-            // Filter by category (web filter popup, "CATEGORIES" header).
             Menu {
                 Section("CATEGORIES") {
                     ForEach(categories, id: \.self) { c in
@@ -287,10 +194,8 @@ struct ToolsListView: View {
                     .foregroundStyle(category.isEmpty ? Color.lokipsMuted : Color.lokipsBlue)
                     .frame(width: 40, height: 40)
             }
-            // Off while an analysis runs, like the + button — see selectCategory.
             .disabled(mediaInFlight)
 
-            // Manage (gear)
             Button { path.append(MoreRoute.manageProjects) } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 16)).foregroundStyle(.white)
                     .frame(width: 40, height: 40).background(Color.lokipsBlue).clipShape(Circle())
@@ -300,8 +205,6 @@ struct ToolsListView: View {
         .task { await runPlaceholderAnimation() }
     }
 
-    /// Autocomplete suggestions dropdown (web `showSuggestions`) — bolds the
-    /// matched substring.
     @ViewBuilder
     private var suggestionsDropdown: some View {
         if !suggestions.isEmpty && !query.isEmpty {
@@ -336,7 +239,6 @@ struct ToolsListView: View {
                     let isSelected = (c == "All" && category.isEmpty)
                         || c.caseInsensitiveCompare(category) == .orderedSame
                     Button {
-                        // Store the exact leaf value so tool.category equality holds.
                         selectCategory(c == "All" ? "" : c)
                     } label: {
                         Text(c)
@@ -354,8 +256,6 @@ struct ToolsListView: View {
             .padding(.horizontal, 16).padding(.bottom, 8)
         }
     }
-
-    // MARK: - Content states
 
     @ViewBuilder
     private var content: some View {
@@ -393,9 +293,6 @@ struct ToolsListView: View {
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
 
-    /// Browse grid with cursor pagination: trigger the next page when a card
-    /// within ~6 of the end appears. `onAppear` fires per-card, so the trigger
-    /// re-arms automatically after every appended page.
     private var browseGrid: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
@@ -427,16 +324,12 @@ struct ToolsListView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
 
-            // Full-width loading footer while the next page loads.
             if isLoadingMore {
                 ProgressView().padding(16).frame(maxWidth: .infinity)
             }
         }
     }
 
-    /// Search-submitted body: loading held until the AI insight + guidance are
-    /// generated, so tools never pop in before the text; then count + insight
-    /// + results, all landing at once.
     @ViewBuilder
     private var searchContent: some View {
         if isLoading {
@@ -462,9 +355,6 @@ struct ToolsListView: View {
         }
     }
 
-    /// Search loading surface (issue 10): iterative sparkles + the loading
-    /// line with the house shimmer, over three skeleton tool cards laid out
-    /// like the real results grid.
     private var searchLoadingState: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -492,10 +382,6 @@ struct ToolsListView: View {
         .scrollDisabled(true)
     }
 
-    /// One scrollable surface: count line + insight cards, then either
-    /// category-grouped sections (AI-planned workflow) or a flat grid.
-    /// Order: AI Insight, Guidance, Recommended tools, then the tool cards
-    /// from the Lokips database.
     private var searchResults: some View {
         let byId = Dictionary(tools.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ScrollView {
@@ -534,8 +420,6 @@ struct ToolsListView: View {
         }
     }
 
-    /// Split search results into the AI-planned category sections (dedup by
-    /// tool id, in section order) plus the ungrouped remainder.
     private func groupSections(
         _ structured: AiInsightMeta,
         byId: [String: Tool]
@@ -563,32 +447,24 @@ struct ToolsListView: View {
         }
     }
 
-    // MARK: - Events (Android ToolsListViewModel parity)
-
     private func onQueryChange(old: String, new: String) {
-        // A programmatic write already decided what the search state should be
-        // (see `suppressQueryChange`) — don't let the echo undo it.
         if suppressQueryChange {
             suppressQueryChange = false
             return
         }
-        // 100-word input limit — same contract as desktop; extra words are
-        // dropped as typed/pasted. The backend truncates defensively too.
         let capped = Self.capWords(new)
         if capped != new {
             query = capped
-            return   // onChange re-enters with the capped value
+            return
         }
         suggestions = Self.autocomplete(capped, in: allSuggestions)
         if capped.trimmingCharacters(in: .whitespaces).isEmpty {
-            // Cleared — back to browse.
             searchSubmitted = false
             insightTitle = nil
             insightContent = nil
             aiInsight = nil
             load()
         } else if old != capped {
-            // Typing invalidates a submitted search; back to browse until re-submitted.
             searchSubmitted = false
         }
     }
@@ -601,31 +477,20 @@ struct ToolsListView: View {
             suggestions = []
             searchFocused = false
             if case .uploading = mediaState {
-                // Return during the upload commits the question; the analysis
-                // that follows the upload sends it.
                 pendingQuestion = q
             } else {
-                // The request is already out. Silence here would read as
-                // "sent"; say what to do instead.
                 ToastCenter.shared.show("Still analysing — search again once the guide is ready to ask this.",
                                         systemImage: "clock", tint: .lokipsBlue)
             }
             return
         case .askAttachment:
-            // The field is the question about the attached file — the spec's
-            // `userQuery` — not a new text search. Removing the attachment
-            // via its ✕ gets text search back.
             suggestions = []
             searchFocused = false
             askAttachment()
             return
         case .textSearch:
-            // A media result owns the screen while present; a new text search
-            // replaces it rather than rendering underneath it, unseen.
             if mediaState != .idle { resetMedia() }
         }
-        // query_len, never the query itself: the spec allows query_text only
-        // once a hashed/redacted policy exists, and there isn't one.
         Task {
             await Analytics.shared.track(.wnSearchSubmitted, [
                 "query_len": .int(q.count),
@@ -634,10 +499,6 @@ struct ToolsListView: View {
         }
         suggestions = []
         let key = ToolSearchSessionCache.key(query: q, category: category)
-        // Issue 11(b): a query searched earlier this session restores
-        // instantly from the static cache — no network, no loading UI.
-        // Deliberately RE-submitting the search already on screen is a
-        // refresh and bypasses the cache (as does pull-to-refresh).
         let isResubmit = searchSubmitted && key == displayedSearchKey
         if !isResubmit, let hit = ToolSearchSessionCache.shared.entry(for: key) {
             loadTask?.cancel()
@@ -651,9 +512,6 @@ struct ToolsListView: View {
             aiInsight = hit.aiInsight
             displayedSearchKey = key
             allSuggestions = Self.buildSuggestions(from: hit.tools)
-            // The insight and guidance re-render from cache exactly as they
-            // would from the network; the events must reflect the screen,
-            // not the transport.
             Task { await trackInsightEvents(queryId: Self.searchQueryId(query: q, category: category)) }
             return
         }
@@ -668,24 +526,15 @@ struct ToolsListView: View {
         setQueryAndSubmit(s)
     }
 
-    /// Android's `setQueryAndSubmit`: write the query, drop the dropdown, run
-    /// the search — as ONE state change the field's `.onChange` can't undo.
     private func setQueryAndSubmit(_ s: String) {
-        // Only arm the guard when the write actually changes the value —
-        // otherwise no `.onChange` fires and the flag would swallow the next
-        // real keystroke.
         suppressQueryChange = s != query
         query = s
         suggestions = []
-        // Dismiss the keyboard so a refocus can't re-open the dropdown.
         searchFocused = false
         submitSearch()
     }
 
     private func selectCategory(_ c: String) {
-        // Browsing while an analysis runs must not cancel it — the server
-        // finishes and counts the slot either way, so cancelling only loses
-        // the guide. The chip's ✕ is the one explicit way out.
         guard !mediaState.inFlight else { return }
         category = c
         if mediaState != .idle { resetMedia() }
@@ -695,18 +544,12 @@ struct ToolsListView: View {
         load()
     }
 
-    // MARK: - Data
-
     private func load() {
-        // A fresh load resets pagination — cancel any in-flight fetch too.
         loadTask?.cancel()
         loadTask = Task { await loadAsync() }
     }
 
     private func loadAsync() async {
-        // A SUBMITTED SEARCH always shows the loading state, even when the
-        // browse list is already populated — the whole surface waits and lands
-        // at once (tools never appear before the AI insight).
         let submitted = searchSubmitted
         isLoading = submitted || tools.isEmpty
         isLoadingMore = false
@@ -721,8 +564,6 @@ struct ToolsListView: View {
             nextCursor = result.nextCursor
             if submitted {
                 if let a = result.searchMeta?.answer {
-                    // Prefer the server's LLM-written answer when the backend
-                    // has the LLM layer enabled; else the rich local template.
                     insightTitle = a.title ?? "Best matches for “\(queryParam ?? "")”"
                     insightContent = a.content
                 } else {
@@ -735,13 +576,7 @@ struct ToolsListView: View {
                     insightContent = insight.1
                 }
                 aiInsight = result.searchMeta?.aiInsight
-            // wn_insight_shown / wn_guidance_shown: fired where the content
-            // actually lands, so an empty result set doesn't report an insight
-            // that never rendered.
             await trackInsightEvents(queryId: Self.searchQueryId(query: queryParam ?? "", category: category))
-                // Remember this search for the session so re-entering the
-                // same query later restores instantly (issue 11b). Also runs
-                // on pull-to-refresh, overwriting the stale entry.
                 if let q = queryParam, !q.isEmpty {
                     let key = ToolSearchSessionCache.key(query: q, category: category)
                     displayedSearchKey = key
@@ -750,12 +585,10 @@ struct ToolsListView: View {
             }
             allSuggestions = Self.buildSuggestions(from: result.tools)
         } catch {
-            // best-effort — keep whatever is on screen
         }
         if !Task.isCancelled { isLoading = false }
     }
 
-    /// Fetch and append the next page. No-op while a load is in flight or at the end.
     private func loadMore() {
         guard !isLoading, !isLoadingMore, let cursor = nextCursor, !searchSubmitted else { return }
         isLoadingMore = true
@@ -767,18 +600,15 @@ struct ToolsListView: View {
                     category: category.isEmpty ? nil : category,
                     cursor: cursor
                 )
-                // Dedupe by id in case a tool shifted pages between requests.
                 let existing = Set(tools.map(\.id))
                 tools += result.tools.filter { !existing.contains($0.id) }
                 nextCursor = result.nextCursor
                 allSuggestions = Self.buildSuggestions(from: tools)
             } catch {
-                // best-effort
             }
         }
     }
 
-    /// Optimistic like toggle for a tool card.
     private func toggleLike(_ tool: Tool) async {
         guard let idx = tools.firstIndex(where: { $0.id == tool.id }) else { return }
         let next = !tools[idx].isLiked
@@ -792,29 +622,22 @@ struct ToolsListView: View {
                 tools[i].likes += next ? -1 : 1
             }
         }
-        // Keep the cached copy of this search in step with the like state.
         if searchSubmitted && !displayedSearchKey.isEmpty {
             ToolSearchSessionCache.shared.store(currentSearchSnapshot(), for: displayedSearchKey)
         }
     }
 
-    /// Everything needed to restore the current search surface later.
     private func currentSearchSnapshot() -> CachedToolSearch {
         CachedToolSearch(tools: tools, nextCursor: nextCursor,
                          insightTitle: insightTitle, insightContent: insightContent,
                          aiInsight: aiInsight)
     }
 
-    // MARK: - Media analysis
-
     private var mediaInFlight: Bool { mediaState.inFlight }
 
     @ViewBuilder
     private var mediaContent: some View {
         VStack(spacing: 0) {
-            // What is attached, always visible above whatever stage the
-            // analysis is in — the search field may be empty, and the user
-            // should never wonder which file this guide is about.
             if let media = lastMedia {
                 MediaAttachmentChip(media: media, onRemove: { resetMedia() })
                     .padding(.horizontal, 12).padding(.top, 8)
@@ -853,30 +676,17 @@ struct ToolsListView: View {
         lastQuestion = nil
     }
 
-    /// A new pick supersedes everything about the previous one: the task
-    /// (whose late writes are then ignored — see `fail`), the kept bytes and
-    /// the upload. Done before any await so a gate rejection cannot leave the
-    /// previous file behind for "Try again".
     private func beginAttachment(_ kind: MediaKind) {
         mediaTask?.cancel()
         mediaTask = nil
         lastMedia = nil
         lastUpload = nil
-        // Whatever is in the field when the file is picked is the question
-        // that goes with it; return during the upload can replace it.
         pendingQuestion = query.trimmingCharacters(in: .whitespaces)
         lastQuestion = nil
         mediaGrace.begin("web-network-media")
         mediaState = .uploading(kind)
     }
 
-    /// State write for a media task. A task that was cancelled — the user
-    /// removed the attachment or picked another file while it was still
-    /// reading or uploading — must not resurrect a screen the user left.
-    ///
-    /// A failure only another file can fix (client gate, content flagged,
-    /// upload 400) also drops the attachment: the chip goes, the field is a
-    /// text search again, and nothing can re-send the rejected bytes.
     private func fail(_ failure: MediaFailure) {
         guard !Task.isCancelled else { return }
         mediaGrace.end()
@@ -890,13 +700,6 @@ struct ToolsListView: View {
     private static let unreadableFile = "Couldn't read that file. Try saving it to Files first, then attach it."
     private static let unreadableVideo = "Couldn't read that video. Try saving it to Files first, then attach it."
 
-    /// Run a presentation after the plus menu has finished dismissing.
-    ///
-    /// A Menu action fires while the menu is still animating out, and a
-    /// sheet / picker / file importer requested inside that window is
-    /// sometimes silently dropped — the user taps Files and nothing
-    /// happens. One short beat later the menu is gone and the presentation
-    /// always lands. The delay is well under what a tap feels as lag.
     private func presentAfterMenuDismiss(_ present: @escaping @MainActor () -> Void) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
@@ -904,18 +707,11 @@ struct ToolsListView: View {
         }
     }
 
-    /// Photo-library pick. The picker vends HEIC photos and HEVC .mov clips
-    /// by default on a modern iPhone, and the server accepts neither HEIC nor
-    /// anything but mp4/mov — so images are normalised from their real bytes
-    /// and videos are checked by extension.
     private func handlePicked(_ item: PhotosPickerItem) {
         let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
         beginAttachment(isVideo ? .video : .image)
         mediaTask = Task {
             if isVideo {
-                // File-backed: a library clip can be gigabytes, and loading
-                // it as Data just to reject it at 25 MB is how the app gets
-                // killed for memory. Copy to a temp file, stat, then read.
                 guard let picked = try? await item.loadTransferable(type: PickedVideoFile.self) else {
                     fail(.local(Self.unreadableVideo)); return
                 }
@@ -946,18 +742,10 @@ struct ToolsListView: View {
         }
     }
 
-    /// Files-app pick. Size is checked from the URL before anything is read
-    /// into memory — the picker accepts almost anything, and pulling a
-    /// multi-gigabyte file in to then reject it is how this turns into a crash.
     private func handlePickedFile(_ url: URL) {
         let secured = url.startAccessingSecurityScopedResource()
         let ext = url.pathExtension.lowercased()
         let declared = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-        // Gate on extension + declared size first: a wrong pick gets the
-        // server's exact message without a read. Images go through the same
-        // normaliser as a library pick, so a HEIC or an 8 MB JPEG saved to
-        // Files gets the same treatment it would from Photos — but only up
-        // to a read ceiling, since the file is pulled into memory to do it.
         let isImage = MediaGate.imageExtensions.contains(ext) || MediaGate.normalisableImageExtensions.contains(ext)
         let kind: MediaKind
         if isImage {
@@ -981,8 +769,6 @@ struct ToolsListView: View {
         }
         beginAttachment(kind)
         mediaTask = Task {
-            // Off the main actor: a File Provider (iCloud, Drive) downloads
-            // synchronously inside Data(contentsOf:).
             let loaded = await Task.detached(priority: .userInitiated) { () -> (Data, Data?)? in
                 guard let data = try? Data(contentsOf: url) else { return nil }
                 let thumb = kind == .video
@@ -990,7 +776,6 @@ struct ToolsListView: View {
                     : nil
                 return (data, thumb)
             }.value
-            // The bytes are in memory now; nothing below touches the URL.
             if secured { url.stopAccessingSecurityScopedResource() }
             guard !Task.isCancelled else { return }
             guard let (raw, videoThumb) = loaded else { fail(.local(Self.unreadableFile)); return }
@@ -1004,7 +789,6 @@ struct ToolsListView: View {
         }
     }
 
-    /// Sniff, normalise and attach image bytes from either picker.
     private func attachImage(_ raw: Data) async {
         let outcome = await Task.detached(priority: .userInitiated) { () -> (MediaImageNormalizer.Outcome, Data?) in
             let o = MediaImageNormalizer.normalize(raw)
@@ -1024,12 +808,7 @@ struct ToolsListView: View {
         }
     }
 
-    /// Gate → upload → analyze. Every user-visible message on the failure
-    /// path is either the client gate's (which mirrors the server's wording)
-    /// or the server's own, verbatim.
     private func startAnalysis(_ media: AttachedMedia) async {
-        // The final gate runs on the bytes that will actually go up — the
-        // normaliser may have re-encoded them.
         if case .rejected(let message) = MediaGate.check(ext: media.ext, byteCount: media.data.count) {
             fail(.local(message)); return
         }
@@ -1048,18 +827,11 @@ struct ToolsListView: View {
             lastUpload = upload
             await analyze(upload: upload, kind: media.kind)
         } catch {
-            // A search the user made, even though it never reached analyze.
             await countSubmitIfNew(kind: media.kind)
             fail(MediaFailure.from(error))
         }
     }
 
-    /// wn_search_submitted, once per (attachment, question): the spec's
-    /// has_media distinguishes a media search from a text one, query_len is
-    /// the question actually sent (or 0). Counted when the request goes out
-    /// — after the return key during the upload has had its say — so a
-    /// plain retry of the same question is not a second search and an
-    /// edited question is.
     private func countSubmitIfNew(kind: MediaKind) async {
         guard !Task.isCancelled, lastQuestion != pendingQuestion else { return }
         lastQuestion = pendingQuestion
@@ -1069,7 +841,6 @@ struct ToolsListView: View {
         ])
     }
 
-    /// Sends the committed question (`pendingQuestion`), never the live field.
     private func analyze(upload: MediaUploadResponse, kind: MediaKind) async {
         guard !Task.isCancelled else { return }
         mediaState = .analyzing(kind)
@@ -1081,23 +852,13 @@ struct ToolsListView: View {
                 mediaUrl: upload.mediaUrl, kind: kind, userQuery: question.isEmpty ? nil : question
             )
             guard !Task.isCancelled else { return }
-            // `success` is part of the contract. A 200 that says false is not
-            // in the spec, but rendering it as a guide would be worse than
-            // the generic failure.
             guard result.success else {
                 fail(MediaFailure(message: MediaFailure.genericMessage, action: .retry, uploadGone: false))
                 return
             }
             mediaGrace.end()
             mediaState = .result(result, kind)
-            // Same events, same guards as the text path: fire only for what
-            // actually rendered. query_id is the upload's own id — stable,
-            // joinable across the two events, and carries no query text.
-            // Detached from the media task on purpose: the result IS on
-            // screen, so a removal a moment later must not lose the events.
             let queryId = Self.mediaQueryId(upload.mediaUrl)
-            // The same definition as the text path (aiInsight.sections.count):
-            // the category groups actually drawn under the guide.
             let categoryCount = result.toolSections.count
             let stepCount = min(result.guidance.count, 8)
             let hasInsight = !result.aiInsight.isEmpty, hasGuidance = !result.guidance.isEmpty
@@ -1117,23 +878,15 @@ struct ToolsListView: View {
             }
         } catch {
             let failure = MediaFailure.from(error)
-            // "Upload not found or expired": the mediaUrl is dead, the bytes
-            // are not — a retry re-uploads instead of re-asking.
             if failure.uploadGone, !Task.isCancelled { lastUpload = nil }
             fail(failure)
         }
     }
 
-    /// "Try again" after a failed analysis. A still-valid upload is reused
-    /// (a failed analysis doesn't cost a slot server-side, and re-uploading
-    /// would only add time); an expired one is re-uploaded from the kept
-    /// bytes.
     private func retryAnalysis() {
         rerunAttachment(trackSubmit: false)
     }
 
-    /// The search field submitted while a file is attached: the same file,
-    /// asked the new question. A new search as far as analytics is concerned.
     private func askAttachment() {
         rerunAttachment(trackSubmit: true)
     }
@@ -1142,9 +895,6 @@ struct ToolsListView: View {
         guard let media = lastMedia else { resetMedia(); return }
         mediaTask?.cancel()
         mediaGrace.begin("web-network-media")
-        // Return or Try again commits the field as the question. The return
-        // key is always a new search as far as the count goes (see
-        // countSubmitIfNew); Try again counts only if the question changed.
         pendingQuestion = query.trimmingCharacters(in: .whitespaces)
         if trackSubmit { lastQuestion = nil }
         mediaTask = Task {
@@ -1156,9 +906,6 @@ struct ToolsListView: View {
         }
     }
 
-    /// Fire wn_insight_shown / wn_guidance_shown for whatever is on screen.
-    /// Shared by the network path and the session-cache path so the two
-    /// can't drift — the cache path used to skip both.
     private func trackInsightEvents(queryId: String) async {
         if insightContent?.isEmpty == false {
             await Analytics.shared.track(.wnInsightShown, [
@@ -1174,27 +921,16 @@ struct ToolsListView: View {
         }
     }
 
-    /// A stable id for a text search that carries no query text.
-    ///
-    /// This used to be the session-cache key, which is the lowercased query
-    /// itself plus the category — the comment beside it claimed a hash, and
-    /// it wasn't. The tracking spec forbids shipping the raw query without a
-    /// redaction policy, so it is hashed here; the same input still yields
-    /// the same id, which is all joinability needs.
     private static func searchQueryId(query: String, category: String) -> String {
         let key = ToolSearchSessionCache.key(query: query, category: category)
         let digest = SHA256.hash(data: Data(key.utf8))
         return "q:" + digest.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The object name from the storage URL (`wn_ab12_c3d4.mp4`), which the
-    /// server minted and which identifies this analysis without carrying any
-    /// user text.
     private static func mediaQueryId(_ mediaUrl: String) -> String {
         "media:" + (mediaUrl.split(separator: "/").last.map(String.init) ?? mediaUrl)
     }
 
-    /// Typewriter effect: type a phrase, hold, delete, advance — like the web.
     private func runPlaceholderAnimation() async {
         var phraseIdx = 0, charIdx = 0, deleting = false
         while !Task.isCancelled {
@@ -1226,9 +962,6 @@ struct ToolsListView: View {
         }
     }
 
-    // MARK: - Search helpers (ported from web via Android)
-
-    /// Bold the matched substring of `suggestion` against `query` (web autocomplete).
     private func boldMatch(_ suggestion: String, _ query: String) -> AttributedString {
         var attr = AttributedString(suggestion)
         if let range = attr.range(of: query, options: [.caseInsensitive]) {
@@ -1237,7 +970,6 @@ struct ToolsListView: View {
         return attr
     }
 
-    /// 100-word input cap; keeps whitespace as typed, drops extra words.
     static func capWords(_ text: String, max: Int = 100) -> String {
         var count = 0
         var out = ""
@@ -1259,7 +991,6 @@ struct ToolsListView: View {
         return out
     }
 
-    /// Web `buildSuggestionsList` — tool names/categories/tags + common searches.
     static func buildSuggestions(from tools: [Tool]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
@@ -1277,7 +1008,6 @@ struct ToolsListView: View {
         return out
     }
 
-    /// Web `getAutocompleteSuggestions` — startsWith first, then contains, max 8.
     static func autocomplete(_ query: String, in all: [String]) -> [String] {
         let lower = query.lowercased().trimmingCharacters(in: .whitespaces)
         guard !lower.isEmpty else { return [] }
@@ -1285,8 +1015,6 @@ struct ToolsListView: View {
         let contains = all.filter { $0.lowercased().contains(lower) && !$0.lowercased().hasPrefix(lower) }
         return Array((startsWith + contains).prefix(8))
     }
-
-    // MARK: - Local insight template (web `buildSearchInsight`)
 
     private static func shortTagline(_ tagline: String?, max: Int = 70) -> String {
         var t = (tagline ?? "").trimmingCharacters(in: .whitespaces)
@@ -1300,7 +1028,6 @@ struct ToolsListView: View {
         return cut + "…"
     }
 
-    /// Lowercase the first char for mid-sentence mentions — but leave acronyms ("AI …") alone.
     private static func lcFirst(_ s: String) -> String {
         guard s.count >= 2 else { return s }
         let first = s[s.startIndex], second = s[s.index(after: s.startIndex)]
@@ -1315,10 +1042,6 @@ struct ToolsListView: View {
         return "₹" + (fmt.string(from: NSNumber(value: t.priceInr)) ?? "\(t.priceInr)")
     }
 
-    /// The search "answer" shown above results — built from the actual result
-    /// data like an expert reply (web parity with `buildSearchInsight` in
-    /// src/lib/aiInsights.ts): top pick + why, comparisons, pricing, refine tip.
-    /// The server's LLM-written `searchMeta.answer` supersedes it when enabled.
     static func buildSearchInsight(query: String, tools: [Tool], correctedQuery: String?) -> (String, String) {
         let q = query.trimmingCharacters(in: .whitespaces)
         var lines: [String] = []
@@ -1328,7 +1051,6 @@ struct ToolsListView: View {
             lines.append("Showing results for “\(corrected)” (corrected from “\(q)”).")
         }
 
-        // Empty state: be genuinely helpful, not a dead end.
         if tools.isEmpty {
             lines.append(
                 "I couldn't find a match for “\(q)” in the Lokips catalogue. That usually means the " +
@@ -1361,7 +1083,6 @@ struct ToolsListView: View {
             return Array(counts.sorted { $0.value > $1.value }.prefix(3))
         }()
 
-        // Single result: a direct, complete answer.
         if tools.count == 1 {
             let tag = shortTagline(top.tagline, max: 120)
             let likesPart = top.likes > 0
@@ -1380,7 +1101,6 @@ struct ToolsListView: View {
             return ("Best match for “\(q)”", lines.joined(separator: "\n\n"))
         }
 
-        // Multiple results: opener, top pick + why, comparisons, pricing, refine tip.
         let catPhrase: String
         if topCats.count >= 2 {
             catPhrase = ", mostly across " + topCats.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
@@ -1452,10 +1172,6 @@ struct ToolsListView: View {
     ]
 }
 
-// MARK: - Session search cache (issue 11)
-
-/// One remembered search: everything needed to restore the results surface
-/// (tools + cursor + AI insight/guidance) without a network call.
 struct CachedToolSearch {
     let tools: [Tool]
     let nextCursor: String?
@@ -1464,22 +1180,14 @@ struct CachedToolSearch {
     let aiInsight: AiInsightMeta?
 }
 
-/// Static, session-lived LRU of the last few searches. Survives the view
-/// being torn down entirely (unlike `@State`), so a searched state can always
-/// come back instantly — pop-back, tab switches, re-typed queries. Explicit
-/// refreshes (pull-to-refresh, re-submitting the on-screen query) bypass it
-/// and overwrite the entry with fresh data.
 @MainActor
 final class ToolSearchSessionCache {
     static let shared = ToolSearchSessionCache()
 
-    /// Keep only the most recent searches — a session cache, not a store.
     private let capacity = 8
     private var entries: [String: CachedToolSearch] = [:]
-    /// LRU order, most recently used LAST.
     private var order: [String] = []
 
-    /// Normalized key: lowercased, whitespace-collapsed query + category.
     static func key(query: String, category: String) -> String {
         let q = query.lowercased()
             .split(whereSeparator: { $0.isWhitespace })
@@ -1507,19 +1215,12 @@ final class ToolSearchSessionCache {
         order.append(key)
     }
 
-    /// Wipe on account switch / sign-out: cached tools/people carry the
-    /// VIEWER's saved/follow state, so no entry may survive into another
-    /// account's session (client 2026-08-18, issue 1).
     func removeAll() {
         entries.removeAll()
         order.removeAll()
     }
 }
 
-// MARK: - Search loading skeleton (issue 10)
-
-/// Skeleton placeholder matching `AIToolCard`'s blocks — header row, 16:9
-/// hero, name + tagline lines — in the same tone/shimmer as `PostCardSkeleton`.
 private struct ToolCardSkeleton: View {
     private let base = Color.lokipsMuted.opacity(0.15)
 
@@ -1555,21 +1256,9 @@ private struct ToolCardSkeleton: View {
     }
 }
 
-// MARK: - AI insight cards
-
-/// Structured AI answer for a search — "AI Insight" card, "Guidance" card with
-/// numbered steps, then "Recommended tools" chips. The category-grouped tool
-/// cards render below in the results grid.
-/// AI Insight + Guidance (+ recommended-tool chips) for a structured search
-/// result. Shared with the media result (`MediaAnalysisResultView`), whose
-/// guidance additionally carries a phase — those steps render grouped under
-/// "Start here / Next steps / Go deeper" headers; a text search's steps have
-/// no phase and render as one numbered list.
 struct StructuredInsightBlock: View {
     let insight: AiInsightMeta
 
-    /// Steps grouped by phase (in first-seen order, which for a media result
-    /// is already the spec's order), or one unnamed group.
     private var guidanceGroups: [(phase: String?, steps: [(Int, GuidanceStep)])] {
         let numbered = Array(insight.guidance.enumerated()).map { ($0.offset + 1, $0.element) }
         guard numbered.contains(where: { $0.1.phase != nil }) else { return [(nil, numbered)] }
@@ -1585,7 +1274,6 @@ struct StructuredInsightBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // AI Insight
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles").font(.system(size: 16)).foregroundStyle(.lokipsBlue)
@@ -1599,7 +1287,6 @@ struct StructuredInsightBlock: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
 
-            // Guidance
             if !insight.guidance.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Guidance").font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
@@ -1615,8 +1302,6 @@ struct StructuredInsightBlock: View {
                                 Text("\(n).").font(LokipsFont.sans(13, .bold)).foregroundStyle(.lokipsBlue)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(stepText(step)).font(LokipsFont.sans(13)).foregroundStyle(.lokipsInk)
-                                    // A media step names a category, never a
-                                    // tool — the matched tools follow below.
                                     if let category = step.category, !category.isEmpty {
                                         Text(category)
                                             .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsBlue)
@@ -1635,7 +1320,6 @@ struct StructuredInsightBlock: View {
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.lokipsBorder, lineWidth: 1))
             }
 
-            // Recommended tools
             if !insight.recommendedTools.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Recommended tools").font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
@@ -1672,12 +1356,10 @@ struct StructuredInsightBlock: View {
     }
 }
 
-/// Google-AI-Overview-style expandable insight card (web `AIInsightCard`).
 struct AiInsightCard: View {
     let title: String
     let content: String
 
-    /// Collapsed length of the AI-insight guidance text before "show more".
     private static let previewChars = 50
 
     @State private var expanded = false
@@ -1691,7 +1373,6 @@ struct AiInsightCard: View {
                 Spacer(minLength: 0)
             }
             Text(title).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-            // Collapsed guidance shows only a short preview; the arrow expands it.
             Text(expanded || !hasMore ? content : String(content.prefix(Self.previewChars)) + "…")
                 .font(LokipsFont.sans(14)).foregroundStyle(.lokipsInk)
             if hasMore {
@@ -1714,25 +1395,14 @@ struct AiInsightCard: View {
     }
 }
 
-// MARK: - AIToolCard (shared with Related Tools on the detail page)
-
-/// Web `AIToolCard` — seller header → aspect-video hero → name → 2-line tagline →
-/// comment/like/impression bar. Elevated card, 2-up grid.
-///
-/// Shared with Related Tools (tool detail), which renders the card read-only
-/// and leaves the like action as a no-op.
 struct AIToolCard: View {
     let tool: Tool
-    /// false when the `Tool` was built from a payload that carries no
-    /// publisher or counts (media analysis matches): the handle line shows
-    /// the website instead and the stats row is just Share.
     var showsStats: Bool = true
     var onOpen: () -> Void = {}
     var onToggleLike: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header — publisher info
             HStack(alignment: .top, spacing: 8) {
                 UserAvatar(name: tool.publisherName ?? tool.name, imageURL: tool.publisherAvatar, size: 32)
                 VStack(alignment: .leading, spacing: 1) {
@@ -1740,9 +1410,6 @@ struct AIToolCard: View {
                         .font(LokipsFont.sans(11, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
                     Text(tool.publisherHandle.map { "@\($0)" } ?? Self.host(of: tool.websiteUrl))
                         .font(LokipsFont.sans(10)).foregroundStyle(.lokipsMuted).lineLimit(1)
-                    // Always lay out the chip line (invisible when there is
-                    // no category) so header height never varies between
-                    // cards in the same grid row (issue 8).
                     let cat = tool.category ?? ""
                     Text(cat.isEmpty ? "Category" : cat)
                         .font(LokipsFont.sans(10, .semibold)).foregroundStyle(.lokipsBlue)
@@ -1758,12 +1425,8 @@ struct AIToolCard: View {
             }
             .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 8)
 
-            // Media — aspect-video hero
             heroImage.padding(.horizontal, 8).padding(.bottom, 8)
 
-            // Content — name + 2-line tagline. Both RESERVE their line space
-            // so a short tagline can't shrink one card below its row
-            // neighbours (issue 8).
             VStack(alignment: .leading, spacing: 4) {
                 Text(tool.name).font(LokipsFont.sans(14, .bold)).foregroundStyle(.lokipsInk)
                     .lineLimit(1, reservesSpace: true)
@@ -1775,7 +1438,6 @@ struct AIToolCard: View {
             .padding(.horizontal, 10).padding(.bottom, 8)
 
             Spacer(minLength: 4)
-            // Interaction bar (border-t) — comment · like · views · share.
             Divider().overlay(Color.lokipsBorder)
             HStack(spacing: 0) {
                 if showsStats {
@@ -1786,8 +1448,6 @@ struct AIToolCard: View {
                                    tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
                     }.buttonStyle(.plain)
                     Spacer(minLength: 0)
-                    // Views — real server counts. The card used to show saves here,
-                    // and views read zero everywhere because nothing recorded them.
                     footerStat("eye", tool.views)
                     Spacer(minLength: 0)
                 } else {
@@ -1801,9 +1461,6 @@ struct AIToolCard: View {
                     }.buttonStyle(.plain)
                     Spacer(minLength: 0)
                 }
-                // Share the canonical web URL (issue 7) — recipients land on
-                // the tool's page. Backend `/tools/:idOrSlug` accepts either;
-                // the id is immutable, so prefer it.
                 ShareLink(item: ShareLinks.tool(tool.id),
                           subject: Text("Check out \(tool.name) on Lokips"),
                           message: Text("Check out \(tool.name) on Lokips")) {
@@ -1822,15 +1479,6 @@ struct AIToolCard: View {
         .onTapGesture { onOpen() }
     }
 
-    /// FIXED 16:9 hero (issue 8). The box is sized from the column width
-    /// alone — `Color.clear` has no intrinsic size, so `.aspectRatio(.fit)`
-    /// resolves to width × 9/16 every time. The old version hung
-    /// `.aspectRatio(…, .fill)` on a ZStack whose ideal size came from its
-    /// children: a user-uploaded banner's large intrinsic size grew the hero
-    /// (and the whole card) past 16:9, while crawled tools' small square
-    /// favicons stayed at 16:9 — hence the mismatched card sizes. Images now
-    /// render INSIDE the same fixed box regardless of source: logos fit
-    /// centred, banners fill and are cropped by `.clipped()`.
     private var heroImage: some View {
         Color.clear
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
@@ -1838,8 +1486,6 @@ struct AIToolCard: View {
             .overlay { imagePlaceholder }
             .overlay {
                 if let img = tool.image, !img.isEmpty, let url = URL(string: img) {
-                    // Curated tools carry a square favicon-service logo —
-                    // fit + padding centres it; user-uploaded banners fill.
                     let isLogo = img.contains("s2/favicons")
                     CachedImage(url: url) { phase in
                         if case .success(let i) = phase {
@@ -1865,7 +1511,6 @@ struct AIToolCard: View {
         }
     }
 
-    /// "canva.com" for a card with no publisher handle to show.
     static func host(of website: String?) -> String {
         guard let website, let url = URL(string: website), let host = url.host else { return "" }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
@@ -1881,11 +1526,6 @@ struct AIToolCard: View {
     }
 }
 
-/// A picked library video copied to a temp file rather than loaded as Data,
-/// so its size can be read from the filesystem before the bytes are.
-///
-/// The extension is preserved from the received file — the server accepts
-/// only .mp4 and .mov, and the gate keys on it.
 struct PickedVideoFile: Transferable {
     let url: URL
 
@@ -1902,10 +1542,6 @@ struct PickedVideoFile: Transferable {
     }
 }
 
-/// A `UIApplication` background task around a media upload/analysis: iOS
-/// gives the process roughly half a minute after it leaves the foreground,
-/// enough for an upload to land and a short analysis to answer, instead of
-/// the request dying the moment the user switches apps to wait.
 @MainActor
 final class BackgroundGrace {
     private var id: UIBackgroundTaskIdentifier = .invalid

@@ -7,11 +7,6 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * `/services/bookings` — port of iOS `ServicesService`. Physical/in-person
- * services (App Store 3.1.5(a)): booked here, paid offline/on contact, so there
- * is no in-app charge.
- */
 @Singleton
 class ServicesRepository @Inject constructor(
     private val api: LokipsApi,

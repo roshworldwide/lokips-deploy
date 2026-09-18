@@ -17,8 +17,6 @@ export interface CreateBookingResponse {
   razorpay: OrderResponse['razorpay'];
 }
 
-/** Create a booking. Free services come back without a razorpay block; paid
- * services include one (null in dev, where the order auto-settles). */
 export async function createServiceBooking(
   serviceId: string,
   form: Record<string, unknown>,

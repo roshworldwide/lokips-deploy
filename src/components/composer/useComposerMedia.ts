@@ -3,23 +3,12 @@ import { useToast } from '@/hooks/use-toast';
 import { uploadFile } from '@/lib/api/users';
 import type { CodeSnippetData } from '@/components/CodeSnippet';
 
-/**
- * The media/code-snippet half of a composer, shared by the post composer
- * (InlinePostCreator) and every reply composer so the two can't drift.
- *
- * Files are uploaded to the multipart `/uploads` endpoint the moment they're
- * picked and only the returned hosted URL is kept — base64 data URLs are never
- * put in a JSON body (that's what blew past the request-size limit before).
- */
-
-/** Rejected client-side before we even attempt an upload. */
-export const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50MB
+export const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
 
 export interface ComposerMediaState {
   images: string[];
   videos: string[];
   codeSnippets: CodeSnippetData[];
-  /** Number of /uploads requests in flight — submit must be blocked while > 0. */
   uploading: number;
   hasAny: boolean;
 

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// "Ads Office" — list of the user's campaigns + entry into the create
-/// wizard. Tap a card → CampaignAnalyticsView.
 struct AdsOfficeView: View {
     @Binding var path: NavigationPath
 
@@ -39,9 +37,6 @@ struct AdsOfficeView: View {
                             } label: {
                                 row(for: campaign)
                             }
-                            // Without this the default list-button style tints
-                            // the whole label blue; Android's row is a plain
-                            // clickable Column with ink text.
                             .buttonStyle(.plain)
                         }
                     }
@@ -79,7 +74,6 @@ struct AdsOfficeView: View {
 
     @State private var analyticsCampaign: AdCampaign?
 
-    // Roll-up header — mirrors Android AdsOfficeScreen's Active / Total / Spent row.
     private var summaryRow: some View {
         let active = campaigns.filter { $0.status == .active }.count
         let total = campaigns.count
@@ -167,7 +161,6 @@ struct AdsOfficeView: View {
         }
     }
 
-    /// Goal label — mirrors web GOAL_NAMES (src/pages/AdsOffice.tsx:43-47).
     private func prettyGoal(_ goal: AdGoal) -> String {
         switch goal {
         case .profileVisit: return "Profile Visits"

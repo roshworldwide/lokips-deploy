@@ -50,14 +50,9 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const cur = decodeCursor(q.cursor);
     if (cur) {
-      // Older notifications come next: created_at strictly less than the cursor's,
-      // or equal-and-id-less so we don't repeat the boundary row.
       where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    // Notifications FROM a deactivated / pending-deletion account disappear
-    // from everyone else's feed (client spec 2026-08-24, rule 7) — e.g. their
-    // like on your post stops showing while they are hidden.
     const sql =
       `SELECT * FROM notifications
         WHERE ${where}
@@ -71,12 +66,6 @@ const routes: FastifyPluginAsync = async (app) => {
     const nextCursor =
       rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
 
-    // Actor name/avatar live in the payload, snapshotted when the notification
-    // was written. The tier insignia must NOT come from there — it would show
-    // whatever the actor's plan was months ago. Resolved live in one extra
-    // lookup instead (the shape `decorateReplies` already uses), rather than
-    // joining: the filter above references bare `id` / `created_at`, which a
-    // join against `users` would make ambiguous.
     const actorIds = [...new Set(rows.map((r) => r.actor_id).filter((x): x is string => !!x))];
     const actorTiers = new Map<string, string | null>();
     if (actorIds.length) {
@@ -122,7 +111,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /** Bulk mark-seen — the client sends ids as they scroll into view. */
   app.post('/read', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, z.object({ ids: z.array(z.string().min(1).max(128)).min(1).max(100) }).strict());

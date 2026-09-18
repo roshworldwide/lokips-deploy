@@ -1,15 +1,8 @@
 import XCTest
 @testable import LokipsiOS
 
-/// The 12–14 day lockout: the login screen used to refuse an account merely
-/// because it was in the on-device list, so once its token expired the owner
-/// was told "already logged in on this device" and could not get back in
-/// without reinstalling. A remembered row is only a session while its token
-/// lives.
 final class MultiAccountSessionTests: XCTestCase {
 
-    /// A JWT whose payload carries `exp`. The signature is irrelevant — the
-    /// client only reads the claim; the server still verifies the real one.
     private func jwt(expiresIn seconds: TimeInterval) -> String {
         let payload = ["sub": "usr_1", "exp": Date().addingTimeInterval(seconds).timeIntervalSince1970] as [String: Any]
         let data = try! JSONSerialization.data(withJSONObject: payload)
@@ -20,8 +13,6 @@ final class MultiAccountSessionTests: XCTestCase {
         return "header.\(b64).signature"
     }
 
-    /// `User` is decode-only (no memberwise init), so the fixture comes through
-    /// the same decoder the app uses.
     private func user(_ id: String) throws -> User {
         let json = #"{"id":"\#(id)","name":"A","username":"a"}"#
         return try JSONDecoder().decode(User.self, from: Data(json.utf8))
@@ -40,8 +31,6 @@ final class MultiAccountSessionTests: XCTestCase {
     func test_liveOnlyWhileTheTokenHasNotExpired() {
         XCTAssertTrue(MultiAccountStore.isSessionLive(jwt(expiresIn: 3600)))
         XCTAssertFalse(MultiAccountStore.isSessionLive(jwt(expiresIn: -1)))
-        // Inside the clock-skew window the token counts as already dead: the
-        // bias must always be "let them sign in".
         XCTAssertFalse(MultiAccountStore.isSessionLive(jwt(expiresIn: 30)))
         XCTAssertFalse(MultiAccountStore.isSessionLive(nil))
         XCTAssertFalse(MultiAccountStore.isSessionLive("not-a-jwt"))
@@ -51,7 +40,6 @@ final class MultiAccountSessionTests: XCTestCase {
         MultiAccountStore.upsert(token: jwt(expiresIn: 7 * 24 * 3600), user: try user("usr_live"))
         XCTAssertTrue(MultiAccountStore.hasLiveSession("usr_live"))
 
-        // …and after the ~12–14 days that killed the token, it does not.
         MultiAccountStore.upsert(token: jwt(expiresIn: -1), user: try user("usr_expired"))
         XCTAssertFalse(MultiAccountStore.hasLiveSession("usr_expired"))
         XCTAssertFalse(MultiAccountStore.hasLiveSession("usr_never_seen"))

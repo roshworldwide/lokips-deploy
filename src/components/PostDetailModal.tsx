@@ -39,7 +39,6 @@ export function PostDetailModal({
   const { getRepliesForPost, addReply, getReplyCount } = useReplies();
 
   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-  // Find author from all sources including embedded post data
   const author = demoUsers.find(u => u.id === post.userId) ||
                  allUsers.find((u: any) => u.id === post.userId) ||
                  (user?.id === post.userId ? user : null) ||
@@ -50,7 +49,6 @@ export function PostDetailModal({
                    avatar: post.authorAvatar || null,
                  } : null);
 
-  // Get real replies from context
   const replies = getRepliesForPost(post.id);
   const totalReplyCount = getReplyCount(post.id);
 
@@ -62,9 +60,7 @@ export function PostDetailModal({
     }
   };
 
-  // Resolve media URL: check post.media first, then post.videos[]
   const resolveMediaUrl = (): { url: string; isVideo: boolean } | null => {
-    // Try post.media
     if (post.media) {
       const url = Array.isArray(post.media) ? post.media[0] : post.media as string;
       if (url && url.length > 0) {
@@ -75,7 +71,6 @@ export function PostDetailModal({
         return { url, isVideo: isVid };
       }
     }
-    // Try post.videos[]
     const videos = (post as any).videos;
     if (Array.isArray(videos) && videos.length > 0 && videos[0]) {
       return { url: videos[0], isVideo: true };
@@ -93,9 +88,7 @@ export function PostDetailModal({
   return createPortal(
     <div className="fixed inset-0 z-[10001] bg-background backdrop-blur-sm">
       <div className="flex h-full">
-        {/* Main Content */}
         <div className="flex-1 flex flex-col max-w-2xl mx-auto border-x border-border">
-          {/* Header */}
           <div className="flex items-center gap-4 p-4 border-b border-border">
             <button
               onClick={onClose}
@@ -106,9 +99,7 @@ export function PostDetailModal({
             <h1 className="text-xl font-bold">Post</h1>
           </div>
 
-          {/* Content */}
           <div className="flex-1 overflow-y-auto">
-            {/* Post Detail */}
             <div className="p-4 border-b border-border">
               <div className="flex gap-3 mb-4">
                 <Avatar className="w-12 h-12 flex-shrink-0">
@@ -116,7 +107,6 @@ export function PostDetailModal({
                   <AvatarFallback>{author?.name?.charAt(0) || 'U'}</AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
-                  {/* Name + badge inline, tight */}
                   <div className="flex items-center gap-0.5 flex-wrap mb-0.5">
                     <span className="font-bold text-base leading-tight">{author?.name}</span>
                     {tier && <SubscriptionBadge tier={tier} size={13} />}
@@ -134,7 +124,6 @@ export function PostDetailModal({
 
               <div className="mb-4">
                 <p className="text-xl leading-relaxed mb-4">{post.content}</p>
-                {/* Code snippets in post detail */}
                 {(post as any).codeSnippets && (post as any).codeSnippets.length > 0 && (
                   <div style={{ marginBottom: 12 }}>
                     {(post as any).codeSnippets.map((snippet: any, i: number) => (
@@ -142,7 +131,6 @@ export function PostDetailModal({
                     ))}
                   </div>
                 )}
-                {/* Media (video or image) */}
                 {mediaResolved ? (
                   <div className="rounded-2xl overflow-hidden mb-4">
                     {mediaResolved.isVideo ? (
@@ -160,21 +148,18 @@ export function PostDetailModal({
                     )}
                   </div>
                 ) : isVideoPost ? (
-                  /* Video was uploaded but got stripped due to storage limit */
                   <div className="rounded-2xl overflow-hidden mb-4 bg-black/80 flex items-center justify-center" style={{ minHeight: 140 }}>
                     <span className="text-white/60 text-sm">📹 Video unavailable (storage limit)</span>
                   </div>
                 ) : null}
               </div>
 
-              {/* Timestamp and Views */}
               <div className="flex items-center gap-4 text-muted-foreground text-sm mb-4 pb-4 border-b border-border">
                 <span>{new Date(post.timestamp).toLocaleString()}</span>
                 <span>•</span>
                 <span>{formatCompactNumber(Math.floor(Math.random() * 100000 + 10000))} Views</span>
               </div>
 
-              {/* Engagement Stats */}
               <div className="flex items-center gap-6 text-sm mb-4 pb-4 border-b border-border">
                 <span><strong>{formatCompactNumber(Math.max(totalReplyCount, post.comments ?? 0))}</strong> Replies</span>
                 <span><strong>{formatCompactNumber(post.reposts)}</strong> Reposts</span>
@@ -182,7 +167,6 @@ export function PostDetailModal({
                 <span><strong>{formatCompactNumber(Math.floor(Math.random() * 1000))}</strong> Bookmarks</span>
               </div>
 
-              {/* Action Buttons */}
               <div className="flex items-center justify-around py-2 mb-4 border-b border-border">
                 <button
                   onClick={() => setShowComments(!showComments)}
@@ -218,7 +202,6 @@ export function PostDetailModal({
               </div>
             </div>
 
-            {/* Reply Section */}
             <div className="p-4 border-b border-border">
               <div className="flex gap-3">
                 <Avatar className="w-10 h-10">
@@ -245,7 +228,6 @@ export function PostDetailModal({
               </div>
             </div>
 
-            {/* Comments - real from ReplyContext */}
             {showComments && (
               <div id="post-detail-comments" className="divide-y divide-border">
                 {replies.length === 0 && (

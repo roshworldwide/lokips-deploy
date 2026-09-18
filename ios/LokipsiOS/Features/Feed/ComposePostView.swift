@@ -4,7 +4,6 @@ import PhotosUI
 import UniformTypeIdentifiers
 #endif
 
-/// Shared with the reply composers in PostDetailView.
 let lokipsCommonEmojis = ["😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍"]
 
 struct ComposePostView: View {
@@ -12,16 +11,10 @@ struct ComposePostView: View {
     @Environment(\.feedStore) private var feedStore
     @Environment(\.authStore) private var authStore
 
-    /// If set, the post is scoped to this club. Backend filters club posts
-    /// out of the main feeds, so we skip the feedStore.prepend in this case.
     var clubId: String?
 
-    /// Optional callback fired after a successful post. Used by ClubDetailView
-    /// to insert the new post into its local list without round-tripping
-    /// through the global FeedStore.
     var onPosted: ((Post) -> Void)?
 
-    /// An additional post chained onto the head — mirrors web `threadPosts`.
     private struct ThreadPost: Identifiable {
         let id = UUID()
         var content: String = ""
@@ -36,10 +29,6 @@ struct ComposePostView: View {
     @State private var videoPickerItem: PhotosPickerItem?
     @State private var uploadedVideoURL: String?
     @State private var uploadingVideo: Bool = false
-    /// Local preview of the picked video while it uploads, so the composer can
-    /// show a preview + spinner instead of the selection appearing to vanish
-    /// (Android `attachedVideoUri`). The flag flips on the moment the clip is
-    /// picked; the still frame lands once the movie data is decoded.
     @State private var hasAttachedVideo: Bool = false
     @State private var attachedVideoPoster: UIImage?
     @State private var error: String?
@@ -49,24 +38,15 @@ struct ComposePostView: View {
     @State private var codeText = ""
     @State private var codeLang = "swift"
 
-    /// Issue 2 (client 2026-08-18): after a PhotosPicker round-trip the caption
-    /// editor has never been first responder, so nothing focused it. This lets
-    /// (a) a tap anywhere in the writing area and (b) a completed media pick
-    /// hand the keyboard to the caption.
     @FocusState private var editorFocused: Bool
-    /// Poll options while composing. Empty = no poll on this post; the button
-    /// seeds two blank rows (client 2026-08-21, issue 5 — it used to raise a
-    /// "coming soon" toast, which read as an unresponsive button).
     @State private var pollOptions: [String] = []
 
-    // Schedule (sent as `scheduledAt` epoch-millis UTC) / location (client-only).
     @State private var scheduledAt: Int64?
     @State private var showSchedule = false
     @State private var location: String?
     @State private var showLocationAlert = false
     @State private var locationDraft = ""
 
-    // Thread posts — up to 10 total per thread (head + 9).
     @State private var threadPosts: [ThreadPost] = []
     private let maxThreadPosts = 9
 
@@ -74,7 +54,6 @@ struct ComposePostView: View {
     private let uploadService = UploadService()
 
     private let charLimit: Int = 5000
-    /// Keep in sync with the backend multipart fileSize cap.
     private let maxVideoBytes = 50 * 1024 * 1024
 
     var body: some View {
@@ -92,21 +71,10 @@ struct ComposePostView: View {
                             Text("What's going on?")
                                 .font(LokipsFont.sans(17))
                                 .foregroundStyle(.lokipsMuted)
-                                // Match the TextEditor's internal text insets
-                                // (8pt top, 5pt line-fragment padding).
                                 .padding(.top, 8)
                                 .padding(.leading, 5)
                                 .allowsHitTesting(false)
                         }
-                        // A UITextView-backed TextEditor, NOT TextField(axis:
-                        // .vertical): the vertical TextField re-measures the
-                        // WHOLE string on every keystroke and — once the draft
-                        // outgrows its 6-line window — fights the outer
-                        // ScrollView for drag gestures, which is what froze
-                        // the composer past ~1500 chars (issue 3). Scrolling
-                        // is disabled so the editor GROWS with its content and
-                        // the outer ScrollView stays the only scroll owner;
-                        // UITextView lays out only the changed line.
                         TextEditor(text: $text)
                             .font(LokipsFont.sans(17))
                             .foregroundStyle(.lokipsInk)
@@ -115,18 +83,8 @@ struct ComposePostView: View {
                             .focused($editorFocused)
                             .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
                     }
-                    // NO tap gesture here. One used to sit over this area to
-                    // force focus, left over from when the input was a
-                    // TextField(axis: .vertical) whose tappable area was only
-                    // its text line(s). The editor is now a TextEditor filling
-                    // the whole 140pt frame, so it takes taps natively — and
-                    // the gesture was SWALLOWING them: tapping mid-text never
-                    // moved the caret (users had to backspace all the way back
-                    // to a typo) and the tap that raises Paste never landed
-                    // (client 2026-08-21, issue 3).
                 }
 
-                // Thread posts — chained "add another post" rows.
                 ForEach(Array(threadPosts.enumerated()), id: \.element.id) { index, threadPost in
                     Divider().overlay(Color.lokipsBorder.opacity(0.5))
                     HStack(alignment: .top, spacing: 12) {
@@ -144,9 +102,6 @@ struct ComposePostView: View {
                                     .padding(.leading, 5)
                                     .allowsHitTesting(false)
                             }
-                            // Same growing TextEditor as the main editor
-                            // (issue 3) — its whole frame is tappable, so
-                            // these rows need no extra tap target.
                             TextEditor(text: threadPostBinding(threadPost.id))
                                 .font(LokipsFont.sans(17))
                                 .foregroundStyle(.lokipsInk)
@@ -172,8 +127,6 @@ struct ComposePostView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(maxWidth: .infinity, maxHeight: 240)
-                            // scaledToFill can draw (and hit-test) outside its
-                            // frame — keep it off the editor area (issue 2).
                             .clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .overlay(
@@ -200,9 +153,6 @@ struct ComposePostView: View {
                     }
                 }
 
-                // Picked video (Android ComposePostScreen.kt:283-313). The still
-                // is the clip's first frame; the play glyph marks it as a video,
-                // and the scrim + spinner cover it while the upload runs.
                 if hasAttachedVideo {
                     ZStack(alignment: .topTrailing) {
                         ZStack {
@@ -223,8 +173,6 @@ struct ComposePostView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 240)
-                        // The scaledToFill poster can draw (and hit-test)
-                        // outside the 240pt frame — keep it off the editor.
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
@@ -251,8 +199,6 @@ struct ComposePostView: View {
 
                 Divider().overlay(Color.lokipsBorder).padding(.vertical, 4)
 
-                // Composer toolbar (web InlinePostCreator): media · poll ·
-                // thread · emoji · schedule · location · code.
                 HStack(spacing: 16) {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
                         Image(systemName: "photo").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
@@ -278,7 +224,6 @@ struct ComposePostView: View {
                             LokipsEmojiGrid { e in text += e }
                                 .presentationCompactAdaptation(.popover)
                         }
-                    // Calendar icon is filled while a schedule is set.
                     toolbarIcon(scheduledAt != nil ? "calendar.circle.fill" : "calendar") { showSchedule = true }
                     toolbarIcon(location != nil ? "mappin.circle.fill" : "mappin.and.ellipse") {
                         locationDraft = location ?? ""
@@ -288,7 +233,6 @@ struct ComposePostView: View {
                     Spacer()
                 }
 
-                // Poll editor — 2-4 options, matching the backend's bounds.
                 if !pollOptions.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(pollOptions.indices, id: \.self) { i in
@@ -301,8 +245,6 @@ struct ComposePostView: View {
                                 .padding(.horizontal, 12).padding(.vertical, 10)
                                 .background(Color.lokipsHover)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                                // Below the floor of 2 the poll is invalid, so
-                                // removal is only offered above it.
                                 if pollOptions.count > 2 {
                                     Button {
                                         pollOptions.remove(at: i)
@@ -336,7 +278,6 @@ struct ComposePostView: View {
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
                 }
 
-                // Scheduled / location chips.
                 if let scheduledAt {
                     HStack(spacing: 8) {
                         Image(systemName: "calendar").font(.system(size: 13)).foregroundStyle(.lokipsBlue)
@@ -372,10 +313,6 @@ struct ComposePostView: View {
 
                 HStack {
                     Menu {
-                        // Explicit buttons (not a Picker) so each row can carry
-                        // the reference's two-line title + description, and the
-                        // globe repeats on every row like Android's single
-                        // Icons.Outlined.Public leading icon.
                         ForEach(ReplyPermission.allCases, id: \.self) { permission in
                             Button {
                                 replyPermission = permission
@@ -408,8 +345,6 @@ struct ComposePostView: View {
                     Image(systemName: "xmark").foregroundStyle(.lokipsInk)
                 }
             }
-            // No title in the composer bar — the references leave it empty
-            // (Android `title = {}`); the logo belongs to the feed header only.
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await submit() }
@@ -458,7 +393,6 @@ struct ComposePostView: View {
         }
     }
 
-    /// Binding into `threadPosts` by stable id (index bindings break on remove).
     private func threadPostBinding(_ id: UUID) -> Binding<String> {
         Binding(
             get: { threadPosts.first(where: { $0.id == id })?.content ?? "" },
@@ -470,9 +404,6 @@ struct ComposePostView: View {
         )
     }
 
-    /// `label` is the VoiceOver name; without it these read as raw SF Symbol
-    /// names ("chart.bar.xaxis"), which is both unusable with VoiceOver and
-    /// untestable.
     private func toolbarIcon(_ name: String, label: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.system(size: 18)).foregroundStyle(.lokipsBlue)
@@ -484,11 +415,6 @@ struct ComposePostView: View {
         ToastCenter.shared.show("\(feature) coming soon", systemImage: "sparkles", tint: .lokipsBlue)
     }
 
-    // MARK: - Computed
-
-    /// Mirrors Android `canSubmit()`: keyed off the UPLOADED urls (never the
-    /// local image), and closed while either upload is in flight — otherwise a
-    /// post can go out claiming media it doesn't have.
     private var canSubmit: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= charLimit else { return false }
@@ -496,7 +422,6 @@ struct ComposePostView: View {
         return !trimmed.isEmpty || uploadedImageURL != nil || uploadedVideoURL != nil
     }
 
-    /// Trigger copy for the reply-audience row (Android `replyPermissionTriggerLabel`).
     private var replyPermissionLabel: String {
         switch replyPermission {
         case .everyone:   return "Everyone can reply"
@@ -506,7 +431,6 @@ struct ComposePostView: View {
         }
     }
 
-    /// Menu-row title (Android `replyPermissionOptionTitle`).
     private func replyPermissionOptionTitle(_ permission: ReplyPermission) -> String {
         switch permission {
         case .everyone:   return "Everyone"
@@ -516,7 +440,6 @@ struct ComposePostView: View {
         }
     }
 
-    /// Menu-row secondary line (Android `replyPermissionOptionDesc`).
     private func replyPermissionOptionDescription(_ permission: ReplyPermission) -> String {
         switch permission {
         case .everyone:   return "Anyone can reply"
@@ -526,8 +449,6 @@ struct ComposePostView: View {
         }
     }
 
-    // MARK: - Thread posts (mirror InlinePostCreator add/remove logic)
-
     private func addThreadPost() {
         if threadPosts.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
         if let last = threadPosts.last,
@@ -536,18 +457,12 @@ struct ComposePostView: View {
         threadPosts.append(ThreadPost())
     }
 
-    // MARK: - Actions
-
     private func loadPickedImage(_ item: PhotosPickerItem?) async {
         guard let item else { return }
         if let data = try? await item.loadTransferable(type: Data.self),
            let img = UIImage(data: data) {
             attachedImage = img
-            // A post carries one media kind; choosing an image clears any video
-            // (Android ComposePostViewModel.kt:103).
             removeVideo()
-            // Mirror x.com: after attaching, focus returns to the composer so
-            // the keyboard is ready for a caption (issue 2).
             if text.isEmpty { editorFocused = true }
             await uploadImage(img)
         }
@@ -555,15 +470,11 @@ struct ComposePostView: View {
 
     private func loadPickedVideo(_ item: PhotosPickerItem?) async {
         guard let item else { return }
-        // Show the picked video immediately (preview + spinner) and clear any
-        // image — a post carries one media kind.
         hasAttachedVideo = true
         attachedVideoPoster = nil
         uploadedVideoURL = nil
         attachedImage = nil
         uploadedImageURL = nil
-        // Mirror x.com: after attaching, focus returns to the composer so the
-        // keyboard is ready for a caption (issue 2).
         if text.isEmpty { editorFocused = true }
         uploadingVideo = true
         defer { uploadingVideo = false }
@@ -572,8 +483,6 @@ struct ComposePostView: View {
                 hasAttachedVideo = false
                 return
             }
-            // Reject oversize videos up front instead of uploading for minutes
-            // only to have the server truncate + reject them.
             guard data.count <= maxVideoBytes else {
                 error = "Video is too large (max \(maxVideoBytes / (1024 * 1024)) MB)."
                 hasAttachedVideo = false
@@ -582,8 +491,6 @@ struct ComposePostView: View {
             }
             let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "mov"
             let poster = await posterFrame(for: data, fileExtension: ext)
-            // The clip may have been removed — or replaced by an image — while
-            // the frame was decoding; don't resurrect it.
             guard hasAttachedVideo else { return }
             attachedVideoPoster = poster
             let resp = try await uploadService.upload(data: data, filename: "clip.mp4", mime: "video/mp4")
@@ -598,8 +505,6 @@ struct ComposePostView: View {
         }
     }
 
-    /// Android `removeVideo()` — detach the clip, its preview and its upload.
-    /// Clearing `videoPickerItem` also lets the same clip be re-picked.
     private func removeVideo() {
         hasAttachedVideo = false
         attachedVideoPoster = nil
@@ -607,9 +512,6 @@ struct ComposePostView: View {
         videoPickerItem = nil
     }
 
-    /// First frame of the picked clip, for the composer preview. The picked
-    /// movie only exists as `Data`, so it is staged in a temp file for the same
-    /// AVAssetImageGenerator path the feed uses for remote videos.
     private func posterFrame(for data: Data, fileExtension: String) async -> UIImage? {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("compose-\(UUID().uuidString).\(fileExtension)")
@@ -627,8 +529,6 @@ struct ComposePostView: View {
         defer { uploadingImage = false }
         do {
             let response = try await uploadService.uploadImage(image)
-            // The image may have been removed — or replaced by a video — while
-            // it uploaded; don't resurrect it.
             guard attachedImage != nil else { return }
             uploadedImageURL = response.url
         } catch let err as APIError {
@@ -641,9 +541,6 @@ struct ComposePostView: View {
     }
 
     private func submit() async {
-        // Belt and braces (web InlinePostCreator:56-58) — the Post button is
-        // already disabled mid-upload, but never publish a draft whose media
-        // URL hasn't landed: the attachment would be silently dropped.
         guard !uploadingImage && !uploadingVideo else {
             ToastCenter.shared.show("Media is still uploading.", systemImage: "clock", tint: .lokipsBlue)
             return
@@ -653,15 +550,11 @@ struct ComposePostView: View {
         defer { isSubmitting = false }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Both derived from the UPLOADED urls, so media and mediaType can never
-        // disagree (Android ComposePostViewModel.kt:164-169).
         let media: [String]? = uploadedVideoURL.map { [$0] } ?? uploadedImageURL.map { [$0] }
         let mediaType: PostMediaType? = uploadedVideoURL != nil ? .video : (uploadedImageURL != nil ? .image : nil)
         let threadContents = threadPosts
             .map { $0.content.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        // Blank rows are dropped; fewer than two real options means the user
-        // opened the poll editor and left it empty, which is not a poll.
         let filledPollOptions = pollOptions
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -682,18 +575,12 @@ struct ComposePostView: View {
 
         do {
             let post = try await postService.create(payload)
-            // Spec vocabulary is text / image / video / quote. iOS compose has
-            // no quote surface, so that value is unreachable here by design
-            // rather than by omission.
             let postType: String = mediaType == .video ? "video" : (mediaType == .image ? "image" : "text")
             await Analytics.shared.track(.postCreated, ["type": .string(postType)])
             if let clubId {
                 await Analytics.shared.track(.clubPostCreated, ["club_id": .string(clubId)])
             }
 
-            // Chain the remaining thread posts onto the head. A scheduled head
-            // schedules its continuation for the same instant, so no part of
-            // the thread leaks into feeds before the head is live.
             let threadId = post.threadId ?? post.id
             var parentId = post.id
             for content in threadContents {
@@ -709,12 +596,8 @@ struct ComposePostView: View {
                 if let next { parentId = next.id }
             }
 
-            // Don't prepend club posts (filtered out of main feeds) or
-            // scheduled posts (not live yet — they'd render as a phantom row).
             if clubId == nil && scheduledAt == nil {
                 feedStore.prepend(post)
-                // Web parity (`lokips-posts-changed`): let the author's profile
-                // prepend this immediately so new posts/videos show up there.
                 NotificationCenter.default.post(name: .lokipsPostCreated, object: nil, userInfo: ["post": post])
             }
             onPosted?(post)
@@ -732,18 +615,9 @@ struct ComposePostView: View {
     }
 }
 
-/// The 20 shared emoji laid out 5 per row (Android ComposePostScreen.kt:329-341
-/// chunks them into four rows of five at 22sp with 8dp of tap padding) instead
-/// of one long scrolling menu.
-///
-/// PARITY-NOTE: the reply composers in PostDetailView.swift still render
-/// `lokipsCommonEmojis` as a vertical `Menu`; that file belongs to another
-/// batch, so it should adopt this grid the same way (a `toolbarIcon` +
-/// `.popover` hosting `LokipsEmojiGrid`).
 struct LokipsEmojiGrid: View {
     var onPick: (String) -> Void
 
-    /// A 22pt glyph with 8pt of tap padding on every side.
     private let cell: CGFloat = 38
     private let spacing: CGFloat = 8
 
@@ -753,8 +627,6 @@ struct LokipsEmojiGrid: View {
             spacing: spacing
         ) {
             ForEach(lokipsCommonEmojis, id: \.self) { e in
-                // Picking does NOT dismiss — the reference menu also stays open
-                // so several emoji can be tapped in a row.
                 Button {
                     onPick(e)
                 } label: {
@@ -768,9 +640,6 @@ struct LokipsEmojiGrid: View {
     }
 }
 
-/// Code-snippet editor — web `CodeEditorModal`. Pick a language, type code, and
-/// "Add" inserts a fenced ```code block``` into the post (rendered as a styled
-/// block by PostCardView). Also reused by the reply composers in PostDetailView.
 struct CodeEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var language: String
@@ -818,9 +687,6 @@ struct CodeEditorSheet: View {
 }
 
 extension Notification.Name {
-    /// Posted by ComposePostView after a post is created. ProfileView listens
-    /// and prepends the new post to the author's own profile feed — mirrors the
-    /// web's `lokips-posts-changed` event so posts/videos appear without reload.
     static let lokipsPostCreated = Notification.Name("LokipsPostCreated")
 }
 

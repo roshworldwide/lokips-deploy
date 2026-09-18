@@ -73,9 +73,7 @@ export interface ProfessionalResponse {
   resumeName: string | null;
   parsedAt: number | null;
   parsingAvailable: boolean;
-  /** Corporate View is live on the Lokips profile right now. */
   published: boolean;
-  /** There is something to publish (a resume, or experience/education/skills). */
   canPublish: boolean;
 }
 
@@ -87,13 +85,6 @@ export async function saveMyProfessional(data: ProfessionalData): Promise<void> 
   await apiPut('/professional/me', data);
 }
 
-/**
- * Turn Corporate View on or off for this profile.
- *
- * Saving professional details is a DRAFT; this is the explicit publish the
- * profile's Corporate View control waits for (Bapu, 12 Sep 2026). The API
- * refuses to publish an empty record.
- */
 export async function setCorporateViewPublished(published: boolean): Promise<void> {
   await apiPut('/professional/me/publish', { published });
 }
@@ -107,11 +98,6 @@ export interface ResumeParseResult {
   message: string;
 }
 
-/**
- * Upload a PDF resume and have it AI-parsed. The parsed data is RETURNED for
- * review — it is not saved until the user presses Save, so their manual edits
- * are never clobbered.
- */
 export async function uploadResume(file: File): Promise<ResumeParseResult> {
   const form = new FormData();
   form.append('file', file);
@@ -122,8 +108,6 @@ export async function uploadResume(file: File): Promise<ResumeParseResult> {
     body: form,
   });
   if (!res.ok) {
-    // A bounded label, never the server's message — that text can name the
-    // file or quote its contents.
     track('resume_parse_failed', { reason: `http_${res.status}` });
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message || 'Resume upload failed');
@@ -142,7 +126,6 @@ export async function uploadResume(file: File): Promise<ResumeParseResult> {
   return parsed;
 }
 
-/** Re-run parsing against the already-uploaded resume. */
 export async function reparseResume(): Promise<ResumeParseResult> {
   return apiPost<ResumeParseResult>('/professional/me/resume/reparse');
 }
@@ -151,7 +134,6 @@ export async function removeResume(): Promise<void> {
   await apiDelete('/professional/me/resume');
 }
 
-/** Public read (Corporate View / another user's professional page). */
 export async function fetchProfessionalFor(username: string): Promise<{ data: ProfessionalData }> {
   return apiGet<{ data: ProfessionalData }>(`/professional/${encodeURIComponent(username)}`);
 }

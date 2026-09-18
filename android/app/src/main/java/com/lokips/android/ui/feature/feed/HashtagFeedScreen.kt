@@ -63,11 +63,6 @@ import com.lokips.android.ui.theme.LokipsType
 private enum class HashtagTab { POSTS, TOOLS, PEOPLE }
 private enum class HashtagFilter { TOP, LATEST }
 
-/**
- * Hashtag search results — port of web `HashtagSearch`. Editable search field,
- * three tabs (Posts / AI Tools / People), Top·Latest sort pills for the Posts and
- * AI Tools tabs, and per-tab empty states.
- */
 @Composable
 fun HashtagFeedScreen(
     tag: String,
@@ -107,7 +102,6 @@ fun HashtagFeedScreen(
     )
 }
 
-/** Stateless body of [HashtagFeedScreen] — search field, three tabs, sort pills, results. */
 @Composable
 internal fun HashtagFeedContent(
     tag: String,
@@ -151,7 +145,6 @@ internal fun HashtagFeedContent(
     }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        // Header — back arrow + editable search field pre-filled with the query.
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -194,7 +187,6 @@ internal fun HashtagFeedContent(
         }
         HorizontalDivider(color = colors.border)
 
-        // Three-tab selector.
         Row(Modifier.fillMaxWidth()) {
             TabButton("Posts", activeTab == HashtagTab.POSTS, Modifier.weight(1f)) { activeTab = HashtagTab.POSTS }
             TabButton("AI Tools", activeTab == HashtagTab.TOOLS, Modifier.weight(1f)) { activeTab = HashtagTab.TOOLS }
@@ -202,7 +194,6 @@ internal fun HashtagFeedContent(
         }
         HorizontalDivider(color = colors.border)
 
-        // Top / Latest sort pills — shown for Posts and AI Tools tabs.
         if (activeTab == HashtagTab.POSTS || activeTab == HashtagTab.TOOLS) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

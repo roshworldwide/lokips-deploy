@@ -1,11 +1,5 @@
 import type { Migration } from './helpers.js';
 
-/**
- * Private accounts + follow requests. A request to follow a private account is
- * held in `follow_requests` until approved; only on approval does it become a
- * real row in `follows`. Keeping pending requests in a SEPARATE table means the
- * existing `follows` queries (counts, feeds, isFollowing) are untouched.
- */
 export const m015FollowRequests: Migration = {
   version: 15,
   name: 'follow_requests',

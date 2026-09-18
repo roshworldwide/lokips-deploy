@@ -1,19 +1,3 @@
-/**
- * LOKIPS MOBILE RESPONSIVE FIX — v4.0 FINAL
- * Based on ACTUAL Tailwind classes from source files.
- * ALL rules inside @media (max-width: 768px) only.
- * Desktop (769px+) is NEVER touched.
- *
- * Source-code fixes already applied directly:
- *  - Social.tsx + Marketplace.tsx: sticky top-[52px] → top-[80px]
- *  - Marketplace.tsx: sm:px-6 → sm:px-0 on main containers
- *  - Marketplace.tsx: sm:pt-6 → sm:pt-0 on <main>
- *  - index.css: removed header height: 56px override (was breaking layout)
- */
-
-/* ============================================================
-   0. GLOBAL — PREVENT HORIZONTAL SCROLL ON ALL PAGES
-   ============================================================ */
 @media (max-width: 768px) {
   html, body, #root {
     overflow-x: hidden !important;
@@ -25,23 +9,13 @@
     height: auto;
   }
 
-  /* Prevent iOS auto-zoom on input focus */
   input, textarea, select {
     font-size: 16px !important;
   }
 }
 
-/* ============================================================
-   1. POST CARDS — Full-width, compact author row
-   PostCard in Cards.tsx uses:
-   - Wrapper: border-b border-border post-card (in Social.tsx)
-   - Card: border-0 border-b border-border/50 bg-card rounded-none
-   - CardHeader: px-3 py-3 sm:p-4 flex flex-row items-start
-   - Author row: flex gap-2 flex-1 min-w-0
-   ============================================================ */
 @media (max-width: 768px) {
 
-  /* The motion.div wrapper containing each PostCard */
   .border-b.border-border.post-card {
     padding: 0 !important;
     margin: 0 !important;
@@ -49,27 +23,21 @@
     max-width: 100vw !important;
   }
 
-  /* PostCard's Card component — already rounded-none, just ensure full width */
   .post-card .border-0.border-b {
     width: 100% !important;
     border-left: none !important;
     border-right: none !important;
   }
 
-  /* CardHeader: tight padding, NO bottom pad so content sits right under the
-     name (kills the loose dead-space between the author row and the text). */
   .post-card .sm\:p-4 {
     padding: 10px 12px 0 12px !important;
   }
 
-  /* Author name row — the real class is gap-0.5 (not gap-1). Keep it on one
-     line and let only the handle truncate; name + timestamp stay whole. */
   .post-card .flex.items-center.gap-0\.5.min-w-0 {
     flex-wrap: nowrap !important;
     overflow: hidden !important;
   }
 
-  /* Name button text */
   .post-card .text-left.font-bold.text-sm {
     font-size: 14px !important;
     flex-shrink: 0 !important;
@@ -79,7 +47,6 @@
     white-space: nowrap !important;
   }
 
-  /* @handle (has leading-tight) — the one element allowed to ellipsize */
   .post-card .text-muted-foreground.text-sm.leading-tight {
     font-size: 13px !important;
     flex-shrink: 1 !important;
@@ -89,7 +56,6 @@
     white-space: nowrap !important;
   }
 
-  /* Timestamp + middot — never truncate (was showing "May…") */
   .post-card .text-muted-foreground.text-sm:not(.leading-tight),
   .post-card .text-muted-foreground\/50 {
     font-size: 13px !important;
@@ -97,26 +63,18 @@
     white-space: nowrap !important;
   }
 
-  /* Post content text */
   .post-card .linkedin-body-lg {
     font-size: 15px !important;
     line-height: 1.45 !important;
   }
 
-  /* CardContent: small top pad so text hugs the author row, modest bottom. */
   .post-card .px-3.py-0.pb-3 {
     padding: 2px 12px 8px 12px !important;
   }
 }
 
-/* ============================================================
-   2. WEB NETWORK TOOL CARDS — 2-column grid, no overflow
-   tools-grid is actual class on the grid container.
-   mobile-tool-card is actual class on Card inside AIToolCard.
-   ============================================================ */
 @media (max-width: 768px) {
 
-  /* Tool cards grid — force proper 2-column layout */
   .tools-grid {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;
@@ -127,14 +85,12 @@
     box-sizing: border-box !important;
   }
 
-  /* Single column for very small screens */
   @media (max-width: 360px) {
     .tools-grid {
       grid-template-columns: 1fr !important;
     }
   }
 
-  /* Each grid cell must not overflow its column */
   .tools-grid > * {
     width: 100% !important;
     min-width: 0 !important;
@@ -142,95 +98,70 @@
     box-sizing: border-box !important;
   }
 
-  /* Tool card */
   .mobile-tool-card {
     border-radius: 12px !important;
     overflow: hidden !important;
   }
 
-  /* Tool card header padding: p-3 sm:p-4 → 8px */
   .mobile-tool-card > .p-3,
   .mobile-tool-card .p-3.sm\:p-4 {
     padding: 8px !important;
   }
 
-  /* Image container: px-2 sm:px-4 → 6px */
   .mobile-tool-card .px-2.sm\:px-4 {
     padding-left: 6px !important;
     padding-right: 6px !important;
   }
 
-  /* Content: px-2 sm:px-4 */
   .mobile-tool-card .px-2.sm\:px-4.pb-2.sm\:pb-3 {
     padding: 0 6px 6px 6px !important;
   }
 
-  /* Tool name h3 */
   .mobile-tool-card h3.font-bold.text-sm.sm\:text-lg {
     font-size: 12px !important;
     line-height: 1.3 !important;
     margin-bottom: 2px !important;
   }
 
-  /* Description text */
   .mobile-tool-card p.text-muted-foreground.leading-relaxed.text-xs.sm\:text-base {
     font-size: 11px !important;
     line-height: 1.3 !important;
   }
 
-  /* Publisher name */
   .mobile-tool-card .font-semibold {
     font-size: 11px !important;
   }
 
-  /* @handle */
   .mobile-tool-card .text-\[10px\].sm\:text-xs {
     font-size: 9px !important;
   }
 
-  /* Interaction bar padding */
   .mobile-tool-card .px-2.sm\:px-4.py-2.sm\:py-3 {
     padding: 5px 6px !important;
   }
 
-  /* Stats gap: gap-1.5 sm:gap-6 */
   .mobile-tool-card .gap-1\.5.sm\:gap-6 {
     gap: 6px !important;
   }
 
-  /* Stats icon size: w-4 h-4 sm:w-5 sm:h-5 */
   .mobile-tool-card .w-4.h-4.sm\:w-5.sm\:h-5 {
     width: 14px !important;
     height: 14px !important;
   }
 
-  /* Stats count text */
   .mobile-tool-card .text-xs.sm\:text-sm {
     font-size: 10px !important;
   }
 }
 
-/* ============================================================
-   3. WEB NETWORK SEARCH BAR — icon placement
-   Plus button: absolute right-[76px] sm:right-[90px]
-   Mic button:  absolute right-[44px] sm:right-[52px]
-   Input:       pl-10 sm:pl-14 pr-[100px] sm:pr-[120px]
-   On narrow phones (<400px) these can still overlap.
-   ============================================================ */
 @media (max-width: 768px) {
 
-  /* Ensure input has enough right padding for both icons (mic + add)
-     so the typed query isn't hidden behind them on any phone width. */
   .search-container .h-12.sm\:h-14 {
     padding-right: 84px !important;
     font-size: 14px !important;
   }
 }
 
-/* ============================================================
-   4. FEATURED SECTION HEADINGS — Add left padding
-   These headings appear inside .px-0 container, so they need padding.
-   ============================================================ */
 @media (max-width: 768px) {
 
   .mb-12 > .flex.items-center.gap-3.mb-6,
@@ -245,12 +176,8 @@
   }
 }
 
-/* ============================================================
-   5. ALL TAB BARS — Horizontally scrollable
-   ============================================================ */
 @media (max-width: 768px) {
 
-  /* Smooth horizontal scroll on all overflow-x-auto elements */
   .overflow-x-auto {
     -webkit-overflow-scrolling: touch !important;
     scrollbar-width: none !important;
@@ -259,9 +186,6 @@
     display: none !important;
   }
 
-  /* Social/Web Network sub-tab row */
-  /* The sticky div has: sticky top-[80px] lg:top-0 z-40 ... */
-  /* Inner: flex items-center justify-center gap-2 p-3 */
   .sticky .flex.items-center.justify-center.gap-2.p-3 {
     overflow-x: auto !important;
     justify-content: flex-start !important;
@@ -274,7 +198,6 @@
     display: none !important;
   }
 
-  /* Prevent tab buttons from shrinking */
   .sticky .flex.items-center.justify-center.gap-2.p-3 > button {
     flex-shrink: 0 !important;
     white-space: nowrap !important;
@@ -283,22 +206,13 @@
   }
 }
 
-/* ============================================================
-   6. BOTTOM NAV CLEARANCE
-   The bottom nav is h-16 = 64px (fixed).
-   Layout.tsx wrapper adds pb-20 but Marketplace main has pb-24.
-   ============================================================ */
 @media (max-width: 768px) {
 
-  /* Marketplace <main> */
   main.w-full.pb-24 {
     padding-bottom: 80px !important;
   }
 }
 
-/* ============================================================
-   7. MINIMUM TOUCH TARGETS
-   ============================================================ */
 @media (max-width: 768px) {
   nav.fixed.bottom-0 a,
   nav.fixed.bottom-0 button {
@@ -308,11 +222,7 @@
   }
 }
 
-/* ============================================================
-   8. DIALOG / MODAL — prevent overflow on mobile
-   ============================================================ */
 @media (max-width: 768px) {
-  /* shadcn Dialog */
   [data-radix-dialog-content] {
     max-width: calc(100vw - 32px) !important;
     max-height: 85vh !important;
@@ -321,28 +231,14 @@
   }
 }
 
-/* ============================================================
-   9. PAGE-LEVEL STICKY HEADERS — sit BELOW the 80px global header
-   The desktop Layout header is fixed top-0 z-50 h-20 (80px). Page
-   headers that use `sticky top-0 z-10` (z-10 < z-50) slide UNDER it and
-   clip their title. Shared by Saved, Innovation, EditTool,
-   ManageProjects, Notifications, FollowersFollowing.
-   ============================================================ */
 @media (max-width: 768px) {
   .sticky.top-0.z-10.bg-background\/80.backdrop-blur-sm.border-b.border-border {
     top: 80px !important;
   }
 }
 
-/* ============================================================
-   10. SCROLLABLE TAB / FILTER ROWS — separation, no collision
-   Hardens horizontally-scrolling pill/tab rows so labels never merge
-   and a right-edge fade signals more tabs. Covers the Notifications
-   filter row, Profile tab strip, and Settings category list.
-   ============================================================ */
 @media (max-width: 768px) {
 
-  /* Notifications filter row (border-b overflow-x-auto > max-w-2xl flex) */
   .border-b.overflow-x-auto > .max-w-2xl.mx-auto.flex {
     gap: 4px !important;
     padding-left: 8px !important;
@@ -353,7 +249,6 @@
     padding-right: 14px !important;
   }
 
-  /* Profile tab strip — right-edge fade signals "scroll for more" */
   .profile-tabs,
   [class*="profile-tabs"] {
     -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 24px), transparent 100%) !important;
@@ -361,7 +256,6 @@
     padding-right: 24px !important;
   }
 
-  /* Settings category list — tighten + gutter + snap */
   .settings-categories .overflow-x-auto {
     padding: 6px 12px !important;
     gap: 4px !important;
@@ -377,11 +271,6 @@
   .settings-categories .flex.lg\:flex-col > button svg { width: 18px !important; height: 18px !important; }
 }
 
-/* ============================================================
-   11. CENTERED EMPTY-STATE / COPY BLOCKS — keep off the gutters
-   max-w-sm/max-w-md centered copy reaches the 390px edges and clips.
-   Covers Notifications + Marketplace empty states.
-   ============================================================ */
 @media (max-width: 768px) {
   .flex.flex-col.items-center.justify-center.py-20.text-center {
     padding-left: 24px !important;
@@ -393,13 +282,7 @@
   }
 }
 
-/* ============================================================
-   12. POST ACTION BAR — tighten the airy edge-to-edge spread
-   UniversalPostActions emits h-10 px-3 ghost buttons in a
-   justify-between w-full row inside .post-card .px-3.py-2.
-   ============================================================ */
 @media (max-width: 768px) {
-  /* CardFooter: hug the content above, minimal bottom pad */
   .post-card .px-3.py-2 {
     padding: 0 8px 4px 8px !important;
   }
@@ -411,15 +294,10 @@
     padding-right: 4px !important;
   }
   .post-card .px-3.py-2 .h-10 {
-    height: 34px !important; /* keep a comfortable >=34px tap target */
+    height: 34px !important;
   }
 }
 
-/* ============================================================
-   13. MARKETPLACE TOOLBAR — gutter so the Manage button stays on-screen
-   The toolbar (group w-full flex items-center gap-1) lives in a px-0
-   container, so the right-most Manage button overflows the viewport.
-   ============================================================ */
 @media (max-width: 768px) {
   .group.w-full.flex.items-center.gap-1 {
     padding-left: 12px !important;
@@ -429,9 +307,6 @@
   }
 }
 
-/* ============================================================
-   14. PREMIUM — tighten oversized pricing-card + section padding
-   ============================================================ */
 @media (max-width: 768px) {
   .grid-cols-1.md\:grid-cols-3 > .rounded-2xl.p-8 { padding: 20px !important; }
   .max-w-7xl.py-8  { padding-top: 20px !important; padding-bottom: 20px !important; }

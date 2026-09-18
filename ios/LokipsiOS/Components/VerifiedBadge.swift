@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Verified-account checkmark. Color depends on user type:
-///   - `.individual` → blue (`#1D9BF0`)
-///   - `.company`    → yellow / amber (`#F5A623`)
-/// Mirrors web `VerifiedBadge.tsx` after the Phase-4 color split.
 struct VerifiedBadge: View {
     var userType: UserType = .individual
     var size: CGFloat = 14

@@ -35,12 +35,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the Social home feed in its populated state — header, tab
- * pills, the Trending discover card and a column of post cards ending in "You're
- * all caught up" — for side-by-side review against iOS `FeedTabView`. Roborazzi
- * renders [FeedContent] via Robolectric. Run: `./gradlew recordRoborazziDebug`.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

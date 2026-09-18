@@ -1,19 +1,9 @@
 import SwiftUI
 
-// MARK: - Profile-feature navigation
-
-/// Navigation destinations owned by the Profile feature. Registered by
-/// `ProfileView` itself (`navigationDestination(for:)` inside the stack), so
-/// followers/following can be pushed with the profile's USERNAME — Android
-/// parity — without touching the shells' route enums.
 enum ProfileRoute: Hashable {
     case followersFollowing(username: String, tab: FollowersFollowingView.Tab)
 }
 
-/// User profile — port of Android `ProfileScreen` / web `Profile.tsx`.
-///
-/// Header (banner, avatar, badges, counts),
-/// then tabs: Posts · Projects · Reposts · Clubs, plus company-only About Us. Blocked/private/error states mirror Android exactly.
 struct ProfileView: View {
     let username: String
     @Binding var path: NavigationPath
@@ -23,13 +13,6 @@ struct ProfileView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
-    /// Public Corporate View page — `corporateview.lokips.com/@{username}`.
-    ///
-    /// The ONLY route to Corporate View. Every platform points at this one
-    /// page, so a link shared off a profile and a tap inside the app land in
-    /// the same place; the in-app rendering that used to sit behind a second
-    /// entry point has been removed rather than left unreachable.
-    /// Same constant, same shape as Android's `CORPORATE_VIEW_BASE`.
     private static let corporateViewBase = "https://corporateview.lokips.com"
 
     enum ProfileTab: String, CaseIterable {
@@ -42,7 +25,6 @@ struct ProfileView: View {
     @State private var profileUser: User?
     @State private var isLoadingProfile = true
     @State private var notFound = false
-    /// Non-nil when the profile fetch FAILED (network/server) rather than 404-ing.
     @State private var loadError: String?
 
     @State private var posts: [Post] = []
@@ -67,8 +49,6 @@ struct ProfileView: View {
     @State private var profileTab: ProfileTab = .posts
     @State private var projectsSub: ProjectsSub = .live
 
-    /// Feed-parity inline video autoplay: ONE shared player; the active video
-    /// is the first >=60%-visible video post (mirrors `FeedTabView`).
     @State private var videoController = FeedVideoPlayerController()
     @State private var activeVideoPostId: String?
 
@@ -84,21 +64,15 @@ struct ProfileView: View {
     private var isCompany: Bool { profileUser?.type == .company }
     private var isFollowing: Bool { followState == .following }
 
-    /// Private gate: viewer is neither owner nor a follower of a private
-    /// account. `isLocked` is the server's own verdict; `isPrivate` is the
-    /// client-side fallback.
     private var locked: Bool {
         guard let user = profileUser else { return false }
         return (user.isLocked || user.isPrivate == true) && !isSelf && !isFollowing
     }
 
-    /// Tabs visible for this profile: About Us only for companies.
     private var visibleTabs: [ProfileTab] {
         ProfileTab.allCases.filter { $0 != .about || isCompany }
     }
 
-    /// One pinned post per profile (`users.pinned_post_id`): lift it to the
-    /// top and mark it with the 📌 badge.
     private var orderedPosts: [Post] {
         guard let pinnedId = profileUser?.pinnedPostId else { return posts }
         return posts.filter { $0.id == pinnedId } + posts.filter { $0.id != pinnedId }
@@ -116,8 +90,6 @@ struct ProfileView: View {
                         )
                         .padding(.top, 40)
                     } else if let loadError, profileUser == nil {
-                        // The fetch FAILED (offline / server) — explicit retry
-                        // instead of an endless spinner.
                         EmptyStateView(
                             systemImage: "exclamationmark.triangle",
                             title: "Couldn't load this profile",
@@ -128,8 +100,6 @@ struct ProfileView: View {
                     } else if profileUser == nil {
                         headerSkeleton
                     } else if let user = profileUser, user.hasBlockedYou {
-                        // Blocked BY this account: the backend withholds the
-                        // profile — the notice alone, no header/tabs/posts.
                         Text("@\(user.username) has blocked you")
                             .font(LokipsFont.sans(16, .semibold))
                             .foregroundStyle(.lokipsMuted)
@@ -175,17 +145,12 @@ struct ProfileView: View {
             ])
             await loadAll()
         }
-        // Keep the OWN profile in lock-step with the live signed-in user: when
-        // Edit Profile saves, AuthStore emits a fresh user — swap it in so the
-        // header updates instantly.
         .onChange(of: authStore.user) { _, me in
             if let me, let current = profileUser, current.id == me.id {
                 profileUser = me
-                // Server-fresh self — keep the cache in lock-step too.
                 ProfileCache.store(me)
             }
         }
-        // Pause inline video on app background, resume on return.
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .background, .inactive: videoController.pause()
@@ -198,7 +163,6 @@ struct ProfileView: View {
             videoController.release()
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsPostCreated)) { note in
-            // A new post by the user we're viewing → show it immediately.
             guard let post = note.userInfo?["post"] as? Post,
                   post.userId == profileUser?.id,
                   post.threadId == nil || post.isThreadHead,
@@ -214,8 +178,6 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: - Tab content
-
     @ViewBuilder
     private func tabContent(for user: User) -> some View {
         switch profileTab {
@@ -227,7 +189,6 @@ struct ProfileView: View {
         }
     }
 
-    /// Every content section collapses to this banner while blocked.
     private func blockedByMeBanner(_ user: User) -> some View {
         VStack(spacing: 10) {
             Text("You have blocked @\(user.username)")
@@ -237,10 +198,6 @@ struct ProfileView: View {
                 .font(LokipsFont.sans(13))
                 .foregroundStyle(.lokipsMuted)
                 .multilineTextAlignment(.center)
-            // Unblock inline — one tap, where Android routes into Settings &
-            // Privacy → Blocked accounts. That section is now reachable on iOS
-            // too (`MoreRoute.settings(section:)`), offered below as the
-            // secondary path for managing the whole list.
             Button { Task { await unblockUser(user) } } label: {
                 Text("Unblock")
                     .font(LokipsFont.sans(14, .bold))
@@ -263,19 +220,15 @@ struct ProfileView: View {
         .padding(.vertical, 48)
     }
 
-    // MARK: - Header
-
     @ViewBuilder
     private func header(for user: User) -> some View {
         ZStack(alignment: .bottomLeading) {
             bannerView(user).frame(height: 140).clipped()
-            // 4pt separator ring between the avatar and the banner.
             UserAvatar(name: user.name, imageURL: user.avatar, size: 80)
                 .overlay(Circle().stroke(Color.lokipsBackground, lineWidth: 4))
                 .offset(x: 16, y: 40)
         }
 
-        // Action row (right-aligned, Android layout).
         HStack(spacing: 8) {
             Spacer()
             actionRow(for: user)
@@ -318,7 +271,6 @@ struct ProfileView: View {
                 corporateViewRow(user: user)
             }
 
-            // Metadata: role · location · website · joined (Android emoji labels).
             FlowLayout(spacing: 12) {
                 if let role = user.currentRole, !role.isEmpty {
                     metaLabel("💼 " + role + (user.professionalCompany.map { " at \($0)" } ?? ""))
@@ -329,16 +281,10 @@ struct ProfileView: View {
                 if let website = user.website, !website.isEmpty {
                     websiteLink(website)
                 }
-                // Month + year, no calendar glyph: "Joined 2d" told you nothing a
-            // month later, and the emoji read as clutter next to the other meta.
             metaLabel("Joined \(RelativeTime.monthYear(fromUnixMs: user.createdAt))")
             }
             .padding(.top, 8)
 
-            // Counts row — Followers / Following only (Android/web parity).
-            // Profile viewers is a PAID feature: it lives on the dashboard
-            // (AnalyticsProView, behind the subscriber gate), never on the
-            // profile (client 2026-08-18, issue 6). Don't re-add a third stat.
             HStack(spacing: 16) {
                 countStat(followersCount, "Followers") {
                     path.append(ProfileRoute.followersFollowing(username: user.username, tab: .followers))
@@ -354,8 +300,6 @@ struct ProfileView: View {
     }
 
     private var verifyPill: some View {
-        // Own, unverified profile → "Verify" pill (web parity). Free tier gets
-        // a clear message (no purchase CTA on iOS per App Store 3.1.1).
         Button { Task { await verify() } } label: {
             HStack(spacing: 3) {
                 if isVerifying { ProgressView().scaleEffect(0.6) }
@@ -370,19 +314,6 @@ struct ProfileView: View {
         .disabled(isVerifying)
     }
 
-    /// The profile's route to the public Corporate View page — Android
-    /// `CorporateViewRow`, same card, same copy, same destination.
-    ///
-    /// Shown ONLY once the user has published a Corporate View (Bapu,
-    /// 12 Sep 2026). Until then the Lokips profile is 100% social: no tag, no
-    /// chip, no button, and no "Create Corporate View" upsell — least of all
-    /// on someone else's profile. `cvPublished` means content saved AND
-    /// explicitly turned on; a draft in Edit Profile is not a publication.
-    ///
-    /// It opens `corporateview.lokips.com/@{username}` in the browser rather
-    /// than pushing the native screen: that is the one page every platform
-    /// points at, so a link shared off the profile and a tap inside the app
-    /// land on the same thing.
     @ViewBuilder
     private func corporateViewRow(user: User) -> some View {
         if user.cvPublished {
@@ -471,8 +402,6 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: - Action row
-
     @ViewBuilder
     private func actionRow(for user: User) -> some View {
         if isSelf {
@@ -495,13 +424,7 @@ struct ProfileView: View {
             followButton(for: user)
         }
 
-        // Overflow: Share Profile always; Block ↔ Unblock on someone else's
-        // profile — the label follows the LIVE state so a blocked user can
-        // always be unblocked from the same menu, instantly.
         Menu {
-            // Canonical web route (`/profile/:username`) — the old
-            // `lokips.com/@user` shape has no web route, so the SPA catch-all
-            // dumped share recipients on the social feed (issue 7).
             ShareLink(item: ShareLinks.profile(user.username)) {
                 Label("Share Profile", systemImage: "square.and.arrow.up")
             }
@@ -541,8 +464,6 @@ struct ProfileView: View {
         }
         .buttonStyle(.plain).disabled(isFollowPending)
     }
-
-    // MARK: - Tab bar
 
     private var profileTabBar: some View {
         HStack(spacing: 0) {
@@ -595,8 +516,6 @@ struct ProfileView: View {
         }
     }
 
-    // MARK: - Posts
-
     @ViewBuilder
     private func postsSection(for user: User) -> some View {
         if locked {
@@ -626,8 +545,6 @@ struct ProfileView: View {
         }
     }
 
-    /// A post card wired for detail/profile/hashtag navigation and inline
-    /// video autoplay (frame reporting for the shared player).
     @ViewBuilder
     private func postCard(_ post: Post, showPinBadge: Bool = false) -> some View {
         let isVideoPost = post.mediaType == .video && !post.media.isEmpty
@@ -637,7 +554,6 @@ struct ProfileView: View {
             onOpenProfile: { handle in path.append(FeedTabView.Route.profile(handle)) },
             onOpenHashtag: { tag in path.append(FeedTabView.Route.hashtag(tag)) },
             onOpenVideo: { p in
-                // Opens the reels player on this post's video (feed parity).
                 NotificationCenter.default.post(
                     name: .lokipsOpenVideos, object: nil, userInfo: ["postId": p.id]
                 )
@@ -658,8 +574,6 @@ struct ProfileView: View {
         }
         Divider().overlay(Color.lokipsBorder)
     }
-
-    // MARK: - Projects (Web Network / Offline sub-tabs)
 
     @ViewBuilder
     private func projectsSection(for user: User) -> some View {
@@ -695,7 +609,6 @@ struct ProfileView: View {
                 }
             case .offline:
                 if !isSelf && !isFollowing {
-                    // Offline projects are private — followers/owner only.
                     VStack(spacing: 8) {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 40)).foregroundStyle(.lokipsMuted)
@@ -727,8 +640,6 @@ struct ProfileView: View {
         .task { await loadProjects(for: user.id) }
     }
 
-    /// Same chrome as the club row above — Android renders both through the one
-    /// `RowItem` composable (16dp padding + a full-width divider).
     private func projectRow(_ tool: Tool) -> some View {
         Button { path.append(MoreRoute.tool(tool.id)) } label: {
             HStack(spacing: 12) {
@@ -760,8 +671,6 @@ struct ProfileView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Reposts
-
     @ViewBuilder
     private func repostsSection(for user: User) -> some View {
         Group {
@@ -775,8 +684,6 @@ struct ProfileView: View {
         }
         .task { await loadReposts(for: user.id) }
     }
-
-    // MARK: - Clubs
 
     @ViewBuilder
     private func clubsSection(for user: User) -> some View {
@@ -808,8 +715,6 @@ struct ProfileView: View {
         .task { await loadClubs(for: user.id) }
     }
 
-    // MARK: - About Us (company)
-
     private func aboutSection(for user: User) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("About Us").font(LokipsFont.sans(20, .semibold)).foregroundStyle(.lokipsInk)
@@ -825,8 +730,6 @@ struct ProfileView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
         .padding(16)
     }
-
-    // MARK: - Video autoplay
 
     private func updateActiveVideo(frames: [String: CGRect], viewportHeight: CGFloat) {
         let visible = orderedPosts + reposts
@@ -846,23 +749,12 @@ struct ProfileView: View {
         videoController.setActive(url: url)
     }
 
-    // MARK: - Loading
-
     private func loadAll(force: Bool = false) async {
         if !force, profileUser != nil { return }
         loadedProjects = false
         loadedReposts = false
         loadedClubs = false
         if !force, let entry = ProfileCache.cached(username) {
-            // Cache hit → paint the header IMMEDIATELY, no skeleton — opening
-            // a profile used to block ~1s on the network every single time
-            // (issue 6). TRUE stale-while-revalidate: ALWAYS refetch in the
-            // background, even for a "fresh" entry — the cached paint can be
-            // seconds-to-minutes stale (counts, bio, avatar), and skipping the
-            // refetch left the client staring at old info until a manual
-            // pull-to-refresh (client 2026-08-16). The network copy swaps in
-            // silently when it lands; the cache's only job is the instant
-            // paint.
             profileUser = entry.user
             Task { await revalidateProfile() }
         } else {
@@ -870,11 +762,7 @@ struct ProfileView: View {
         }
         guard let user = profileUser else { return }
         followState = (authStore.user?.followingList.contains(user.id) ?? false) ? .following : .notFollowing
-        // Clamped: a stale cached payload from before the backend fixed locked
-        // profiles' counts could still carry a negative (the "-1 followers"
-        // report) — never render below zero.
         followersCount = max(0, user.followers)
-        // A withheld profile (they blocked us) has no content to fetch.
         guard !user.hasBlockedYou else { return }
         await loadInitialPosts(for: user.id)
     }
@@ -894,12 +782,8 @@ struct ProfileView: View {
         do {
             let fetched = try await userService.byUsername(username)
             profileUser = fetched
-            // Every successful fetch re-warms the cache — the NEXT open of
-            // this profile paints instantly (issue 6).
             ProfileCache.store(fetched)
         } catch let err as APIError {
-            // A real 404 is "no such user"; anything else is a failure the
-            // screen shows with a retry instead of lying about the account.
             if case .notFound = err { notFound = true }
             else { loadError = err.errorDescription ?? "Couldn't load this profile." }
         } catch {
@@ -907,9 +791,6 @@ struct ProfileView: View {
         }
     }
 
-    /// Background refresh behind a cached paint: on success the fresh user
-    /// swaps in place (and re-warms the cache); on failure the cached copy
-    /// simply stays — a revalidation must never blank a rendered profile.
     private func revalidateProfile() async {
         guard let fresh = try? await userService.byUsername(username) else { return }
         profileUser = fresh
@@ -922,19 +803,13 @@ struct ProfileView: View {
         defer { isLoadingPosts = false }
         do {
             let (fetched, cursor) = try await postService.postsByUser(userId, cursor: nil, limit: 20)
-            // Web parity: only standalone posts + thread heads appear on a
-            // profile; de-duplicate ids defensively (repeated ids break ForEach).
             let filtered = fetched.filter { $0.threadId == nil || $0.isThreadHead }
-            // Seed the SSOT cache ONLY — a profile visit must never inject that
-            // user's posts into the viewer's own feed order (Android parity:
-            // ProfileViewModel calls feedStore.cache, not prepend).
             feedStore.cache(filtered)
             var seen = Set<String>()
             posts = filtered.filter { seen.insert($0.id).inserted }
             postsNextCursor = cursor
             postsHasMore = cursor != nil
         } catch {
-            // best-effort
         }
     }
 
@@ -946,14 +821,11 @@ struct ProfileView: View {
             let (fetched, next) = try await postService.postsByUser(user.id, cursor: cursor, limit: 20)
             let filtered = fetched.filter { $0.threadId == nil || $0.isThreadHead }
             feedStore.cache(filtered)
-            // Drop ids we already hold — an overlapping page must never
-            // produce a repeated ForEach id.
             let existing = Set(posts.map(\.id))
             posts.append(contentsOf: filtered.filter { !existing.contains($0.id) })
             postsNextCursor = next
             postsHasMore = next != nil
         } catch {
-            // best-effort
         }
     }
 
@@ -977,8 +849,6 @@ struct ProfileView: View {
         loadedClubs = true
         clubs = (try? await clubService.clubsByMember(userId)) ?? []
     }
-
-    // MARK: - Actions
 
     private func verify() async {
         isVerifying = true
@@ -1013,7 +883,6 @@ struct ProfileView: View {
                 ]
             )
         } catch let err as APIError {
-            // 403 carries the exact copy to show ("Follow @bob to send a message").
             ToastCenter.shared.show(
                 err.errorDescription ?? "Couldn't open conversation",
                 systemImage: "exclamationmark.triangle.fill",
@@ -1034,8 +903,6 @@ struct ProfileView: View {
         defer { isFollowPending = false }
         let previous = followState
         if previous == .notFollowing {
-            // Private target → the backend queues a REQUEST instead of
-            // following ({ isFollowing: false, pending: true }).
             let privateTarget = user.isPrivate == true || user.isLocked
             followState = privateTarget ? .requested : .following
             var didIncrement = followState == .following
@@ -1057,10 +924,6 @@ struct ProfileView: View {
                 if didIncrement { followersCount = max(0, followersCount - 1) }
             }
         } else {
-            // Unfollow (or cancel a pending request) — optimistic + rollback.
-            // Every decrement is clamped at zero: the server once returned
-            // understated counts for locked profiles, and an optimistic -1 on
-            // top of a 0 rendered "-1 followers" (client 2026-08-16).
             followState = .notFollowing
             if previous == .following { followersCount = max(0, followersCount - 1) }
             do {
@@ -1072,22 +935,15 @@ struct ProfileView: View {
         }
     }
 
-    /// Block the profile's owner. Optimistic: the profile flips to its
-    /// blocked state INSTANTLY; reverted on failure.
     private func blockUser(_ user: User) async {
         profileUser?.blockedByMe = true
         do {
             _ = try await blockService.block(user.id)
             AccountBlockStore.block(BlockedAccount(id: user.id, name: user.name, username: user.username, avatar: user.avatar))
-            // The cached copy still says "not blocked" — replace it with the
-            // server-confirmed state so re-opening this profile can't
-            // resurrect the pre-block render (issue 6).
             ProfileCache.invalidate(user.username)
             if let updated = profileUser { ProfileCache.store(updated) }
             ToastCenter.shared.show("Blocked @\(user.username)", systemImage: "hand.raised.fill", tint: .lokipsBlue)
         } catch let err as APIError {
-            // Server refused → revert the optimistic flip and SAY SO — the UI
-            // must never claim a block the server didn't record (issue 13).
             profileUser?.blockedByMe = false
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't block @\(user.username) — try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
@@ -1098,20 +954,15 @@ struct ProfileView: View {
         }
     }
 
-    /// Undo a block — same instant optimistic flip, reverted on failure.
     private func unblockUser(_ user: User) async {
         profileUser?.blockedByMe = false
         do {
             _ = try await blockService.unblock(user.id)
             AccountBlockStore.unblock(user.id)
-            // Same cache handoff as blockUser: drop the stale entry, store the
-            // confirmed state (issue 6).
             ProfileCache.invalidate(user.username)
             if let updated = profileUser { ProfileCache.store(updated) }
             ToastCenter.shared.show("Unblocked @\(user.username)", systemImage: "hand.raised.slash.fill", tint: .lokipsBlue)
         } catch let err as APIError {
-            // Revert + surface — the UI must never claim an unblock the server
-            // didn't record (issue 13).
             profileUser?.blockedByMe = true
             ToastCenter.shared.show(err.errorDescription ?? "Couldn't unblock @\(user.username) — try again.",
                                     systemImage: "exclamationmark.triangle.fill", tint: .red)
@@ -1123,12 +974,8 @@ struct ProfileView: View {
     }
 }
 
-// MARK: - Private account gate
-
-/// Lock + "This account is private" card (Android `PrivateAccountGate`).
 struct PrivateAccountGate: View {
     let username: String
-    /// What's being gated ("posts" on the profile, list copy elsewhere).
     var subject: String = "posts"
 
     var body: some View {
@@ -1148,9 +995,6 @@ struct PrivateAccountGate: View {
     }
 }
 
-// MARK: - Company information
-
-/// "COMPANY INFORMATION" card in the header (Android `CompanyInformation`).
 private struct CompanyInformationCard: View {
     let user: User
 

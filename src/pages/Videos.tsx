@@ -26,11 +26,8 @@ interface Reel {
   timestamp?: string;
 }
 
-// Ids of the demo reels this page used to seed into localStorage. Kept only so
-// previously-seeded entries can be cleaned out of `lokips_all_posts` on load.
 const LEGACY_DEMO_REEL_ID_PREFIX = 'reel-demo-';
 
-/** Drop previously-seeded demo reels from lokips_all_posts (one-time cleanup). */
 function purgeLegacyDemoReels(allPosts: any[]): any[] {
   const cleaned = allPosts.filter(
     (p: any) => typeof p?.id !== 'string' || !p.id.startsWith(LEGACY_DEMO_REEL_ID_PREFIX),
@@ -39,7 +36,6 @@ function purgeLegacyDemoReels(allPosts: any[]): any[] {
     try {
       localStorage.setItem('lokips_all_posts', JSON.stringify(cleaned));
     } catch {
-      /* quota/serialization issues — worst case the demo entries linger */
     }
   }
   return cleaned;
@@ -59,15 +55,12 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
-  // Shown when unmuted autoplay was blocked and we fell back to muted playback.
   const [showUnmuteHint, setShowUnmuteHint] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  // Playback progress 0..1 for the Instagram-style bar below "View Post".
   const [progress, setProgress] = useState(0);
   const isSelf = reel.authorId === currentUserId;
 
-  // ── Engagement state ─────────────────────────────────────────────────────────
   const getInitialEngagement = useCallback(() => {
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
@@ -92,12 +85,10 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 
   const [engagement, setEngagement] = useState(getInitialEngagement);
 
-  // Re-read from localStorage whenever the reel becomes active OR posts change externally
   useEffect(() => {
     setEngagement(getInitialEngagement());
   }, [isActive, getInitialEngagement]);
 
-  // Listen for post changes from social feed (like/repost in PostCard syncs here)
   useEffect(() => {
     const onPostsChanged = () => setEngagement(getInitialEngagement());
     window.addEventListener('lokips-posts-changed', onPostsChanged);
@@ -108,14 +99,10 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     e.stopPropagation();
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
     if (!currentUser?.id) return;
-    // Only on the like, not the unlike — the spec has no video_unliked. The
-    // post underneath also reports post_liked, which is two events for one
-    // tap by design; do not sum them.
     if (!engagement.isLiked) track('video_liked', { video_id: reel.id });
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const idx = allPosts.findIndex((p: any) => p.id === reel.id);
     if (idx === -1) {
-      // Reel not cached locally (API-only post) — add it so engagement is tracked
       const cachedPost = { ...reel, likedBy: [currentUser.id] as string[], likes: (reel.likes || 0) + 1, reposts: reel.reposts || 0, repostedBy: [] as string[] };
       allPosts.unshift(cachedPost);
       localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
@@ -134,7 +121,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       setEngagement(prev => ({ ...prev, isLiked: true, likes: prev.likes + 1 }));
     }
     localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
-    // Dispatch both events so social feed PostCard and UniversalPostActions both sync
     window.dispatchEvent(new CustomEvent('lokips-posts-changed'));
     window.dispatchEvent(new CustomEvent('userInteractionsChanged'));
   }, [reel.id, reel.likes, reel.reposts]);
@@ -164,7 +150,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       setEngagement(prev => ({ ...prev, isReposted: true, reposts: prev.reposts + 1 }));
     }
     localStorage.setItem('lokips_all_posts', JSON.stringify(allPosts));
-    // Dispatch both events so social feed PostCard and UniversalPostActions both sync
     window.dispatchEvent(new CustomEvent('lokips-posts-changed'));
     window.dispatchEvent(new CustomEvent('userInteractionsChanged'));
   }, [reel.id, reel.reposts, reel.likes]);
@@ -176,18 +161,12 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       navigator.share({ title: reel.content || 'Check this video', url: shareUrl }).catch(() => {});
     } else {
       navigator.clipboard?.writeText(shareUrl).then(() => {
-        // Brief visual feedback handled by CSS flash
       }).catch(() => {});
     }
   }, [reel.id, reel.content]);
   
 
 
-  // Auto-play when active, pause when not. Reels play WITH sound by default;
-  // browsers may block unmuted autoplay (NotAllowedError), so fall back to
-  // muted playback and surface a "Tap to unmute" affordance. Once the user has
-  // interacted with the page, unmuted play() succeeds again, so subsequent
-  // reels automatically come back with sound.
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -198,7 +177,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       v.play()
         .then(() => setShowUnmuteHint(false))
         .catch(() => {
-          // Unmuted autoplay blocked — retry muted so the reel still plays.
           v.muted = true;
           setIsMuted(true);
           setShowUnmuteHint(true);
@@ -212,8 +190,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     }
   }, [isActive]);
 
-  // React doesn't reliably re-apply the `muted` prop after the first render,
-  // so mirror the state onto the element imperatively.
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = isMuted;
   }, [isMuted]);
@@ -229,9 +205,7 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     setShowUnmuteHint(false);
   }, []);
 
-  // Tap to pause/play
   function handleTap(e: React.MouseEvent) {
-    // Don't pause if tapping on buttons
     if ((e.target as HTMLElement).closest('button') || (e.target as HTMLElement).closest('a')) return;
     
     if (videoRef.current) {
@@ -245,9 +219,7 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     }
   }
 
-  // Get video URL - re-read from localStorage to get fresh data URL for user-uploaded posts
   const getVideoUrl = useCallback(() => {
-    // Re-read from localStorage so blob/data URLs are always fresh
     const allPosts = JSON.parse(localStorage.getItem('lokips_all_posts') || '[]');
     const stored = allPosts.find((p: any) => p.id === reel.id);
     const src = stored || reel;
@@ -255,7 +227,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     if (src.mediaUrl) return src.mediaUrl as string;
     if (Array.isArray(src.media) && (src.media as string[]).length > 0) return (src.media as string[])[0];
     if (typeof src.media === 'string' && src.media.length > 0) return src.media;
-    // Also check videos[] array (set by PostCreationModal for user-uploaded videos)
     if (Array.isArray(src.videos) && (src.videos as string[]).length > 0) return (src.videos as string[])[0];
     return '';
   }, [reel.id, reel.video, reel.mediaUrl, reel.media]);
@@ -278,7 +249,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         overflow: 'hidden',
       }}
     >
-      {/* ✅ Back button - top left */}
       <button
         onClick={(e) => { e.stopPropagation(); onBack(); }}
         style={{
@@ -302,7 +272,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         <ArrowLeft className="w-5 h-5" />
       </button>
 
-      {/* "Tap to unmute" — visible only when unmuted autoplay was blocked */}
       {showUnmuteHint && isMuted && (
         <button
           onClick={handleUnmute}
@@ -332,7 +301,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         </button>
       )}
 
-      {/* Video — always render, show graceful overlay for expired blob URLs */}
       <>
         <video
           ref={videoRef}
@@ -353,7 +321,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           onError={() => {
             console.warn('⚠️ Video load issue for reel:', reel.id, videoUrl.substring(0, 80));
             setIsLoading(false);
-            // Only flag as error for non-blob URLs (blob URLs expire on page reload)
             if (!videoUrl.startsWith('blob:')) {
               setVideoError(true);
             }
@@ -368,7 +335,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
             display: (isLoading || (videoError && !videoUrl.startsWith('blob:'))) ? 'none' : 'block',
           }}
         />
-        {/* Loading spinner */}
         {isLoading && (
           <div style={{
             position: 'absolute',
@@ -381,7 +347,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
             Loading video...
           </div>
         )}
-        {/* Hard error (non-blob URL failed) */}
         {videoError && !videoUrl.startsWith('blob:') && (
           <div style={{
             position: 'absolute',
@@ -395,7 +360,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
             <div style={{ fontSize: 16 }}>Video failed to load</div>
           </div>
         )}
-        {/* Soft overlay for expired blob (data saved but blob URL invalidated on reload) */}
         {videoError && videoUrl.startsWith('blob:') && (
           <div style={{
             position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
@@ -412,7 +376,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       </>
 
 
-      {/* Pause icon overlay */}
       {isPaused && (
         <div style={{
           position: 'absolute',
@@ -433,7 +396,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         </div>
       )}
 
-      {/* Gradient overlay at bottom for text readability */}
       <div style={{
         position: 'absolute',
         bottom: 0,
@@ -444,9 +406,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         pointerEvents: 'none',
       }} />
 
-      {/* Bottom content — user info + view post. right:76 leaves room for the
-          right-side action rail (44px buttons at right:12) so the View Post
-          button and follow row never slide underneath it on narrow screens. */}
       <div style={{
         position: 'absolute',
         bottom: 80,
@@ -454,14 +413,12 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         right: 76,
         zIndex: 10,
       }}>
-        {/* User info row */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
           gap: 10,
           marginBottom: 16,
         }}>
-          {/* Profile pic */}
           <div style={{
             width: 40,
             height: 40,
@@ -484,7 +441,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
             )}
           </div>
 
-          {/* Username — NO user ID, just name */}
           <span style={{
             color: '#FFFFFF',
             fontSize: 15,
@@ -494,7 +450,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
             {reel.authorName || 'User'}
           </span>
 
-          {/* Follow button — only if not self */}
           {!isSelf && (
             <button
               onClick={(e) => { e.stopPropagation(); onFollow(); }}
@@ -514,7 +469,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           )}
         </div>
 
-        {/* View Post button — cylindrical, black text, white bg */}
         <button
           onClick={(e) => { e.stopPropagation(); onViewPost(); }}
           style={{
@@ -537,7 +491,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           View Post →
         </button>
 
-        {/* Instagram-style playback progress bar — below the View Post area */}
         <div
           style={{
             marginTop: 12,
@@ -557,7 +510,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         </div>
       </div>
 
-      {/* ── Right-side action bar: Like, Repost, Comment, Share, Mute ────────── */}
       <div
         style={{
           position: 'absolute',
@@ -570,7 +522,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           zIndex: 20,
         }}
       >
-        {/* Like */}
         <button
           onClick={handleLike}
           style={{
@@ -599,7 +550,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           </span>
         </button>
 
-        {/* Repost */}
         <button
           onClick={handleRepost}
           style={{
@@ -626,7 +576,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           </span>
         </button>
 
-        {/* Comments — navigates to post detail and scrolls to comments */}
         <button
           onClick={(e) => { e.stopPropagation(); onViewPost(true); }}
           style={{
@@ -646,7 +595,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           </span>
         </button>
 
-        {/* Share */}
         <button
           onClick={handleShare}
           style={{
@@ -663,7 +611,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           </div>
         </button>
 
-        {/* Mute/Unmute */}
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -696,7 +643,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 }
 
 
-/** Best-effort video URL for an API post (media[] / videos[] / media string). */
 function apiPostVideoUrl(post: Post): string | null {
   const anyPost = post as unknown as { videos?: string[]; media?: string | string[]; mediaType?: string };
   if (Array.isArray(anyPost.videos) && anyPost.videos[0]) return anyPost.videos[0];
@@ -732,32 +678,22 @@ export default function Videos() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  // Deep link from the social feed: /videos?post=<id> opens positioned on it.
   const requestedPostId = searchParams.get('post');
 
   const { posts: apiPosts, isLoading: feedLoading } = usePostDistribution();
   const [reels, setReels] = useState<Reel[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  // `false` until the first load pass has actually run. Without this the empty
-  // state renders on the very first paint (reels still []) and flashes
-  // "No Videos Yet" before the list arrives.
   const [hasLoaded, setHasLoaded] = useState(false);
-  // A requested post that wasn't in the feed page we already have — fetched
-  // on demand so a deep link always resolves.
   const [extraReel, setExtraReel] = useState<Reel | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // PRIMARY source: the personalized video feed. The backend ranks video posts
-  // followed-users → interest-matched → recent (same algorithm as the social
-  // feed), so reels open in the viewer's priority order instead of whatever
-  // videos happened to be on page 1 of the mixed feed.
   const [videoFeedReels, setVideoFeedReels] = useState<Reel[]>([]);
   const [videoFeedSettled, setVideoFeedSettled] = useState(false);
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const page = await fetchFeed({ contentType: 'video', limit: 20 }); // 20-post interleaved page (refresh for more)
+        const page = await fetchFeed({ contentType: 'video', limit: 20 });
         if (cancelled) return;
         const out: Reel[] = [];
         for (const p of page.posts) {
@@ -766,8 +702,6 @@ export default function Videos() {
         }
         setVideoFeedReels(out);
       } catch {
-        // Offline / error: the merge below still has the mixed-feed + local
-        // fallbacks, so the page degrades instead of going empty.
       } finally {
         if (!cancelled) setVideoFeedSettled(true);
       }
@@ -777,8 +711,6 @@ export default function Videos() {
     };
   }, []);
 
-  // Supplemental: video posts already present in the mixed social feed —
-  // catches brand-new uploads that postdate the video-feed fetch above.
   const apiReels = useMemo<Reel[]>(() => {
     const out: Reel[] = [];
     for (const p of apiPosts) {
@@ -788,16 +720,12 @@ export default function Videos() {
     return out;
   }, [apiPosts]);
 
-  // Load video posts — extracted so it can be called on mount AND on post changes
   const loadReels = useCallback(() => {
-    // Also removes demo reels an older build seeded into localStorage.
     const allPosts = purgeLegacyDemoReels(JSON.parse(localStorage.getItem('lokips_all_posts') || '[]'));
 
-    // Filter posts that have video media
     const videoPosts = allPosts.filter((post: any) =>
       post.video ||
       post.mediaType === 'video' ||
-      // Check videos[] array (set by PostCreationModal)
       (Array.isArray(post.videos) && post.videos.length > 0 && post.videos[0]) ||
       (post.media && (
         (Array.isArray(post.media) && post.media.length > 0 && post.media[0]?.startsWith('data:video/')) ||
@@ -812,13 +740,11 @@ export default function Videos() {
       ))
     );
 
-    // Map userId → authorId for real video posts
     const mappedVideoPosts = videoPosts.map((post: any) => ({
       ...post,
       authorId: post.userId || post.authorId,
     }));
 
-    // Combine, de-duplicating by id. Real posts only — no demo filler.
     const seen = new Set<string>();
     const combined: Reel[] = [];
     const push = (r: Reel) => {
@@ -827,27 +753,20 @@ export default function Videos() {
       combined.push(r);
     };
     if (extraReel) push(extraReel);
-    // Personalized video feed first (followed → interests → recent), then any
-    // extra videos from the mixed feed, then locally-cached user videos.
     videoFeedReels.forEach(push);
     apiReels.forEach(push);
     (mappedVideoPosts as Reel[]).forEach(push);
 
     setReels(combined);
-    // Don't declare the list "loaded" until the personalized fetch settled —
-    // otherwise the first paint briefly shows demo-only content.
     if (videoFeedSettled) setHasLoaded(true);
   }, [apiReels, extraReel, videoFeedReels, videoFeedSettled]);
 
-  // Load on mount; reload when social feed posts change
   useEffect(() => {
     loadReels();
     window.addEventListener('lokips-posts-changed', loadReels);
     return () => window.removeEventListener('lokips-posts-changed', loadReels);
   }, [loadReels]);
 
-  // Deep link: if the requested post isn't in anything we've loaded, fetch it
-  // directly so the link still resolves to the right video.
   useEffect(() => {
     if (!requestedPostId) return;
     if (reels.some((r) => r.id === requestedPostId)) return;
@@ -859,7 +778,6 @@ export default function Videos() {
         const v = apiPostVideoUrl(post);
         if (!cancelled && v) setExtraReel(apiPostToReel(post, v));
       } catch {
-        /* post gone / not a video — fall through to the normal list */
       }
     })();
     return () => {
@@ -867,7 +785,6 @@ export default function Videos() {
     };
   }, [requestedPostId, reels, extraReel]);
 
-  // Position the reel viewer on the requested post once it's in the list.
   const positionedForRef = useRef<string | null>(null);
   useEffect(() => {
     if (!requestedPostId || reels.length === 0) return;
@@ -876,7 +793,6 @@ export default function Videos() {
     if (index < 0) return;
     positionedForRef.current = requestedPostId;
     setCurrentIndex(index);
-    // Jump (not smooth-scroll) so the user lands on the video immediately.
     requestAnimationFrame(() => {
       const el = containerRef.current;
       if (!el) return;
@@ -887,7 +803,6 @@ export default function Videos() {
     });
   }, [requestedPostId, reels]);
 
-  // Handle vertical swipe/scroll
   function handleScroll() {
     if (!containerRef.current) return;
     const scrollTop = containerRef.current.scrollTop;
@@ -899,13 +814,11 @@ export default function Videos() {
     }
   }
 
-  // Navigate to post view — optionally scroll to comments section
   function viewPost(postId: string, scrollToComments = false) {
     const hash = scrollToComments ? '&scrollTo=comments' : '';
     navigate(`/social?post=${postId}${hash}`);
   }
 
-  // Follow/unfollow user
   function toggleFollow(userId: string) {
     if (!user) return;
     
@@ -920,7 +833,6 @@ export default function Videos() {
     
     localStorage.setItem('lokips_current_user', JSON.stringify(currentUser));
     
-    // Update in all users list
     const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
     const userIndex = allUsers.findIndex((u: any) => u.id === currentUser.id);
     if (userIndex !== -1) {
@@ -928,12 +840,9 @@ export default function Videos() {
       localStorage.setItem('lokips_all_users', JSON.stringify(allUsers));
     }
     
-    // Force re-render
     setReels(prev => [...prev]);
   }
 
-  // "Still loading" = we haven't run a load pass yet, OR the feed request that
-  // supplies the real videos is still in flight and we have nothing to show.
   const isVideosLoading = !hasLoaded || (feedLoading && reels.length === 0);
 
   function isFollowing(userId: string): boolean {
@@ -958,12 +867,6 @@ export default function Videos() {
           position: 'relative',
         }}
       >
-        {/* Three distinct states, in order:
-              1. not loaded yet (or the feed is still fetching) → spinner
-              2. loaded AND genuinely empty                     → empty state
-              3. otherwise                                      → the reels
-            Gating (2) on both flags is what stops "No Videos Yet" flashing for
-            a frame before the list arrives. */}
         {isVideosLoading ? (
           <div style={{
             height: '100vh',
@@ -1016,10 +919,6 @@ export default function Videos() {
         )}
 
 
-        {/* Back button — top left. Only rendered for the loading/empty states:
-            each ReelItem carries its own back button, so rendering this one too
-            stacked two identical buttons on the first reel (and, being inside
-            the scroll container, it scrolled out of view on later reels). */}
         {reels.length === 0 && (
           <button
             onClick={() => navigate(-1)}

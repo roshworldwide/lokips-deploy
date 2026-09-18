@@ -11,24 +11,13 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * `/feed*` + `/posts*` — port of iOS `PostService`. Returns plain decoded data;
- * feed/list endpoints are adapted to [Page]. State/caching lives a layer up.
- */
 @Singleton
 class PostRepository @Inject constructor(
     private val api: LokipsApi,
     private val json: Json,
 ) {
-    /** Which feed to load. Mirrors iOS `PostService.FeedKind` + its path mapping. */
     enum class FeedKind { FOR_YOU, FOLLOWING, TRENDING }
 
-    /**
-     * The personalized feed (followed → interest-matched → recent, ranked
-     * server-side). [contentType] = "video" restricts it to video posts in the
-     * same priority order (the Videos screen); null = the mixed social feed.
-     * TRENDING has no contentType filter server-side.
-     */
     suspend fun feed(kind: FeedKind, cursor: String?, limit: Int = 20, contentType: String? = null): Page<Post> =
         apiCall(json) {
             val env = when (kind) {
@@ -39,7 +28,6 @@ class PostRepository @Inject constructor(
             Page(env.posts, env.nextCursor)
         }
 
-    /** Editorial/news posts (`GET posts/news`) — same [Post] shape + cursor as the feed. */
     suspend fun newsPosts(cursor: String?, limit: Int = 20): Page<Post> =
         apiCall(json) {
             val env = api.newsPosts(limit, cursor)
@@ -52,7 +40,6 @@ class PostRepository @Inject constructor(
             Page(env.posts, env.nextCursor)
         }
 
-    /** Posts the user has reposted (no cursor in v1). */
     suspend fun repostsByUser(userId: String, limit: Int = 50): List<Post> =
         apiCall(json) { api.repostsByUser(userId, limit).posts }
 
@@ -68,10 +55,6 @@ class PostRepository @Inject constructor(
     suspend fun fetch(id: String): Post =
         apiCall(json) { api.fetchPost(id).post }
 
-    /**
-     * The FULL ordered thread containing [postId] (`GET posts/:id/thread`) —
-     * head first, then continuations in ASC order. Empty for a non-thread post.
-     */
     suspend fun postThread(postId: String): List<Post> =
         apiCall(json) { api.postThread(postId).posts }
 
@@ -85,14 +68,12 @@ class PostRepository @Inject constructor(
         apiCall(json) { api.deletePost(id) }
     }
 
-    /** Pin [id] to my profile (one at a time; replaces any previous pin). */
     suspend fun pin(id: String): String? =
         apiCall(json) { api.pinPost(id).pinnedPostId }
 
     suspend fun unpin(id: String): String? =
         apiCall(json) { api.unpinPost(id).pinnedPostId }
 
-    /** Report a post to the Lokips moderation team. */
     suspend fun report(id: String, reason: String) {
         apiCall(json) { api.reportPost(id, com.lokips.android.data.model.ReportBody(reason)) }
     }
@@ -125,11 +106,6 @@ class PostRepository @Inject constructor(
         apiCall(json) { api.sharePost(id, ShareBody(channel)) }
     }
 
-    /**
-     * Fire-and-forget impression tracking — errors are swallowed (analytics
-     * shouldn't surface to the UI; the server is dupe-resilient). Mirrors the
-     * iOS `logImpression` that catches and ignores.
-     */
     suspend fun logImpression(id: String) {
         runCatching { apiCall(json) { api.logImpression(id) } }
     }

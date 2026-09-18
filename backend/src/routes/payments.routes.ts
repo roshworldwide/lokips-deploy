@@ -15,8 +15,6 @@ const CreateOrderBody = z
   .strict();
 
 const routes: FastifyPluginAsync = async (app) => {
-  // Keep the raw JSON body so the webhook can verify the provider signature.
-  // Encapsulated to this plugin (only /payments/* routes).
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     (req as unknown as { rawBody?: string }).rawBody = body as string;
     try {
@@ -33,7 +31,6 @@ const routes: FastifyPluginAsync = async (app) => {
     reply.code(201);
     return {
       order: publicOrder(order),
-      // Client opens Razorpay Checkout with this when the order isn't already paid.
       razorpay:
         order.status === 'paid'
           ? null
@@ -50,7 +47,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { order: publicOrder(o) };
   });
 
-  // Razorpay webhook — signature-verified + idempotent. No auth (provider calls it).
   app.post('/webhook', async (req, reply) => {
     const provider = paymentProvider();
     const raw = (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
@@ -65,7 +61,6 @@ const routes: FastifyPluginAsync = async (app) => {
     };
     const eventId = (req.headers['x-razorpay-event-id'] as string | undefined) ?? event.id ?? null;
     const db = getDb();
-    // Idempotency guard: a duplicate provider event id is rejected by the unique index.
     try {
       await db.prepare(
         'INSERT INTO payment_events (order_id, provider_event_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?, ?)',

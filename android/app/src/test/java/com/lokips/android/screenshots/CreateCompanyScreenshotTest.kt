@@ -19,11 +19,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the create-company wizard (step 1 · Basic Information,
- * populated) for side-by-side review. Renders the branding banner + avatar,
- * the step progress header, and the first-step form fields.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,13 +33,8 @@ class CreateCompanyScreenshotTest {
         size = "11-50 employees",
     )
 
-    /** Step 1 with the live user-ID check reporting the ID as taken (Next is blocked). */
     private val step1Taken = step1.copy(username = "lokips", usernameStatus = UsernameStatus.TAKEN)
 
-    /**
-     * The wizard resumed after email verification: three steps, not five, and a
-     * header that says what is left to do.
-     */
     private val resumed = CreateCompanyViewModel.UiState(
         step = 3,
         mode = CompanyWizardMode.COMPLETE_REGISTRATION,

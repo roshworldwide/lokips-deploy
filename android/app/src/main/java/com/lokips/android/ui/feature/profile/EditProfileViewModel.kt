@@ -27,14 +27,11 @@ class EditProfileViewModel @Inject constructor(
     private val uploadRepository: UploadRepository,
 ) : ViewModel() {
 
-    /** A single certification row — mirrors web `{ name, file }`. */
     data class Cert(val name: String, val file: String = "")
 
     data class UiState(
-        // Account type drives which field set is rendered (individual vs company).
         val isCompany: Boolean = false,
 
-        // Shared / individual fields
         val name: String = "",
         val bio: String = "",
         val location: String = "",
@@ -51,7 +48,6 @@ class EditProfileViewModel @Inject constructor(
         val achievements: String = "",
         val certifications: List<Cert> = emptyList(),
 
-        // Company-only fields
         val companyName: String = "",
         val description: String = "",
         val companySize: String = "",
@@ -61,12 +57,10 @@ class EditProfileViewModel @Inject constructor(
         val city: String = "",
         val address: String = "",
 
-        // Images
         val avatarUrl: String? = null,
         val bannerUrl: String? = null,
 
         val uploading: Boolean = false,
-        // Which tile is currently uploading, so only that one shows a spinner.
         val uploadingAvatar: Boolean = false,
         val uploadingBanner: Boolean = false,
         val isSubmitting: Boolean = false,
@@ -76,7 +70,6 @@ class EditProfileViewModel @Inject constructor(
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    // Checkmarks/crowns/badge emoji are stripped from display names (web VERIFY_CHARS parity).
     private val verifyChars = "✅✓✔☑👑♔♕🟡🟦🟨🔵".toSet()
 
     init {
@@ -94,7 +87,6 @@ class EditProfileViewModel @Inject constructor(
                 industry = u.industry.orEmpty(),
                 birthday = u.birthday.orEmpty(),
                 skills = u.skills.joinToString(", "),
-                // Company prefill
                 companyName = if (company) u.name else "",
                 description = u.description.orEmpty(),
                 companySize = u.companySize.orEmpty(),
@@ -134,7 +126,6 @@ class EditProfileViewModel @Inject constructor(
         it.copy(certifications = it.certifications.filterIndexed { i, _ -> i != index })
     }
 
-    // Company setters
     fun setCompanyName(v: String) = _ui.update { it.copy(companyName = strip(v).take(100)) }
     fun setDescription(v: String) = _ui.update { it.copy(description = v.take(500)) }
     fun setCompanySize(v: String) = _ui.update { it.copy(companySize = v.take(50)) }
@@ -185,8 +176,6 @@ class EditProfileViewModel @Inject constructor(
                     country = s.country.ifEmpty { null },
                     city = s.city.ifEmpty { null },
                     address = s.address.ifEmpty { null },
-                    // NOTE: company email is the account email (identity field) —
-                    // not editable here. address round-trips as of backend v18.
                 )
             } else {
                 UpdateProfilePayload(
@@ -202,8 +191,6 @@ class EditProfileViewModel @Inject constructor(
                     location = s.location.ifEmpty { null },
                     birthday = s.birthday.ifEmpty { null },
                     skills = s.skills.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-                    // NOTE: experience/education/portfolio/achievements/
-                    // certifications still aren't in the backend update schema.
                 )
             }
             val ok = sessionManager.updateProfile(payload)

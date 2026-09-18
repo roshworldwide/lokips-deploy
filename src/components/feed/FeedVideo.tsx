@@ -10,10 +10,6 @@ interface FeedVideoProps {
   className?: string;
 }
 
-// ─── Single-playback coordinator ─────────────────────────────────────────────
-// Module-level registry so at most ONE feed video plays at a time. When a video
-// claims playback it pauses whichever video held it before. Dependency-free by
-// design — just a shared ref.
 let currentlyPlaying: HTMLVideoElement | null = null;
 
 function claimPlayback(v: HTMLVideoElement) {
@@ -27,13 +23,6 @@ function releasePlayback(v: HTMLVideoElement) {
   if (currentlyPlaying === v) currentlyPlaying = null;
 }
 
-// ─── Sound coordinator ───────────────────────────────────────────────────────
-// Feed autoplay is WITH sound by product decision. Browsers block unmuted
-// autoplay before the user interacts with the page, so we try unmuted first
-// and fall back to muted + a "Tap for sound" pill. Once the user interacts
-// anywhere (or unmutes any video), unmuted playback is allowed again, so
-// subsequent activations go straight back to sound-on. Module-level so the
-// state is shared across every FeedVideo instance.
 let soundUnlocked = true;
 let interactionUnlockAttached = false;
 
@@ -45,44 +34,16 @@ function attachInteractionUnlock() {
   document.addEventListener('keydown', unlock, { capture: true, once: true });
 }
 
-// How much of the tile must be visible before it autoplays.
 const AUTOPLAY_VISIBILITY = 0.6;
 
-/**
- * Inline video preview for the social feed.
- *
- * What this component does:
- *
- *  1. Poster frame: `preload="metadata"` plus a nudge to t=0.1s once metadata
- *     lands, so the browser decodes and paints a real first frame instead of a
- *     black rectangle (matters for hosted mp4 URLs, which otherwise fetch
- *     nothing until play). `muted` + `playsInline` keep that legal on mobile
- *     Safari.
- *
- *  2. Autoplay on scroll: an IntersectionObserver plays the video WITH SOUND
- *     when ≥60% of it is visible and pauses it below that (or off-screen).
- *     If the browser blocks unmuted autoplay, playback falls back to muted
- *     with a "Tap for sound" pill. A module-level coordinator guarantees only
- *     one feed video plays at a time.
- *
- *  3. Tapping a video does not toggle playback in place — it opens the Videos
- *     (reels) surface positioned on this video. We stash the feed's scroll
- *     offset + post id first so the back button lands exactly where they left.
- */
 export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  // True when unmuted autoplay was blocked and we're playing muted — shows the
-  // "Tap for sound" pill.
   const [needsSoundTap, setNeedsSoundTap] = useState(false);
-  // Mirrors the element's muted flag for the lower-right speaker toggle.
   const [isMuted, setIsMuted] = useState(true);
 
-  // Seek a hair past the start once metadata lands so the browser decodes and
-  // paints a real frame instead of leaving the element black. Skipped if the
-  // observer already started playback.
   const handleLoadedMetadata = () => {
     const v = videoRef.current;
     if (!v || !v.paused) return;
@@ -91,14 +52,9 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         v.currentTime = 0.1;
       }
     } catch {
-      /* seeking can throw on some streams — the poster just stays blank */
     }
   };
 
-  // Autoplay when predominantly visible; pause when not. Playback is attempted
-  // UNMUTED first (product decision: feed videos play with sound). If the
-  // browser blocks it (NotAllowedError before any user interaction) we retry
-  // muted and surface the "Tap for sound" pill.
   useEffect(() => {
     const v = videoRef.current;
     if (!v || typeof IntersectionObserver === 'undefined') return;
@@ -111,12 +67,10 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         v.play()
           .then(() => setNeedsSoundTap(false))
           .catch(() => {
-            // Unmuted autoplay blocked — remember that and fall back to muted.
             soundUnlocked = false;
             v.muted = true;
             setNeedsSoundTap(true);
             v.play().catch(() => {
-              /* even muted autoplay blocked — poster + play affordance remain */
             });
           });
       } else {
@@ -146,8 +100,6 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
     };
   }, []);
 
-  // "Tap for sound" — unmutes in place; must never trigger the tile's
-  // click-through navigation to /videos.
   const handleSoundTap = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -190,9 +142,6 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         muted
         loop
         playsInline
-        // Never show native controls here — the whole tile is a link. Clicks on
-        // the element bubble to the container's navigate handler, so autoplay
-        // and the click target never fight.
         controls={false}
         onLoadedMetadata={handleLoadedMetadata}
         onLoadedData={() => setReady(true)}
@@ -210,8 +159,6 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         }}
       />
 
-      {/* "Tap for sound" pill — shown while playing muted because unmuted
-          autoplay was blocked. Tapping unmutes without navigating. */}
       {needsSoundTap && isPlaying && (
         <button
           type="button"
@@ -224,8 +171,6 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         </button>
       )}
 
-      {/* Mute / unmute toggle — lower-right corner of the video, always
-          available while playing. Never triggers the tile's navigation. */}
       {isPlaying && (
         <button
           type="button"
@@ -250,7 +195,6 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         </button>
       )}
 
-      {/* Play affordance — hidden while the video is actually playing */}
       {!isPlaying && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="w-8 h-8 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center transition-transform group-hover:scale-105">
@@ -259,8 +203,6 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
         </div>
       )}
 
-      {/* Thin shimmer while the first frame decodes, so it doesn't read as a
-          broken black box. */}
       {!ready && <div className="absolute inset-0 bg-muted/20 animate-pulse pointer-events-none" />}
     </div>
   );

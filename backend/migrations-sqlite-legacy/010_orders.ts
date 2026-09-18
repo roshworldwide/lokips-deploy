@@ -1,6 +1,5 @@
 import type { Migration } from './helpers.js';
 
-/** Payment orders + webhook event log (Razorpay / dev provider). */
 export const m010Orders: Migration = {
   version: 10,
   name: 'orders',

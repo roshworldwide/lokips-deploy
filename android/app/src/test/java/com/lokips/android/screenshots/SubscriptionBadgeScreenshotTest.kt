@@ -20,12 +20,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/**
- * Headless render of the tier insignia at the sizes it actually appears —
- * feed rows (16dp) through profile (40/96dp). Proves the Canvas paths were
- * transcribed correctly from the design; a mis-scaled path compiles fine and
- * renders blank.
- */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

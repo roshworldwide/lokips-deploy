@@ -6,7 +6,6 @@ private let dashPurple = Color(hex: 0x7C3AED)
 private let dashPink = Color(hex: 0xF91880)
 private let dashInk = Color(hex: 0x0F1419)
 
-// Indian digit grouping (12,34,567) — matches Android `NumberFormat en-IN`.
 private let inFormatter: NumberFormatter = {
     let f = NumberFormatter()
     f.numberStyle = .decimal
@@ -15,15 +14,6 @@ private let inFormatter: NumberFormatter = {
 }()
 private func grp(_ n: Int) -> String { inFormatter.string(from: NSNumber(value: n)) ?? "\(n)" }
 
-/// Analytics Pro — port of the web `EnhancedDashboard.tsx` (mirrors the Android
-/// `AnalyticsProScreen`). Renders the data-driven creator dashboard, or the
-/// Company Analytics variant when the signed-in account is a company. Sections
-/// whose source metrics the mobile backend does not yet expose (impression
-/// time-series, best-time-to-post, company tool viewers) render explicit empty
-/// states.
-///
-/// Reached via `MoreRoute.analyticsPro` (drawer More → Dashboard), mirroring
-/// Android's `AnalyticsProRoute`.
 struct AnalyticsProView: View {
     @Binding var path: NavigationPath
 
@@ -80,7 +70,7 @@ private struct AnalyticsProContent: View {
         var totalTools = 0
         var followerCount = 0
         var followingCount = 0
-        var mutualCount = -1        // -1 = not available on backend
+        var mutualCount = -1
         var codeSnippets = 0
         var mediaPosts = 0
         var posts: [PostStat] = []
@@ -88,11 +78,9 @@ private struct AnalyticsProContent: View {
         var profileViews: [ProfileVisit] = []
         var profileCompleteness = 0
         var missingProfileFields: [String] = []
-        // Follower demographics (fetched follower list).
         var followerSample = 0
         var topIndustries: [Bar] = []
         var topRoles: [Bar] = []
-        // Company-only.
         var campaigns: [CampaignStat] = []
         var activeCampaigns = 0
         var totalAdSpend = 0
@@ -169,10 +157,6 @@ private struct AnalyticsProContent: View {
             NavigationStack { ComposePostView() }
         }
         .sheet(isPresented: $showCreateClub) {
-            // CreateClubView never self-dismisses on success — both success
-            // exits ("View Club" and the 3s auto-redirect) go through this
-            // callback, so it has to close the sheet and land on the club
-            // (Android MainScaffold.kt:427-435).
             NavigationStack {
                 CreateClubView(onCreated: { club in
                     showCreateClub = false
@@ -188,8 +172,6 @@ private struct AnalyticsProContent: View {
     private func rangeStart(_ days: Int) -> Int64 {
         Int64(Date().timeIntervalSince1970 * 1000) - Int64(days) * 24 * 60 * 60 * 1000
     }
-
-    // MARK: - Overview stat cards
 
     @ViewBuilder
     private func overviewStatCards(recentProfileViews: [ProfileVisit]) -> some View {
@@ -231,8 +213,6 @@ private struct AnalyticsProContent: View {
         .background(Color.lokipsSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
-
-    // MARK: - User dashboard sections
 
     @ViewBuilder
     private func userSections(recentProfileViews: [ProfileVisit]) -> some View {
@@ -327,11 +307,8 @@ private struct AnalyticsProContent: View {
         }
     }
 
-    // MARK: - Company dashboard sections
-
     @ViewBuilder
     private func companySections(recentProfileViews: [ProfileVisit]) -> some View {
-        // Company identity row
         HStack(spacing: 12) {
             UserAvatar(name: ui.name, imageURL: ui.avatar, size: 48)
             VStack(alignment: .leading, spacing: 0) {
@@ -558,8 +535,6 @@ private struct AnalyticsProContent: View {
         }
     }
 
-    // MARK: - Reusable pieces
-
     private func dashSection<Content: View>(
         _ icon: String, _ title: String,
         @ViewBuilder content: () -> Content
@@ -727,8 +702,6 @@ private struct AnalyticsProContent: View {
         }
     }
 
-    // MARK: - Quick actions
-
     private var quickActionsRow: some View {
         let actions: [(String, String, () -> Void)] = ui.isCompany
             ? [
@@ -744,8 +717,6 @@ private struct AnalyticsProContent: View {
                 ("👥", "Create Club", { showCreateClub = true }),
                 ("👤", "Edit Profile", { showEditProfile = true }),
                 ("💰", "Raise Funds", { path.append(MoreRoute.premium) }),
-                // Messages is a root tab on iOS — broadcast so MainTabView
-                // switches to it (Android navigates to MessagesRoute).
                 ("💬", "Messages", { NotificationCenter.default.post(name: .lokipsOpenConversation, object: nil) }),
             ]
         return VStack(alignment: .leading, spacing: 12) {
@@ -776,9 +747,6 @@ private struct AnalyticsProContent: View {
         }
     }
 
-    // MARK: - Helpers
-
-    /// Unique viewers (latest visit per viewer), newest first.
     private func uniqueViewers(_ views: [ProfileVisit], limit: Int) -> [ProfileVisit] {
         var latest: [String: ProfileVisit] = [:]
         for v in views {
@@ -788,8 +756,6 @@ private struct AnalyticsProContent: View {
         }
         return Array(latest.values.sorted { $0.ts > $1.ts }.prefix(limit))
     }
-
-    // MARK: - Data
 
     private func load() async {
         guard let user = authStore.user else { return }
@@ -806,11 +772,9 @@ private struct AnalyticsProContent: View {
         let (dashboard, posts, tools, profileViews, followerUsers) =
             await (dashboardAsync, postsAsync, toolsAsync, profileViewsAsync, followersAsync)
 
-        // Mutual = followers I also follow (session carries my following ids).
         let followingIds = Set(user.followingList)
         let mutual = followerUsers.isEmpty ? -1 : followerUsers.filter { followingIds.contains($0.id) }.count
 
-        // Top industries of followers (comma-split, like web).
         var indMap: [String: Int] = [:]
         var indOrder: [String] = []
         for f in followerUsers {
@@ -838,7 +802,6 @@ private struct AnalyticsProContent: View {
             .prefix(5)
             .map { Bar(label: $0, count: roleMap[$0] ?? 0) }
 
-        // Company ad data.
         var campaignStats: [CampaignStat] = []
         var activeCampaigns = 0
         var totalAdSpend = 0

@@ -1,16 +1,9 @@
 import SwiftUI
 
-/// Cross-screen club membership sync (list ⇄ detail). Posted after any
-/// join / request / leave / cancel-request SUCCEEDS on the server, so every
-/// clubs surface still in the navigation stack patches its state in place —
-/// pop-back no longer shows the pre-join "Join"/"Request to Join" button.
-/// userInfo: "clubId" (String), "status" (String — a ClubMemberStatus
-/// rawValue, or "none" after leaving / cancelling a request).
 extension Notification.Name {
     static let lokipsClubMembershipChanged = Notification.Name("LokipsClubMembershipChanged")
 }
 
-/// Broadcast a successful membership change (nil status = no membership).
 @MainActor
 func postClubMembershipChange(clubId: String, status: ClubMemberStatus?) {
     NotificationCenter.default.post(
@@ -19,11 +12,6 @@ func postClubMembershipChange(clubId: String, status: ClubMemberStatus?) {
     )
 }
 
-/// Browse + search clubs — mirrors Android `ClubsListScreen` / the web `Clubs`
-/// page. Search capsule + category chips at the top, a "Discover Clubs"
-/// heading, then the clubs list. Each row has a per-club
-/// Join/Joined/Pending/Request-to-Join button; owners and admins get a
-/// "Manage Club" dropdown in the top bar. Tap a row → ClubDetailView.
 struct ClubsListView: View {
     @Binding var path: NavigationPath
 
@@ -36,22 +24,16 @@ struct ClubsListView: View {
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var showCreate = false
-    /// Clubs with a join/leave server call in flight — gates re-taps and
-    /// protects the optimistic row from being clobbered by a silent refresh.
     @State private var mutatingClubIds: Set<String> = []
-    /// First load finished — enables the silent pop-back refresh.
     @State private var hasLoaded = false
 
     private let service = ClubService()
 
-    /// Category filter list — mirrors Android `ClubsListViewModel.categories`
-    /// (the web `Clubs` page category pills).
     private let categories: [String] = [
         "All", "Technology", "Business", "Art", "Gaming",
         "Sports", "Finance", "Entertainment", "Education", "Science",
     ]
 
-    /// Clubs the current user owns or administers — powers the Manage Club menu.
     private var ownedClubs: [Club] {
         guard let uid = authStore.user?.id else { return [] }
         return clubs.filter { $0.ownerId == uid || $0.adminIds.contains(uid) }
@@ -90,24 +72,16 @@ struct ClubsListView: View {
         .refreshable { await load() }
         .onChange(of: query) { _, _ in scheduleSearch() }
         .onChange(of: category) { _, _ in Task { await load() } }
-        // Instant sync: ClubDetailView (and this list) broadcast every
-        // successful join/request/leave — patch the row in place so the
-        // state survives pop-back with zero refetch latency.
         .onReceive(NotificationCenter.default.publisher(for: .lokipsClubMembershipChanged)) { note in
             guard let clubId = note.userInfo?["clubId"] as? String else { return }
             let status = (note.userInfo?["status"] as? String).flatMap(ClubMemberStatus.init(rawValue:))
             applyMembershipChange(clubId: clubId, status: status)
         }
-        // Safety net: re-appearing (pop-back from a detail) re-syncs from the
-        // server WITHOUT flashing a loading state — current rows stay on
-        // screen and only the diff is applied.
         .onAppear {
             guard hasLoaded else { return }
             Task { await silentRefresh() }
         }
     }
-
-    // MARK: - Top bar
 
     private var manageClubMenu: some View {
         Menu {
@@ -129,8 +103,6 @@ struct ClubsListView: View {
             .foregroundStyle(.lokipsInk)
         }
     }
-
-    // MARK: - Header
 
     private var searchField: some View {
         HStack(spacing: 8) {
@@ -192,8 +164,6 @@ struct ClubsListView: View {
         .padding(.top, 12)
         .padding(.bottom, 8)
     }
-
-    // MARK: - List
 
     @ViewBuilder
     private var content: some View {
@@ -325,11 +295,6 @@ struct ClubsListView: View {
         .contentShape(Rectangle())
     }
 
-    /// Per-row join affordance. memberStatus is checked FIRST: a pending
-    /// request must read "Requested" (never "Joined"/"Request to Join") and
-    /// persists across navigation because it comes from the fetched club data.
-    /// A declined status renders the plain "Request to Join" here — the
-    /// decline note is detail-page only.
     private func joinButton(for club: Club) -> some View {
         let isPending = club.memberStatus == .pending
         let isJoined = club.isMember == true && !isPending
@@ -337,7 +302,6 @@ struct ClubsListView: View {
             : isJoined ? "Joined"
             : club.requiresApproval ? "Request to Join"
             : "Join"
-        // Filled for the "Join" affordance, outline once joined (matches web).
         let outline = isJoined
         return Button {
             toggleJoin(club.id)
@@ -359,8 +323,6 @@ struct ClubsListView: View {
         .disabled(isPending)
     }
 
-    // MARK: - Loading
-
     private func load() async {
         isLoading = clubs.isEmpty
         error = nil
@@ -380,9 +342,6 @@ struct ClubsListView: View {
         }
     }
 
-    /// Pop-back refresh: refetch the current list and swap it in without any
-    /// loading UI. Rows with a mutation still in flight keep their optimistic
-    /// state; a failed fetch keeps the current content untouched.
     private func silentRefresh() async {
         guard let fresh = try? await service.list(
             category: category.isEmpty ? nil : category,
@@ -395,9 +354,6 @@ struct ClubsListView: View {
         }
     }
 
-    /// Patch one row from a `.lokipsClubMembershipChanged` broadcast.
-    /// Idempotent for self-posted notifications: the count only moves on an
-    /// actual active⇄non-active transition.
     private func applyMembershipChange(clubId: String, status: ClubMemberStatus?) {
         guard let i = clubs.firstIndex(where: { $0.id == clubId }) else { return }
         let wasActive = clubs[i].isMember == true
@@ -417,18 +373,12 @@ struct ClubsListView: View {
         }
     }
 
-    /// Optimistically join/leave a club, then reconcile against the server.
-    /// Mirrors Android `ClubsListViewModel.toggleJoin`. On success the change
-    /// is broadcast (`.lokipsClubMembershipChanged`); on failure the row is
-    /// rolled back AND an error toast is shown — never a fake
-    /// "Joined"/"Requested" state.
     private func toggleJoin(_ clubId: String) {
         guard !mutatingClubIds.contains(clubId),
               let idx = clubs.firstIndex(where: { $0.id == clubId }) else { return }
         let original = clubs[idx]
         let wasJoined = original.isMember == true
 
-        // Optimistic update.
         if wasJoined {
             clubs[idx].isMember = false
             clubs[idx].memberStatus = nil
@@ -451,8 +401,6 @@ struct ClubsListView: View {
                     if let i = clubs.firstIndex(where: { $0.id == clubId }) {
                         clubs[i].isMember = status == .active
                         clubs[i].memberStatus = status
-                        // The optimistic count guessed from requiresApproval;
-                        // correct it if the server decided differently.
                         if status == .active && original.requiresApproval {
                             clubs[i].memberCount += 1
                         } else if status != .active && !original.requiresApproval {

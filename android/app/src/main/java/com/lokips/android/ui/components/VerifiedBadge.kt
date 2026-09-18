@@ -16,10 +16,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lokips.android.data.model.UserType
 
-/**
- * Verified checkmark — port of iOS `VerifiedBadge`. Color by account type:
- * company → amber (#F5A623), individual/club → brand blue (#1D9BF0).
- */
 @Composable
 fun VerifiedBadge(
     userType: UserType = UserType.INDIVIDUAL,

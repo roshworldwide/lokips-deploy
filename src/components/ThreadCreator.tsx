@@ -79,7 +79,6 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
         exit={{ opacity: 0, scale: 0.95 }}
         className="bg-background rounded-lg shadow-lg w-full max-w-2xl max-h-[80vh] overflow-hidden"
       >
-        {/* Header */}
         <div className="flex items-center justify-between p-4 border-b">
           <h2 className="text-lg font-semibold">
             {initialPost ? 'Add to thread' : 'Create thread'}
@@ -89,7 +88,6 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
           </Button>
         </div>
 
-        {/* Thread Posts */}
         <div className="overflow-y-auto max-h-[60vh] p-4 space-y-4">
           {threadPosts.map((post, index) => (
             <motion.div
@@ -132,7 +130,6 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
                         disabled={index === 0 && !!initialPost}
                       />
                       
-                      {/* Media Preview */}
                       {post.media && (
                         <img 
                           src={Array.isArray(post.media) ? post.media[0] : post.media} 
@@ -141,7 +138,6 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
                         />
                       )}
                       
-                      {/* Thread Post Actions */}
                       <div className="flex items-center justify-between mt-3">
                         <div className="flex items-center gap-2">
                           <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
@@ -176,7 +172,6 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
             </motion.div>
           ))}
           
-          {/* Add Thread Post Button */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -186,7 +181,7 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
               variant="outline"
               onClick={addThreadPost}
               className="w-full max-w-md border-dashed"
-              disabled={threadPosts.length >= 10} // Limit to 10 posts per thread
+              disabled={threadPosts.length >= 10}
             >
               <Plus className="w-4 h-4 mr-2" />
               Add another post to thread
@@ -194,7 +189,6 @@ export function ThreadCreator({ initialPost, onThreadCreate, onClose, isOpen }: 
           </motion.div>
         </div>
 
-        {/* Footer */}
         <div className="border-t p-4 flex items-center justify-between">
           <div className="text-sm text-muted-foreground">
             {threadPosts.filter(p => p.content.trim()).length} of {threadPosts.length} posts ready

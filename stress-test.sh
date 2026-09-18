@@ -1,11 +1,6 @@
 #!/bin/bash
-# Lokips full-app stress test.
-# Hits every major endpoint with a real seeded user, plus a concurrent
-# burst at the end. Run after `cd backend && npm run dev`.
-#
-# Usage: ./stress-test.sh
 
-set -u  # error on undefined var
+set -u
 API="http://localhost:4000/api/v1"
 USER="alex_johnson"
 PASS="Lokips@2026"
@@ -14,13 +9,10 @@ PASS_COUNT=0
 FAIL_COUNT=0
 FAILURES=""
 
-# pretty-print result. `expected` may be a single code or a /-separated list
-# (e.g., "200/201" for endpoints where either is correct).
 check() {
     local label="$1"
     local expected="$2"
     local actual="$3"
-    # Match if actual appears in the expected list.
     if echo "/$expected/" | grep -q "/$actual/"; then
         printf "  ✓ %-50s %s\n" "$label" "$actual"
         PASS_COUNT=$((PASS_COUNT + 1))
@@ -31,7 +23,6 @@ check() {
     fi
 }
 
-# convenience: capture status from curl
 curl_status() {
     curl -s -o /dev/null -w "%{http_code}" "$@"
 }
@@ -41,15 +32,12 @@ echo " LOKIPS BACKEND STRESS TEST"
 echo "=========================================="
 echo
 echo "[1/12] AUTH"
-# Single login round-trip — log in once, then verify endpoints with the
-# token. Rate limit is 10 / min so back-to-back tests can trip it.
 LOGIN_BODY=$(curl -s -X POST $API/auth/login \
     -H "Content-Type: application/json" \
     -d "{\"identifier\":\"$USER\",\"password\":\"$PASS\"}")
 LOGIN_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST $API/auth/login \
     -H "Content-Type: application/json" \
     -d "{\"identifier\":\"$USER\",\"password\":\"$PASS\"}" 2>/dev/null)
-# The two calls cost two of the 10/min auth-rate-limit budget. Fine.
 TOK=$(echo "$LOGIN_BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('token',''))" 2>/dev/null)
 if [ -z "$TOK" ]; then
     echo "  ✗ Login failed (HTTP $LOGIN_STATUS) — bailing. Wait 60s for rate limit to reset?"
@@ -75,7 +63,6 @@ check "GET /feed/trending"                200 "$(curl_status -X GET "$API/feed/t
 check "GET /posts/saved"                  200 "$(curl_status -X GET "$API/posts/saved" -H "$AUTH")"
 check "GET /posts/by-hashtag/ai"          200 "$(curl_status -X GET "$API/posts/by-hashtag/ai?limit=5")"
 
-# Create + interact + delete a post
 NEW_POST=$(curl -s -X POST $API/posts -H "Content-Type: application/json" -H "$AUTH" \
     -d '{"content":"Stress test post #lokipsqa"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['post']['id'])")
 check "POST /posts (create)"              200/201 "$([ -n "$NEW_POST" ] && echo 200 || echo error)"
@@ -177,7 +164,6 @@ ELAPSED_MS=$(( (END - START) / 1000000 ))
 echo "  ✓ 50 sequential like/unlike toggles completed in ${ELAPSED_MS}ms"
 PASS_COUNT=$((PASS_COUNT + 1))
 
-# Verify like count is back to 0 (parity)
 LIKE_COUNT=$(curl -s -X GET "$API/posts/$SEED_POST" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('post',{}).get('likes','?'))")
 echo "  Final like count on seed post: $LIKE_COUNT"
 

@@ -91,11 +91,9 @@ export function usePostInteractions(): PostInteractionHandlers {
 
   const handleShare = useCallback((post: Post) => {
     try {
-      // Create share URL
       const shareUrl = `${window.location.origin}/post/${post.id}`;
       const shareText = `Check out this post: ${post.content.substring(0, 100)}${post.content.length > 100 ? '...' : ''}`;
 
-      // Try native sharing first (mobile)
       if (navigator.share) {
         navigator.share({
           title: 'Share Post',
@@ -116,13 +114,10 @@ export function usePostInteractions(): PostInteractionHandlers {
   }, []);
 
   const fallbackShare = (url: string, text: string) => {
-    // Copy to clipboard as fallback
     navigator.clipboard.writeText(`${text}\n${url}`).then(() => {
       console.log('📋 Link copied to clipboard');
-      // You could show a toast notification here
     }).catch(() => {
       console.log('📋 Fallback: Manual copy required');
-      // Fallback: show modal with shareable link
     });
   };
 

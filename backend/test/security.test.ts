@@ -5,12 +5,6 @@ import { getDb } from '../src/db.js';
 
 const BASE = '/api/v1';
 
-/**
- * Regression tests for the security audit of 2026-08-24
- * (Lokips_Security_Checklist.pdf). Each block cites the checklist item it
- * pins, and each was written against a reproduction that FAILED before the
- * corresponding fix.
- */
 describe('security checklist', () => {
   let app: FastifyInstance;
   let alice: TestUser;
@@ -23,13 +17,9 @@ describe('security checklist', () => {
     await app.close();
   });
 
-  // ── 1.1 / 1.3 Brute force + account lockout ──────────────────────────────
   it('locks an account after repeated failures even when the attacker rotates X-Forwarded-For', async () => {
     const victim = await signup(app);
     const codes: number[] = [];
-    // Every request presents a DIFFERENT source IP. Before the fix this
-    // produced 20 × 401 and never a 429, because the only limiter keyed on
-    // req.ip, which trustProxy derives from this very header.
     for (let i = 0; i < 20; i += 1) {
       const res = await app.inject({
         method: 'POST',
@@ -40,8 +30,6 @@ describe('security checklist', () => {
       codes.push(res.statusCode);
     }
     expect(codes).toContain(429);
-    // The lock holds against the CORRECT password too — that is what makes it
-    // a lockout rather than a per-request delay.
     const withRealPassword = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/login`,
@@ -67,8 +55,6 @@ describe('security checklist', () => {
       payload: { identifier: u.user.email, password: 'Lokips#Test7' },
     });
     expect(ok.statusCode).toBe(200);
-    // 3 more failures must not tip it over: the counter restarted at the
-    // success, so this is 3-of-5 rather than 6-of-5.
     const after: number[] = [];
     for (let i = 0; i < 3; i += 1) {
       const r = await app.inject({
@@ -82,12 +68,8 @@ describe('security checklist', () => {
     expect(after).not.toContain(429);
   });
 
-  // ── Regression: the throttle must never take down sign-in ────────────────
   it('still authenticates when the auth_throttle table is missing', async () => {
     const u = await signup(app);
-    // Reproduces the 2026-08-26 production incident exactly: migration 029 had
-    // not applied, and because assertNotLocked runs before the user lookup,
-    // EVERY login returned 500 instead of authenticating.
     await getDb().exec('DROP TABLE IF EXISTS auth_throttle');
     try {
       const good = await app.inject({
@@ -102,7 +84,6 @@ describe('security checklist', () => {
         url: `${BASE}/auth/login`,
         payload: { identifier: u.user.email, password: 'definitely-wrong-1' },
       });
-      // 401, not 500 — the throttle fails open rather than failing the request.
       expect(bad.statusCode, bad.body).toBe(401);
     } finally {
       await getDb().exec(`
@@ -113,7 +94,6 @@ describe('security checklist', () => {
     }
   });
 
-  // ── 1.4 Password policy ──────────────────────────────────────────────────
   it('rejects weak passwords at signup and accepts a compliant one', async () => {
     const weak = ['short1!', 'password', 'password123', 'abcdefgh', '12345678'];
     for (const password of weak) {
@@ -134,7 +114,6 @@ describe('security checklist', () => {
     expect(good.token).toBeTruthy();
   });
 
-  // ── 1.2 OTP brute force ──────────────────────────────────────────────────
   it('locks the address after repeated wrong email-verification codes', async () => {
     const s = uniqueSuffix();
     const email = `otp${s}@example.com`;
@@ -149,25 +128,23 @@ describe('security checklist', () => {
         method: 'POST',
         url: `${BASE}/auth/email-verify/confirm`,
         headers: { 'x-forwarded-for': `198.51.100.${i + 1}` },
-        payload: { email, code: String(100001 + i) }, // never the dev bypass
+        payload: { email, code: String(100001 + i) },
       });
       codes.push(res.statusCode);
     }
     expect(codes).toContain(429);
   });
 
-  // ── 2.3 Excessive data exposure ──────────────────────────────────────────
   it('never returns email/phone on a public profile, but does on /auth/me', async () => {
     const target = await signup(app);
     const pub = await app.inject({ method: 'GET', url: `${BASE}/users/${target.user.username}` });
     expect(pub.statusCode).toBe(200);
     const user = pub.json().user as Record<string, unknown>;
-    // The audit found `email` on this exact payload, unauthenticated.
     expect(user).not.toHaveProperty('email');
     expect(user).not.toHaveProperty('phone');
     expect(user).not.toHaveProperty('address');
     expect(user).not.toHaveProperty('emailVerified');
-    expect(user.username).toBe(target.user.username); // still a useful profile
+    expect(user.username).toBe(target.user.username);
 
     const me = await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: target.auth });
     expect(me.json().user.email).toBe(target.user.email);
@@ -182,7 +159,6 @@ describe('security checklist', () => {
     for (const u of search.json().users ?? []) expect(u).not.toHaveProperty('email');
   });
 
-  // ── 4.1 Upload → stored XSS ──────────────────────────────────────────────
   it('serves an uploaded .html as a non-executable attachment', async () => {
     const boundary = '----lokipsTest';
     const payload = Buffer.from(
@@ -202,14 +178,9 @@ describe('security checklist', () => {
     const url = up.json().url as string;
     const fetched = await app.inject({ method: 'GET', url });
     expect(fetched.statusCode).toBe(200);
-    // Before the fix this came back as `text/html` and executed on the API origin.
     expect(fetched.headers['content-type']).toBe('application/octet-stream');
     expect(fetched.headers['content-disposition']).toBe('attachment');
     expect(String(fetched.headers['content-security-policy'])).toContain("default-src 'none'");
-    // The type is neutralised at the STORAGE boundary too, not just when this
-    // process serves the file. Production uses Supabase Storage, which serves
-    // from its own origin with the type we hand it — the header work in
-    // server.ts never runs there.
     expect(up.json().mimeType).toBe('application/octet-stream');
   });
 
@@ -235,7 +206,6 @@ describe('security checklist', () => {
       payload,
     });
     expect(up.statusCode).toBe(200);
-    // Hardening must not turn legitimate images into downloads.
     expect(up.json().mimeType).toBe('image/png');
     const fetched = await app.inject({ method: 'GET', url: up.json().url });
     expect(fetched.headers['content-disposition']).toBeUndefined();
@@ -287,7 +257,6 @@ describe('security checklist', () => {
     expect(body.url).not.toContain('..');
   });
 
-  // ── 5.4 Corporate View privacy ───────────────────────────────────────────
   it('hides a private account\'s professional profile from non-followers', async () => {
     const owner = await signup(app);
     const saved = await app.inject({
@@ -317,12 +286,10 @@ describe('security checklist', () => {
     expect(stranger.json().isLocked).toBe(true);
     expect(JSON.stringify(stranger.json())).not.toContain('SecretCorp');
 
-    // The owner still sees their own record.
     const self = await app.inject({ method: 'GET', url: `${BASE}/professional/me`, headers: owner.auth });
     expect(JSON.stringify(self.json())).toContain('SecretCorp');
   });
 
-  // ── 2.1 / 5.1 Object-level authorization ─────────────────────────────────
   it('refuses cross-user writes and private reads', async () => {
     const owner = await signup(app);
     const outsider = await signup(app);
@@ -345,7 +312,6 @@ describe('security checklist', () => {
     const del = await app.inject({ method: 'DELETE', url: `${BASE}/posts/${postId}`, headers: outsider.auth });
     expect(del.statusCode).toBe(403);
 
-    // A DM between two OTHER people is invisible to a third party.
     const conv = await app.inject({
       method: 'POST',
       url: `${BASE}/conversations`,

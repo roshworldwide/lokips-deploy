@@ -65,12 +65,6 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import androidx.compose.material.icons.outlined.AutoAwesome
 
-/**
- * Social home — port of iOS `FeedTabView`. Hamburger/logo/bell header, centered
- * Social | Web Network pills + search, the feed, and a blue compose FAB. No
- * bottom tab bar. Tapping the "Web Network" pill navigates straight to the Tools
- * marketplace (mirrors web's `navigate(AI_NETWORK)` on pill tap).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
@@ -90,9 +84,6 @@ fun FeedScreen(
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
     val newPostsCount by viewModel.newPostsCount.collectAsStateWithLifecycle()
 
-    // Poll page 1 every ~45s, but ONLY while this screen is RESUMED (no
-    // background polling). Re-entering RESUMED (incl. app resume) polls
-    // immediately, which doubles as the on-resume refresh check.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -123,7 +114,6 @@ fun FeedScreen(
     )
 }
 
-/** Stateless body of [FeedScreen] — header, tab pills, feed list + compose FAB. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FeedContent(
@@ -141,20 +131,13 @@ internal fun FeedContent(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenVideo: (String) -> Unit = {},
-    // Buffered posts found by the background poll — rendered as a floating pill.
     newPostsCount: Int = 0,
     onShowNewPosts: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
-    // Hoisted so the "new posts" pill can scroll to top; rememberLazyListState is
-    // saveable, so the feed's scroll position also survives navigation + back.
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // Feed video autoplay: the predominant (>=60%) visible video post plays
-    // inline — muted, looping — through ONE shared ExoPlayer; every other video
-    // card shows its poster frame. The player only exists while the feed holds
-    // at least one video post and is released with the feed screen.
     val videoUrlsById = remember(posts) {
         posts.filter { it.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO && it.media.isNotEmpty() }
             .associate { it.id to it.media[0] }
@@ -181,7 +164,6 @@ internal fun FeedContent(
                             PostCardSkeleton()
                             HorizontalDivider(color = colors.border)
                         }
-                        // Error state — feed call failed and nothing is cached.
                         tab.error != null && posts.isEmpty() -> item {
                             FeedErrorView(
                                 message = tab.error?.message ?: "Failed to load feed.",
@@ -215,8 +197,6 @@ internal fun FeedContent(
                                         LaunchedEffect(post.id) { onLoadMore() }
                                     }
                                 }
-                                // "Who to follow" is interleaved after every 10th post (10, 20, 30, …),
-                                // rather than shown once at the top of the feed.
                                 if ((index + 1) % 10 == 0) {
                                     item(key = "who-to-follow-$index") {
                                         WhoToFollowCard(onOpenProfile = onOpenProfile)
@@ -239,7 +219,6 @@ internal fun FeedContent(
                                         )
                                     }
                                 }
-                                // Load-more failure row.
                                 tab.error != null -> item {
                                     FeedErrorView(
                                         message = "Could not load more: ${tab.error?.message ?: "Failed to load feed."}",
@@ -248,15 +227,12 @@ internal fun FeedContent(
                                         modifier = Modifier.padding(16.dp),
                                     )
                                 }
-                                // End of feed — "You're all caught up".
                                 !tab.hasMore -> item { CaughtUpSection(isRefreshing = tab.isRefreshing, onRefresh = onRefresh) }
                             }
                         }
                     }
                 }
 
-                // Floating "N new posts" pill — tapping prepends the buffered
-                // posts and returns to the top of the feed.
                 if (newPostsCount > 0) {
                     Row(
                         modifier = Modifier
@@ -283,7 +259,6 @@ internal fun FeedContent(
             }
         }
 
-        // Compose FAB
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -299,7 +274,6 @@ internal fun FeedContent(
     }
 }
 
-/** Retry card shown when a feed call failed — port of web's FeedErrorState. */
 @Composable
 private fun FeedErrorView(
     message: String,
@@ -339,7 +313,6 @@ private fun FeedErrorView(
     }
 }
 
-/** Persistent end-of-feed banner — port of web's "You're all caught up" section. */
 @Composable
 private fun CaughtUpSection(isRefreshing: Boolean, onRefresh: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -422,8 +395,6 @@ private fun HomeTabBar(onOpenWebNetwork: () -> Unit, onOpenSearch: () -> Unit) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // "Social" is always the active home tab; tapping "Web Network" navigates
-            // straight to the Tools marketplace (mirrors web's navigate-on-tap).
             Pill("Social", active = true) {}
             Pill("Web Network", active = false) { onOpenWebNetwork() }
         }
@@ -436,7 +407,6 @@ private fun HomeTabBar(onOpenWebNetwork: () -> Unit, onOpenSearch: () -> Unit) {
 
 @Composable
 private fun Pill(title: String, active: Boolean, onClick: () -> Unit) {
-    // Active pill uses the web home's literal #296CD8.
     Text(
         text = title,
         style = LokipsType.sans(15, FontWeight.Medium),

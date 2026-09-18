@@ -61,7 +61,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
       return;
     }
     
-    // Update password
     currentUser.password = newPass;
     localStorage.setItem('lokips_current_user', JSON.stringify(currentUser));
     
@@ -72,7 +71,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
       localStorage.setItem('lokips_all_users', JSON.stringify(allUsers));
     }
     
-    // Show success popup instead of browser alert
     setShowSuccess(true);
     setTimeout(() => {
       setShowSuccess(false);
@@ -80,7 +78,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
     }, 2000);
   }
 
-  // Show success popup
   if (showSuccess) {
     return (
       <div
@@ -116,7 +113,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
         justifyContent: 'center', zIndex: 9999, padding: 16
       }}
       onClick={(e) => {
-        // Only close if clicking the backdrop, not the modal content
         if (e.target === e.currentTarget) {
           onClose();
         }
@@ -145,7 +141,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
           </button>
         </div>
         
-        {/* Current Password */}
         <div style={{ position: 'relative', marginBottom: 12 }}>
           <input
             type={showCurrentPass ? "text" : "password"}
@@ -169,7 +164,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
             {showCurrentPass ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>
-        {/* New Password */}
         <div style={{ position: 'relative', marginBottom: 12 }}>
           <input
             type={showNewPass ? "text" : "password"}
@@ -193,7 +187,6 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
             {showNewPass ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </div>
-        {/* Confirm Password */}
         <div style={{ position: 'relative', marginBottom: 8 }}>
           <input
             type={showConfirmPass ? "text" : "password"}

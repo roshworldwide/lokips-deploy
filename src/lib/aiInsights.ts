@@ -2,7 +2,6 @@ import { AIInsight } from '@/components/AIInsightCard';
 
 import type { AITool } from '@/lib/index';
 
-/** Trim a tagline to a compact clause for inline mentions. */
 function shortTagline(tagline: string | undefined | null, max = 70): string {
   const t = (tagline ?? '').trim().replace(/[.\s]+$/, '');
   if (!t) return '';
@@ -12,25 +11,13 @@ function shortTagline(tagline: string | undefined | null, max = 70): string {
   return `${cut.slice(0, lastSpace > 40 ? lastSpace : max)}…`;
 }
 
-/** Lowercase the first character for mid-sentence mentions — but leave
- * acronyms ("AI writing assistant") alone. */
 const lcFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 const priceTag = (t: AITool): string => {
-  // Defensive: an absent/malformed price must never render as "₹NaN".
   const p = typeof t.price === 'number' && Number.isFinite(t.price) ? t.price : 0;
   return t.price === 'free' || p === 0 ? 'free' : `₹${p.toLocaleString('en-IN')}`;
 };
 
-/**
- * The search "answer" shown above results — written like a helpful expert
- * reply, but built entirely from the REAL result data: which tool fits best
- * and why, how the alternatives differ, what's free, and how to refine.
- *
- * When the backend has the OpenAI answer layer enabled (OPENAI_API_KEY),
- * `searchMeta.answer` from the server supersedes this; this is the
- * always-available fallback that needs no key and no network.
- */
 export function buildSearchInsight(query: string, tools: AITool[], correctedQuery?: string | null): AIInsight {
   const q = query.trim();
   const lines: string[] = [];
@@ -38,7 +25,6 @@ export function buildSearchInsight(query: string, tools: AITool[], correctedQuer
     lines.push(`Showing results for \u201c${correctedQuery}\u201d (corrected from \u201c${q}\u201d).`);
   }
 
-  // \u2500\u2500 Empty state: be genuinely helpful, not a dead end \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (tools.length === 0) {
     lines.push(
       `I couldn't find a match for \u201c${q}\u201d in the Lokips catalogue. That usually means the wording is more specific than the listings \u2014 tools here are described by what they do (\u201cimage generation\u201d, \u201cresume builder\u201d, \u201cgrammar checker\u201d) rather than by brand names or long phrases.`,
@@ -52,7 +38,6 @@ export function buildSearchInsight(query: string, tools: AITool[], correctedQuer
   const top = byLikes[0];
   const freeCount = tools.filter((t) => t.price === 'free' || t.price === 0).length;
 
-  // Category clustering for the opener
   const byCat = new Map<string, number>();
   for (const t of tools) {
     const c = (t.customCategory || t.category || '').toString().trim();
@@ -60,7 +45,6 @@ export function buildSearchInsight(query: string, tools: AITool[], correctedQuer
   }
   const topCats = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
 
-  // \u2500\u2500 Single result: a direct, complete answer \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (tools.length === 1) {
     const tag = shortTagline(top.tagline, 120);
     const likes = top.likesCount ?? 0;
@@ -73,7 +57,6 @@ export function buildSearchInsight(query: string, tools: AITool[], correctedQuer
     return { title: `Best match for \u201c${q}\u201d`, content: lines.join('\n\n') };
   }
 
-  // \u2500\u2500 Multiple results: opener \u2192 top pick + why \u2192 compare \u2192 pricing \u2192 refine \u2500\u2500
   const catPhrase =
     topCats.length >= 2
       ? `, mostly across ${topCats.map(([c, n]) => `${c} (${n})`).join(', ')}`
@@ -121,7 +104,6 @@ export function buildSearchInsight(query: string, tools: AITool[], correctedQuer
 
 
 export const MOCK_INSIGHTS: Record<string, AIInsight> = {
-  // App Development
   'app|mobile app|build app|create app|develop app': {
     title: 'How to Build a Mobile App',
     content: `Building a mobile app in 2026 is easier than ever. Here are the main approaches:
@@ -144,7 +126,6 @@ The tools below on Lokips can help you at every stage — from design to develop
     ],
   },
 
-  // AI / Machine Learning
   'ai|artificial intelligence|machine learning|ml|deep learning': {
     title: 'AI & Machine Learning Tools',
     content: `Artificial Intelligence and Machine Learning are transforming every industry. Here's a quick overview of the landscape:
@@ -169,7 +150,6 @@ Browse the AI tools published on Lokips below — from computer vision to NLP to
     ],
   },
 
-  // Text to Speech
   'text to speech|tts|voice|speech synthesis|audio|narration': {
     title: 'Text-to-Speech (TTS) Tools',
     content: `Text-to-Speech technology has advanced dramatically. Modern TTS engines produce near-human quality speech.
@@ -196,7 +176,6 @@ Check out the TTS tools published on Lokips below for ready-to-use solutions.`,
     ],
   },
 
-  // Image Generation
   'image|image generation|ai art|generate image|dall-e|midjourney|stable diffusion': {
     title: 'AI Image Generation Tools',
     content: `AI image generation lets you create stunning visuals from text descriptions.
@@ -222,7 +201,6 @@ Browse image generation tools on Lokips below.`,
     ],
   },
 
-  // Web Development
   'web|website|frontend|react|web development|web dev|html|css': {
     title: 'Web Development Tools & Frameworks',
     content: `Web development in 2026 offers powerful tools for every skill level.
@@ -256,7 +234,6 @@ Find web development tools on Lokips below.`,
     ],
   },
 
-  // Blockchain / Web3
   'blockchain|web3|crypto|nft|solidity|ethereum|defi': {
     title: 'Blockchain & Web3 Development',
     content: `Blockchain development continues to evolve with new tools and frameworks.
@@ -285,7 +262,6 @@ Explore blockchain tools published on Lokips below.`,
     ],
   },
 
-  // Code / Coding
   'code|coding|programming|developer|software|github|copilot': {
     title: 'Coding & Developer Tools',
     content: `Modern development tools supercharge your productivity.
@@ -314,7 +290,6 @@ Find developer tools on Lokips below.`,
     ],
   },
 
-  // Data / Analytics
   'data|analytics|data science|visualization|dashboard|charts': {
     title: 'Data Science & Analytics Tools',
     content: `Data is the foundation of modern business decisions.
@@ -342,7 +317,6 @@ Explore data tools on Lokips below.`,
     ],
   },
 
-  // Design / UI
   'design|ui|ux|figma|logo|graphic|brand': {
     title: 'Design & UI/UX Tools',
     content: `Great design is essential for successful products.
@@ -369,7 +343,6 @@ Find design tools on Lokips below.`,
     ],
   },
 
-  // Finance / Fintech
   'finance|fintech|stock|trading|payment|banking': {
     title: 'Finance & Fintech Tools',
     content: `Fintech tools help build financial products and analyze markets.
@@ -395,7 +368,6 @@ Browse fintech tools on Lokips below.`,
     ],
   },
 
-  // Security
   'security|cybersecurity|hacking|encryption|vulnerability|penetration': {
     title: 'Cybersecurity Tools',
     content: `Security is critical for every application and business.
@@ -422,7 +394,6 @@ Find security tools on Lokips below.`,
 export function generateMockInsight(query: string): AIInsight {
   const q = query.toLowerCase().trim();
   
-  // Try to match against predefined insights
   for (const [keywords, insight] of Object.entries(MOCK_INSIGHTS)) {
     const keywordList = keywords.split('|');
     if (keywordList.some(k => q.includes(k))) {
@@ -430,7 +401,6 @@ export function generateMockInsight(query: string): AIInsight {
     }
   }
   
-  // Generic fallback for any unmatched query
   return {
     title: `About "${query}"`,
     content: `Here's what we found about "${query}" on the Lokips platform.

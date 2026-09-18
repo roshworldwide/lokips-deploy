@@ -47,14 +47,12 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
 
   const isPremium = (user as any)?.isPremium || false;
 
-  // Format time display
   const formatTime = (time: number) => {
     const minutes = Math.floor(time / 60);
     const seconds = Math.floor(time % 60);
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  // Toggle play/pause
   const togglePlay = () => {
     if (videoRef.current) {
       if (isPlaying) {
@@ -66,7 +64,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     }
   };
 
-  // Toggle mute
   const toggleMute = () => {
     if (videoRef.current) {
       videoRef.current.muted = !isMuted;
@@ -74,7 +71,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     }
   };
 
-  // Handle volume change
   const handleVolumeChange = (value: number[]) => {
     const newVolume = value[0];
     setVolume(newVolume);
@@ -90,7 +86,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     }
   };
 
-  // Handle progress change
   const handleProgressChange = (value: number[]) => {
     const newTime = value[0];
     setCurrentTime(newTime);
@@ -99,7 +94,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     }
   };
 
-  // Toggle fullscreen
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       containerRef.current?.requestFullscreen();
@@ -110,7 +104,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     }
   };
 
-  // Handle playback speed
   const handleSpeedChange = (speed: number) => {
     setPlaybackRate(speed);
     if (videoRef.current) {
@@ -118,14 +111,12 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     }
   };
 
-  // Handle download (premium only)
   const handleDownload = () => {
     if (!isPremium) {
       setShowPremiumModal(true);
       return;
     }
     
-    // Create download link
     const link = document.createElement('a');
     link.href = src;
     link.download = `video_${Date.now()}.mp4`;
@@ -134,7 +125,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     document.body.removeChild(link);
   };
 
-  // Video event handlers
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -163,7 +153,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
     };
   }, []);
 
-  // Auto-hide controls
   useEffect(() => {
     let timeout: NodeJS.Timeout;
     
@@ -205,11 +194,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
         className={`relative bg-black rounded-lg overflow-hidden group ${className}`}
         onMouseEnter={() => setShowControls(true)}
       >
-        {/* `preload="metadata"` is required: without it the browser fetches
-            nothing until play is pressed, so the element paints as a solid
-            black rectangle under the control overlay. Seeking a tenth of a
-            second on metadata forces a real first frame to be decoded when no
-            explicit poster was supplied. */}
         <video
           ref={videoRef}
           src={src}
@@ -227,12 +211,10 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
                 v.currentTime = 0.1;
               }
             } catch {
-              /* some streams reject seeking before play — harmless */
             }
           }}
         />
 
-        {/* Play Button Overlay (when paused) */}
         {!isPlaying && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/20">
             <Button
@@ -245,12 +227,10 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
           </div>
         )}
 
-        {/* Controls Overlay */}
         <div className={`absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent transition-opacity duration-300 ${
           showControls ? 'opacity-100' : 'opacity-0'
         }`}>
           
-          {/* Top Controls */}
           <div className="absolute top-4 right-4 flex gap-2">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -307,9 +287,7 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
             </Button>
           </div>
 
-          {/* Bottom Controls */}
           <div className="absolute bottom-0 left-0 right-0 p-4">
-            {/* Progress Bar */}
             <div className="mb-3">
               <Slider
                 value={[currentTime]}
@@ -320,10 +298,8 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
               />
             </div>
 
-            {/* Control Buttons */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                {/* Play/Pause */}
                 <Button
                   onClick={togglePlay}
                   variant="ghost"
@@ -337,7 +313,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
                   )}
                 </Button>
 
-                {/* Volume */}
                 <div className="flex items-center gap-2">
                   <Button
                     onClick={toggleMute}
@@ -362,13 +337,11 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
                   </div>
                 </div>
 
-                {/* Time Display */}
                 <span className="text-white text-sm font-mono">
                   {formatTime(currentTime)} / {formatTime(duration)}
                 </span>
               </div>
 
-              {/* Speed Indicator */}
               {playbackRate !== 1 && (
                 <Badge variant="secondary" className="text-xs">
                   {playbackRate}x
@@ -379,7 +352,6 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
         </div>
       </div>
 
-      {/* Premium Modal */}
       {showPremiumModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="bg-background p-6 rounded-lg max-w-md mx-4">

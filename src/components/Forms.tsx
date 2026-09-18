@@ -60,9 +60,6 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card, CardContent } from '@/components/ui/card';
 
-/**
- * PUBLISH AI TOOL FORM
- */
 const publishSchema = z.object({
   name: z.string().min(3, 'Tool name must be at least 3 characters'),
   tagline: z.string().min(10, 'Tagline should be descriptive'),
@@ -71,9 +68,6 @@ const publishSchema = z.object({
   websiteUrl: z.string().optional(),
   repositoryUrl: z.string().optional(),
   hasCodeLibrary: z.boolean().default(false),
-  // Category is one of the TAAFT leaf tasks, plus 'Other' to allow a free-text
-  // entry below. Kept as `z.string()` (not enum) so the taxonomy can grow
-  // without breaking validation.
   category: z
     .string()
     .min(1, 'Pick a category')
@@ -87,7 +81,7 @@ const publishSchema = z.object({
   isFree: z.boolean().default(false),
   price: z.string().optional(),
   parameters: z.string().optional(),
-  keywords: z.string().optional(), // Optional for offline projects
+  keywords: z.string().optional(),
   modelSize: z.string().optional(),
   accuracy: z.string().optional(),
   performance: z.string().optional(),
@@ -95,9 +89,8 @@ const publishSchema = z.object({
   contactEmail: z.string().email().optional().or(z.literal('')),
   contactPhone: z.string().optional(),
   allowMessages: z.boolean().default(true),
-  banner: z.string().min(1, 'Banner image is required'), // ✅ Mandatory for both types
+  banner: z.string().min(1, 'Banner image is required'),
 }).refine((data) => {
-  // For live listings, websiteUrl is mandatory
   if (data.listingType === 'live' && !data.websiteUrl) {
     return false;
   }
@@ -112,10 +105,9 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
   const [selectedCategory, setSelectedCategory] = useState<string>(DEFAULT_TOOL_CATEGORY);
   const [codeLibraryFiles, setCodeLibraryFiles] = useState<FileList | null>(null);
   const [libraries, setLibraries] = useState<any[]>([]);
-  // The ORIGINAL library archives — uploaded to the server on publish.
   const [libraryFiles, setLibraryFiles] = useState<File[]>([]);
   const [toolBanner, setToolBanner] = useState<string>('');
-  const [autoDetectedTech, setAutoDetectedTech] = useState<string[]>([]); // ✅ NEW: Track auto-detected tech
+  const [autoDetectedTech, setAutoDetectedTech] = useState<string[]>([]);
   
   
   const form = useForm<z.infer<typeof publishSchema>>({
@@ -131,7 +123,7 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
       category: DEFAULT_TOOL_CATEGORY,
       customCategory: '',
       type: 'tool',
-      listingType: 'live', // ✅ Default to Web Network (Live)
+      listingType: 'live',
       isFree: false,
       price: '0',
       parameters: '',
@@ -149,9 +141,8 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
 
   const isFree = form.watch('isFree');
   const toolType = form.watch('type');
-  const listingType = form.watch('listingType'); // ✅ Watch listing type
+  const listingType = form.watch('listingType');
 
-  // Handle banner upload — compress before storing to prevent quota issues
   const handleBannerUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -159,7 +150,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
     const reader = new FileReader();
     reader.onloadend = async () => {
       const raw = reader.result as string;
-      // Compress to max 400×200, 70% JPEG — reduces ~1MB → ~15KB
       const compressed = await compressBannerImage(raw);
       setToolBanner(compressed);
       form.setValue('banner', compressed);
@@ -167,10 +157,8 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
     reader.readAsDataURL(file);
   };
 
-  // ⭐ NEW: Handle tech detection from library upload
   const handleTechDetected = (technologies: string[]) => {
     setAutoDetectedTech(technologies);
-    // Auto-fill the technicalSpecs field
     const currentValue = form.getValues('technicalSpecs');
     if (!currentValue || currentValue.trim() === '') {
       form.setValue('technicalSpecs', technologies.join(', '));
@@ -178,19 +166,15 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
   };
 
   const handleFormSubmit = (values: z.infer<typeof publishSchema>) => {
-    // 🔍 DEBUG: Log form values
     console.log('🔍 Form submitted with values:', values);
     console.log('🔍 Tool name from form:', values.name);
     console.log('🔍 User info:', { userId: user?.id, userName: user?.name, userUsername: user?.username });
 
-    // Validate libraries: required for individual accounts
     if (user?.type !== 'company' && libraries.length === 0) {
-      // Trigger form rerender to show error message
       form.trigger();
       return;
     }
 
-    // Validate keywords limit (max 5) - only for live listings
     const keywordsArray = values.keywords ? values.keywords.split(',').map(k => k.trim()).filter(k => k) : [];
     if (values.listingType === 'live' && keywordsArray.length > 5) {
       form.setError('keywords', { message: 'Maximum 5 keywords allowed' });
@@ -206,9 +190,8 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
       sellerId: user?.id || 'anonymous',
       publishedAt: new Date().toISOString(),
       bannerUrl: values.banner || '',
-      libraries: libraries, // ✅ Include uploaded libraries
-      libraryFiles, // the real Files — Publish uploads these to the server
-      // ✅ Pass raw File objects for fingerprint checking
+      libraries: libraries,
+      libraryFiles,
       rawFiles: codeLibraryFiles ? Array.from(codeLibraryFiles) : [],
     };
     
@@ -221,7 +204,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(handleFormSubmit)} className="space-y-8">
-        {/* Listing Type Selector - Prominent at top */}
         <div className="p-6 border-2 border-primary/20 rounded-2xl bg-gradient-to-br from-primary/5 to-accent/10 shadow-sm">
           <FormField
             control={form.control}
@@ -269,7 +251,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
             control={form.control}
             name="name"
             render={({ field }) => {
-              // 🔍 DEBUG: Log field value
               console.log('🔍 Tool Name field rendering, current value:', field.value);
               return (
                 <FormItem>
@@ -391,7 +372,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
           )}
         />
 
-        {/* Banner Upload Section */}
         <div className="space-y-6 p-6 border border-border rounded-xl bg-accent/20">
           <h3 className="text-lg font-semibold">Tool Banner</h3>
           
@@ -426,7 +406,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
           />
         </div>
 
-        {/* Technical Information Section */}
         <div className="space-y-6 p-6 border border-border rounded-xl bg-accent/20">
           <h3 className="text-lg font-semibold">Technical Information</h3>
           
@@ -460,7 +439,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
             />
           </div>
 
-          {/* Code Library Upload Section - Required for individual, Optional for company */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold text-foreground">
@@ -480,13 +458,11 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
               onLibraryFilesChange={setLibraryFiles}
               onTechDetected={handleTechDetected}
             />
-            {/* Show required error for individual accounts */}
             {user?.type !== 'company' && libraries.length === 0 && form.formState.isSubmitted && (
               <p className="text-sm text-destructive">Please upload at least one code library or project file.</p>
             )}
           </div>
 
-          {/* Tech Stacks Field - Moved below Code Libraries */}
           <FormField
             control={form.control}
             name="technicalSpecs"
@@ -592,7 +568,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
           </div>
         </div>
 
-        {/* Contact Information Section - Only for Web Network (Live) */}
         {listingType === 'live' && (
           <div className="space-y-6 p-6 border border-border rounded-xl bg-accent/20">
             <h3 className="text-lg font-semibold">Contact Information</h3>
@@ -672,7 +647,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
           )}
         </div>
 
-        {/* Pricing - Only for Web Network (Live) */}
         {listingType === 'live' && (
           <div className="flex flex-col md:flex-row gap-8 p-6 border border-border rounded-xl bg-accent/30">
             <FormField
@@ -717,7 +691,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
           </div>
         )}
 
-        {/* Keywords - Only for Web Network (Live) */}
         {listingType === 'live' && (
           <FormField
             control={form.control}
@@ -752,9 +725,6 @@ export function PublishToolForm({ onSubmit }: { onSubmit: (data: any) => void })
   );
 }
 
-/**
- * SOCIAL POST FORM
- */
 const postSchema = z.object({
   content: z.string().min(1, 'Content cannot be empty').max(280, 'Post too long'),
 });
@@ -771,7 +741,6 @@ export function PostForm({ onSubmit }: { onSubmit: (data: any) => void }) {
     const newPost = {
       id: Math.random().toString(36).substr(2, 9),
       userId: user?.id || 'u1',
-      // Embed author information for proper display
       authorName: user?.name || user?.username || 'User',
       authorHandle: user?.username || 'user',
       authorAvatar: user?.avatar || null,
@@ -876,9 +845,6 @@ export function PostForm({ onSubmit }: { onSubmit: (data: any) => void }) {
   );
 }
 
-/**
- * DIRECT MESSAGE FORM
- */
 const messageSchema = z.object({
   content: z.string().min(1),
 });

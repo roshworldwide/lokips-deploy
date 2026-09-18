@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Shimmer placeholder used while feed/profile/etc. data loads.
-/// Applies to any view via `.shimmer()` modifier.
 struct ShimmerModifier: ViewModifier {
     @State private var phase: CGFloat = -0.6
 
@@ -34,15 +32,10 @@ struct ShimmerModifier: ViewModifier {
 }
 
 extension View {
-    /// Apply a horizontal shimmer (left-to-right shine). Combine with a
-    /// gray fill for the typical placeholder look.
     func shimmer() -> some View { modifier(ShimmerModifier()) }
 }
 
-/// Skeleton row that approximates a post card while loading.
 struct PostCardSkeleton: View {
-    /// One theme-derived tone for every placeholder shape (Android:
-    /// `LokipsTheme.colors.muted.copy(alpha = 0.15f)`).
     private let base = Color.lokipsMuted.opacity(0.15)
 
     var body: some View {

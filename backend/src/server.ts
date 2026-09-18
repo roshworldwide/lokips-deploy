@@ -46,9 +46,6 @@ export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
-      // Checklist 6.1 — never let a credential reach the log sink. Fastify's
-      // default serializers don't print bodies, but an `req.log.error({ err })`
-      // on a request object, or any future structured log, easily could.
       redact: {
         paths: [
           'req.headers.authorization',
@@ -70,33 +67,19 @@ export async function buildServer(): Promise<FastifyInstance> {
         censor: '[redacted]',
       },
     },
-    // Trust exactly ONE proxy hop (Fly's edge), not "any X-Forwarded-For I am
-    // handed". With `true`, a client could put an arbitrary address at the head
-    // of the chain and become that IP for rate-limiting purposes — the audit
-    // confirmed 30 failed logins with zero 429s by rotating the header.
     trustProxy: env.NODE_ENV === 'production' ? 1 : true,
-    bodyLimit: 12 * 1024 * 1024, // 12 MB
+    bodyLimit: 12 * 1024 * 1024,
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
   });
 
-  // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
   await initDb();
-  // Keep the storage bucket's size limit in step with the app's upload cap so a
-  // video the app accepts is never 413'd by Supabase. Non-fatal.
   void ensureStorageBucketLimit();
   mkdirSync(resolve(process.cwd(), env.UPLOAD_DIR), { recursive: true });
 
-  // CSP is intentionally OFF here: this process is a JSON API, not an HTML
-  // origin, so a Content-Security-Policy on its responses protects nothing. The
-  // web app's CSP is delivered by the static host (see Phase 5 / vercel.json).
-  // Helmet's other headers (HSTS, nosniff, frameguard, etc.) still apply.
   await app.register(helmet, { contentSecurityPolicy: false });
-  // Production CORS allowlist comes from CORS_ORIGIN and MUST include the web
-  // origins, e.g. https://lokips.com,https://www.lokips.com. Native iOS uses
-  // URLSession (no Origin header → allowed by the `!origin` branch below).
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true); // server-to-server / curl / native apps
+      if (!origin) return cb(null, true);
       cb(null, corsOrigins.includes(origin));
     },
     credentials: true,
@@ -105,19 +88,11 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
-    // `Fly-Client-IP` is stamped by Fly's edge and cannot be forged by the
-    // caller (any client-supplied copy is overwritten), so it is a sounder
-    // bucket key than req.ip, which derives from X-Forwarded-For. Falls back to
-    // req.ip off-Fly. The per-account throttles in lib/authThrottle.ts are the
-    // real brute-force defence; this layer just bounds a single noisy host.
     keyGenerator: (req) => {
       const flyIp = req.headers['fly-client-ip'];
       if (typeof flyIp === 'string' && flyIp) return flyIp;
       return req.ip;
     },
-    // Loopback is exempt so the local dev server and the in-process test
-    // harness aren't throttled. In production nothing reaches the API from
-    // 127.0.0.1 (Fly's proxy forwards with the real client address).
     allowList: ['127.0.0.1'],
   });
   await app.register(jwt, {
@@ -125,19 +100,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     sign: { expiresIn: '7d' },
   });
   await app.register(multipart, {
-    // Video posts need a much higher per-file cap than images. Kept in sync with
-    // UPLOAD_MAX_BYTES in uploads.routes.ts (the truncation-reject message).
     limits: { fileSize: 50 * 1024 * 1024, files: 4 },
   });
-  // Only these render INLINE. Everything else the upload allowlist accepts —
-  // .html, .svg, .js, source files, archives — is forced to download instead.
-  //
-  // Checklist 4.1: the audit uploaded an .html file and fetched it back with
-  // `Content-Type: text/html` from the API origin, i.e. stored XSS on
-  // api.lokips.com. `X-Content-Type-Options: nosniff` does not help there,
-  // because the type is genuinely text/html. SVG is excluded from the inline
-  // set for the same reason — it is a script-bearing document, not just a
-  // picture.
   const INLINE_SAFE = new Set([
     '.png', '.jpg', '.jpeg', '.gif', '.webp',
     '.mp4', '.webm', '.mov',
@@ -151,9 +115,6 @@ export async function buildServer(): Promise<FastifyInstance> {
     setHeaders: (res, path) => {
       const dot = path.lastIndexOf('.');
       const ext = dot === -1 ? '' : path.slice(dot).toLowerCase();
-      // A sandboxed, script-free context even for the inline types, so a file
-      // that slips past the extension check still can't execute or reach back
-      // out to the network.
       res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; sandbox");
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (!INLINE_SAFE.has(ext)) {
@@ -170,8 +131,8 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(accountRoutes, { prefix: '/account' });
       await api.register(usersRoutes, { prefix: '/users' });
-      await api.register(followsRoutes); // mounts /follows + /users/:id/{followers,following}
-      await api.register(blocksRoutes); // mounts /blocks + /mutes
+      await api.register(followsRoutes);
+      await api.register(blocksRoutes);
       await api.register(postsRoutes);
       await api.register(repliesRoutes);
       await api.register(interactionsRoutes);
@@ -255,19 +216,10 @@ if (isMain) {
     .then(async (app) => {
       await app.listen({ port: env.PORT, host: env.HOST });
 
-      // Account lifecycle: purge accounts whose 31-day grace period elapsed and
-      // send the 7-/1-day reminders. The spec asks for a nightly 02:00 IST job;
-      // both passes are idempotent (a re-run finds nothing due, and reminders
-      // carry their own sent-marker), so this runs hourly instead — accounts
-      // are removed promptly once their date passes rather than up to a day
-      // late, and two machines waking together cannot double-delete or
-      // double-mail. `unref` keeps the timer from holding the process open.
       void runAccountLifecycleJobs(app.log);
       setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
       app.log.info(`lokips backend listening on ${env.HOST}:${env.PORT}`);
 
-      // Graceful shutdown (Fly/Render send SIGTERM): drain in-flight requests,
-      // then close the Postgres pool so connections are released cleanly.
       let closing = false;
       const shutdown = (sig: string) => {
         if (closing) return;

@@ -1,14 +1,3 @@
-/**
- * Lokips Database Seeder
- * Usage: npm run seed
- *
- * Wipes all seeded data and populates the database with:
- *   - 50 realistic users with hashed passwords
- *   - 200 posts spread across users with hashtags
- *   - 5 active clubs with members
- *   - Interlocking follows, likes, replies
- */
-
 import { faker } from '@faker-js/faker';
 import bcrypt from 'bcryptjs';
 import { getDb } from './db.js';
@@ -17,8 +6,6 @@ import { makeId } from './lib/paginate.js';
 const SEED_PASSWORD = 'Lokips@2026';
 const HASH = await bcrypt.hash(SEED_PASSWORD, 10);
 const NOW = Date.now();
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function ts(offsetMs = 0): number {
   return NOW - Math.floor(Math.random() * offsetMs);
@@ -65,8 +52,6 @@ function pickOne<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-// ─── Users ────────────────────────────────────────────────────────────────────
-
 const PROFESSIONS = [
   'Software Engineer', 'Product Manager', 'UX Designer', 'Data Scientist',
   'DevOps Engineer', 'Tech Lead', 'CTO', 'Founder', 'Growth Marketer',
@@ -96,8 +81,6 @@ const BIO_TEMPLATES = [
 function generateBio(role: string, industry: string): string {
   return pickOne(BIO_TEMPLATES)(role, industry);
 }
-
-// ─── Posts ────────────────────────────────────────────────────────────────────
 
 const POST_TEMPLATES = [
   (tags: string[]) =>
@@ -138,8 +121,6 @@ function generatePost(industry: string): { content: string; hashtags: string[] }
   return { content: template(tags), hashtags: tags };
 }
 
-// ─── Reply templates ──────────────────────────────────────────────────────────
-
 const REPLY_TEMPLATES = [
   'Couldn\'t agree more. This is something my team has been wrestling with for months.',
   'Counterpoint: the constraint is usually org structure, not tooling. Fix the org first.',
@@ -154,8 +135,6 @@ const REPLY_TEMPLATES = [
   'We built exactly this. Happy to share learnings if it\'s useful to anyone here.',
   'The best engineers I\'ve seen obsess over *why* before *how*. This captures it perfectly.',
 ];
-
-// ─── Club metadata ────────────────────────────────────────────────────────────
 
 const CLUBS_SEED = [
   {
@@ -195,15 +174,12 @@ const CLUBS_SEED = [
   },
 ];
 
-// ─── Main seed function ───────────────────────────────────────────────────────
-
 async function seed() {
   const db = getDb();
 
   console.log('🗑  Wiping previous seed data…');
 
   await db.transaction(async () => {
-    // Cascade-safe deletion order
     await db.exec(`
       DELETE FROM job_applications;
       DELETE FROM ad_events;
@@ -278,9 +254,6 @@ async function seed() {
   );
 
   await db.transaction(async () => {
-    // Stable QA account — deterministic creds for the iOS review loop + UI test.
-    // created_at = NOW so hoursSinceSignup < 24 → no phone-verify gate; the
-    // INSERT already sets is_onboarded = 1, so this user lands straight on the feed.
     const qaId = makeId('usr');
     await insertUser.run(
       qaId,
@@ -311,7 +284,6 @@ async function seed() {
       const firstName = faker.person.firstName();
       const lastName = faker.person.lastName();
       const name = `${firstName} ${lastName}`;
-      // Deterministic but unique usernames
       let username = faker.internet
         .username({ firstName, lastName })
         .toLowerCase()
@@ -320,7 +292,7 @@ async function seed() {
       if (usernames.includes(username)) username = `${username}_${i}`;
       usernames.push(username);
 
-      const createdAt = ts(90 * 24 * 60 * 60 * 1000); // up to 90 days ago
+      const createdAt = ts(90 * 24 * 60 * 60 * 1000);
 
       await insertUser.run(
         id,
@@ -342,7 +314,6 @@ async function seed() {
         i < 5 ? 'bureaucrat' : i < 15 ? 'portfolio' : 'free',
       );
 
-      // Add 2–4 interests per user
       const interests = pickRandom(HASHTAG_POOLS[industry] ?? ALL_HASHTAGS, faker.number.int({ min: 2, max: 4 }));
       for (const interest of interests) {
         await insertInterest.run(id, interest.replace('#', ''));
@@ -435,7 +406,6 @@ async function seed() {
   );
 
   await db.transaction(async () => {
-    // Seed ~100 top-level replies across posts, then ~40 nested replies
     const postsWithReplies = pickRandom(postIds, 60);
     const topLevelReplyIds: string[] = [];
 
@@ -450,7 +420,6 @@ async function seed() {
         await insertReply.run(replyId, postId, null, replyUserId, content, createdAt);
         topLevelReplyIds.push(replyId);
 
-        // Like some replies
         const likers = pickRandom(userIds, faker.number.int({ min: 0, max: 8 }));
         for (const lu of likers) {
           await insertReplyLike.run(replyId, lu, ts(15 * 24 * 60 * 60 * 1000));
@@ -458,7 +427,6 @@ async function seed() {
       }
     }
 
-    // Nested replies (threads)
     const nestedTargets = pickRandom(topLevelReplyIds, 40);
     for (const parentId of nestedTargets) {
       const parentRow = (await db.prepare('SELECT post_id FROM replies WHERE id = ?').get(parentId)) as { post_id: string };
@@ -501,7 +469,7 @@ async function seed() {
     for (let ci = 0; ci < CLUBS_SEED.length; ci++) {
       const clubData = CLUBS_SEED[ci];
       const id = makeId('clb');
-      const ownerId = userIds[ci * 10]; // spread owners across user pool
+      const ownerId = userIds[ci * 10];
       const createdAt = ts(60 * 24 * 60 * 60 * 1000);
 
       await insertClub.run(
@@ -514,10 +482,8 @@ async function seed() {
         createdAt,
       );
 
-      // Owner as admin
       await insertClubMember.run(id, ownerId, 'owner', createdAt);
 
-      // 8–18 members per club
       const members = pickRandom(
         userIds.filter(uid => uid !== ownerId),
         faker.number.int({ min: 8, max: 18 }),
@@ -526,7 +492,6 @@ async function seed() {
         await insertClubMember.run(id, memberId, 'member', ts(45 * 24 * 60 * 60 * 1000));
       }
 
-      // Tags
       for (const tag of clubData.tags) {
         await insertClubTag.run(id, tag);
       }
@@ -534,8 +499,6 @@ async function seed() {
       clubIds.push(id);
     }
   })();
-
-  // ─── Club posts ────────────────────────────────────────────────────────────
 
   console.log('📰  Seeding club posts…');
 
@@ -559,7 +522,6 @@ async function seed() {
           JSON.stringify(hashtags),
           ts(30 * 24 * 60 * 60 * 1000),
         );
-        // Update post with club_id
         await db.prepare('UPDATE posts SET club_id = ? WHERE id = ?').run(clubId, postId);
         postIds.push(postId);
         postUserIds.push(postUserId);
@@ -582,7 +544,6 @@ async function seed() {
     }
   })();
 
-  // ─── Tools (the Marketplace surface) ───────────────────────────────────────
   console.log('🧰  Seeding tools…');
   const TOOL_SEED = [
     { name: 'PixelForge AI', category: 'Design', tagline: 'Generate production-ready UI mockups from a prompt.', price: 0 },
@@ -632,7 +593,6 @@ async function seed() {
     }
   })();
 
-  // ─── Innovation ideas ──────────────────────────────────────────────────────
   console.log('💡  Seeding innovation ideas…');
   const IDEA_SEED = [
     { title: 'Offline-first note sync without a server', body: 'CRDTs + local SQLite, sync via QR handoff. No accounts, no cloud.' },
@@ -652,9 +612,6 @@ async function seed() {
     }
   })();
 
-  // ─── Notifications for qa_reviewer (so the Activity tab has content) ────────
-  // Includes a `tool_version` row — a type the iOS app doesn't model — to prove
-  // the notifications list still decodes (NotificationType falls back to .unknown).
   console.log('🔔  Seeding notifications for qa_reviewer…');
   const qa = (await db.prepare("SELECT id FROM users WHERE username = 'qa_reviewer'").get()) as { id: string } | undefined;
   if (qa) {
@@ -689,8 +646,6 @@ async function seed() {
       }
     })();
   }
-
-  // ─── Final summary ─────────────────────────────────────────────────────────
 
   const counts = {
     users: ((await db.prepare('SELECT COUNT(*) AS c FROM users').get()) as { c: number }).c,

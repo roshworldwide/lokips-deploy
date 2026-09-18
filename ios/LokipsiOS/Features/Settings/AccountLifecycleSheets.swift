@@ -1,17 +1,6 @@
 import SwiftUI
 
-/// Danger-zone flows: deactivate (reversible) and delete (31-day grace).
-/// Client spec 2026-08-24. Both collect a reason and re-confirm the password;
-/// delete additionally requires a second confirmation.
-///
-/// These are sheets rather than alerts because the spec's "what happens"
-/// explanation and the reason picker do not fit an alert, and the amber/red
-/// treatment has to carry the difference in severity between the two actions.
-
-// MARK: - Deactivate
-
 struct DeactivateAccountSheet: View {
-    /// Called after the server confirms; the caller signs out.
     let onDeactivated: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -82,7 +71,6 @@ struct DeactivateAccountSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
             }
-            // Second step — the spec's "Are you sure? You can reactivate anytime."
             .alert("Are you sure?", isPresented: $confirming) {
                 Button("Cancel", role: .cancel) {}
                 Button("Yes, Deactivate", role: .destructive) { Task { await submit() } }
@@ -110,8 +98,6 @@ struct DeactivateAccountSheet: View {
         }
     }
 }
-
-// MARK: - Delete
 
 struct DeleteAccountSheet: View {
     let onScheduled: (Int64?) -> Void
@@ -183,7 +169,6 @@ struct DeleteAccountSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
             }
-            // Double confirmation — the spec is explicit that one tap is not enough.
             .alert("Delete in 31 days?", isPresented: $firstConfirm) {
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) { secondConfirm = true }
@@ -218,9 +203,6 @@ struct DeleteAccountSheet: View {
     }
 }
 
-// MARK: - Shared pieces
-
-/// The bulleted "what happens" panel, tinted by severity.
 struct AccountConsequenceBox: View {
     let title: String
     let tint: Color
@@ -249,7 +231,6 @@ struct AccountConsequenceBox: View {
     }
 }
 
-/// Required reason, with the free-text box the "Other" option reveals.
 struct AccountReasonPicker: View {
     let title: String
     let options: [(value: String, label: String)]
@@ -289,7 +270,6 @@ struct AccountReasonPicker: View {
     }
 }
 
-/// Password re-confirmation, with the reset escape hatch (spec Case 5).
 struct AccountPasswordField: View {
     @Binding var password: String
     @State private var showReset = false

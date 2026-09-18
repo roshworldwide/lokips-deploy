@@ -76,7 +76,6 @@ export async function deleteFundingListing(id: string): Promise<void> {
   await apiDelete(`/funding/${encodeURIComponent(id)}`);
 }
 
-/** Express interest — records the viewer and opens a DM with the publisher. */
 export async function markInterestInFunding(id: string, message?: string): Promise<{ conversationId: string; created: boolean }> {
   return apiPost(`/funding/${encodeURIComponent(id)}/interest`, { message });
 }

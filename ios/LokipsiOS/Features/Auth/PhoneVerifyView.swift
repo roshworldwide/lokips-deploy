@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// Full-screen phone-verification gate — a native rendering of the web
-/// `PhoneVerificationBlock` (src/components/PhoneVerification.tsx). Shown when
-/// the signed-in user has `phoneVerified == false` and `hoursSinceSignup >= 24`.
-/// Centered layout, three steps: phone (📱) → OTP (🔐) → done (✅), blue buttons.
-///
-/// Wired to POST /auth/phone-verify/{request,confirm}.
 struct PhoneVerifyView: View {
     @Environment(\.authStore) private var authStore
 
@@ -63,9 +57,6 @@ struct PhoneVerifyView: View {
             OTPBoxesField(code: $otp, hasError: error != nil).padding(.bottom, 16)
             leftError
             blueButton(isSubmitting ? "Verifying…" : "Verify") { Task { await verifyOTP() } }
-            // Wipe the code on the way back — otherwise the boxes stay
-            // pre-filled with the old number's OTP and `verifyOTP()`'s
-            // `otp.count == 6` guard passes against a stale code.
             Button { step = .phone; error = nil; otp = "" } label: {
                 Text("← Change number").font(LokipsFont.sans(14)).foregroundStyle(.lokipsMuted)
             }
@@ -80,8 +71,6 @@ struct PhoneVerifyView: View {
             Text("Redirecting you to Lokips…").font(LokipsFont.sans(14)).foregroundStyle(.lokipsBlue)
         }
     }
-
-    // MARK: - Pieces
 
     private func heading(_ t: String) -> some View {
         Text(t).font(LokipsFont.sans(22, .heavy)).foregroundStyle(.lokipsInk).padding(.bottom, 4)
@@ -105,8 +94,6 @@ struct PhoneVerifyView: View {
         .disabled(isSubmitting)
     }
 
-    // MARK: - Actions
-
     private func sendCode() async {
         guard country.isValidLength(local.count) else { error = country.lengthHint; return }
         error = nil; isSubmitting = true
@@ -122,7 +109,7 @@ struct PhoneVerifyView: View {
         defer { isSubmitting = false }
         do {
             try await authStore.confirmPhoneOTP(e164, code: otp)
-            step = .done   // RootView re-evaluates and routes to MainTabView.
+            step = .done
         }
         catch let e as APIError { error = e.errorDescription }
         catch { self.error = error.localizedDescription }

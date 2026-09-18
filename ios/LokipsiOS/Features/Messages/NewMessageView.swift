@@ -1,13 +1,8 @@
 import SwiftUI
 
-/// Pick a user to start a new conversation with. Debounced /users/search
-/// dropdown, then on tap → POST /conversations { targetUserId } and call
-/// back into InboxView to navigate.
 struct NewMessageView: View {
     @Environment(\.dismiss) private var dismiss
 
-    /// Called with (conversationId, otherUserName) after a successful
-    /// find-or-create. Parent uses this to push ConversationView.
     var onCreated: (String, String?) -> Void
 
     @State private var query: String = ""
@@ -123,7 +118,6 @@ struct NewMessageView: View {
         } catch let e as APIError {
             error = e
         } catch {
-            // best-effort
         }
     }
 
@@ -141,12 +135,6 @@ struct NewMessageView: View {
         }
     }
 
-    /// POST /conversations 403s carry a machine code + human copy — surface the
-    /// backend's typed message (it already names the @username). The switch is a
-    /// fallback in case the message ever arrives empty:
-    ///   Blocked               → "You can no longer message this account"
-    ///   MessagesFollowingOnly → "@x doesn't allow messages from everyone"
-    ///   MessagesFollowersOnly → "Follow @x to send a message"
     private func createErrorCopy(_ e: APIError, user: User) -> String {
         guard case .forbidden(let message, let code) = e else {
             return e.errorDescription ?? "Couldn't open conversation"

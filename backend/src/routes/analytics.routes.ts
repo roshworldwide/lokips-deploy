@@ -4,17 +4,6 @@ import { currentUserId, requireUser, tryCurrentUserId } from '../auth/middleware
 import { z } from 'zod';
 import { parseBody } from '../lib/validate.js';
 
-/**
- * Product event ingest for the Lokips tracking spec.
- *
- * Unauthenticated on purpose: signup_started, login_failed and otp_failed all
- * happen before a token exists, and dropping them would leave the signup
- * funnel — the spec's funnel A — permanently broken at step one.
- *
- * The client already stamps `user_id`, but a client-supplied id is a claim,
- * not a fact. When a valid token is present the server's own id overwrites it;
- * otherwise the row keeps the client's value and is treated accordingly.
- */
 const EventBatch = z.object({
   events: z
     .array(
@@ -27,7 +16,6 @@ const EventBatch = z.object({
     .max(100),
 });
 
-/** Names the spec forbids, enforced server-side as well as on the client. */
 const FORBIDDEN = new Set([
   'password', 'passwd', 'otp', 'otp_code', 'code', 'token', 'access_token',
   'refresh_token', 'auth', 'authorization', 'secret', 'body', 'message_body',
@@ -49,8 +37,6 @@ const routes: FastifyPluginAsync = async (app) => {
     for (const e of events) {
       const props: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(e.properties ?? {})) {
-        // Strip rather than reject: one bad key must not discard a whole
-        // batch of otherwise-good funnel events.
         if (!FORBIDDEN.has(k.toLowerCase())) props[k] = v;
       }
       const userId = authed ?? (typeof props.user_id === 'string' ? props.user_id : null);
@@ -130,7 +116,6 @@ const routes: FastifyPluginAsync = async (app) => {
         )
         .get(userId)) as { c: number }
     ).c;
-    // Simple model: ₹0.15 per organic impression, ₹0.50 per ad impression. Mirrors the mock rates in RevenueAnalytics.tsx.
     const estimated = postImpr * 0.15 + adImpr * 0.5;
     return {
       posts: { impressions: postImpr },

@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Six single-digit boxes for entering a verification code — a native rendering
-/// of the web's 6-box OTP input (EmailVerification / PhoneVerification /
-/// ForgotPassword). A single hidden field captures typing, paste and OS
-/// one-time-code autofill; the boxes display each digit and auto-advance.
-/// Calls `onComplete` once all `count` digits are entered.
 struct OTPBoxesField: View {
     @Binding var code: String
     var count: Int = 6
@@ -15,8 +10,6 @@ struct OTPBoxesField: View {
 
     var body: some View {
         ZStack {
-            // The real input — invisible but interactive (captures keyboard,
-            // paste, and SMS one-time-code autofill).
             TextField("", text: Binding(
                 get: { code },
                 set: { newValue in
@@ -59,8 +52,6 @@ struct OTPBoxesField: View {
     }
 }
 
-/// A circular emoji header used by the verification screens (web renders these
-/// as a 64px gray circle with an emoji glyph).
 struct EmojiCircle: View {
     let emoji: String
     var size: CGFloat = 64

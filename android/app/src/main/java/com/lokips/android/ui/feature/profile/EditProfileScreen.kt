@@ -65,7 +65,6 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 
-/** Edit the signed-in user's profile — port of web `EditProfile.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditProfileScreen(
@@ -111,11 +110,6 @@ fun EditProfileScreen(
     )
 }
 
-/**
- * Stateless edit-profile form body. Takes an [EditProfileViewModel.UiState] plus
- * field-setter lambdas — zero VM/repo/launcher access — so it can be Roborazzi-rendered
- * with a mock, fully-populated state.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditProfileContent(
@@ -166,7 +160,6 @@ internal fun EditProfileContent(
         )
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            // Banner + overlapping avatar, both tappable to change.
             Box(Modifier.fillMaxWidth().height(150.dp).clickable { onPickBanner() }) {
                 if (!ui.bannerUrl.isNullOrBlank()) {
                     AsyncImage(ui.bannerUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -181,7 +174,6 @@ internal fun EditProfileContent(
                             Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) {
                                 Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(22.dp))
                             }
-                            // Banner remove (X) — clears the current banner. Mirrors web.
                             if (!ui.bannerUrl.isNullOrBlank()) {
                                 Box(
                                     Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
@@ -210,14 +202,12 @@ internal fun EditProfileContent(
             Box(Modifier.height(52.dp))
 
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                // Common fields (both account types).
                 Labeled("Name", counter = "${ui.name.length}/50") { LokipsTextField(ui.name, onName, placeholder = "Your name") }
                 Labeled("Bio", counter = "${ui.bio.length}/160") { LokipsTextField(ui.bio, onBio, placeholder = "Tell us about yourself", singleLine = false) }
                 Labeled("Location") { LokipsTextField(ui.location, onLocation, placeholder = "Where are you based?") }
                 Labeled("Website") { LokipsTextField(ui.website, onWebsite, placeholder = "https://yourwebsite.com", keyboardType = KeyboardType.Uri) }
 
                 if (!ui.isCompany) {
-                    // Birthday (individual only).
                     Labeled("Birthday", helper = "This won't be shown publicly. It helps us show you relevant content and ads.") {
                         LokipsTextField(ui.birthday, onBirthday, placeholder = "YYYY-MM-DD", keyboardType = KeyboardType.Number)
                     }
@@ -226,7 +216,6 @@ internal fun EditProfileContent(
                 if (ui.isCompany) {
                     CompanyForm(ui, onCompanyName, onTagline, onDescription, onIndustry, onCompanySize, onEmail, onPhone, onCountry, onCity, onAddress)
                 } else {
-                    // Skills (individual only).
                     Labeled("Skills", helper = "Add up to 5 skills that represent your expertise") {
                         LokipsTextField(ui.skills, onSkills, placeholder = "AI, Machine Learning, Python (comma separated)")
                     }
@@ -240,7 +229,6 @@ internal fun EditProfileContent(
     }
 }
 
-/** Company-account field set. Mirrors the web `isCompany` branch. */
 @Composable
 private fun CompanyForm(
     ui: EditProfileViewModel.UiState,
@@ -270,7 +258,6 @@ private fun CompanyForm(
 
 }
 
-/** Individual "💼 Professional Details (Optional)" card. */
 @Composable
 private fun ProfessionalDetails(
     ui: EditProfileViewModel.UiState,
@@ -294,13 +281,11 @@ private fun ProfessionalDetails(
 
         Labeled("Current Role / Title") { LokipsTextField(ui.currentRole, onCurrentRole, placeholder = "e.g. Senior AI Engineer") }
 
-        // Company Name with search/autocomplete + "+ Add" option.
         CompanyAutocompleteField(
             value = ui.professionalCompany,
             onSelect = onCompany,
         )
 
-        // Industry dropdown (individual).
         SelectField(
             label = "Industry",
             value = ui.industry,
@@ -309,7 +294,6 @@ private fun ProfessionalDetails(
             onSelect = onIndustry,
         )
 
-        // Years of Experience dropdown.
         SelectField(
             label = "Years of Experience",
             value = ui.experience,
@@ -335,7 +319,6 @@ private fun ProfessionalDetails(
     }
 }
 
-/** Certifications list + name field + "Upload PDF". */
 @Composable
 private fun CertificationsSection(
     ui: EditProfileViewModel.UiState,
@@ -384,7 +367,6 @@ private fun CertificationsSection(
     }
 }
 
-/** Searchable company field backed by the COMPANIES list with a "+ Add" option. */
 @Composable
 private fun CompanyAutocompleteField(value: String, onSelect: (String) -> Unit) {
     val colors = LokipsTheme.colors
@@ -431,7 +413,6 @@ private fun CompanyAutocompleteField(value: String, onSelect: (String) -> Unit) 
     }
 }
 
-/** Label + a tap-to-open single-select dropdown (web `<select>` equivalent). */
 @Composable
 private fun SelectField(label: String, value: String, placeholder: String, options: List<String>, onSelect: (String) -> Unit) {
     val colors = LokipsTheme.colors

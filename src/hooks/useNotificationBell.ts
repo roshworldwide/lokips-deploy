@@ -8,14 +8,6 @@ import { getAuthToken } from '@/lib/apiClient';
 
 const POLL_MS = 30_000;
 
-/**
- * Tab-aware bell-badge state. One module-level controller drives polling
- * regardless of how many components subscribe via {@link useNotificationBell}.
- *
- * When polling discovers fresh unread notifications, the controller bridges
- * them to the legacy `lokips-new-notification` CustomEvent so existing toast
- * UIs keep working unchanged.
- */
 type Listener = (count: number) => void;
 
 const listeners = new Set<Listener>();
@@ -31,7 +23,6 @@ function broadcast() {
   try {
     window.dispatchEvent(new CustomEvent('lokips-unread-count', { detail: currentCount }));
   } catch {
-    /* ignore */
   }
 }
 
@@ -47,7 +38,6 @@ function dispatchLegacyEvents(fresh: ApiNotification[]) {
     try {
       window.dispatchEvent(new CustomEvent('lokips-new-notification', { detail: n }));
     } catch {
-      /* ignore */
     }
   }
 }
@@ -80,7 +70,6 @@ async function refresh(): Promise<void> {
         }
       }
     } catch {
-      /* polling failures are non-fatal */
     } finally {
       inFlight = null;
     }
@@ -117,7 +106,6 @@ function ensureStarted() {
   if (!document.hidden) startPolling();
 }
 
-/** Imperatively reduce the badge count (e.g. after an optimistic mark-as-read). */
 export function decrementUnreadCount(by = 1) {
   setCount(currentCount - by);
 }
@@ -126,12 +114,10 @@ export function clearUnreadCount() {
   setCount(0);
 }
 
-/** Force a refresh on demand. */
 export function refreshUnreadCount() {
   return refresh();
 }
 
-/** Subscribe to the unread badge count. */
 export function useNotificationBell(): number {
   const [count, setLocal] = useState(currentCount);
 
@@ -147,5 +133,4 @@ export function useNotificationBell(): number {
   return count;
 }
 
-// For components that explicitly want the latest page (e.g. toast surfaces).
 export { fetchNotifications };

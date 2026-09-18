@@ -91,7 +91,6 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
 
-/** User profile — port of iOS `ProfileView` / web `Profile.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -109,9 +108,7 @@ fun ProfileScreen(
     onCreatePost: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
-    /** Opens Settings & Privacy → Blocked accounts (the banner's red button). */
     onOpenBlockedSettings: () -> Unit = {},
-    /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
@@ -143,13 +140,10 @@ fun ProfileScreen(
         onVerify = { viewModel.verify { msg -> toast.show(msg) } },
         onMessage = {
             scope.launch {
-                // 403 carries the exact copy to show ("Follow @bob to send a message").
                 viewModel.openConversation(onError = { toast.show(it) })?.let(onOpenConversation)
             }
         },
         onBlock = {
-            // Stays on the profile: the content sections flip to the
-            // "You have blocked @user" banner instantly.
             viewModel.blockUser { msg -> toast.show(msg) }
         },
         onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
@@ -161,7 +155,6 @@ fun ProfileScreen(
     )
 }
 
-/** Stateless profile body — Roborazzi-renderable with a mock [ProfileViewModel.UiState] + posts. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileContent(
@@ -185,11 +178,8 @@ internal fun ProfileContent(
     onFollow: () -> Unit = {},
     onVerify: () -> Unit = {},
     onMessage: () -> Unit = {},
-    /** Block the profile's owner (menu item; hidden on your own profile). */
     onBlock: () -> Unit = {},
-    /** Undo the block (menu item shown while blocked). */
     onUnblock: () -> Unit = {},
-    /** Opens Settings & Privacy → Blocked accounts. */
     onOpenBlockedSettings: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
     onSelectTab: (ProfileTab) -> Unit = {},
@@ -200,8 +190,6 @@ internal fun ProfileContent(
     val user = ui.user
     val isSelf = user != null && user.id == currentUserId
     val isCompany = user?.type == UserType.COMPANY
-    // Private gate: viewer is neither owner nor a follower of a private account.
-    // `isLocked` is the server's own verdict; isPrivate is the client-side fallback.
     val locked = (user?.isLocked == true || user?.isPrivate == true) && !isSelf && !ui.isFollowing
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -224,8 +212,6 @@ internal fun ProfileContent(
                 message = "The account @$username doesn't exist on Lokips.",
                 modifier = Modifier.padding(top = 40.dp),
             )
-            // The fetch FAILED (offline / server). Previously this fell through to
-            // the spinner branch and span forever; now it's an explicit retry.
             ui.loadError != null && user == null -> EmptyStateView(
                 icon = Icons.Outlined.WarningAmber,
                 title = "Couldn't load this profile",
@@ -235,8 +221,6 @@ internal fun ProfileContent(
                 modifier = Modifier.padding(top = 40.dp),
             )
             user == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.blue) }
-            // Blocked BY this account: the backend withholds the profile, so show
-            // the notice alone — no header, tabs, stats or posts.
             user.hasBlockedYou -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 Text(
                     "@${user.username} has blocked you",
@@ -246,13 +230,7 @@ internal fun ProfileContent(
                 )
             }
             else -> {
-                // Tabs visible for this profile: About Us only for companies.
-                // (The Work tab went with the Work section on 12 Sep 2026.)
                 val tabs = ProfileTab.entries.filter { it != ProfileTab.ABOUT || isCompany }
-                // Feed-parity video autoplay: the predominant visible video
-                // post plays inline (muted toggle lower-right), exactly like
-                // the social feed. rememberLazyListState also restores the
-                // scroll position when returning from the reels player.
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 val videoUrlsById = androidx.compose.runtime.remember(posts, reposts) {
                     (posts + reposts)
@@ -266,11 +244,6 @@ internal fun ProfileContent(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    // MainActivity draws edge-to-edge, so the gesture/navigation bar
-                    // overlaps the list. Reserving it as CONTENT padding (rather than
-                    // padding the list itself) means the last post's like/reply/repost/
-                    // share row can always be scrolled clear of the system bars — even
-                    // when there's a single post and the list barely overflows.
                     contentPadding = WindowInsets.navigationBars
                         .only(WindowInsetsSides.Bottom)
                         .asPaddingValues(),
@@ -279,8 +252,6 @@ internal fun ProfileContent(
                     item { ProfileTabBar(ui.tab, tabs, onSelectTab) }
 
                     if (!isSelf && user.blockedByMe) {
-                        // Every content section collapses to this banner while
-                        // blocked. Red Unblock → Settings & Privacy → Blocked.
                         item {
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
@@ -326,8 +297,6 @@ internal fun ProfileContent(
                                     )
                                 }
                             } else {
-                                // One pinned post per profile (users.pinned_post_id): lift it
-                                // to the top and mark it with the 📌 badge.
                                 val pinnedId = user.pinnedPostId
                                 val ordered = if (pinnedId == null) posts else
                                     posts.filter { it.id == pinnedId } + posts.filter { it.id != pinnedId }
@@ -381,7 +350,6 @@ internal fun ProfileContent(
     }
 }
 
-// ── Projects tab (Web Network / Offline sub-tabs) ──
 @OptIn(ExperimentalMaterial3Api::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.projectsTab(
     projects: List<Tool>,
@@ -421,7 +389,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.projectsTab(
                 }
                 ProjectsSub.OFFLINE -> {
                     if (!isSelf && !isFollowing) {
-                        // Offline projects are private — followers/owner only.
                         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Filled.Lock, null, tint = colors.muted, modifier = Modifier.size(40.dp))
                             Text("Projects are private", style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
@@ -450,7 +417,6 @@ private fun ProjectRow(tool: Tool) {
     RowItem(title = tool.name, subtitle = tool.category, avatarName = tool.name, avatarUrl = tool.image) {}
 }
 
-// ── About Us tab (company) ──
 @Composable
 private fun AboutUsSection(user: User) {
     val colors = LokipsTheme.colors
@@ -493,16 +459,13 @@ internal fun ProfileHeader(
     onFollow: () -> Unit,
     onVerify: () -> Unit,
     onMessage: () -> Unit,
-    /** Block this user (not shown on your own profile). */
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
-    /** True when the viewer has blocked this profile → menu shows Unblock. */
     blockedByMe: Boolean = false,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
     Column {
-        // Banner + overlapping avatar
         Box(Modifier.fillMaxWidth().height(140.dp)) {
             if (!user.banner.isNullOrBlank()) {
                 AsyncImage(user.banner, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -510,9 +473,6 @@ internal fun ProfileHeader(
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.blue.copy(alpha = 0.18f), colors.blue.copy(alpha = 0.05f)))))
             }
             Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
-                // A plain separator ring against the banner — never a status
-                // ring: Open to work / Hiring left Lokips social on
-                // 12 Sep 2026.
                 Box(
                     Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape),
                 ) {
@@ -521,7 +481,6 @@ internal fun ProfileHeader(
             }
         }
 
-        // Action row (right-aligned)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
             if (isSelf) {
@@ -540,10 +499,6 @@ internal fun ProfileHeader(
                         text = { Text("Share Profile") },
                         onClick = {
                             showMenu = false
-                            // Canonical web route (`/profile/:username`) — the old
-                            // `lokips.com/@user` shape has no web route, so the SPA
-                            // catch-all dumped share recipients on the social feed
-                            // (client 2026-08-16, issue 7).
                             val url = ShareLinks.profile(user.username)
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -552,9 +507,6 @@ internal fun ProfileHeader(
                             context.startActivity(Intent.createChooser(send, "Share Profile"))
                         },
                     )
-                    // Block ↔ Unblock — only on someone else's profile. The
-                    // label follows the LIVE state so a blocked user can always
-                    // be unblocked from the same menu, instantly.
                     if (!isSelf) {
                         DropdownMenuItem(
                             text = { Text(if (blockedByMe) "Unblock @${user.username}" else "Block @${user.username}", color = colors.error) },
@@ -608,7 +560,6 @@ internal fun ProfileHeader(
 
         }
 
-        // Professional Details — individual users only.
         if (user.type != UserType.COMPANY) {
             CorporateViewRow(user)
         }
@@ -640,16 +591,10 @@ private fun CompanyInformation(user: User) {
     }
 }
 
-/** Public Corporate View base (web `CORPORATE_VIEW_BASE`, iOS `corporateViewBase`). */
 private const val CORPORATE_VIEW_BASE = "https://corporateview.lokips.com"
 
 @Composable
 private fun CorporateViewRow(user: User) {
-    // The ONE Corporate View control a Lokips profile may show — and only once
-    // the user has PUBLISHED one (Bapu, 12 Sep 2026). Until then the profile is
-    // 100% social: no tag, no chip, no "Create Corporate View" upsell. The
-    // inline role/industry card that used to live here went with it: job-ish
-    // fields belong on Corporate View, not on the social profile.
     if (!user.cvPublished) return
     val colors = LokipsTheme.colors
     val uriHandler = LocalUriHandler.current

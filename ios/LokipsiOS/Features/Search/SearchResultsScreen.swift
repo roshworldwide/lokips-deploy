@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// Submitted-search RESULTS for one query — the Posts / Web Network / People
-/// tab set with Top·Latest sort pills for Posts. Owns its own fetch, so
-/// it can back BOTH:
-///   - `SearchView`'s results mode (query submitted from the search field), and
-///   - `SearchResultsScreen`, the pushed destination a hashtag tap opens.
-/// One implementation = a hashtag tap lands on exactly the SAME results a
-/// typed search gives (client 2026-08-10).
 struct SearchResultsPane: View {
     let query: String
     @Binding var path: NavigationPath
@@ -17,7 +10,6 @@ struct SearchResultsPane: View {
     @State private var resultsLoading = false
     @State private var resultTab: SearchView.ResultTab = .posts
     @State private var postSort: SearchView.PostSortOption = .top
-    /// Per-user follow state, keyed by user id (default = not following).
     @State private var followState: [String: Bool] = [:]
 
     private let searchService = SearchService()
@@ -25,7 +17,6 @@ struct SearchResultsPane: View {
     private let toolService = ToolService()
 
     var body: some View {
-        // Result tab pills.
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(SearchView.ResultTab.allCases, id: \.self) { tab in
@@ -77,28 +68,20 @@ struct SearchResultsPane: View {
         .task(id: query) { await run() }
     }
 
-    // MARK: - Fetch
-
     private func run() async {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
         resultsLoading = true
         results = nil
         let res = try? await searchService.search(q, scope: .all, limit: 25)
-        // Cache posts so PostCardView (store-backed) can render them.
         var posts = res?.posts ?? []
         posts += res?.hashtagPosts ?? []
         if !posts.isEmpty { feedStore.cache(posts) }
-        // Pre-warm the profile cache with the People results so a result →
-        // profile tap paints instantly (issue 6).
         ProfileCache.warm(res?.users ?? [])
         results = res
         resultsLoading = false
     }
 
-    // MARK: - Posts
-
-    /// Hashtag queries return hashtagPosts; plain queries return posts.
     private var resultPosts: [Post] {
         var seen = Set<String>()
         var combined: [Post] = []
@@ -115,7 +98,6 @@ struct SearchResultsPane: View {
 
     @ViewBuilder
     private var resultPostsTab: some View {
-        // Top / Latest toggle (desktop parity).
         HStack(spacing: 8) {
             ForEach(SearchView.PostSortOption.allCases, id: \.self) { sort in
                 let selected = sort == postSort
@@ -159,23 +141,16 @@ struct SearchResultsPane: View {
         }
     }
 
-    // MARK: - Web Network
-
     @ViewBuilder
     private var resultToolsTab: some View {
         let tools = results?.tools ?? []
         if tools.isEmpty {
             resultsEmpty("No tools or projects found for \"\(trimmedQuery)\"")
         } else {
-            // FULL tool cards, like the Web Network grid — not bare names.
             ScrollView {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
                           alignment: .leading, spacing: 10) {
                     ForEach(tools) { tool in
-                        // The SAME card the Web Network grid uses — a bespoke
-                        // twin had drifted (saves+chart.bar instead of
-                        // views+eye, no share, no overflow glyph, no
-                        // favicon-logo fit).
                         AIToolCard(
                             tool: tool,
                             onOpen: {
@@ -195,8 +170,6 @@ struct SearchResultsPane: View {
         }
     }
 
-    // MARK: - People
-
     @ViewBuilder
     private var resultPeopleTab: some View {
         let users = results?.users ?? []
@@ -211,10 +184,6 @@ struct SearchResultsPane: View {
         }
     }
 
-    // MARK: - Work
-
-
-    // MARK: - Shared bits
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
 
@@ -226,7 +195,6 @@ struct SearchResultsPane: View {
         Spacer()
     }
 
-    /// Person row with a Follow/Following pill.
     @ViewBuilder
     private func userRow(_ user: User) -> some View {
         VStack(spacing: 0) {
@@ -264,7 +232,6 @@ struct SearchResultsPane: View {
         }
     }
 
-    /// Follow / unfollow a matched account.
     private func toggleFollow(_ userId: String) {
         let currentlyFollowing = followState[userId] ?? false
         Task {
@@ -274,12 +241,10 @@ struct SearchResultsPane: View {
                     : try await followService.follow(userId)
                 followState[userId] = now
             } catch {
-                // Leave state unchanged on failure.
             }
         }
     }
 
-    /// Like/unlike a tool card shown in the Web Network results.
     private func toggleToolLike(_ tool: Tool) async {
         let liked = tool.isLiked
         do {
@@ -291,36 +256,18 @@ struct SearchResultsPane: View {
             tools[idx].likes += liked ? -1 : 1
             results?.tools = tools
         } catch {
-            // Leave state unchanged on failure.
         }
     }
 }
 
-// MARK: - Pushed destination (hashtag taps)
-
-/// The pushed screen a hashtag tap opens: the query in a LIVE search field,
-/// with the full four-tab results underneath. Hashtag taps used to open a
-/// separate hashtag-feed screen; now they land on the SAME Posts / Web Network
-/// / People / Work results a typed search gives — mirrors Android
-/// `SearchRoute(initialQuery)` (client 2026-08-10).
-///
-/// The field is editable and re-runnable, exactly like Android's: `SearchScreen`
-/// renders its `SearchField` ABOVE the submitted-results branch, and web's
-/// results page keeps an `<input>` in its sticky header. A read-only pill left
-/// the nav-bar back chevron as the only way out of a mistyped query.
 struct SearchResultsScreen: View {
     let query: String
     @Binding var path: NavigationPath
 
-    /// What's in the field right now.
     @State private var draft: String
-    /// What the results below are fetched for — only advances on submit.
     @State private var activeQuery: String
     @State private var showVoiceSearch = false
 
-    /// Same smart keyboard contract as `SearchView` (issues 4+5): scrolling,
-    /// navigating away, submitting, or the drawer opening all dismiss; the
-    /// ✕-clear keeps focus for the retype.
     @FocusState private var searchFocused: Bool
 
     init(query: String, path: Binding<NavigationPath>) {
@@ -337,14 +284,8 @@ struct SearchResultsScreen: View {
             SearchResultsPane(query: activeQuery, path: $path)
         }
         .background(Color.lokipsBackground.ignoresSafeArea())
-        // Starting to scroll any results list exits the keyboard immediately
-        // (issue 5) — covers all four tabs of the embedded pane.
         .scrollDismissesKeyboard(.immediately)
-        // Pushing a result (post / profile / hashtag / tool) takes the
-        // keyboard down with it.
         .onChange(of: path.count) { _, _ in searchFocused = false }
-        // Drawer sliding open (edge swipe from this pushed screen) — the
-        // keyboard must never sit on top of the panel (issue 4).
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
             searchFocused = false
         }
@@ -356,21 +297,17 @@ struct SearchResultsScreen: View {
                     showVoiceSearch = false
                     let t = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !t.isEmpty else { return }
-                    // Fill only — the user confirms with the search key, same
-                    // as the Search tab.
                     draft = t
                 },
                 onCancel: { showVoiceSearch = false }
             )
         }
         .onAppear {
-            // Same recents behaviour as a typed-and-submitted search.
             let q = query.trimmingCharacters(in: .whitespaces)
             if q.count >= 2 { RecentSearches.add(q) }
         }
     }
 
-    /// Same pill as `SearchView.searchField`: icon · field · mic/clear.
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
@@ -391,7 +328,6 @@ struct SearchResultsScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Voice search")
             } else {
-                // Clearing keeps focus — the user is about to retype (issue 5).
                 Button { draft = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.lokipsMuted)
                 }
@@ -407,12 +343,7 @@ struct SearchResultsScreen: View {
         .padding(.vertical, 8)
     }
 
-    /// Re-run for whatever is in the field. `SearchResultsPane` refetches off
-    /// its `.task(id: query)`, so swapping `activeQuery` is the whole job.
     private func runSearch() {
-        // Submitting means reading results, not typing (issue 5). Dropped
-        // before the no-op guard so re-submitting the same query still
-        // dismisses.
         searchFocused = false
         let q = draft.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, q != activeQuery else { return }
@@ -421,9 +352,6 @@ struct SearchResultsScreen: View {
     }
 }
 
-// MARK: - Follow pill
-
-/// Compact Follow/Following toggle — port of web's rounded-full pill button.
 struct FollowPillButton: View {
     let isFollowing: Bool
     let action: () -> Void

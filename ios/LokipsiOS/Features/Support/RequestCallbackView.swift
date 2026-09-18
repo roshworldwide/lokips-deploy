@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// Brief callback-request form. Pre-fills name + phone from AuthStore when
-/// available. Phone support is a paid/company perk, so ineligible accounts get
-/// a locked card instead of the form (Android `RequestCallbackScreen` /
-/// web `ContactSupport.tsx`).
 struct RequestCallbackView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
@@ -30,7 +26,6 @@ struct RequestCallbackView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
-            // No Send action for ineligible users.
             if isPhoneEligible {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -43,7 +38,6 @@ struct RequestCallbackView: View {
             }
         }
         .onAppear {
-            // Prefill from auth store where reasonable.
             if name.isEmpty, let user = authStore.user { name = user.name }
             if phone.isEmpty, let p = authStore.user?.phone { phone = p }
         }
@@ -66,9 +60,6 @@ struct RequestCallbackView: View {
         }
     }
 
-    /// Locked state — mirrors Android RequestCallbackScreen.kt:123-145 and web
-    /// ContactSupport.tsx:244-262: title, a disabled full-width CTA, and the
-    /// line naming the tiers that unlock phone support.
     private var lockedCard: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -90,9 +81,6 @@ struct RequestCallbackView: View {
         .background(Color.lokipsBackground.ignoresSafeArea())
     }
 
-    /// Phone-support gate — company accounts and any paid tier, mirroring
-    /// Android `RequestCallbackViewModel.isPhoneEligible` and web
-    /// `isPhoneEligible` (company / premium / portfolio / bureaucrate).
     private var isPhoneEligible: Bool {
         guard let user = authStore.user else { return false }
         return user.type == .company || user.subscriptionTier != .free

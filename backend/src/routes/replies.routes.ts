@@ -19,7 +19,6 @@ const CreateReplyBody = z
 
 const ReplyIdParam = z.object({ id: z.string().min(1).max(128) }).strict();
 
-// Cursor + optional parent reply — Cursor itself is .strict(), so extend here.
 const RepliesQuery = z
   .object({
     cursor: z.string().optional(),
@@ -41,17 +40,12 @@ type ReplyRow = {
 };
 
 async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
-  // Comments from blocked/blocking users disappear everywhere too.
   const hiddenAuthors = await hiddenUserIds(viewerId);
   if (hiddenAuthors.size > 0) rows = rows.filter((r) => !hiddenAuthors.has(r.user_id));
   const ids = rows.map((r) => r.id);
   const userIds = [...new Set(rows.map((r) => r.user_id))];
   const db = getDb();
 
-  // Comments by a deactivated / pending-deletion author STAY VISIBLE but are
-  // anonymised (client spec 2026-08-24, rule 6): the thread would otherwise
-  // develop holes, but the name must not leak and must not link anywhere.
-  // `isAuthorUnavailable` tells clients to render the name unclickable.
   const authors = new Map<
     string,
     { name: string; username: string; avatar: string | null; unavailable: boolean; subscriptionTier: string | null }
@@ -71,8 +65,6 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
         username: hidden ? '' : a.username,
         avatar: hidden ? null : a.avatar_url,
         unavailable: hidden,
-        // An anonymised author shows no tier either — the insignia would be a
-        // hint about who the hidden account is.
         subscriptionTier: hidden ? null : a.subscription_tier,
       });
     }
@@ -93,11 +85,6 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       | { reply_id: string; c: number }[]) repostCounts.set(r.reply_id, r.c);
     for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_saves WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
       | { reply_id: string; c: number }[]) saveCounts.set(r.reply_id, r.c);
-    // repliesCount is the WHOLE subtree under each reply, not just direct
-    // children (client 2026-08-16): when D replies to C, which replied to B,
-    // D's reply must count at B as well — "all reply posts under user B's
-    // reply mark at user B's reply post count", exactly like the post-level
-    // counter that already counts every reply on the post.
     for (const r of (await db
       .prepare(
         `WITH RECURSIVE sub AS (
@@ -131,7 +118,6 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       authorName: author?.name ?? 'Unknown',
       authorHandle: author?.username ?? 'unknown',
       authorAvatar: author?.avatar ?? null,
-      // Clients must not linkify this name — there is no profile to open.
       isAuthorUnavailable: author?.unavailable ?? false,
       authorSubscriptionTier: author?.subscriptionTier ?? null,
       content: r.content,
@@ -163,7 +149,6 @@ const routes: FastifyPluginAsync = async (app) => {
       | undefined;
     if (!post) throw NotFound('post not found');
 
-    // permission check
     if (post.reply_permission === 'following') {
       if (post.user_id !== userId) {
         const ok = await db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?').get(post.user_id, userId);
@@ -220,18 +205,10 @@ const routes: FastifyPluginAsync = async (app) => {
     return { reply: (await decorateReplies([row], userId))[0] };
   });
 
-  /**
-   * ONE level of the conversation, X.com style. Without `parent`: the post's
-   * direct replies (parent_reply_id IS NULL). With `?parent=<replyId>`: that
-   * reply's direct children. Nested replies are NEVER bundled into the parent
-   * page — the client opens a reply as its own post to go deeper.
-   */
   app.get('/posts/:id/replies', { preHandler: optionalUser }, async (req) => {
     const { id: postId } = parseParams(req, IdParam);
     const q = parseQuery(req, RepliesQuery);
     const cur = decodeCursor(q.cursor);
-    // The thread of a blocked author's post is as invisible as the post
-    // itself (mirrors GET /posts/:id — client 2026-08-16, issue 13).
     const postOwner = (await getDb()
       .prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
       .get(postId)) as { user_id: string } | undefined;
@@ -258,7 +235,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { replies: await decorateReplies(rows, tryCurrentUserId(req)), nextCursor };
   });
 
-  /** A single reply, decorated — lets the client open any reply as a full post. */
   app.get('/replies/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, ReplyIdParam);
     const row = (await getDb().prepare('SELECT * FROM replies WHERE id = ? AND is_hidden = 0').get(id)) as ReplyRow | undefined;
@@ -325,8 +301,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  // Hard-delete a reply. Allowed for the reply's author OR the post's author.
-  // Cascading FK deletes drop nested children.
   app.delete('/replies/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, ReplyIdParam);

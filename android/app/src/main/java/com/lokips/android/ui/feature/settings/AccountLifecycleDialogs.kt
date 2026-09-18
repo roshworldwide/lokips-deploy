@@ -37,15 +37,6 @@ import com.lokips.android.data.model.AccountLeaveReasons
 import com.lokips.android.ui.theme.LokipsType
 import com.lokips.android.ui.theme.LokipsTheme
 
-/**
- * Danger-zone dialogs — deactivate (reversible) and delete (31-day grace),
- * client spec 2026-08-24.
- *
- * Both collect a required reason and re-confirm the password; delete adds a
- * second confirmation. Amber carries the reversible action, red the permanent
- * one, matching web and iOS.
- */
-
 private val Amber = Color(0xFFFFA500)
 private val Danger = Color(0xFFEF4444)
 
@@ -124,7 +115,6 @@ private fun ReasonAndPassword(
     }
 }
 
-/** Reversible hide. Confirms once, per the spec. */
 @Composable
 fun DeactivateAccountDialog(
     busy: Boolean,
@@ -211,7 +201,6 @@ fun DeactivateAccountDialog(
     )
 }
 
-/** Permanent after a 31-day grace period. Confirms TWICE, per the spec. */
 @Composable
 fun DeleteAccountDialog(
     busy: Boolean,

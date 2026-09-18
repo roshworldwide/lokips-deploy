@@ -1,16 +1,11 @@
 import SwiftUI
 
-/// What a drawer row does when tapped.
 enum DrawerAction: Equatable {
-    case section(MainTabView.Tab)   // switch the (hidden) tab selection
-    case more(MoreRoute)            // push onto the profile stack (reuses MoreRoute routing)
-    case comingSoon(String)         // destinations with no iOS screen yet (Videos, Services)
+    case section(MainTabView.Tab)
+    case more(MoreRoute)
+    case comingSoon(String)
 }
 
-/// Left navigation drawer — a native rendering of the web `LogoDropdownMenu`
-/// (`src/components/LogoDropdownMenu.tsx`): logo + close header, a profile
-/// section with an account menu, the 12 nav items in web order (icon + text-xl
-/// label) with a "More" submenu, Settings & Privacy, and Logout.
 struct NavDrawer: View {
     @Environment(\.authStore) private var authStore
 
@@ -18,13 +13,8 @@ struct NavDrawer: View {
     var onClose: () -> Void
 
     @State private var showAccountMenu = false
-    /// Which auth screen the add-account cover opens on — the two rows are
-    /// distinct destinations on both references (Android `addAccountMode`,
-    /// web `/auth?action=login|signup`), not one shared landing.
     @State private var addAccountMode: AddAccountMode?
 
-    /// Home-indicator inset (the drawer ignores the bottom safe area, so we add
-    /// it back to the last row). 0 on devices without a home indicator.
     private var bottomSafeInset: CGFloat {
         (UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -32,7 +22,6 @@ struct NavDrawer: View {
             .first(where: \.isKeyWindow)?.safeAreaInsets.bottom) ?? 0
     }
 
-    // Web order (navigationConfig.ts), lucide → SF Symbols.
     private var items: [(icon: String, label: String, action: DrawerAction)] {
         [
             ("person.2",                 "Social",            .section(.social)),
@@ -47,13 +36,10 @@ struct NavDrawer: View {
         ]
     }
 
-    // The web "More" submenu (LogoDropdownMenu.tsx / Android `NavDrawer.MoreRow`),
-    // icons included — Android renders each entry with a leading Icon.
     private var moreItems: [(icon: String, label: String, action: DrawerAction)] {
         [
             ("person.3",            "Clubs",       .more(.clubs)),
             ("megaphone",           "Ads Office",  .more(.ads)),
-            // ("lightbulb", "Innovation", .more(.innovation)), // temporarily hidden
             ("chart.bar",           "Dashboard",   .more(.analyticsPro)),
             ("indianrupeesign.square", "Revenue",  .more(.revenueAnalytics)),
             ("questionmark.circle", "Help Centre", .more(.helpCentre)),
@@ -94,14 +80,10 @@ struct NavDrawer: View {
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // The drawer ignores the bottom safe area so its background fills the
-            // screen — pad the last row up so it clears the home indicator.
             .padding(.bottom, bottomSafeInset)
         }
         .background(Color.lokipsBackground)
     }
-
-    // MARK: - Header (logo + close)
 
     private var header: some View {
         HStack {
@@ -116,8 +98,6 @@ struct NavDrawer: View {
         .padding(.vertical, 12)
         .overlay(alignment: .bottom) { Divider().overlay(Color.lokipsBorder) }
     }
-
-    // MARK: - Profile section
 
     private var profileSection: some View {
         VStack(spacing: 0) {
@@ -189,13 +169,9 @@ struct NavDrawer: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Rows
-
     private func row(icon: String, label: String, labelSize: CGFloat = 20, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                // `GemIcon.sentinel` is the one glyph with no SF Symbol
-                // equivalent — see GemIcon.swift.
                 Group {
                     if icon == GemIcon.sentinel {
                         GemIcon(size: 22)
@@ -218,11 +194,8 @@ struct NavDrawer: View {
         .buttonStyle(.plain)
     }
 
-    /// "More" opens a popup menu (not an inline expand the user must scroll past).
     private var moreRow: some View {
         Menu {
-            // SwiftUI Menu renders Label icons trailing on iOS (Android puts
-            // them leading) — that placement is system-controlled.
             ForEach(moreItems, id: \.label) { sub in
                 Button { onNavigate(sub.action) } label: { Label(sub.label, systemImage: sub.icon) }
             }
@@ -247,28 +220,17 @@ struct NavDrawer: View {
     }
 }
 
-/// Which auth screen the add-account cover opens on.
 enum AddAccountMode: Identifiable {
     case login, signup
     var id: Self { self }
 }
 
-/// Presents the auth flow to add/switch into another account. Dismisses once a
-/// different account becomes active (the new session is auto-saved to
-/// `MultiAccountStore` on sign-in/up).
-///
-/// Goes STRAIGHT to Login or Signup — neither reference shows the marketing
-/// landing during add-account (Android `MainScaffold` branches
-/// `SignupScreen` / `LoginScreen`; web navigates to `/auth?action=…`). Both
-/// screens carry their own toolbar ✕, so the cover adds no close overlay.
 private struct AddAccountCover: View {
     let initialMode: AddAccountMode
 
     @Environment(\.authStore) private var authStore
     @Environment(\.dismiss) private var dismiss
     @State private var startUserId: String?
-    /// Swapped in place by Login's "Sign up" footer, mirroring Android's
-    /// `onSignUp = { addAccountMode = "signup" }`.
     @State private var mode: AddAccountMode?
 
     var body: some View {
@@ -278,8 +240,6 @@ private struct AddAccountCover: View {
             case .signup: SignupView()
             }
         }
-        // A cover is its own presentation layer, so the root ToastHost never
-        // paints over it — mount one here too.
         .overlay(alignment: .top) { ToastHost() }
         .onAppear { startUserId = authStore.user?.id }
         .onChange(of: authStore.user?.id) { _, newId in

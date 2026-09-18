@@ -4,13 +4,6 @@ import { makeApp, signup, type TestUser } from './helpers.js';
 import { getDb } from '../src/db.js';
 import { processPendingDeletions, sendDeletionReminders } from '../src/lib/accountPurge.js';
 
-/**
- * Client spec 2026-08-24 — deactivate / delete / reactivate.
- *
- * The Settings control was a mock. These cover the state machine and, just as
- * importantly, the hiding rules: a non-active account must vanish from search,
- * feeds, follower counts and profile reads, and come back intact on restore.
- */
 describe('account lifecycle', () => {
   let app: FastifyInstance;
 
@@ -59,30 +52,23 @@ describe('account lifecycle', () => {
     });
     expect(res.statusCode).toBe(200);
 
-    // Session revoked — the token used to deactivate is now dead.
     const stale = await app.inject({ method: 'GET', url: '/api/v1/account/status', headers: leaver.auth });
     expect(stale.statusCode).toBe(401);
 
-    // Profile collapses to the anonymous placeholder (spec rule 1).
     const profile = await profileOf(leaver.user.username);
     expect(profile.user.isUnavailable).toBe(true);
     expect(profile.user.username).toBe('lokipsuser');
     expect(profile.user.name).toBe('Lokips User');
     expect(profile.user.avatar).toBeNull();
 
-    // Gone from search (rule 2). Probed by NAME: signup usernames contain an
-    // underscore and the search route strips `_` as a LIKE wildcard, so a
-    // username probe returns 0 either way and would assert nothing.
     const search = await app.inject({
       method: 'GET', url: `/api/v1/users/search?q=${encodeURIComponent(leaver.user.name as string)}`,
     });
     expect(search.json().users).toHaveLength(0);
 
-    // Posts gone from the follower's feed (rule 3).
     const feed = await app.inject({ method: 'GET', url: '/api/v1/feed?limit=50', headers: watcher.auth });
     expect(feed.json().posts.filter((p: { userId: string }) => p.userId === leaver.user.id)).toHaveLength(0);
 
-    // The follower's own "following" count drops (rule 5).
     expect((await profileOf(watcher.user.username)).user.following).toBe(0);
   });
 
@@ -105,9 +91,7 @@ describe('account lifecycle', () => {
 
     const replies = (await app.inject({ method: 'GET', url: `/api/v1/posts/${post.id}/replies` })).json().replies;
     const mine = replies.find((r: { content: string }) => r.content.includes('must survive'));
-    // Rule 6: the comment STAYS (the thread would otherwise develop holes)…
     expect(mine).toBeTruthy();
-    // …but carries no identity, and nothing for a client to linkify.
     expect(mine.authorName).toBe('Deactivated User');
     expect(mine.authorHandle).toBe('');
     expect(mine.authorAvatar).toBeNull();
@@ -124,7 +108,6 @@ describe('account lifecycle', () => {
     const listed = () => app.inject({ method: 'GET', url: '/api/v1/tools?limit=80' })
       .then((r) => (r.json().tools ?? []).some((t: { name: string }) => t.name === name));
 
-    // Baseline first — asserting absence is meaningless if it was never there.
     expect(await listed()).toBe(true);
 
     await app.inject({
@@ -213,7 +196,6 @@ describe('account lifecycle', () => {
         payload: { password: PASSWORD, reason: 'privacy' },
       });
     }
-    // Backdate one so its 31 days have "passed" — waiting a month is not a test.
     await getDb()
       .prepare('UPDATE users SET deletion_scheduled_at = ? WHERE id = ?')
       .run(Date.now() - 1000, due.user.id);
@@ -224,10 +206,7 @@ describe('account lifecycle', () => {
       .prepare('SELECT status, username, email FROM users WHERE id = ?')
       .get(due.user.id)) as { status: string; username: string; email: string };
     expect(purged.status).toBe('deleted');
-    // The handle is RETAINED on the tombstone row (not rewritten), which is
-    // what makes it permanently unclaimable — see the note in deleteUserPermanently.
     expect(purged.username).toBe(due.user.username);
-    // PII is gone even though the row survives.
     expect(purged.email).toBe(`deleted+${due.user.id}@deleted.lokips`);
 
     const survivor = (await getDb()
@@ -235,13 +214,11 @@ describe('account lifecycle', () => {
       .get(notDue.user.id)) as { status: string };
     expect(survivor.status).toBe('pending_deletion');
 
-    // Their content is gone from the active tables.
     const posts = (await getDb()
       .prepare('SELECT COUNT(*)::int AS c FROM posts WHERE user_id = ?')
       .get(due.user.id)) as { c: number };
     expect(posts.c).toBe(0);
 
-    // And the deletion is on the audit trail.
     const history = (await getDb()
       .prepare("SELECT COUNT(*)::int AS c FROM account_status_history WHERE user_id = ? AND action = 'permanently_deleted'")
       .get(due.user.id)) as { c: number };
@@ -258,7 +235,6 @@ describe('account lifecycle', () => {
     await getDb().prepare('UPDATE users SET deletion_scheduled_at = ? WHERE id = ?').run(Date.now() - 1000, user.user.id);
     await processPendingDeletions();
 
-    // Signup must refuse the handle — the tombstone row still holds it.
     const res = await app.inject({
       method: 'POST', url: '/api/v1/auth/signup',
       payload: {
@@ -268,7 +244,6 @@ describe('account lifecycle', () => {
     });
     expect(res.statusCode).toBe(409);
 
-    // And the old handle resolves to the unavailable state, not a live profile.
     const profile = (await app.inject({ method: 'GET', url: `/api/v1/users/${taken}` })).json();
     expect(profile.user.isUnavailable).toBe(true);
   });
@@ -279,13 +254,12 @@ describe('account lifecycle', () => {
       method: 'POST', url: '/api/v1/account/delete', headers: user.auth,
       payload: { password: PASSWORD, reason: 'privacy' },
     });
-    // Pull the date inside the 7-day window.
     await getDb()
       .prepare('UPDATE users SET deletion_scheduled_at = ? WHERE id = ?')
       .run(Date.now() + 5 * 86_400_000, user.user.id);
 
     await sendDeletionReminders();
-    await sendDeletionReminders(); // a second pass must not re-mail
+    await sendDeletionReminders();
 
     const marks = (await getDb()
       .prepare("SELECT COUNT(*)::int AS c FROM account_status_history WHERE user_id = ? AND action = 'reminder_7d'")

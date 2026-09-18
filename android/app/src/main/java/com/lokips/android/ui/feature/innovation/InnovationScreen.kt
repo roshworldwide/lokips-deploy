@@ -59,11 +59,6 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
 
-/**
- * Innovation ideas marketplace — port of iOS `InnovationView`. Search capsule +
- * list with inline save toggle; the toolbar lightbulb opens the create sheet.
- * PUSHED from the drawer → back arrow.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InnovationScreen(
@@ -103,11 +98,6 @@ fun InnovationScreen(
     }
 }
 
-/**
- * Stateless body of [InnovationScreen] — top bar + "Can We?" tagline + search
- * capsule + ideas list (or loading / empty states). Extracted so the populated
- * feed can be rendered headlessly for screenshot review.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InnovationContent(
@@ -136,7 +126,6 @@ internal fun InnovationContent(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
 
-        // Branded "Can We?" tagline — mirrors web page header (Innovation.tsx:148-151).
         Text(
             "Can We?",
             style = LokipsType.sans(22, FontWeight.SemiBold),
@@ -266,7 +255,6 @@ private fun IdeaRow(
                 }
             }
 
-            // Send Message — shown only when signed in and viewing someone else's idea (Innovation.tsx:198-203).
             if (currentUserId != null && currentUserId != idea.userId && idea.userId.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Row(

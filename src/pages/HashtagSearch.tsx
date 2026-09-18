@@ -23,13 +23,11 @@ export default function HashtagSearch() {
   const [filter, setFilter] = useState<FilterType>('top');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Get search query from URL
   useEffect(() => {
     const query = searchParams.get('q') || '';
     setSearchQuery(query);
   }, [searchParams]);
 
-  // Filter posts by hashtag
   const filteredPosts = useMemo(() => {
     if (!searchQuery) return [];
     
@@ -43,17 +41,14 @@ export default function HashtagSearch() {
     });
   }, [searchQuery]);
 
-  // Sort posts based on filter
   const sortedPosts = useMemo(() => {
     if (filter === 'top') {
-      // Sort by engagement score
       return [...filteredPosts].sort((a, b) => {
         const scoreA = (a.likes || 0) * 1 + (a.reposts || 0) * 2 + (a.comments || 0) * 1.5 + (a.shares || 0) * 1;
         const scoreB = (b.likes || 0) * 1 + (b.reposts || 0) * 2 + (b.comments || 0) * 1.5 + (b.shares || 0) * 1;
         return scoreB - scoreA;
       });
     } else {
-      // Sort by latest
       return [...filteredPosts].sort((a, b) => {
         const timeA = typeof a.timestamp === 'string' ? new Date(a.timestamp).getTime() : a.timestamp;
         const timeB = typeof b.timestamp === 'string' ? new Date(b.timestamp).getTime() : b.timestamp;
@@ -62,7 +57,6 @@ export default function HashtagSearch() {
     }
   }, [filteredPosts, filter]);
 
-  // Filter tools by hashtag
   const filteredTools = useMemo(() => {
     if (!searchQuery) return [];
     
@@ -81,17 +75,14 @@ export default function HashtagSearch() {
     });
   }, [searchQuery]);
 
-  // Sort tools based on filter
   const sortedTools = useMemo(() => {
     if (filter === 'top') {
-      // Sort by popularity score
       return [...filteredTools].sort((a, b) => {
         const scoreA = (a.likesCount || 0) * 2 + (a.commentsCount || 0) * 0.5 + (a.sharesCount || 0) * 3;
         const scoreB = (b.likesCount || 0) * 2 + (b.commentsCount || 0) * 0.5 + (b.sharesCount || 0) * 3;
         return scoreB - scoreA;
       });
     } else {
-      // Sort by latest
       return [...filteredTools].sort((a, b) => {
         const timeA = new Date(a.publishedAt).getTime();
         const timeB = new Date(b.publishedAt).getTime();
@@ -100,21 +91,18 @@ export default function HashtagSearch() {
     }
   }, [filteredTools, filter]);
 
-  // Find relevant users
   const recommendedUsers = useMemo(() => {
     if (!searchQuery || !user) return [];
     
     const hashtag = searchQuery.toLowerCase().replace('#', '');
     const userScores = new Map<string, number>();
 
-    // Calculate relevance scores for each user
     demoUsers.forEach(u => {
-      if (u.id === user.id) return; // Exclude current user
-      if (u.isFollowing) return; // Exclude users already following
+      if (u.id === user.id) return;
+      if (u.isFollowing) return;
       
       let score = 0;
 
-      // Posts created with this hashtag
       const userPosts = demoPosts.filter(p => p.userId === u.id);
       const postsWithHashtag = userPosts.filter(p => {
         const content = p.content.toLowerCase();
@@ -123,7 +111,6 @@ export default function HashtagSearch() {
       });
       score += postsWithHashtag.length * 10;
 
-      // Tools published with this hashtag
       const userTools = demoAITools.filter(t => t.sellerId === u.id);
       const toolsWithHashtag = userTools.filter(t => {
         const name = t.name.toLowerCase();
@@ -133,16 +120,12 @@ export default function HashtagSearch() {
       });
       score += toolsWithHashtag.length * 15;
 
-      // Interactions with posts containing this hashtag
-      // In real app, track actual likes/reposts/comments per user
-      // For demo, simulate based on user activity level
       const postsWithKeyword = demoPosts.filter(p => {
         const content = p.content.toLowerCase();
         const hashtags = p.hashtags?.map(h => h.toLowerCase()) || [];
         return content.includes(`#${hashtag}`) || hashtags.includes(hashtag);
       });
       
-      // Simulate interactions: users with more followers are more likely to interact
       const activityMultiplier = Math.min((u.followers || 0) / 10000, 1);
       const estimatedLikes = Math.floor(postsWithKeyword.length * activityMultiplier * 0.3);
       const estimatedReposts = Math.floor(postsWithKeyword.length * activityMultiplier * 0.1);
@@ -152,7 +135,6 @@ export default function HashtagSearch() {
       score += estimatedReposts * 2;
       score += estimatedComments * 3;
       
-      // Tools starred with this keyword
       const toolsWithKeyword = demoAITools.filter(t => {
         const name = t.name.toLowerCase();
         const description = t.description.toLowerCase();
@@ -162,7 +144,6 @@ export default function HashtagSearch() {
       const estimatedStars = Math.floor(toolsWithKeyword.length * activityMultiplier * 0.2);
       score += estimatedStars * 1;
 
-      // Follower count boost
       score += (u.followers || 0) * 0.01;
 
       if (score > 0) {
@@ -170,7 +151,6 @@ export default function HashtagSearch() {
       }
     });
 
-    // Sort by score and return top users
     return Array.from(userScores.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 20)
@@ -196,11 +176,9 @@ export default function HashtagSearch() {
         description={`Search results for ${searchQuery}`}
       />
 
-      {/* Top Section - Search Bar with Back Arrow */}
       <div className="sticky top-0 z-30 bg-background/80 backdrop-blur-sm border-b border-border">
         <div className="max-w-7xl mx-auto px-4 py-3">
           <div className="flex items-center gap-4">
-            {/* Back Arrow */}
             <button
               onClick={handleBack}
               className="p-2 hover:bg-muted rounded-full transition-colors"
@@ -209,7 +187,6 @@ export default function HashtagSearch() {
               <ArrowLeft className="w-5 h-5" />
             </button>
 
-            {/* Search Bar */}
             <form onSubmit={handleSearch} className="flex-1 max-w-2xl">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
@@ -226,12 +203,9 @@ export default function HashtagSearch() {
         </div>
       </div>
 
-      {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-4 py-6">
         <div className="flex gap-6">
-          {/* Left Content Area */}
           <div className="flex-1 max-w-3xl">
-            {/* Three Main Tabs */}
             <div className="border-b border-border mb-6">
               <div className="flex">
                 <button
@@ -290,7 +264,6 @@ export default function HashtagSearch() {
               </div>
             </div>
 
-            {/* Filter Pills (for Posts and Tools tabs only) */}
             {(activeTab === 'posts' || activeTab === 'tools') && (
               <div className="flex gap-3 px-4 py-3 border-b border-border mb-6">
                 <button
@@ -318,7 +291,6 @@ export default function HashtagSearch() {
               </div>
             )}
 
-            {/* Tab Content */}
             <AnimatePresence mode="wait">
               {activeTab === 'posts' && (
                 <motion.div
@@ -385,7 +357,6 @@ export default function HashtagSearch() {
             </AnimatePresence>
           </div>
 
-          {/* Right Sidebar - Trending Topics (stays as-is) */}
           <div className="hidden lg:block w-80 flex-shrink-0">
             <div className="sticky top-20">
               <TrendingTopics />

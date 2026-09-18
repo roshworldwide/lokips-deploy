@@ -1,6 +1,5 @@
 import type { Migration } from './helpers.js';
 
-/** Pending phone-verification OTPs, one active request per user. */
 export const m008PhoneOtps: Migration = {
   version: 8,
   name: 'phone_otps',

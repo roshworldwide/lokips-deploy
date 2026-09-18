@@ -22,7 +22,7 @@ export interface NavigationItem {
   label: string;
   path: string | ((username?: string) => string);
   badge?: number;
-  isMore?: boolean; // Flag for "More" menu item
+  isMore?: boolean;
 }
 
 export const getNavigationItems = (username?: string): NavigationItem[] => [
@@ -36,5 +36,5 @@ export const getNavigationItems = (username?: string): NavigationItem[] => [
   { icon: Gem, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
   { icon: Wrench, label: 'Services', path: ROUTE_PATHS.SERVICES },
   { icon: Settings, label: 'Settings & Privacy', path: ROUTE_PATHS.SETTINGS },
-  { icon: MoreHorizontal, label: 'More', path: '#', isMore: true }, // More menu with dropdown
+  { icon: MoreHorizontal, label: 'More', path: '#', isMore: true },
 ];

@@ -1,25 +1,10 @@
 import SwiftUI
 
-// MARK: - Result
-
-/// The Insight / Guidance / Tools guide for an uploaded image or video.
-///
-/// The insight and guidance are drawn by the text search's own
-/// `StructuredInsightBlock` (the spec: "the client renders it with the
-/// existing component") and the tools by the shared `AIToolCard` grid under
-/// category headings, as a text search groups its sections. What a media
-/// analysis adds — the reality check, the beginner starting point, the usage
-/// footer, the degraded-mode note — sits around them.
 struct MediaAnalysisResultView: View {
     let result: MediaAnalysisResult
     let kind: MediaKind
     @Binding var path: NavigationPath
 
-    /// The Grok-only fallback (spec: OpenAI missing or failed twice) ships
-    /// "a note that the full guide is temporarily unavailable" — the field
-    /// it travels in isn't named. `note` is the client's best reading; if the
-    /// server uses another key the signature is still unmistakable (a
-    /// success with no guidance), and the user is told either way.
     private var degradationNote: String? {
         if let note = result.note, !note.isEmpty { return note }
         if result.guidance.isEmpty, !result.aiInsight.isEmpty {
@@ -31,9 +16,6 @@ struct MediaAnalysisResultView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                // Degraded-mode note (Grok-only fallback). Shown first so an
-                // empty guidance list below reads as "temporarily unavailable"
-                // rather than "this video has no steps".
                 if let note = degradationNote {
                     noticeRow(icon: "exclamationmark.triangle.fill", text: note, tint: Color(hex: 0xF5A623))
                 }
@@ -48,10 +30,6 @@ struct MediaAnalysisResultView: View {
                     noticeRow(icon: "figure.walk", text: start, tint: .lokipsSuccess)
                 }
 
-                // Ids are real tools-table rows, so the normal detail route
-                // works. The payload carries no counts or publisher, so the
-                // card hides its stats row rather than show zeros for a tool
-                // that has hundreds of likes on its own page.
                 ForEach(Array(result.toolSections.enumerated()), id: \.offset) { _, section in
                     Text(section.category)
                         .font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk)
@@ -72,8 +50,6 @@ struct MediaAnalysisResultView: View {
             .padding(.vertical, 10)
         }
     }
-
-    // MARK: Pieces
 
     private func realityCheckCard(_ c: DifficultyRealityCheck) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -139,12 +115,6 @@ struct MediaAnalysisResultView: View {
     }
 }
 
-// MARK: - In progress
-
-/// Upload and analysis both take real time — a video can sit at "analyzing"
-/// for over a minute while the server samples frames and runs two models.
-/// Saying which stage we're in is the difference between "working" and
-/// "hung".
 struct MediaAnalysisProgressView: View {
     enum Stage { case uploading, analyzing }
     let stage: Stage
@@ -177,16 +147,6 @@ struct MediaAnalysisProgressView: View {
     }
 }
 
-// MARK: - Failure
-
-/// A failed analysis. The message is the server's, verbatim — every one of
-/// them was written to be shown to the user as-is — and the action beside it
-/// is whatever can actually help (see `MediaFailure`):
-///
-///   403 plan limit  → Upgrade (the spec: "sits next to an Upgrade button",
-///                     every tier), plus Try again for once the upgrade is done
-///   retryable       → Try again
-///   anything else   → Attach another (the same file cannot pass)
 struct MediaAnalysisErrorView: View {
     let failure: MediaFailure
     let onRetry: () -> Void
@@ -209,7 +169,6 @@ struct MediaAnalysisErrorView: View {
                 VStack(spacing: 10) {
                     primaryButton("Upgrade", action: onUpgrade)
                     HStack(spacing: 10) {
-                        // For after the upgrade: the file is still here.
                         secondaryButton("Try again", action: onRetry)
                         secondaryButton("Not now", action: onReattach)
                     }
@@ -246,10 +205,6 @@ struct MediaAnalysisErrorView: View {
     }
 }
 
-// MARK: - Attachment
-
-/// The file that is (or was just) being analysed: the bytes that go up, the
-/// extension the server keys on, and a small preview for the chip.
 struct AttachedMedia {
     let data: Data
     let ext: String
@@ -257,10 +212,6 @@ struct AttachedMedia {
     let thumbnail: UIImage?
 }
 
-/// "This is what you attached" — sits above every stage of a media search.
-/// Its ✕ removes the attachment, which is also how a typed question goes
-/// back to being a text search. The 24-hour line is the spec's storage
-/// rule, stated where the user can see it.
 struct MediaAttachmentChip: View {
     let media: AttachedMedia
     let onRemove: () -> Void
@@ -270,9 +221,6 @@ struct MediaAttachmentChip: View {
             preview
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                // On the clipped 44pt square, not the unclipped scaledToFill
-                // image — otherwise a landscape frame pushes the badge out
-                // of view.
                 .overlay(alignment: .bottomTrailing) {
                     if media.kind == .video, media.thumbnail != nil {
                         Image(systemName: "play.fill")

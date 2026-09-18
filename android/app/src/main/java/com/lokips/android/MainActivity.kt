@@ -19,8 +19,6 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var deepLinkBus: DeepLinkBus
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Android 12 SplashScreen API (+ compat). The in-app SplashScreen renders
-        // during the Bootstrapping auth phase that follows.
         installSplashScreen()
         super.onCreate(savedInstanceState)
         routePushIntent(intent)
@@ -38,8 +36,6 @@ class MainActivity : ComponentActivity() {
         routePushIntent(intent)
     }
 
-    /** A notification tap re-launches here with the payload as extras → [DeepLinkBus]
-     *  (MainScaffold observes the bus and navigates). */
     private fun routePushIntent(intent: Intent?) {
         NotificationPublisher.payloadFromIntent(intent)?.let(deepLinkBus::submit)
     }

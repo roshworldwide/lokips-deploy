@@ -22,7 +22,6 @@ import { UniversalPostActionsProvider } from "@/contexts/UniversalPostActionsCon
 import { BlocksProvider } from "@/contexts/BlocksContext";
 import { ToolInteractionsProvider } from "@/contexts/ToolInteractionsContext";
 import { fetchMyCompanies } from "@/lib/api/companies";
-// Core/first-paint pages stay eager; everything else is code-split via React.lazy.
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
@@ -81,14 +80,13 @@ const PageFallback = () => (
     <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
   </div>
 );
-// Auth Guard - Checks for valid session on app load
 const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, isLoading } = useAuth();
 
   useEffect(() => {
-    if (isLoading) return; // wait for auth to hydrate before deciding
+    if (isLoading) return;
     const isAuthPage = location.pathname.includes('/auth') ||
                        location.pathname.includes('/onboarding') ||
                        location.pathname.includes('/create-company') ||
@@ -96,7 +94,6 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
                        location.pathname.includes('/signup');
 
     if (!user && !isAuthPage) {
-      // Save the intended destination so we can redirect back after login
       const destination = location.pathname + location.search;
       if (destination && destination !== '/' && destination !== '/auth') {
         sessionStorage.setItem('lokips_redirect_after_login', destination);
@@ -108,20 +105,6 @@ const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
-/**
- * Finish-your-company-registration gate.
- *
- * A company account becomes real the moment its email is verified — but the
- * company page is only created by the LAST step of the wizard. Someone who
- * closes the tab in between owns an account with no company: they can't post
- * jobs, and nobody can find them. Rather than dropping them into a normal
- * signed-in app, send them back to the wizard, which resumes at the steps they
- * still owe (prefilled from `lokips_company_wizard_draft`).
- *
- * Mirrors AuthGuard: an effect + navigate, with the auth/onboarding/wizard
- * pages exempt so the flow itself — and the way out (log out, switch account) —
- * stays reachable.
- */
 const CompanySetupGuard = (): null => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -132,18 +115,15 @@ const CompanySetupGuard = (): null => {
     if (isLoading || !user || user.type !== 'company') return;
     const exempt = ['/auth', '/onboarding', '/create-company', '/login', '/signup'];
     if (exempt.some((p) => location.pathname.startsWith(p))) return;
-    // One check per account per session — this must not run on every navigation.
     if (checkedForRef.current === user.id) return;
     checkedForRef.current = user.id;
     let cancelled = false;
     fetchMyCompanies()
       .then((companies) => {
-        // Only an empty list is actionable. On any error we stay put: a network
-        // hiccup must never bounce a working company account into the wizard.
         if (!cancelled && companies.length === 0) navigate('/create-company', { replace: true });
       })
       .catch(() => {
-        checkedForRef.current = null; // let a later navigation retry
+        checkedForRef.current = null;
       });
     return () => { cancelled = true; };
   }, [navigate, location.pathname, user, isLoading]);
@@ -153,14 +133,10 @@ const CompanySetupGuard = (): null => {
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, isLoading, logout } = useAuth();
-  if (isLoading) return <PageFallback />; // avoid a flash-redirect during hydration
+  if (isLoading) return <PageFallback />;
   if (!user) {
     return <Navigate to="/auth" replace />;
   }
-  // Reactivation gate (client spec 2026-08-24, Flow 3). A deactivated or
-  // pending-deletion account signs in SUCCESSFULLY — that is what lets them
-  // restore it — so every protected page is covered until they choose. This
-  // is the single choke point, so no page can be reached around it.
   const status = (user as { status?: string }).status;
   if (status === 'deactivated' || status === 'pending_deletion') {
     const u = user as { deactivatedAt?: number | null; deletionScheduledAt?: number | null };
@@ -177,11 +153,6 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
-/**
- * Auth + subscription gate for the DASHBOARD only. Revenue Analytics is NOT
- * gated — it is open to every signed-in user (client 2026-08-10).
- * Free-tier users get an upgrade prompt instead of the page.
- */
 const SubscriberRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, isLoading } = useAuth();
   if (isLoading) return <PageFallback />;
@@ -207,14 +178,13 @@ const SubscriberRoute = ({ children }: { children: React.ReactNode }) => {
   return <>{children}</>;
 };
 
-/** One-time banner to ask for browser push notification permission */
 const PushPermissionBanner = () => {
   const [show, setShow] = useState(() => {
     if (!('Notification' in window)) return false;
     if (Notification.permission !== 'default') return false;
     if (sessionStorage.getItem('push_banner_dismissed')) return false;
     const user = localStorage.getItem('lokips_current_user');
-    return !!user; // Only show when logged in
+    return !!user;
   });
   const dismissed = useRef(false);
 
@@ -267,7 +237,6 @@ const queryClient = new QueryClient({
 });
 
 const App = () => {
-  // Show splash screen only on initial app load (not on page navigation)
   const [showSplash, setShowSplash] = useState(() => {
     if (sessionStorage.getItem('lokips_splash_shown')) return false;
     sessionStorage.setItem('lokips_splash_shown', 'true');
@@ -298,16 +267,12 @@ const App = () => {
                   <Toaster />
                 <Sonner position="top-right" expand={false} richColors />
                 <HashRouter>
-                  {/* Phone verification temporarily disabled (gate + nudge banner). */}
-                  {/* <PhoneVerificationBlock /> */}
                   <PushPermissionBanner />
                   <AuthGuard>
-                    {/* <PhoneVerifyBanner /> */}
                     <CompanySetupGuard />
                     <ScrollToTop />
                     <Suspense fallback={<PageFallback />}>
                     <Routes>
-            {/* Public Routes - No Layout */}
             <Route path="/auth" element={<Auth />} />
             <Route path="/auth/signup" element={<Navigate to="/signup" replace />} />
             <Route path="/auth/login" element={<Navigate to="/login" replace />} />
@@ -316,7 +281,6 @@ const App = () => {
             <Route path="/onboarding" element={<Onboarding />} />
             <Route path="/create-company" element={<CreateCompany />} />
             
-            {/* Protected Routes - Wrapped in Layout */}
             <Route path="*" element={
               <XLayout>
                 <Routes>
@@ -338,7 +302,6 @@ const App = () => {
                   <Route path="/edit-tool/:id" element={<ProtectedRoute><EditTool /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.TOOL_DETAIL} element={<ProtectedRoute><ToolDetail /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.POST_DETAIL} element={<ProtectedRoute><SinglePostPage /></ProtectedRoute>} />
-                  {/* X-style: a reply opened as its own thread. */}
                   <Route path="/post/:postId/thread/:replyId" element={<ProtectedRoute><SinglePostPage /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.COLLABORATION} element={<ProtectedRoute><CollaborationSection /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SAVED} element={<ProtectedRoute><Saved /></ProtectedRoute>} />
@@ -358,9 +321,6 @@ const App = () => {
                   <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
                   <Route path="/ads-office" element={<ProtectedRoute><AdsOffice /></ProtectedRoute>} />
                   <Route path="/edit-profile" element={<ProtectedRoute><EditProfilePage /></ProtectedRoute>} />
-                  {/* Revenue Analytics is open to EVERY signed-in user. Only the
-                      Dashboard is a subscriber feature — gating both was wrong
-                      (client 2026-08-10). */}
                   <Route path="/revenue-analytics" element={<ProtectedRoute><RevenueAnalytics /></ProtectedRoute>} />
                   
                   

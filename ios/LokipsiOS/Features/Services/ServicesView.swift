@@ -1,13 +1,5 @@
 import SwiftUI
 
-/// Lokips Services — bookable consulting/dev/registration services
-/// (web `Services.tsx`). Card list → detail sheet → booking form.
-///
-/// srv-1 ("Developer Help") and srv-4 ("AI for Everyone") are redirects, not
-/// in-app details: every entry point (card tap / View Details / primary CTA)
-/// opens their external site in the browser. srv-2 ("Incorporation
-/// Certificate") is a company-only benefit — hidden from individual (and club)
-/// accounts.
 struct ServicesView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.openURL) private var openURL
@@ -15,8 +7,6 @@ struct ServicesView: View {
     @State private var selected: LokipsService?
     @State private var booking: LokipsService?
 
-    /// "Incorporation Certificate" (srv-2) is a company-only benefit — hide it
-    /// from individual (and club) accounts. Mirrors the web filter.
     private var visibleServices: [LokipsService] {
         let isCompany = authStore.user?.type == .company
         return isCompany ? LokipsService.all : LokipsService.all.filter { $0.id != "srv-2" }
@@ -42,8 +32,6 @@ struct ServicesView: View {
         }
     }
 
-    /// A tap anywhere on the card opens its detail page; external-redirect
-    /// services (srv-1, srv-4) go to the browser instead.
     private func openService(_ s: LokipsService) {
         switch s.id {
         case "srv-1": openURL(URL(string: LokipsService.DEVELOPER_HELP_URL)!)
@@ -52,8 +40,6 @@ struct ServicesView: View {
         }
     }
 
-    /// Primary CTA — opens the booking flow directly (redirect services still
-    /// go to the browser).
     private func primary(_ s: LokipsService) {
         switch s.id {
         case "srv-1": openURL(URL(string: LokipsService.DEVELOPER_HELP_URL)!)

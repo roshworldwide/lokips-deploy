@@ -15,21 +15,14 @@ struct ToolDetailView: View {
     @State private var showReportSheet = false
     @State private var error: APIError?
 
-    // Publisher detail (web's Publisher sidebar card).
     @State private var publisherToolCount = 0
     @State private var isOpeningConversation = false
 
-    // Web ToolDetail tabs.
     @State private var selectedTab: ToolTab = .overview
     @State private var versions: [ToolVersion] = []
-    /// `GET /tools/:id/versions` returned `locked: true` — the viewer has no
-    /// version access (request collaboration to unlock).
     @State private var librariesLocked = false
-    /// Accepted collaborators from GET /tools/:id/collaborators (public).
     @State private var publicCollaborators: [ToolCollaboratorPublic] = []
-    /// Viewer's own request state: "none" | "pending" | "accepted" | "rejected".
     @State private var collaborationStatus = "none"
-    /// 'Related Tools & Models' — tools sharing this tool's category.
     @State private var relatedTools: [Tool] = []
 
     enum ToolTab: String, CaseIterable {
@@ -41,7 +34,6 @@ struct ToolDetailView: View {
     private let messageService = MessageService()
 
     private var isOwner: Bool { tool?.ownerId == authStore.user?.id }
-    /// A request that's pending or already accepted can't be sent again.
     private var requestSent: Bool { collaborationStatus == "pending" || collaborationStatus == "accepted" }
 
     var body: some View {
@@ -70,13 +62,7 @@ struct ToolDetailView: View {
                 NavigationStack {
                     CollaborationRequestView(tool: tool) { _ in
                         showCollabSheet = false
-                        // Flip to "pending" the moment the request sheet reports
-                        // success, so the button locks without waiting for a refetch.
-                        // (A 200 `alreadyRequested: true` also lands here — a
-                        // pending duplicate IS a sent request, not an error.)
                         collaborationStatus = "pending"
-                        // Keep the model in lock-step so the next load() pass
-                        // can't re-derive a stale "none" from it.
                         self.tool?.myCollaborationStatus = "pending"
                         ToastCenter.shared.show("Collaboration request sent",
                                               systemImage: "checkmark.circle.fill", tint: .green)
@@ -119,7 +105,6 @@ struct ToolDetailView: View {
         .padding(.bottom, 24)
     }
 
-    /// Overview · Libraries · Comments · Collaborators — the web's tab strip.
     private var toolTabBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -163,9 +148,6 @@ struct ToolDetailView: View {
         .padding(.horizontal, 16).padding(.top, 12)
     }
 
-    /// Libraries tab. When the versions endpoint answers `locked: true` the
-    /// viewer has no access — prompt them to request collaboration.
-    /// Collaborators/owner (accepted) see the version uploads list.
     @ViewBuilder
     private func librariesTab(_ tool: Tool) -> some View {
         if librariesLocked {
@@ -189,8 +171,6 @@ struct ToolDetailView: View {
         }
     }
 
-    /// "Request to Collaborate" — persists as a disabled "Collaboration Request
-    /// Sent" once the viewer's request is pending/accepted.
     private var collabButton: some View {
         Button { if !requestSent { showCollabSheet = true } } label: {
             HStack(spacing: 6) {
@@ -285,7 +265,6 @@ struct ToolDetailView: View {
         .padding(.horizontal, 32).padding(.vertical, 32)
     }
 
-    /// 'Related Tools & Models' — tools sharing this tool's category (web section).
     private var relatedToolsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Divider().overlay(Color.lokipsBorder).padding(.horizontal, -16)
@@ -313,7 +292,6 @@ struct ToolDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    /// Banner on the left, title + tagline on the right (web header layout).
     @ViewBuilder
     private func headerSection(_ tool: Tool) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -360,21 +338,13 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Read-only engagement counts — comments · views · likes · share. The
-    /// like/save ACTIONS live once in `actionSection`; this row is display-only
-    /// and carries no save count.
     @ViewBuilder
     private func statsRow(_ tool: Tool) -> some View {
         HStack(spacing: 18) {
             stat("bubble.left", tool.comments)
-            // Real, server-counted views (migration 024).
             stat("eye", tool.views)
             stat(tool.isLiked ? "heart.fill" : "heart", tool.likes,
                  tint: tool.isLiked ? .lokipsLike : .lokipsMuted)
-            // Share the canonical web URL (issue 7) — this used to send the
-            // bare "Check out …" string with no link at all. Backend
-            // `/tools/:idOrSlug` accepts either; the id is immutable, so
-            // prefer it.
             ShareLink(item: ShareLinks.tool(tool.id),
                       subject: Text("Check out \(tool.name) on Lokips"),
                       message: Text("Check out \(tool.name) on Lokips")) {
@@ -391,17 +361,12 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Category + tags + #hashtags (web's badge row).
     @ViewBuilder
     private func tagsRow(_ tool: Tool) -> some View {
         let tags = tool.tags.filter { !$0.isEmpty }
         if (tool.category?.isEmpty == false) || !tags.isEmpty {
             FlowLayout(spacing: 8) {
                 if let category = tool.category, !category.isEmpty {
-                    // Uppercase the FIRST character only (Android's
-                    // `replaceFirstChar`). `.capitalized` would mangle the
-                    // stored taxonomy leaves — "SEO Optimization" →
-                    // "Seo Optimization", "DevOps" → "Devops".
                     pill(category.prefix(1).capitalized + category.dropFirst(), color: .lokipsBlue)
                 }
                 ForEach(tags, id: \.self) { tag in
@@ -414,7 +379,6 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Pricing card — price + a full-width Download/Purchase button (web pricing card).
     private func pricingCard(_ tool: Tool) -> some View {
         card(title: "Pricing") {
             VStack(alignment: .leading, spacing: 12) {
@@ -431,11 +395,6 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Publisher card — avatar, name, @handle, Tools-Published count, message.
-    ///
-    /// The Tools-Published count comes from the publisher's public tool list.
-    /// BACKEND-GAP (mirrors Android): the follower count needs the follows/users
-    /// service, so that column is omitted.
     private func publisherCard(_ tool: Tool) -> some View {
         card(title: "Publisher") {
             VStack(alignment: .leading, spacing: 12) {
@@ -478,14 +437,12 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Statistics card — published date, version, category (web's card).
     private func statisticsCard(_ tool: Tool) -> some View {
         card(title: "Statistics") {
             VStack(spacing: 8) {
                 statRow("Published", RelativeTime.absolute(fromUnixMs: tool.createdAt))
                 statRow("Version", "1.0")
                 if let category = tool.category, !category.isEmpty {
-                    // First char only — see `tagsRow`.
                     statRow("Category", category.prefix(1).capitalized + category.dropFirst())
                 }
             }
@@ -500,7 +457,6 @@ struct ToolDetailView: View {
         }
     }
 
-    /// Card container with a title — matches the web sidebar cards.
     private func card<Content: View>(title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk)
@@ -514,9 +470,6 @@ struct ToolDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    /// Try Now (website) + Like/Save — uniform 46pt capsule buttons. The
-    /// Collaborate entry point lives in the Collaborators/Libraries tabs
-    /// (Android/web parity — no duplicated actions here).
     @ViewBuilder
     private func actionSection(_ tool: Tool) -> some View {
         VStack(spacing: 8) {
@@ -646,8 +599,6 @@ struct ToolDetailView: View {
             .clipShape(Capsule())
     }
 
-    // MARK: - Actions
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -658,14 +609,6 @@ struct ToolDetailView: View {
         let (t, c, v, pc) = await (toolTask, commentsTask, versionsTask, collaboratorsTask)
         if let t {
             tool = t
-            // Derive the request state ONLY from a successful fetch. This used
-            // to run unconditionally (`t?.myCollaborationStatus ?? "none"`), and
-            // `.task` re-runs load() every time the view REAPPEARS (pop back
-            // from a related tool / the publisher profile) — so a transient
-            // refetch failure kept the stale tool rendered while resetting a
-            // "pending"/"accepted" status to "none", flipping "Collaboration
-            // Request Sent" back to "Request to Collaborate" (client
-            // 2026-08-18, issue 7).
             collaborationStatus = t.myCollaborationStatus
         }
         comments = c
@@ -674,14 +617,11 @@ struct ToolDetailView: View {
         publicCollaborators = pc
 
         guard let t else { return }
-        // Count this visit (server dedups per viewer per hour, and skips the
-        // owner). Views used to be zero everywhere because nothing recorded them.
         Task {
             if let fresh = try? await service.recordView(t.id) {
                 tool?.views = fresh.viewsCount
             }
         }
-        // Related tools (same category) + publisher's published-tool count.
         async let relatedTask = (try? service.list(category: t.category, limit: 10)) ?? []
         async let publisherToolsTask = (try? service.list(ownerId: t.ownerId, limit: 100)) ?? []
         let (related, publisherTools) = await (relatedTask, publisherToolsTask)
@@ -737,8 +677,6 @@ struct ToolDetailView: View {
         do {
             _ = try await service.postComment(toolId: toolId, content: text)
             newComment = ""
-            // Refresh comments locally + keep the header counter honest
-            // immediately — it used to sit at 0 until a full reload.
             comments = (try? await service.comments(for: toolId)) ?? comments
             tool?.comments = comments.count
         } catch let err as APIError {

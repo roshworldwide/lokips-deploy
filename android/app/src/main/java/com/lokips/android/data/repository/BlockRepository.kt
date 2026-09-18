@@ -7,19 +7,11 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * `/blocks/` + `/mutes/` — server-side blocking and muting.
- *
- * Supersedes the on-device [com.lokips.android.store.AccountBlockStore] for
- * blocking: these are real, enforced by the backend (it hides content and 403s
- * DMs), and they follow the account across devices.
- */
 @Singleton
 class BlockRepository @Inject constructor(
     private val api: LokipsApi,
     private val json: Json,
 ) {
-    /** Block a user; returns the resulting `isBlocked` state. */
     suspend fun block(userId: String): Boolean =
         apiCall(json) { api.block(userId).isBlocked }
 
@@ -29,7 +21,6 @@ class BlockRepository @Inject constructor(
     suspend fun blocked(): List<UserStub> =
         apiCall(json) { api.blockedUsers().blocked }
 
-    /** Mute a user; returns the resulting `isMuted` state. */
     suspend fun mute(userId: String): Boolean =
         apiCall(json) { api.mute(userId).isMuted }
 

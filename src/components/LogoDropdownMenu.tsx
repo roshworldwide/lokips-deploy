@@ -42,9 +42,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
   const [showMoreExpanded, setShowMoreExpanded] = useState(false);
   const [storedAccounts, setStoredAccounts] = useState<StoredAccount[]>([]);
 
-  // Keep the switch-account list fresh: read it on open, and re-read whenever a
-  // profile edit / login / logout mutates the store (same-tab custom event) or
-  // another tab writes to it (cross-tab `storage` event).
   useEffect(() => {
     const refresh = () => setStoredAccounts(listAccounts());
     refresh();
@@ -59,11 +56,9 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
     };
   }, [isOpen]);
 
-  // Prevent body scroll when menu is open on mobile
   useEffect(() => {
     if (isOpen) {
       document.body.style.overflow = 'hidden';
-      // Ensure menu appears above everything
       document.body.style.position = 'relative';
     } else {
       document.body.style.overflow = 'unset';
@@ -76,7 +71,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
     };
   }, [isOpen]);
 
-  // Use shared navigation config - EXACT same as desktop sidebar
   const navigationItems = getNavigationItems(user?.username);
   const menuItems = navigationItems.map(item => ({
     icon: item.icon,
@@ -88,16 +82,11 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
     }
   }));
 
-  // Other signed-in accounts come from the multi-account store (the same source
-  // as the Switch Account modal), so avatar/name stay in sync after a profile
-  // edit and no seed/demo users leak in.
   const otherAccounts = storedAccounts.filter((a) => a.id !== user?.id);
 
   const handleAccountSwitch = async (account: StoredAccount) => {
     setShowAccountMenu(false);
     onClose();
-    // switchAccount swaps the active JWT and does a full reload to reset every
-    // polling hook / cache to the target account.
     await switchAccount(account.id);
   };
 
@@ -105,9 +94,7 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Mobile: Full screen overlay with slide-in drawer */}
           <div className="lg:hidden fixed inset-0 z-[60]">
-            {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -116,7 +103,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
               onClick={onClose}
             />
             
-            {/* Slide-in Drawer - 70% width like X.com */}
             <motion.div
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
@@ -124,11 +110,10 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
               transition={{ 
                 type: 'tween', 
                 duration: 0.3, 
-                ease: [0.4, 0.0, 0.2, 1] // Custom cubic-bezier for smooth entry/exit
+                ease: [0.4, 0.0, 0.2, 1]
               }}
               className="absolute left-0 top-0 bottom-0 w-[80%] max-w-xs bg-background border-r border-border shadow-2xl overflow-y-auto z-50"
             >
-              {/* Header with logo */}
               <div className="flex items-center justify-between p-3 border-b border-border">
                 <div style={{width:32,height:32,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>
                   <img src="/lokips-logo.jpg" alt="Lokips" style={{width:'100%',height:'100%',objectFit:'cover',transform:'scale(1.2)',transformOrigin:'center',display:'block'}} />
@@ -141,7 +126,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                 </button>
               </div>
 
-              {/* User Profile Section */}
               <div className="p-4 border-b border-border">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -163,7 +147,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                   </button>
                 </div>
 
-                {/* Account Management Menu */}
                 <AnimatePresence>
                   {showAccountMenu && (
                     <motion.div
@@ -173,7 +156,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                       className="mt-3 pt-3 border-t border-border"
                     >
                       <div className="space-y-1">
-                        {/* Other signed-in accounts — only shown if they exist */}
                         {otherAccounts.map((account) => (
                           <button
                             key={account.id}
@@ -218,12 +200,8 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                 </AnimatePresence>
               </div>
 
-              {/* Menu Items. 'Settings & Privacy' is excluded here because it
-                  has its own dedicated row below — otherwise it appears twice
-                  (and the long label wrapped awkwardly at this text size). */}
               <div className="py-2">
                 {navigationItems.filter((item) => item.label !== 'Settings & Privacy').map((item, index) => {
-                  // Handle "More" item — expand inline sub-menu
                   if (item.isMore) {
                     return (
                       <div key={index} className="relative more-menu-container">
@@ -235,7 +213,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                           <span className="text-xl">{item.label}</span>
                         </button>
 
-                        {/* More Menu — pops UP, exact same as desktop */}
                         <AnimatePresence>
                           {showMoreExpanded && (
                             <motion.div
@@ -247,7 +224,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                               {[
                                 { label: 'Clubs', path: '/clubs', icon: Users },
                                 { label: 'Ads Office', path: '/ads-office', icon: Megaphone },
-                                // { label: 'Innovation', path: '/innovation', icon: Lightbulb }, // temporarily hidden
                                 { label: 'Dashboard', path: '/dashboard', icon: BarChart3 },
                                 { label: 'Revenue Analytics', path: '/revenue-analytics', icon: IndianRupee },
                                 { label: 'Help Centre', path: '/help', icon: HelpCircle },
@@ -273,7 +249,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                       </div>
                     );
                   }
-                  // Normal nav items
                   const path = typeof item.path === 'function' ? item.path(user?.username) : item.path;
                   return (
                     <button
@@ -288,9 +263,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                 })}
               </div>
 
-              {/* Settings & Privacy — same markup as the nav items above so it
-                  renders identically (the previous w-5/flex-shrink-0 icon was
-                  being stretched full-width, shoving the label off-screen). */}
               <div className="border-t border-border">
                 <button
                   onClick={() => { navigate(ROUTE_PATHS.SETTINGS); onClose(); }}
@@ -301,7 +273,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                 </button>
               </div>
 
-              {/* Logout */}
               <div className="border-t border-border">
                 <button
                   onClick={async () => {
@@ -317,7 +288,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
             </motion.div>
           </div>
 
-          {/* Desktop: Positioned dropdown (unchanged) */}
           <div className="hidden lg:block">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: -10 }}
@@ -325,7 +295,6 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
               exit={{ opacity: 0, scale: 0.95, y: -10 }}
               className="absolute top-full left-0 w-80 bg-background border border-border rounded-2xl shadow-2xl overflow-hidden z-50"
             >
-              {/* Desktop content - same as before but simplified */}
               <div className="p-4 border-b border-border">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">

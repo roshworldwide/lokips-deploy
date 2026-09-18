@@ -1,17 +1,10 @@
 import Foundation
 
-/// Mirrors `GET /search` response. Every field is optional because the
-/// response shape varies with the `type` query param.
 struct SearchResults: Decodable, Sendable {
     var users: [User]?
     var posts: [Post]?
-    /// Echoes the queried hashtag (server prepends `#` and lowercases) when
-    /// the query starts with `#`. Used to render the "Trending: #xyz" header.
     var hashtag: String?
     var hashtagPosts: [Post]?
-    /// FULL decorated tool cards (backend upgraded 2026-07-27, runs rows
-    /// through `decorateTool`) — the results page renders the card itself,
-    /// not just a name.
     var tools: [Tool]?
     var clubs: [SearchClub]?
 }
@@ -24,18 +17,14 @@ struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
     var category: String?
     var avatarUrl: String?
 
-    // /search returns raw club rows (snake_case).
     enum CodingKeys: String, CodingKey {
         case id, name, slug, description, category
         case avatarUrl = "avatar_url"
     }
 }
 
-/// One trending hashtag row — `GET /trending/topics` → `{ topics: [{ tag, count }] }`.
 struct TrendingTopic: Decodable, Identifiable, Hashable, Sendable {
-    /// The hashtag WITHOUT the leading `#` (e.g. "ai").
     let tag: String
-    /// Number of posts carrying the tag.
     let count: Int
 
     var id: String { tag }
@@ -52,10 +41,9 @@ struct TrendingTopicsResponse: Decodable {
     }
 }
 
-/// What kind of search the user is performing. Mirrors backend `type` enum.
 enum SearchScope: String, CaseIterable, Sendable {
     case all
-    case people = "users"   // backend uses "users"; UI labels it "People"
+    case people = "users"
     case posts
     case hashtags
     case tools

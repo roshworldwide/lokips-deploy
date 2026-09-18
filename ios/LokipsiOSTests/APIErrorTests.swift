@@ -1,10 +1,6 @@
 import XCTest
 @testable import LokipsiOS
 
-/// APIError + APIErrorEnvelope round-trip tests. The Fastify error envelope
-/// is `{ error, message, statusCode, details?, requestId }` — these tests
-/// pin that shape so a backend regression that changes the envelope shows
-/// up immediately in CI rather than in production.
 final class APIErrorTests: XCTestCase {
     private let decoder = JSONDecoder()
 

@@ -1,18 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Service detail — mirror of web `ServiceDetailPage` / Android
-/// `ServiceDetailScreen`. Scrollable marketing layout (hero, problem/solution,
-/// stats, what's included, Others-vs-Lokips comparison, numbered How-It-Works
-/// steps, trust signals) with a pinned bottom Book/Get-Started CTA opening the
-/// booking sheet.
-///
-/// srv-4 ("AI for Everyone") never reaches this screen — every entry point in
-/// `ServicesView` redirects to the external education site instead (so the
-/// Android `AiForEveryoneSection` has no reachable iOS counterpart).
-///
-/// Real-world service (App Store 3.1.5(a)): the Book CTA + booking forms are
-/// allowed and NOT gated behind `purchasesEnabled`.
 struct ServiceDetailView: View {
     let service: LokipsService
     @Environment(\.dismiss) private var dismiss
@@ -67,8 +55,6 @@ struct ServiceDetailView: View {
         }
     }
 
-    // MARK: - Hero
-
     private var hero: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(service.category)
@@ -94,8 +80,6 @@ struct ServiceDetailView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    // MARK: - Sections
 
     @ViewBuilder
     private var problemBlock: some View {
@@ -251,10 +235,6 @@ struct ServiceDetailView: View {
     }
 }
 
-// MARK: - Booking
-
-/// Static option lists for service booking forms — mirror of the web
-/// `STARTUP_INDUSTRIES`, `INDIA_STATES`, `INCORPORATION_TYPES`, `JOB_TYPES`.
 enum ServiceForms {
     static let states = [
         "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
@@ -262,7 +242,6 @@ enum ServiceForms {
         "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram",
         "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
         "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
-        // Union Territories
         "Andaman and Nicobar Islands", "Chandigarh",
         "Dadra and Nagar Haveli and Daman and Diu", "Delhi (National Capital Territory)",
         "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
@@ -314,9 +293,6 @@ enum ServiceForms {
     static let pageCounts = ["2", "4", "6", "8", "10+"]
 }
 
-/// Service-aware booking form — mirror of the per-service web modals and
-/// Android `ServiceBookingSheet`. One adaptive form keyed on the service's id.
-/// Physical service → booked here, paid on contact.
 struct ServiceBookingView: View {
     let service: LokipsService
     var onBooked: () -> Void = {}
@@ -330,7 +306,7 @@ struct ServiceBookingView: View {
     @State private var companyName = ""
     @State private var directors = ""
     @State private var city = ""
-    @State private var stateRegion = ServiceForms.states[13]  // Maharashtra
+    @State private var stateRegion = ServiceForms.states[13]
     @State private var pincode = ""
     @State private var incType = ServiceForms.incorporationTypes[0]
     @State private var legalName = ""
@@ -355,7 +331,6 @@ struct ServiceBookingView: View {
 
     private var id: String { service.id }
 
-    /// srv-2/3/5/7 collect no Name field (web parity) — gate on their primary field.
     private var primaryFilled: Bool {
         switch id {
         case "srv-2": return !companyName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -380,7 +355,6 @@ struct ServiceBookingView: View {
         .background(Color.lokipsBackground)
         .toolbar(.hidden, for: .navigationBar)
         .task {
-            // Pre-fill from the session (Android parity).
             name = authStore.user?.name ?? ""
             email = authStore.user?.email ?? ""
         }
@@ -426,8 +400,6 @@ struct ServiceBookingView: View {
         default: return service.price <= 0 ? "Apply" : "Request"
         }
     }
-
-    // MARK: - Adaptive fields (keyed on service id, Android parity)
 
     @ViewBuilder
     private var fields: some View {
@@ -541,8 +513,6 @@ struct ServiceBookingView: View {
         }
     }
 
-    // MARK: - Submit
-
     private func submit() async {
         guard canSubmit else { return }
         var form: [String: String] = ["name": name, "phone": phone]
@@ -580,8 +550,6 @@ struct ServiceBookingView: View {
         defer { isSubmitting = false }
         do {
             try await servicesService.book(serviceId: service.id, form: form)
-            // The form is free text describing the user's project, so nothing
-            // from it is shipped — only whether the optional fields were used.
             await Analytics.shared.track(.devhelpBookingSubmitted, [
                 "stack": .string(service.id),
                 "has_screenshot": .bool(false),
@@ -595,9 +563,6 @@ struct ServiceBookingView: View {
     }
 }
 
-// MARK: - Form building blocks (Android ServiceBookingSheet parity)
-
-/// Grouped fields under an uppercase section title.
 private struct FieldGroup<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
@@ -615,7 +580,6 @@ private struct FieldGroup<Content: View>: View {
     }
 }
 
-/// A labelled field row with an optional helper line below.
 private struct LabeledField<Field: View>: View {
     let label: String
     var helper: String?
@@ -638,7 +602,6 @@ private struct LabeledField<Field: View>: View {
     }
 }
 
-/// Bordered single/multi-line text input matching the app's field styling.
 private struct FormTextField: View {
     let placeholder: String
     @Binding var text: String
@@ -666,7 +629,6 @@ private struct FormTextField: View {
     }
 }
 
-/// Dropdown-backed picker styled like the text fields.
 private struct PickerField: View {
     let label: String
     @Binding var selection: String
@@ -702,7 +664,6 @@ private struct PickerField: View {
     }
 }
 
-/// Segmented single-choice control (web Tech/Non-Tech toggle).
 private struct SegmentToggle: View {
     let label: String
     let options: [String]
@@ -732,9 +693,6 @@ private struct SegmentToggle: View {
     }
 }
 
-/// PDF upload control — captures a document name for display (mirror of the web
-/// pitch-deck / resume dashed upload). The web collects the file client-side
-/// only, so we surface the chosen file name without transmitting it.
 private struct FileUploadField: View {
     let label: String
     @Binding var fileName: String?
@@ -764,7 +722,6 @@ private struct FileUploadField: View {
             Text("PDF format only").font(LokipsFont.sans(11)).foregroundStyle(.lokipsMuted)
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.pdf]) { result in
-            // Name only — the file itself is never read or transmitted.
             if case .success(let url) = result { fileName = url.lastPathComponent }
         }
     }

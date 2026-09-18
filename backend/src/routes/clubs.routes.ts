@@ -158,13 +158,11 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare(`SELECT * FROM clubs WHERE ${where} ORDER BY created_at DESC LIMIT ?`)
       .all(...params, q.limit)) as ClubRow[];
     const viewer = tryCurrentUserId(req);
-    // Hide clubs created by blocked/blocking users.
     const hidden = await hiddenUserIds(viewer);
     const visible = hidden.size ? rows.filter((r) => !hidden.has(r.owner_id)) : rows;
     return { clubs: await Promise.all(visible.map((r) => decorateClub(r, viewer))) };
   });
 
-  // Clubs a user belongs to (web Profile "Clubs" tab).
   app.get('/by-member/:userId', { preHandler: optionalUser }, async (req) => {
     const { userId } = parseParams(req, z.object({ userId: z.string().min(1).max(128) }));
     const rows = (await getDb()
@@ -234,10 +232,7 @@ const routes: FastifyPluginAsync = async (app) => {
       | { status: string }
       | undefined;
     if (existing) {
-      // A second tap while the request is pending is a no-op, not an error.
       if (existing.status === 'pending') return { status: 'pending' };
-      // A denied user may re-request: flip the declined row back to pending
-      // (or straight to active if the club no longer requires approval).
       if (existing.status === 'declined') {
         await db
           .prepare('UPDATE club_members SET status = ?, joined_at = ? WHERE club_id = ? AND user_id = ?')
@@ -268,12 +263,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  /**
-   * `members` only ever contains ACTIVE members — a pending join request must
-   * not surface the requester publicly. When the viewer is the club owner or an
-   * admin, a `pending` array (same row shape) is included so the approval UI
-   * can list open requests; everyone else gets no pending data at all.
-   */
   app.get('/:id/members', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, IdParam);
     const db = getDb();
@@ -307,12 +296,6 @@ const routes: FastifyPluginAsync = async (app) => {
     return { members, pending: (await fetchByStatus('pending')).map(shape) };
   });
 
-  /**
-   * Deny a PENDING join request. Deliberately not a row delete: the row flips
-   * to 'declined' so the requester's client can render the denied state (and
-   * `POST /:id/join` lets them re-request later). Kicking an ACTIVE member is a
-   * different operation and still removes the row (see /:id/leave for self-removal).
-   */
   app.post('/:id/members/:userId/deny', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id, userId } = parseParams(req, MemberParam);

@@ -4,20 +4,6 @@ import { getDb } from '../db.js';
 import { daysRemaining, recordStatusChange } from './accountStatus.js';
 import { accountDeletedEmail, deletionReminderEmail, emailProvider } from '../providers/email.js';
 
-/**
- * Permanent deletion after the grace period, plus the reminder mails that
- * precede it (client spec 2026-08-24).
- *
- * Everything here is IDEMPOTENT. The spec asks for a nightly 02:00 IST job,
- * but running on a timer inside a horizontally-scaled app means two machines
- * can wake together, so correctness cannot depend on running exactly once:
- *   - a purge re-run finds no due rows, because the first run cleared them;
- *   - a reminder re-run finds its own marker in account_status_history and
- *     skips, so nobody is mailed twice.
- * That also means the schedule can be tightened to hourly, which deletes
- * accounts promptly once their 31 days elapse instead of up to a day late.
- */
-
 type DueRow = {
   id: string;
   name: string;
@@ -26,7 +12,6 @@ type DueRow = {
   deletion_scheduled_at: number | null;
 };
 
-/** Content tables keyed directly by the owning user. */
 const OWNED_BY_USER: { table: string; column: string }[] = [
   { table: 'posts', column: 'user_id' },
   { table: 'replies', column: 'user_id' },
@@ -48,13 +33,6 @@ const OWNED_BY_USER: { table: string; column: string }[] = [
   { table: 'devices', column: 'user_id' },
 ];
 
-/**
- * Permanently deletes one account's content and anonymises its row.
- *
- * The row is NOT dropped: the username is rewritten to `deleted_<id>` and
- * kept, so it can never be claimed again (spec: "Username is NEVER reusable")
- * and no foreign key referencing this user is left dangling.
- */
 export async function deleteUserPermanently(userId: string, log?: FastifyBaseLogger): Promise<void> {
   const db = getDb();
   const user = (await db
@@ -62,11 +40,6 @@ export async function deleteUserPermanently(userId: string, log?: FastifyBaseLog
     .get(userId)) as DueRow | undefined;
   if (!user) return;
 
-  // Resolve which (table, column) pairs actually exist BEFORE opening the
-  // transaction. Postgres poisons a transaction as soon as any statement
-  // errors — "current transaction is aborted, commands ignored" — so catching
-  // a bad DELETE in JS does not save the ones that follow it. Checking the
-  // catalogue first means every statement inside the transaction is valid.
   const present = (await db
     .prepare(
       `SELECT table_name, column_name FROM information_schema.columns
@@ -91,16 +64,6 @@ export async function deleteUserPermanently(userId: string, log?: FastifyBaseLog
     await db.prepare('DELETE FROM user_mutes WHERE muter_id = ? OR muted_id = ?').run(userId, userId);
 
     const now = Date.now();
-    // The row is anonymised but NOT renamed, and never dropped.
-    //
-    // The spec's pseudocode rewrites the handle to `deleted_<id>`, but doing
-    // that RELEASES the original handle — signup's uniqueness check would then
-    // happily hand it to someone else, contradicting the spec's own stronger
-    // rule: "Username is NEVER reusable ... This prevents identity confusion
-    // and impersonation." Keeping the handle on the tombstone row is what
-    // actually enforces that: the unique index blocks re-registration, and a
-    // visitor to the old @handle gets the "account not available" state
-    // because the row is no longer active.
     await db
       .prepare(
         `UPDATE users
@@ -126,7 +89,6 @@ export async function deleteUserPermanently(userId: string, log?: FastifyBaseLog
   log?.info({ userId }, 'account permanently deleted');
 }
 
-/** Purges every account whose grace period has elapsed. */
 export async function processPendingDeletions(log?: FastifyBaseLogger): Promise<number> {
   const due = (await getDb()
     .prepare(
@@ -140,7 +102,6 @@ export async function processPendingDeletions(log?: FastifyBaseLogger): Promise<
   return due.length;
 }
 
-/** Sends the 7-day and 1-day reminders, exactly once each. */
 export async function sendDeletionReminders(log?: FastifyBaseLogger): Promise<number> {
   const db = getDb();
   const pending = (await db
@@ -176,13 +137,10 @@ export async function sendDeletionReminders(log?: FastifyBaseLogger): Promise<nu
   return sent;
 }
 
-/** One pass of both jobs — safe to call as often as the scheduler likes. */
 export async function runAccountLifecycleJobs(log?: FastifyBaseLogger): Promise<void> {
   try {
     const purged = await processPendingDeletions(log);
     const reminded = await sendDeletionReminders(log);
-    // Lapsed brute-force counters (lib/authThrottle.ts) are swept on the same
-    // nightly tick so the table doesn't accumulate one row per attacked handle.
     const throttles = await sweepAuthThrottle();
     if (purged || reminded || throttles) log?.info({ purged, reminded, throttles }, 'account lifecycle jobs ran');
   } catch (err) {

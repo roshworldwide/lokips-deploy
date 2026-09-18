@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# One-command production run of the Web Network tool-database overhaul.
-# Everything README.md's "Run order (production)" lists, in order, stopping
-# at the first error:
-#
-#   0. backup            -> tools_backup_before_audit (one-shot; a second run
-#                           fails on purpose because the backup would be stale)
-#   1-10. SQL            -> schema columns, junk delete, publisher fix,
-#                           category splits, deprecations (idempotent)
-#   dry run              -> prints what the CSV/JSON will do; nothing written
-#   apply                -> URL check, 811 updates, 193 inserts (~15 min)
-#   11. verify           -> the Section 11 numbers, with what to expect
-#
-# Usage, from anywhere:
-#   bash backend/scripts/audit/run_production.sh          # asks before applying
-#   bash backend/scripts/audit/run_production.sh --yes    # no prompt
-#
-# DATABASE_URL is read from backend/.env.prod unless already exported. It is
-# never echoed. Rehearsed end to end on 2026-09-17 against a copy of
-# production rebuilt from the backup table — see README.md for the numbers.
 set -euo pipefail
 cd "$(dirname "$0")"
 BACKEND="$(cd ../.. && pwd)"
@@ -34,8 +15,6 @@ if [ ! -x "$PY" ]; then
 fi
 
 SQL=01_lokips_migration.sql
-# Pull a section range out of the migration by its headers, so this does not
-# depend on line numbers.
 section() { awk -v from="$1" -v to="$2" '
   index($0, "SECTION " from " ") { on = 1 }
   index($0, "SECTION " to " ")   { on = 0 }

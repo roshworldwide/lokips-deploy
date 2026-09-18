@@ -1,16 +1,8 @@
 import SwiftUI
 
-/// Shown straight after login when the account is deactivated or inside its
-/// deletion grace period (client spec 2026-08-24, Flow 3).
-///
-/// The user is genuinely signed in at this point — that is what lets them
-/// restore — so this is a full-screen gate over the app rather than part of
-/// the login form: nothing else is reachable until they choose.
 struct ReactivationGateView: View {
     let status: AccountService.Status
-    /// Restored successfully — the host drops the gate and continues.
     let onRestored: () -> Void
-    /// "Log out and keep it deactivated."
     let onLogOut: () -> Void
 
     @State private var busy = false
@@ -106,8 +98,6 @@ struct ReactivationGateView: View {
         defer { busy = false }
         error = nil
         do {
-            // Both endpoints land on the same restore server-side; calling the
-            // one that matches the state keeps the audit trail accurate.
             if isPendingDeletion {
                 try await service.cancelDeletion()
             } else {
@@ -124,7 +114,6 @@ struct ReactivationGateView: View {
     }
 }
 
-/// Long-form dates for the lifecycle copy ("26 September 2026").
 enum AccountDateFormat {
     static func long(fromUnixMs ms: Int64) -> String {
         let f = DateFormatter()

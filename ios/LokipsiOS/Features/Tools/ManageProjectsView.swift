@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// Manage Projects — owner dashboard for tools + collaboration, port of the web
-/// `ManageProjects` page (Android `ManageProjectsScreen`). Five tabs mirroring
-/// web: Web Network (live) · Offline · Requests · Updates · My Collabs — each
-/// with a live count. Live/Offline tool cards carry Edit / View / Make
-/// Private-or-Publish / Delete actions plus a Collaborators section
-/// (per-collaborator Remove). Pushed screen → back arrow.
 struct ManageProjectsView: View {
     @Binding var path: NavigationPath
     @Environment(\.authStore) private var authStore
@@ -23,15 +17,10 @@ struct ManageProjectsView: View {
     @State private var myUploadsByTool: [String: [ToolVersion]] = [:]
     @State private var isLoading = false
 
-    // Upload-version still presents locally; Edit-Tool and Collaboration are
-    // pushed via MoreRoute (`.editTool` / `.collaboration`), mirroring Android's
-    // EditToolRoute / CollaborationRoute.
     @State private var uploadFor: Tool?
 
-    // Confirmation dialogs.
     @State private var deleteTarget: Tool?
     @State private var showDeleteAlert = false
-    /// Publish/make-offline confirm: the tool + intended new "live" state.
     @State private var moveTarget: Tool?
     @State private var moveToLive = false
     @State private var showMoveAlert = false
@@ -66,7 +55,6 @@ struct ManageProjectsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                // Web renders a labelled "New Project" button; mirror the wording.
                 Button { path.append(MoreRoute.publishTool) } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "plus")
@@ -98,7 +86,6 @@ struct ManageProjectsView: View {
         }
     }
 
-    /// Chip-style tab strip with per-tab counts (web's tab row).
     private var tabStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -129,8 +116,6 @@ struct ManageProjectsView: View {
         case .collab:   return collabs?.collaborating.count ?? 0
         }
     }
-
-    // MARK: - Tabs
 
     @ViewBuilder
     private func ownedToolsTab(_ tools: [Tool], live: Bool) -> some View {
@@ -207,11 +192,6 @@ struct ManageProjectsView: View {
         }
     }
 
-    // MARK: - Rows / pieces
-
-    /// A tool the viewer owns — name + status badge, description,
-    /// likes/comments, Edit/View/Make-Private-or-Publish/Delete actions, and a
-    /// Collaborators section (web ManageProjects live/offline cards).
     private func ownedToolCard(_ tool: Tool, live: Bool) -> some View {
         let collaborators = collabs?.collaboratorsByTool[tool.id] ?? []
         return VStack(alignment: .leading, spacing: 10) {
@@ -232,7 +212,6 @@ struct ManageProjectsView: View {
                     .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
             }
 
-            // Action buttons — Edit / View / Make Private-or-Publish / Delete.
             HStack(spacing: 8) {
                 cardActionButton("Edit", icon: "pencil") { path.append(MoreRoute.editTool(tool.id)) }
                 cardActionButton("View", icon: "eye") { path.append(MoreRoute.tool(tool.id)) }
@@ -252,7 +231,6 @@ struct ManageProjectsView: View {
                 }.buttonStyle(.plain)
             }
 
-            // Collaborators section.
             if !collaborators.isEmpty {
                 Divider().overlay(Color.lokipsBorder)
                 Button { path.append(MoreRoute.collaboration(tool.id)) } label: {
@@ -311,7 +289,6 @@ struct ManageProjectsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(req.requester.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                        // Request date badge.
                         HStack(spacing: 3) {
                             Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(.lokipsMuted)
                             Text(RelativeTime.absolute(fromUnixMs: req.createdAt))
@@ -354,11 +331,6 @@ struct ManageProjectsView: View {
                 if !showActions { statusBadge(v.status) }
             }
             if let n = v.notes, !n.isEmpty { Text(n).font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted) }
-            // You cannot judge an update you cannot open. The submitted file
-            // was shown as a bare name with nothing behind it, so the owner had
-            // to approve blind (client 2026-08-10). Tapping opens it in the
-            // browser, which previews images/PDFs/text and downloads anything
-            // else.
             if let fileUrl = v.fileUrl, !fileUrl.isEmpty, let url = URL(string: fileUrl) {
                 Link(destination: url) {
                     HStack(spacing: 10) {
@@ -398,7 +370,6 @@ struct ManageProjectsView: View {
         .padding(16)
     }
 
-    /// Last path segment of an upload URL, percent-decoded — mirrors the web.
     private func fileNameFromUrl(_ url: String) -> String {
         let last = url.split(separator: "/").last.map(String.init) ?? ""
         let decoded = last.removingPercentEncoding ?? last
@@ -476,8 +447,6 @@ struct ManageProjectsView: View {
             .padding(.top, 50)
     }
 
-    // MARK: - Data
-
     private func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -488,7 +457,6 @@ struct ManageProjectsView: View {
         myTools = tools
         collabs = collab
 
-        // Aggregate version queues across owned tools.
         var pending: [ToolVersion] = [], history: [ToolVersion] = []
         await withTaskGroup(of: [ToolVersion].self) { group in
             for t in tools { group.addTask { (try? await service.versions(toolId: t.id)) ?? [] } }
@@ -500,7 +468,6 @@ struct ManageProjectsView: View {
         pendingVersions = pending.sorted { $0.createdAt > $1.createdAt }
         versionHistory = history.sorted { ($0.respondedAt ?? 0) > ($1.respondedAt ?? 0) }
 
-        // My uploads on tools I collaborate on.
         var uploads: [String: [ToolVersion]] = [:]
         await withTaskGroup(of: (String, [ToolVersion]).self) { group in
             for t in (collab?.collaborating ?? []) { group.addTask { (t.id, (try? await service.versions(toolId: t.id)) ?? []) } }
@@ -560,8 +527,6 @@ struct ManageProjectsView: View {
         await load()
     }
 
-    /// Removing an accepted collaborator reuses the reject endpoint (the
-    /// request row is the collaboration record) — same as web/Android.
     private func removeCollaborator(toolId: String, _ c: ToolCollaborator) async {
         do {
             try await service.rejectCollaboration(toolId: toolId, requestId: c.requestId)
@@ -571,7 +536,6 @@ struct ManageProjectsView: View {
     }
 }
 
-/// A collaborator submits a new version of a tool (POST /tools/:id/versions).
 struct UploadVersionView: View {
     let tool: Tool
     var onUploaded: () -> Void = {}

@@ -1,14 +1,5 @@
 import { AxiosError } from 'axios';
 
-/**
- * Maps a request failure to a short, bounded label for the spec's `reason`
- * properties on login_failed, otp_failed and resume_parse_failed.
- *
- * Never the server's message. Backend prose is free text that can quote what
- * the user typed, and the spec forbids sending anything of that kind; a fixed
- * vocabulary also keeps the property groupable in a dashboard, which a
- * sentence never is. Mirrors `AnalyticsReason` on iOS.
- */
 export function analyticsReason(err: unknown): string {
   const status = (err as AxiosError)?.response?.status;
   if (typeof status === 'number') {

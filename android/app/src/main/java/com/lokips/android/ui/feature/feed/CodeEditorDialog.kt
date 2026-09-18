@@ -38,7 +38,6 @@ private val LANGUAGES = listOf(
     "rust", "cpp", "c", "html", "css", "sql", "bash", "json", "ruby", "php",
 )
 
-/** Code-snippet editor — port of iOS `CodeEditorSheet`. "Add" inserts a fenced block. */
 @Composable
 fun CodeEditorDialog(onDismiss: () -> Unit, onAdd: (language: String, code: String) -> Unit) {
     val colors = LokipsTheme.colors

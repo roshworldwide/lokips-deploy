@@ -1,10 +1,5 @@
 import type { Migration } from './helpers.js';
 
-/**
- * Reply saves (bookmarks). Mirrors reply_likes / reply_reposts so viewers can
- * bookmark individual replies. Kept as a separate join table like the other
- * reply interactions; existing reply queries are untouched.
- */
 export const m016ReplySaves: Migration = {
   version: 16,
   name: 'reply_saves',

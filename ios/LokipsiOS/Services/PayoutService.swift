@@ -15,8 +15,6 @@ struct PayoutService {
         return env.payouts
     }
 
-    /// `POST /payouts/request`. Returns the newly-created payout row.
-    /// Throws `APIError.server(400)` if the user hasn't saved banking yet.
     func request(amount: Int) async throws -> Payout {
         let env = try await client.request(
             Endpoint(
