@@ -50,8 +50,6 @@ struct User: Codable, Identifiable, Hashable, Sendable {
 
     var whoCanMessage: String?
 
-    var cvPublished: Bool = false
-
     var hasBlockedYou: Bool = false
     var blockedByMe: Bool = false
     var isLocked: Bool = false
@@ -73,7 +71,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case joinedDate, createdAt
         case tagline, industry, companySize, country, city, address, description
         case currentRole, professionalCompany, companyLink, website, location
-        case pinnedPostId, birthday, skills, isPrivate, whoCanMessage, cvPublished
+        case pinnedPostId, birthday, skills, isPrivate, whoCanMessage
         case hasBlockedYou, blockedByMe, isLocked
         case status, deactivatedAt, deletionScheduledAt, isUnavailable
         case subscriptionTier, subscriptionStartedAt
@@ -120,7 +118,6 @@ extension User {
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
         isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate)
         whoCanMessage = try c.decodeIfPresent(String.self, forKey: .whoCanMessage)
-        cvPublished = try c.decodeIfPresent(Bool.self, forKey: .cvPublished) ?? false
         hasBlockedYou = try c.decodeIfPresent(Bool.self, forKey: .hasBlockedYou) ?? false
         blockedByMe = try c.decodeIfPresent(Bool.self, forKey: .blockedByMe) ?? false
         isLocked = try c.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false

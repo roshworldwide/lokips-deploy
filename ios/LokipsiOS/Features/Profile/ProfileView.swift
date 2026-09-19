@@ -11,9 +11,6 @@ struct ProfileView: View {
     @Environment(\.authStore) private var authStore
     @Environment(\.feedStore) private var feedStore
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.openURL) private var openURL
-
-    private static let corporateViewBase = "https://corporateview.lokips.com"
 
     enum ProfileTab: String, CaseIterable {
         case posts, projects, reposts, clubs, about
@@ -267,8 +264,6 @@ struct ProfileView: View {
 
             if user.type == .company {
                 CompanyInformationCard(user: user)
-            } else {
-                corporateViewRow(user: user)
             }
 
             FlowLayout(spacing: 12) {
@@ -312,49 +307,6 @@ struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .disabled(isVerifying)
-    }
-
-    @ViewBuilder
-    private func corporateViewRow(user: User) -> some View {
-        if user.cvPublished {
-            corporateViewButton(user: user)
-        }
-    }
-
-    private func corporateViewButton(user: User) -> some View {
-        Button {
-            if let url = URL(string: "\(Self.corporateViewBase)/@\(user.username)") {
-                Task { await Analytics.shared.track(.corporateViewOpened, ["viewed_user_id": .string(user.id)]) }
-                openURL(url)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Corporate View")
-                        .font(LokipsFont.sans(16, .bold))
-                        .foregroundStyle(.lokipsInk)
-                        .lineLimit(1)
-                    Text("The full professional record — experience, education, projects.")
-                        .font(LokipsFont.sans(13))
-                        .foregroundStyle(.lokipsMuted)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.up.forward.square")
-                    .font(.system(size: 18))
-                    .foregroundStyle(Color.lokipsBlue)
-            }
-            .padding(.leading, 16).padding(.trailing, 8)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.lokipsSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.lokipsBorder, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .padding(.top, 10)
-        .accessibilityHint("Opens the public Corporate View page in your browser")
     }
 
     private func metaLabel(_ text: String) -> some View {

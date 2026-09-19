@@ -265,36 +265,16 @@ struct EditProfileView: View {
 
     }
 
+    /// Role, company and industry — plain profile fields saved with the rest
+    /// of the form. Corporate View (the professional record editor that used
+    /// to sit above these) was removed from iOS on 19 Sep 2026.
     private var professionalDetailsCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 Text("💼").font(LokipsFont.sans(20))
-                Text("Professional Details").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
+                Text("Work").font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk)
                 Text("(Optional)").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
             }
-
-            NavigationLink {
-                ProfessionalDetailsView()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.system(size: 18)).foregroundStyle(.lokipsBlue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Experience, education, projects & more")
-                            .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                        Text("Upload a resume to auto-fill it, or edit by hand.")
-                            .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                            .lineLimit(2).multilineTextAlignment(.leading)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13)).foregroundStyle(.lokipsMuted)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.lokipsBorder, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
 
             labeled("Current Role / Title") {
                 plainField("e.g. Senior AI Engineer", text: $currentRole, limit: 100)
