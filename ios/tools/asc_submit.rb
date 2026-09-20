@@ -1,6 +1,16 @@
+# Usage: asc_submit.rb <version> <build> <whats_new.txt> [subtitle]
+#
+# `subtitle` is optional (App Store subtitle, <=30 chars, en-US only here).
+# It is applied with a raw patch_app_store_version_localization call rather
+# than loc.update(attributes:) — this spaceship version's
+# AppStoreVersionLocalization model has no `subtitle` in its attr_mapping
+# (only description/keywords/marketing_url/promotional_text/support_url/
+# whats_new), so update() would silently drop it. The raw client call passes
+# attributes straight through to the JSON:API body, so an unmapped key works.
 require "spaceship"
 version_string, build_number = ARGV[0], ARGV[1]
-abort "usage: asc_submit.rb <version> <build>" unless version_string && build_number
+subtitle = ARGV[3]
+abort "usage: asc_submit.rb <version> <build> <whats_new.txt> [subtitle]" unless version_string && build_number
 
 Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
   key_id: "992GDCWUQN",
@@ -39,6 +49,16 @@ abort "no localizations on version #{version_string}" if locs.empty?
 locs.each do |loc|
   loc.update(attributes: { whats_new: notes })
   puts "whatsNew set for #{loc.locale}"
+end
+
+if subtitle
+  abort "subtitle is #{subtitle.length} chars, Apple's limit is 30" if subtitle.length > 30
+  en_loc = locs.find { |l| l.locale == "en-US" } || locs.first
+  Spaceship::ConnectAPI.patch_app_store_version_localization(
+    app_store_version_localization_id: en_loc.id,
+    attributes: { subtitle: subtitle }
+  )
+  puts "subtitle set for #{en_loc.locale}: #{subtitle.inspect}"
 end
 
 v.select_build(build_id: build.id)
