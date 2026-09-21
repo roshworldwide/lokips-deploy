@@ -1,16 +1,25 @@
-# Usage: asc_submit.rb <version> <build> <whats_new.txt> [subtitle]
+# Usage: asc_submit.rb <version> <build> <whats_new.txt> [subtitle] [description.txt]
 #
 # `subtitle` is optional (App Store subtitle, <=30 chars, en-US only here).
-# It is applied with a raw patch_app_store_version_localization call rather
-# than loc.update(attributes:) — this spaceship version's
-# AppStoreVersionLocalization model has no `subtitle` in its attr_mapping
-# (only description/keywords/marketing_url/promotional_text/support_url/
-# whats_new), so update() would silently drop it. The raw client call passes
-# attributes straight through to the JSON:API body, so an unmapped key works.
+# It lives on `appInfoLocalizations` (App Information), NOT on
+# `appStoreVersionLocalizations` (What's New etc.) — the two are separate
+# ASC resources with separate edit states. Sending `subtitle` to
+# patch_app_store_version_localization gets a hard 409 from Apple's API:
+# "'subtitle' is not an attribute on the resource
+# 'appStoreVersionLocalizations'" (confirmed live, 2026-09-20). AppInfo's
+# edit state tracks the app store version's, so fetch_edit_app_info only
+# returns something once a version is in an editable state (which
+# ensure_version! above just guaranteed).
+#
+# `description.txt` is optional (App Store description, <=4000 chars,
+# en-US only here). Unlike subtitle, `description` IS in
+# AppStoreVersionLocalization's attr_mapping, so it goes through the normal
+# loc.update path alongside whatsNew — no workaround needed.
 require "spaceship"
 version_string, build_number = ARGV[0], ARGV[1]
 subtitle = ARGV[3]
-abort "usage: asc_submit.rb <version> <build> <whats_new.txt> [subtitle]" unless version_string && build_number
+description_file = ARGV[4]
+abort "usage: asc_submit.rb <version> <build> <whats_new.txt> [subtitle] [description.txt]" unless version_string && build_number
 
 Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
   key_id: "992GDCWUQN",
@@ -51,14 +60,22 @@ locs.each do |loc|
   puts "whatsNew set for #{loc.locale}"
 end
 
+if description_file
+  description = File.read(description_file).strip
+  abort "description file is empty" if description.empty?
+  abort "description is #{description.length} chars, Apple's limit is 4000" if description.length > 4000
+  en_loc = locs.find { |l| l.locale == "en-US" } || locs.first
+  en_loc.update(attributes: { description: description })
+  puts "description set for #{en_loc.locale} (#{description.length} chars)"
+end
+
 if subtitle
   abort "subtitle is #{subtitle.length} chars, Apple's limit is 30" if subtitle.length > 30
-  en_loc = locs.find { |l| l.locale == "en-US" } || locs.first
-  Spaceship::ConnectAPI.patch_app_store_version_localization(
-    app_store_version_localization_id: en_loc.id,
-    attributes: { subtitle: subtitle }
-  )
-  puts "subtitle set for #{en_loc.locale}: #{subtitle.inspect}"
+  info = app.fetch_edit_app_info
+  abort "no editable app info (App Information isn't editable right now)" unless info
+  info_loc = info.get_app_info_localizations.find { |l| l.locale == "en-US" } || info.get_app_info_localizations.first
+  info_loc.update(attributes: { subtitle: subtitle })
+  puts "subtitle set for #{info_loc.locale}: #{subtitle.inspect}"
 end
 
 v.select_build(build_id: build.id)
