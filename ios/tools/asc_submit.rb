@@ -69,7 +69,7 @@ if description_file
   puts "description set for #{en_loc.locale} (#{description.length} chars)"
 end
 
-if subtitle
+if subtitle && !subtitle.empty?
   abort "subtitle is #{subtitle.length} chars, Apple's limit is 30" if subtitle.length > 30
   info = app.fetch_edit_app_info
   abort "no editable app info (App Information isn't editable right now)" unless info
