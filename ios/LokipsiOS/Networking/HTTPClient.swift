@@ -112,6 +112,7 @@ actor HTTPClient {
 
         do {
             let (data, response) = try await session.upload(for: req, from: body)
+            Self.noteMaintenanceIfNeeded(data: data, response: response)
             return try await decode(T.self, from: data, response: response)
         } catch {
             let apiError = (error as? URLError).map(APIError.network) ?? error
@@ -156,6 +157,7 @@ actor HTTPClient {
 
         do {
             let (data, response) = try await session.data(for: req)
+            Self.noteMaintenanceIfNeeded(data: data, response: response)
             return (data, response)
         } catch let urlError as URLError {
             throw APIError.network(urlError)
@@ -228,6 +230,29 @@ extension HTTPClient {
             options: .regularExpression
         ) != nil
     }
+
+    /// Backend-driven maintenance mode: with MAINTENANCE_MODE on, every route
+    /// except `/health` answers 503 with `{"error":"MaintenanceMode", ...}`.
+    /// Broadcast that so `AuthStore` can swap the whole UI, and let the caller's
+    /// own error handling run unchanged — this only observes, never swallows.
+    ///
+    /// Deliberately checked here rather than in `decode` (where 401 lives):
+    /// `request(_:)` — the no-return variant, 23 of the ~26 call sites — never
+    /// reaches `decode`, so a maintenance 503 on any of those would go unseen.
+    /// `perform` and the multipart upload are the two places every response
+    /// passes through exactly once.
+    ///
+    /// The status AND the body marker must both match: a bare 503 from a proxy
+    /// or a cold machine is an ordinary outage, not an operator-flipped flag,
+    /// and must not black out the app.
+    nonisolated static func noteMaintenanceIfNeeded(data: Data, response: URLResponse) {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 503 else { return }
+        guard let body = String(data: data, encoding: .utf8),
+              body.contains("\"MaintenanceMode\"") else { return }
+        Task { @MainActor in
+            NotificationCenter.default.post(name: .lokipsMaintenance, object: nil)
+        }
+    }
 }
 
 private struct AnyEncodable: Encodable {
@@ -248,6 +273,7 @@ struct UploadResponse: Decodable, Sendable {
 
 extension Notification.Name {
     static let lokipsUnauthorized = Notification.Name("LokipsUnauthorizedNotification")
+    static let lokipsMaintenance = Notification.Name("LokipsMaintenanceNotification")
 }
 
 private extension Data {

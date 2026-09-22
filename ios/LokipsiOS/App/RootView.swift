@@ -16,26 +16,35 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            switch authStore.phase {
-            case .bootstrapping:
-                SplashView()
+            // Maintenance outranks every phase — signed in, signed out, mid
+            // bootstrap, mid auth flow. The backend said it is down, so there
+            // is nothing behind this worth showing.
+            if authStore.isMaintenance {
+                MaintenanceView()
                     .transition(.opacity)
+            } else {
+                switch authStore.phase {
+                case .bootstrapping:
+                    SplashView()
+                        .transition(.opacity)
 
-            case .signedOut:
-                AuthLandingView()
-                    .transition(.opacity)
+                case .signedOut:
+                    AuthLandingView()
+                        .transition(.opacity)
 
-            case .pendingEmailVerification:
-                EmailVerificationView()
-                    .transition(.opacity)
+                case .pendingEmailVerification:
+                    EmailVerificationView()
+                        .transition(.opacity)
 
-            case .signedIn(let user):
-                signedInRoot(user: user)
-                    .transition(.opacity)
+                case .signedIn(let user):
+                    signedInRoot(user: user)
+                        .transition(.opacity)
+                }
             }
         }
         .overlay(alignment: .top) { ToastHost() }
         .animation(.easeInOut(duration: 0.18), value: authStore.phase)
+        .animation(.easeInOut(duration: 0.18), value: authStore.isMaintenance)
         .task(id: companyGateKey) { await resolveCompanySetup() }
     }
 

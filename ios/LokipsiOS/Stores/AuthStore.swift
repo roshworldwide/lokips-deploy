@@ -13,6 +13,16 @@ final class AuthStore {
 
     private(set) var phase: Phase = .bootstrapping
 
+    /// The backend is in maintenance mode (503 + `error: "MaintenanceMode"` on
+    /// every route but `/health`). Kept OUT of `Phase` on purpose: phase writes
+    /// go through `transition(to:)`, which parks them in `heldPhase` while an
+    /// auth flow holds the UI — maintenance has to take over immediately and
+    /// outrank every phase, held or not.
+    ///
+    /// One-way by design. Nothing clears this but a relaunch: the flag says the
+    /// server told us it is down, and only a fresh launch re-checks.
+    private(set) var isMaintenance = false
+
     private(set) var isAuthFlowHeld = false
 
     private var heldPhase: Phase?
@@ -46,6 +56,16 @@ final class AuthStore {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.forceSignOut()
+            }
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: .lokipsMaintenance,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isMaintenance = true
             }
         }
     }
