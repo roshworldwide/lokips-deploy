@@ -16,6 +16,7 @@ import {
   scheduleDeletion,
 } from '../lib/accountActions.js';
 import { pushTo } from '../lib/pushNotify.js';
+import { publishedSql, authorActiveSql } from './posts.routes.js';
 
 const UpdateMeBody = z
   .object({
@@ -110,6 +111,28 @@ async function loadExtras(userId: string) {
           WHERE f.follower_id = ? AND ${activeUserSql('u')}`,
       )
       .get(userId)) as { c: number }).c,
+    // Total posts INCLUDING this user's reposts — the figure beside the back
+    // button on the profile screen.
+    //
+    // The filters mirror GET /posts/by-user and /posts/reposts-by-user so the
+    // number agrees with the list underneath it: no deleted posts, no club
+    // posts, nothing from a deactivated author, and thread continuations count
+    // once (the clients render a thread as its head, so counting every segment
+    // would overshoot). Scheduled-but-unpublished posts are excluded even for
+    // the author: this count is public, so it has to read the same to everyone.
+    postsCount: ((await db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM posts p
+             WHERE p.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+               AND (p.thread_id IS NULL OR p.is_thread_head = 1)
+               AND ${publishedSql('p')} AND ${authorActiveSql('p')})
+           +
+           (SELECT COUNT(*) FROM post_reposts r JOIN posts p ON p.id = r.post_id
+             WHERE r.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+               AND ${publishedSql('p')} AND ${authorActiveSql('p')}) AS c`,
+      )
+      .get(userId, userId)) as { c: number }).c,
     interests: ((await db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as { interest: string }[]).map(
       (r) => r.interest,
     ),

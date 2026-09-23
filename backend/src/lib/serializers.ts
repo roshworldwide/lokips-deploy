@@ -59,6 +59,8 @@ export type UserExtras = {
   cvPublished?: boolean;
   followers?: number;
   following?: number;
+  /** Own posts + own reposts — the count beside the back button on the profile. */
+  postsCount?: number;
   interests?: string[];
   followingList?: string[];
 };
@@ -113,6 +115,7 @@ export function publicUser(row: UserRow, extra: UserExtras = {}): Record<string,
     cvPublished: extra.cvPublished ?? false,
     followers: extra.followers ?? 0,
     following: extra.following ?? 0,
+    postsCount: extra.postsCount ?? 0,
     interests: extra.interests ?? [],
     followingList: extra.followingList ?? [],
   };
