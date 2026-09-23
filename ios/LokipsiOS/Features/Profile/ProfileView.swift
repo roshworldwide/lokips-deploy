@@ -123,6 +123,7 @@ struct ProfileView: View {
         .background(Color.lokipsBackground)
         .navigationTitle(profileUser?.name ?? "Profile")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { postCountToolbar }
         .navigationDestination(for: ProfileRoute.self) { route in
             switch route {
             case .followersFollowing(let username, let tab):
@@ -394,6 +395,25 @@ struct ProfileView: View {
                 .font(.system(size: 15)).foregroundStyle(.lokipsInk)
                 .frame(width: 36, height: 36)
                 .overlay(Circle().stroke(Color.lokipsBorder, lineWidth: 1))
+        }
+    }
+
+    /// Total posts (reposts included) beside the back button. `CompactNumber`
+    /// gives the requested shape: plain 1, 2, 3 … up to 999, then 1.1K.
+    ///
+    /// Renders only when the server actually sends a total — see
+    /// `User.postsCount`. Showing the number of posts loaded so far instead
+    /// would read as the user's whole post count while being just the first
+    /// page, so nothing is better than something wrong here.
+    @ToolbarContentBuilder
+    private var postCountToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if let count = profileUser?.postsCount {
+                Text("\(CompactNumber.format(count)) posts")
+                    .font(LokipsFont.sans(13, .medium))
+                    .foregroundStyle(.lokipsMuted)
+                    .accessibilityLabel("\(count) posts")
+            }
         }
     }
 

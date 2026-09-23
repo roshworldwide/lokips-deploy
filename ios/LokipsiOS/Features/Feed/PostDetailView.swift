@@ -37,6 +37,10 @@ struct PostDetailView: View {
 
     @State private var heroVideoController = FeedVideoPlayerController()
 
+    /// Local echo of a vote just cast, same as `PostCardView` — the detail
+    /// screen renders the poll too, so it needs its own optimistic copy.
+    @State private var votedPoll: PostPoll?
+
     private let postService = PostService()
     private let replyService = ReplyService()
 
@@ -202,6 +206,16 @@ struct PostDetailView: View {
                 )
             }
 
+            // A poll rendered in the feed has to survive the tap into the
+            // post. This screen previously drew no poll at all, so opening a
+            // poll post made its options disappear.
+            if let poll = livePoll(p), poll.options.count >= 2 {
+                PostPollView(poll: poll) { index in
+                    Task { await vote(index, on: p) }
+                }
+                .padding(.horizontal, 16)
+            }
+
             HStack(spacing: 16) {
                 Text(RelativeTime.fullDateTime(fromUnixMs: p.createdAt))
                     .font(LokipsFont.sans(14))
@@ -226,6 +240,28 @@ struct PostDetailView: View {
             .padding(.horizontal, 16)
         }
         .padding(.bottom, 10)
+    }
+
+    private func livePoll(_ post: Post) -> PostPoll? { votedPoll ?? post.poll }
+
+    /// Optimistic vote, then reconcile with the server — mirrors
+    /// `PostCardView.vote(_:on:)` so both surfaces behave identically.
+    private func vote(_ index: Int, on post: Post) async {
+        guard let poll = livePoll(post), poll.myVote != index else { return }
+        var optimistic = poll
+        if let previous = optimistic.myVote, previous < optimistic.votes.count {
+            optimistic.votes[previous] = max(0, optimistic.votes[previous] - 1)
+            optimistic.totalVotes = max(0, optimistic.totalVotes - 1)
+        }
+        if index < optimistic.votes.count {
+            optimistic.votes[index] += 1
+            optimistic.totalVotes += 1
+        }
+        optimistic.myVote = index
+        votedPoll = optimistic
+        if let fresh = try? await postService.votePoll(post.id, optionIndex: index) {
+            votedPoll = fresh
+        }
     }
 
     private func postEngagement(_ p: Post) -> some View {

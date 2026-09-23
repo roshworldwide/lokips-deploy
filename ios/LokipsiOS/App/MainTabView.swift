@@ -185,64 +185,12 @@ struct MainTabView: View {
 
     @ToolbarContentBuilder
     private var profileToolbar: some ToolbarContent {
+        // Leading avatar only. The trailing "ellipsis" menu used to repeat the
+        // entire drawer here (Explore / You / Library / App / Log out), so the
+        // same options existed twice on one screen — removed 23 Sep 2026. The
+        // drawer this avatar opens is the single home for all of them.
         ToolbarItem(placement: .topBarLeading) {
             DrawerAvatar { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Section("Explore") {
-                    Button {
-                        profilePath.append(MoreRoute.clubs)
-                    } label: { Label("Clubs", systemImage: "person.3.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.tools)
-                    } label: { Label("Web Network", systemImage: "globe") }
-                }
-                Section("You") {
-                    Button {
-                        profilePath.append(MoreRoute.manageProjects)
-                    } label: { Label("Manage projects", systemImage: "square.grid.2x2.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.companies)
-                    } label: { Label("My companies", systemImage: "building.2.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.ads)
-                    } label: { Label("Ads Office", systemImage: "megaphone.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.revenueAnalytics)
-                    } label: { Label("Revenue", systemImage: "indianrupeesign.square.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.payouts)
-                    } label: { Label("Payouts", systemImage: "indianrupeesign.circle.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.premium)
-                    } label: {
-                        Label { Text("Executive Room") } icon: { GemIcon(size: 18) }
-                    }
-                }
-                Section("Library") {
-                    Button {
-                        profilePath.append(MoreRoute.saved)
-                    } label: { Label("Saved", systemImage: "bookmark.fill") }
-                }
-                Section("App") {
-                    Button {
-                        profilePath.append(MoreRoute.settings())
-                    } label: { Label("Settings & Privacy", systemImage: "gearshape.fill") }
-                    Button {
-                        profilePath.append(MoreRoute.support)
-                    } label: { Label("Help & Support", systemImage: "questionmark.circle.fill") }
-                }
-                Divider()
-                Button(role: .destructive) {
-                    Task { await authStore.signOut() }
-                } label: {
-                    Label("Log out @\(authStore.user?.username ?? "")",
-                          systemImage: "rectangle.portrait.and.arrow.right")
-                }
-            } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.lokipsInk)
-            }
         }
     }
 

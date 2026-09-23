@@ -59,6 +59,17 @@ struct User: Codable, Identifiable, Hashable, Sendable {
 
     var followers: Int = 0
     var following: Int = 0
+
+    /// Total posts by this user INCLUDING their reposts, for the count beside
+    /// the back button on the profile screen.
+    ///
+    /// Optional because the API does not send it yet: `GET /users/:username`
+    /// returns follower/following counts but nothing for posts, and neither
+    /// posts endpoint reports a total (both return only `posts` +
+    /// `nextCursor`). Counting the loaded page instead would show "20" for an
+    /// account with hundreds, so the label stays hidden until the server
+    /// supplies a real total rather than displaying a wrong one.
+    var postsCount: Int?
     var interests: [String] = []
     var followingList: [String] = []
 
@@ -75,7 +86,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case hasBlockedYou, blockedByMe, isLocked
         case status, deactivatedAt, deletionScheduledAt, isUnavailable
         case subscriptionTier, subscriptionStartedAt
-        case followers, following, interests, followingList
+        case followers, following, interests, followingList, postsCount
         case suggestionReason
     }
 }
@@ -128,6 +139,7 @@ extension User {
         subscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .subscriptionTier) ?? .free
         subscriptionStartedAt = try c.decodeIfPresent(Int64.self, forKey: .subscriptionStartedAt)
         followers = try c.decodeIfPresent(Int.self, forKey: .followers) ?? 0
+        postsCount = try c.decodeIfPresent(Int.self, forKey: .postsCount)
         following = try c.decodeIfPresent(Int.self, forKey: .following) ?? 0
         interests = try c.decodeIfPresent([String].self, forKey: .interests) ?? []
         followingList = try c.decodeIfPresent([String].self, forKey: .followingList) ?? []

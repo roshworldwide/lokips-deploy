@@ -316,7 +316,7 @@ struct NotificationsView: View {
         defer { isLoading = false }
         do {
             let (notes, cursor) = try await service.list(filter: filter, cursor: nil, limit: 20)
-            items = notes
+            items = notes.filter { $0.type != .unknown }
             nextCursor = cursor
             error = nil
         } catch let err as APIError {
@@ -332,7 +332,7 @@ struct NotificationsView: View {
         defer { isLoadingMore = false }
         do {
             let (notes, next) = try await service.list(filter: filter, cursor: cursor, limit: 20)
-            items.append(contentsOf: notes)
+            items.append(contentsOf: notes.filter { $0.type != .unknown })
             nextCursor = next
         } catch {
         }
