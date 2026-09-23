@@ -1,7 +1,7 @@
 import LegalDoc from "@/components/LegalDoc";
 import { ROUTES, SITE } from "@/lib/site";
 export default function Terms() {
-  return <LegalDoc eyebrow="Terms of Service" title="The agreement that governs Lokips." effective={SITE.effectiveDate}   intro="By accessing or using Lokips, you agree to these Terms. Please read them carefully — they cover accounts, content, advertising, revenue sharing, and the law that governs disputes." currentPath={ROUTES.terms} sections={[{
+  return <LegalDoc eyebrow="Terms of Service" title="The agreement that governs Lokips." effective={SITE.effectiveDate} intro="By accessing or using Lokips, you agree to these Terms. Please read them carefully — they cover accounts, microblogging, AI tools and projects, collaboration, services, advertising, revenue sharing, and the law that governs disputes." currentPath={ROUTES.terms} sections={[{
     id: "acceptance",
     title: "Acceptance of Terms",
     body: <>
@@ -23,8 +23,8 @@ export default function Terms() {
     title: "Eligibility",
     body: <>
               <p>
-                You must be at least 11 years of age to create an account on Lokips.
-                By registering, you represent and warrant that you are at least 11
+                You must be at least 18 years of age to create an account on Lokips.
+                By registering, you represent and warrant that you are at least 18
                 years old, you have the legal capacity to enter into these Terms,
                 and all registration information you provide is accurate and
                 truthful.
@@ -62,14 +62,15 @@ export default function Terms() {
     title: "Types of Accounts",
     body: <>
               <p>
-                <strong>Individual Accounts:</strong> For developers, students,
-                professionals, and entrepreneurs. Individual accounts can post
-                content, publish tools, and access all platform features.
+                <strong>Individual Accounts:</strong> For people who want to post,
+                connect with others, discover AI tools, and upload or collaborate on
+                tools and projects through the Web Network.
               </p>
               <p>
                 <strong>Company Accounts:</strong> For businesses, startups, and
-                organizations. Company accounts can publish tools, raise funds,
-                and access company-specific analytics.
+                organizations that want to publish content, share AI tools or
+                projects, collaborate with users, and access company-specific
+                features.
               </p>
               <p>
                 <strong>Subscription Tiers:</strong> Lokips offers free and paid
@@ -128,7 +129,7 @@ export default function Terms() {
               <p>
                 <strong>Monetisation:</strong> Eligible users may earn revenue from
                 impressions on their published content. Revenue sharing is subject
-                to eligibility requirements and the terms outlined in Section 11.
+                to eligibility requirements and the Revenue Sharing terms below.
               </p>
             </>
   }, {
@@ -136,23 +137,16 @@ export default function Terms() {
     title: "Services",
     body: <>
               <p>
-                Lokips offers various professional services including Developer
-                Consultation, Startup Consultation, Incorporation Certificate
-                assistance, AI for Everyone courses, Mock Startup Pitch, A Day
-                Before Interview preparation, Pitch Your Project facilitation, Full
-                Stack Web Development, Android/iOS Development, and Mental Health
-                Consultation.
+                Lokips offers services including Developer Help for users who need
+                timely technical guidance while building projects, and Startup
+                Consultation for early-stage founders seeking guidance on growth,
+                audits, and compliance.
               </p>
               <p>
-                Service fees are as listed on the Platform and are subject to
-                change. Payments are processed through secure payment gateways.
-                Refund policies vary by service type and are specified at the time
-                of purchase.
-              </p>
-              <p>
-                Mental Health Consultation services are provided by licensed
-                professionals. Lokips is not a healthcare provider. In case of
-                emergency, users should contact local emergency services.
+                Service scope, availability, response times, and fees are displayed
+                on the relevant service page and may change. Payments are processed
+                through secure payment gateways. Any applicable refund or
+                cancellation terms are shown at the time of purchase.
               </p>
             </>
   }, {
@@ -160,10 +154,10 @@ export default function Terms() {
     title: "Advertising",
     body: <>
               <p>
-                Lokips offers advertising placements across the Platform including
-                Social Feed, Web Network, Video Ads, Clubs, and Profile Enrichment.
-                Advertisers agree to comply with all applicable
-                advertising laws and regulations.
+                Lokips offers advertising placements across the Platform, including
+                the microblogging feed, Web Network, video content, and communities.
+                Advertisers agree to comply with all applicable advertising laws and
+                regulations.
               </p>
               <p>
                 Lokips reserves the right to reject, remove, or modify any
@@ -287,12 +281,9 @@ export default function Terms() {
                 liability.
               </p>
               <p>
-                You may deactivate or permanently delete your account at any time
-                through the Settings page in the app. Deactivation is temporary and
-                does not delete your data; account deletion is permanent and removes
-                your data from the Platform in accordance with the retention
-                schedule in our Privacy Policy. If you are unable to delete your
-                account in the app, contact support to request data deletion.
+                You may deactivate your account at any time through the Settings
+                page. Deactivation does not automatically delete your data. To
+                request data deletion, contact support.
               </p>
             </>
   }, {
@@ -301,7 +292,7 @@ export default function Terms() {
     body: <p>
               These Terms shall be governed by and construed in accordance with the
               laws of India. Any disputes arising from these Terms shall be subject
-              to the exclusive jurisdiction of the courts in Bengaluru, Karnataka,
+              to the exclusive jurisdiction of the courts in Mumbai, Maharashtra,
               India.
             </p>
   }]} contact={<>

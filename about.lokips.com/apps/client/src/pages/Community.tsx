@@ -1,13 +1,13 @@
 import LegalDoc from "@/components/LegalDoc";
 import { ROUTES, SITE } from "@/lib/site";
 export default function Community() {
-  return <LegalDoc eyebrow="Community Guidelines" title="The rules that keep Lokips honest, helpful & safe." effective={SITE.effectiveDate} intro="Lokips is built for the tech and startup ecosystem — developers, founders, students, and builders. These guidelines ensure Lokips remains a respectful and productive place for everyone." currentPath={ROUTES.community} sections={[{
+  return <LegalDoc eyebrow="Community Guidelines" title="The rules that keep Lokips honest, helpful & safe." effective={SITE.effectiveDate} intro="Lokips is a microblogging and AI platform where people can post, connect, discover AI tools, and collaborate on projects. These guidelines help keep the community respectful, useful, and safe for everyone." currentPath={ROUTES.community} sections={[{
     id: "respectful",
     title: "Be Respectful",
     body: <>
               <p>
                 Treat every member of the community with respect. Disagreements are
-                natural in professional discourse, but personal attacks, name-calling,
+                natural in community discussions, but personal attacks, name-calling,
                 bullying, and harassment are never acceptable.
               </p>
               <ul className="space-y-2 pl-5 list-disc marker:text-primary">
@@ -58,9 +58,9 @@ export default function Community() {
                 <li>Do not manipulate hashtags or trending topics by posting repetitive or meaningless content</li>
               </ul>
               <p>
-                Legitimate promotion of your projects, tools, and services
-                through proper channels (Ads Office, posts, Web Network) is
-                always welcome.
+                Legitimate promotion of your projects, AI tools, and services through
+                proper channels such as posts, advertisements, and the Web Network is
+                welcome when it follows these guidelines.
               </p>
             </>
   }, {
@@ -81,23 +81,24 @@ export default function Community() {
               </p>
             </>
   }, {
-    id: "professional",
-    title: "Keep It Professional",
+    id: "safe-content",
+    title: "Keep Content Safe & Useful",
     body: <>
               <p>
-                Lokips is a professional networking platform. Content should be
-                relevant to technology, startups, development, careers, and the
-                broader tech ecosystem.
+                Lokips is a microblogging and AI platform. Posts, discussions,
+                tools, and projects should contribute positively to the community
+                and must follow applicable law.
               </p>
               <ul className="space-y-2 pl-5 list-disc marker:text-primary">
                 <li>Sexually explicit or suggestive content is not permitted</li>
                 <li>Graphic violence or gore is not permitted</li>
                 <li>Content promoting illegal activities is not permitted</li>
                 <li>Content promoting self-harm or dangerous challenges is not permitted</li>
+                <li>Malicious, deceptive, or unsafe AI tools and project files are not permitted</li>
               </ul>
               <p>
-                Posts should contribute to the community's learning, growth, or
-                professional development.
+                Posts and uploads should be authentic, useful, and respectful of
+                other users.
               </p>
             </>
   }, {

@@ -15,7 +15,7 @@ export const ROUTES = {
 export const SITE = {
   name: "Lokips",
   logo: "https://about.lokips.com/images/lokips.svg",
-  effectiveDate: "27 April 2026",
+  effectiveDate: "20 September 2026",
   contact: {
     support: "support@lokips.com",
     corporateSupport: "corporate.support@lokips.com",
@@ -27,13 +27,14 @@ export const SITE = {
 };
 
 export const MODULES = [
-  { name: "Social Feed", desc: "Connect, share, and engage with a growing community of builders and creators." },
-  { name: "Web Network", desc: "Discover, publish, and collaborate on AI tools and open projects." },
+  { name: "Microblogging", desc: "Post ideas and updates, connect with people, and join conversations." },
+  { name: "Web Network", desc: "Discover, privately upload, publish, and collaborate on AI tools and projects." },
+  { name: "AI Insights", desc: "Search in natural language for practical guidance and ranked AI tools and projects." },
   { name: "Videos", desc: "Watch tutorials, interviews, and talks from the AI community." },
   { name: "Clubs", desc: "Join interest-based groups to collaborate and share knowledge." },
-  { name: "Services", desc: "Access professional services like consultations, courses, and development." },
+  { name: "Services", desc: "Access Developer Help and Startup Consultation services." },
   { name: "Revenue Analytics", desc: "Track impressions, earnings, and growth across your content." },
-  { name: "Messages", desc: "Chat directly with other users, collaborators, and recruiters." },
+  { name: "Messages", desc: "Chat directly with other users and collaborators." },
 ];
 
 export const VALUES = [

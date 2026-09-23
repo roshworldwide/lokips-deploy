@@ -113,7 +113,7 @@ function Footer() {
               <LokipsMark className="h-7 w-7" />
               <span className="font-sans text-lg font-bold tracking-tight">Lokips</span>
             </Link>
-            <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">AI Directory & Networking Platfrom</p>
+            <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">Microblogging &amp; AI Platfrom</p>
             
           </div>
           <div>
@@ -138,12 +138,6 @@ function Footer() {
               <li>
                 <a href="https://developerhelp.lokips.com" target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-primary">
                   Developer Help
-                </a>
-              </li>
-              {/* @section: about-corporate-view-link */}
-              <li>
-                <a href="https://corporateview.lokips.com" target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-primary">
-                  Corporate View
                 </a>
               </li>
             </ul>

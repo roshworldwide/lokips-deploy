@@ -237,6 +237,10 @@ function withBridge(children: React.ReactNode) {
   );
 }
 
+export function HashRouter(props: React.ComponentProps<typeof RRD.HashRouter>) {
+  return <RRD.HashRouter {...props}>{withBridge(props.children)}</RRD.HashRouter>;
+}
+
 export function BrowserRouter(props: React.ComponentProps<typeof RRD.BrowserRouter>) {
   return <RRD.BrowserRouter {...props}>{withBridge(props.children)}</RRD.BrowserRouter>;
 }

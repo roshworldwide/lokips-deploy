@@ -25,12 +25,12 @@ export default function Privacy() {
               </h3>
               <ul className="space-y-2 pl-5 list-disc marker:text-primary">
                 <li>Account registration data: name, email address, phone number, username, password</li>
-                <li>Profile information: bio, location, professional details, education, skills, LinkedIn/GitHub URLs, profile picture</li>
-                <li>Content you post: text posts, images, videos, code snippets, tools, projects</li>
-                <li>Professional data: resumes and professional details you add for Corporate View</li>
+                <li>Profile information: bio, location, optional links, and profile picture</li>
+                <li>Content you post: text posts, images, videos, code snippets, AI tools, and projects</li>
+                <li>Web Network data: tool or project files, descriptions, collaboration details, and publishing settings</li>
                 <li>Banking details: account number, IFSC code, PAN number, UPI ID (for revenue withdrawal)</li>
-                <li>Communication data: direct messages, comments, collaboration requests</li>
-                <li>Service booking data: consultation requests, course enrollments, interview prep bookings</li>
+                <li>Communication data: direct messages, comments, and collaboration requests</li>
+                <li>Service booking data: Developer Help and Startup Consultation requests</li>
               </ul>
               <h3 className="mt-6 font-[Newsreader] text-xl font-semibold">
                 Information Collected Automatically
@@ -46,8 +46,7 @@ export default function Privacy() {
               </h3>
               <p>
                 We may receive information about you from third-party services you
-                connect to your Lokips account, such as LinkedIn or GitHub, with
-                your authorization.
+                connect to your Lokips account, with your authorization.
               </p>
             </>
   }, {
@@ -57,8 +56,9 @@ export default function Privacy() {
               <p>We use the information we collect for the following purposes:</p>
               <ul className="space-y-2 pl-5 list-disc marker:text-primary">
                 <li>To provide, operate, and maintain the Platform</li>
-                <li>To personalize your experience, including your social feed, recommendations, and search results</li>
+                <li>To personalize your experience, including your microblogging feed, recommendations, and search results</li>
                 <li>To process transactions including service bookings, advertising payments, and revenue payouts</li>
+                <li>To support publishing, private uploads, collaboration, and AI-tool discovery through the Web Network</li>
                 <li>To calculate and distribute revenue sharing to eligible creators</li>
                 <li>To display relevant advertisements based on your interests and activity</li>
                 <li>To detect and prevent fraud, abuse, and Terms violations</li>
@@ -75,16 +75,17 @@ export default function Privacy() {
     body: <>
               <h3 className="font-[Newsreader] text-xl font-semibold">Public Information</h3>
               <p>
-                The following information is publicly visible on the Platform: your
-                profile name, username, bio, professional details, published posts,
-                published tools/projects, and club memberships. You can control the
-                visibility of certain information through Settings.
+                The following information may be publicly visible on the Platform:
+                your profile name, username, bio, published posts, published AI tools
+                or projects, and community memberships. You can control the visibility
+                of certain information through Settings.
               </p>
               <h3 className="mt-6 font-[Newsreader] text-xl font-semibold">
                 Information Shared with Other Users
               </h3>
               <ul className="space-y-2 pl-5 list-disc marker:text-primary">
-                <li>Your posts, comments, and tools are visible to other users as per your privacy settings</li>
+                <li>Your posts, comments, and published tools are visible to other users as permitted by your privacy settings</li>
+                <li>Private tools and projects are shared only with collaborators you invite or approve</li>
                 <li>Collaboration requests include your name and message, shared with the project owner</li>
               </ul>
               <h3 className="mt-6 font-[Newsreader] text-xl font-semibold">
@@ -133,59 +134,13 @@ export default function Privacy() {
                 include:
               </p>
               <ul className="space-y-2 pl-5 list-disc marker:text-primary">
-                <li>Account data: retained until you delete your account in the app (Settings) or otherwise request deletion</li>
+                <li>Account data: retained until account deletion is requested</li>
                 <li>Posts and content: retained until deleted by user or removed for policy violation</li>
                 <li>Impression logs: retained for 12 months for analytics and revenue calculation</li>
                 <li>Transaction records: retained for 7 years as required by Indian tax law</li>
                 <li>Banking details: retained until user removes them or account is deleted</li>
                 <li>Communication data (DMs): retained until deleted by participants</li>
               </ul>
-            </>
-  }, {
-    id: "account-deletion",
-    title: "Account & Data Deletion",
-    body: <>
-              <p>
-                You can permanently delete your Lokips account and its
-                associated data at any time, directly within the app:
-              </p>
-              <ol className="space-y-2 pl-5 list-decimal marker:text-primary marker:font-semibold">
-                <li>Open the Lokips app and sign in</li>
-                <li>Go to <strong>Settings &amp; Privacy</strong></li>
-                <li>Select the <strong>Account</strong> tab</li>
-                <li>Tap <strong>Deactivate your account</strong> at the bottom of the tab — this permanently deletes your account; it does not pause or hide it</li>
-                <li>Confirm the deletion when prompted</li>
-              </ol>
-              <p>
-                If you're unable to access the app, you can request deletion
-                by emailing{" "}
-                <a className="text-primary underline" href="mailto:support@lokips.com">
-                  support@lokips.com
-                </a>{" "}
-                from your registered email address. We will respond within 30
-                days.
-              </p>
-              <h3 className="mt-6 font-[Newsreader] text-xl font-semibold">
-                What gets deleted
-              </h3>
-              <ul className="space-y-2 pl-5 list-disc marker:text-primary">
-                <li>Your profile: name, email, phone, username, bio, and other profile details</li>
-                <li>Posts, comments, and published tools/projects you created</li>
-                <li>Banking details (account number, IFSC, PAN, UPI ID)</li>
-                <li>Resumes and professional details you submitted</li>
-              </ul>
-              <h3 className="mt-6 font-[Newsreader] text-xl font-semibold">
-                What's retained, and for how long
-              </h3>
-              <ul className="space-y-2 pl-5 list-disc marker:text-primary">
-                <li>Transaction records — kept 7 years, as required by Indian tax law</li>
-                <li>Impression/analytics logs already recorded — kept up to 12 months, in aggregate/anonymized form only</li>
-                <li>Direct messages you sent to other users — remain visible in the recipient's conversation until they delete it, consistent with how messaging works while your account is active</li>
-              </ul>
-              <p>
-                This deletes your account with <strong>Lokips</strong>. Once
-                deletion is confirmed, it cannot be undone.
-              </p>
             </>
   }, {
     id: "your-rights",
@@ -203,9 +158,7 @@ export default function Privacy() {
                 <li><strong>Right to Nominate:</strong> Designate a nominee to exercise your data rights</li>
               </ul>
               <p>
-                You can exercise your Right to Erasure directly by deleting your
-                account from Settings within the app. For all other rights, or if
-                you are unable to delete your account in the app, contact us at{" "}
+                To exercise any of these rights, contact us at{" "}
                 <a className="text-primary underline" href="mailto:support@lokips.com">
                   support@lokips.com
                 </a>

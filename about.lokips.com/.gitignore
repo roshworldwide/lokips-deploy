@@ -107,6 +107,3 @@ uploaded_files/
 # !!! DO NOT DELETE OR ADJUST: required by FC deploy flow !!!
 !apps/server/dist/
 # !!! END: changing this will break FC deployment !!!
-
-.vercel
-.env*

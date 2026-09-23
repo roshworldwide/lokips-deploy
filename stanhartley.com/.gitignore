@@ -1,0 +1,4 @@
+# Local and deployment-generated files
+.DS_Store
+.vercel/
+dist/

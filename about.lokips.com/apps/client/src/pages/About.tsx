@@ -21,88 +21,98 @@ export default function About() {
               About
             </p>
           </div>
+          {/* @section: hero-title */}
           <h1 className="mt-8 max-w-5xl font-[Newsreader] text-4xl font-bold leading-[1.05] tracking-tight md:text-[88px] md:leading-[0.96]">
-            The AI Directory, Repository, &amp; Networking Platform.
+            Microblogging &amp; AI Platfrom
           </h1>
-          <p className="mt-8 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
-            Lokips is an AI Directory, Networking, and Repository platform owned
-            by Stan Hartley , where developers can upload their projects, collaborate,
-            and publish tools and AI agents on the Web Network. Discover AI tools and
-            agents tailored to your needs, and microblog your thoughts and ideas.
-          </p>
+          <div className="mt-8 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
+            <p className="font-semibold text-foreground">
+              Lokips – Microblogging &amp; AI Platfrom
+            </p>
+            <p className="mt-3">
+              Lokips is a Microblogging &amp; AI platform owned by Stan Hartley , where
+              Users Can Post , Connect with people , Browse &amp; Upload AI tools at Web
+              Network , An integrated AI Platfrom.
+            </p>
+          </div>
         </div>
       </section>
 
-      {/* What is Lokips */}
+      {/* @section: what-is-lokips */}
       <section id="mission" className="border-b border-border">
-        <div className="mx-auto grid max-w-7xl gap-12 px-6 py-24 md:gap-16 md:grid-cols-12">
+        <div className="mx-auto grid max-w-7xl gap-12 px-6 py-24 md:grid-cols-12 md:gap-16">
           <div className="md:col-span-4">
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">
               01 — What is Lokips?
             </p>
-            <h2 className="mt-4 font-[Newsreader] text-3xl font-bold leading-tight md:text-5xl">
-              One place to network, collaborate, and build.
-            </h2>
           </div>
           <div className="md:col-span-8">
-            <p className="text-lg leading-relaxed text-foreground/85 md:text-xl">
-              The Web Network provides detailed AI insights and guidance with
-              tools and agents displayed according to user query. Users can also
-              microblog their thoughts, ideas, and updates.
-            </p>
+            <h2 className="font-[Newsreader] text-3xl font-bold leading-tight md:text-5xl">
+              Lokips – Microblogging &amp; AI Platfrom
+            </h2>
             <p className="mt-6 text-lg leading-relaxed text-foreground/85 md:text-xl">
-              Lokips also offers a varied range of services — including Developer
-              Consultation, where users can request a quick callback from an
-              experienced developer for errors, bugs, and any issues they face
-              during the development of any project. This removes the extensive
-              timeline and expensive hiring of freelancers and developer
-              companies.
-            </p>
-            <p className="mt-6 text-lg leading-relaxed text-foreground/85 md:text-xl">
-              Other services include Lokips Education (personalised AI education)
-              and Tech Startup Consultation, where we consult tech startups for
-              finance, audits, and compliance work.
-            </p>
-            <p className="mt-6 text-lg leading-relaxed text-foreground/85 md:text-xl">
-              lokips is a part of stan hartley , a parent company that owns lokips ,
-              jaggu ai , and related ai.
+              Lokips is a Microblogging &amp; AI platform owned by Stan Hartley , where
+              Users Can Post , Connect with people , Browse &amp; Upload AI tools at Web
+              Network , An integrated AI Platfrom.
             </p>
 
-            {/* @section: corporate-view */}
-            <div className="mt-10 rounded-3xl border border-border bg-accent/40 p-6 sm:p-8">
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-primary">
-                Corporate View
-              </p>
-              <h3 className="mt-4 font-[Newsreader] text-3xl font-bold leading-tight md:text-4xl">
-                A modern professional profile designed to replace the traditional resume.
-              </h3>
-              <div className="mt-5 space-y-4 text-base leading-relaxed text-foreground/80 md:text-lg">
-                <p>
-                  Instead of sending a static PDF or text-heavy document, users can
-                  share a clean, visual profile that presents their experience,
-                  education, skills, and achievements through cards, timelines, and
-                  skill visualizations — making it easier for recruiters and
-                  companies to understand a candidate in seconds.
-                </p>
-                <p>
-                  Recruiters can also use the built-in AI assistant to quickly
-                  analyze strengths, role fit, and potential.
-                </p>
-                <p>
-                  Corporate View is designed to be the new standard for sharing
-                  professional profiles — faster, clearer, and more effective than
-                  a traditional resume.
-                </p>
+            <div className="mt-10 space-y-7">
+              <div className="flex gap-4">
+                <span className="mt-1 text-xl font-bold text-primary" aria-hidden="true">•</span>
+                <div>
+                  <h3 className="text-lg font-bold text-foreground md:text-xl">
+                    Web Network (AI Platfrom)
+                  </h3>
+                  <p className="mt-2 text-base leading-relaxed text-foreground/80 md:text-lg">
+                    Search any query in natural language. Get AI insights, step-by-step
+                    guidance, and ranked AI tools &amp; projects that help you build faster.
+                  </p>
+                </div>
               </div>
-              <a
-                href="https://corporateview.lokips.com"
-                target="_blank"
-                rel="noreferrer"
-                className="mt-7 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5"
-              >
-                Visit Corporate View
-                <ArrowRight className="h-4 w-4" />
-              </a>
+
+              <div className="flex gap-4">
+                <span className="mt-1 text-xl font-bold text-primary" aria-hidden="true">•</span>
+                <div>
+                  <h3 className="text-lg font-bold text-foreground md:text-xl">
+                    Upload &amp; Collaborate
+                  </h3>
+                  <p className="mt-2 text-base leading-relaxed text-foreground/80 md:text-lg">
+                    Upload your AI tools or projects privately, invite collaborators,
+                    get feedback, and publish them on the Web Network when ready.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <p className="mt-10 text-lg font-semibold text-foreground md:text-xl">
+              Lokips provide Services including:
+            </p>
+            <div className="mt-6 space-y-7">
+              <div className="flex gap-4">
+                <span className="mt-1 text-xl font-bold text-primary" aria-hidden="true">•</span>
+                <div>
+                  <h3 className="text-lg font-bold text-foreground md:text-xl">
+                    Developer Help
+                  </h3>
+                  <p className="mt-2 text-base leading-relaxed text-foreground/80 md:text-lg">
+                    Get quick help within 15 mins when you’re stuck while building
+                    projects — without waiting days for freelancers.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-4">
+                <span className="mt-1 text-xl font-bold text-primary" aria-hidden="true">•</span>
+                <div>
+                  <h3 className="text-lg font-bold text-foreground md:text-xl">
+                    Startup up consultation:
+                  </h3>
+                  <p className="mt-2 text-base leading-relaxed text-foreground/80 md:text-lg">
+                    Consultant services to Early stage founders on growth , audits &amp;
+                    Compliances.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -222,7 +232,7 @@ export default function About() {
                 to: ROUTES.terms,
                 tag: "Document",
                 title: "Terms of Service",
-                body: "The agreement that governs your use of Lokips — accounts, content, and revenue sharing.",
+                body: "The agreement that governs your use of Lokips — accounts, microblogging, AI tools, services, advertising, and revenue sharing.",
               },
               {
                 to: ROUTES.privacy,
