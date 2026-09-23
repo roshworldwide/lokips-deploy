@@ -93,6 +93,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
   };
 
   const handleSendMessage = () => {
+    // TODO: Implement direct message functionality
     console.log('💬 Send via direct message');
     onClose();
   };
@@ -109,6 +110,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center">
+        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -117,12 +119,14 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
           onClick={onClose}
         />
         
+        {/* Modal */}
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
           className="relative w-full max-w-lg mx-4 bg-background rounded-xl shadow-xl border"
         >
+          {/* Header */}
           <div className="flex items-center justify-between p-4 border-b">
             <h2 className="text-lg font-semibold">Share post</h2>
             <Button variant="ghost" size="sm" onClick={onClose}>
@@ -130,7 +134,9 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
             </Button>
           </div>
 
+          {/* Content */}
           <div className="p-4 space-y-4">
+            {/* Post Preview */}
             <div className="p-3 border rounded-lg bg-muted/30">
               <div className="flex gap-3 mb-2">
                 <Avatar className="w-8 h-8">
@@ -147,6 +153,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
               </p>
             </div>
 
+            {/* Share Text Input */}
             <div className="space-y-2">
               <label className="text-sm font-medium">Add a message (optional)</label>
               <Textarea
@@ -161,7 +168,9 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
               </div>
             </div>
 
+            {/* Share Options */}
             <div className="space-y-3">
+              {/* Native Share (Mobile) */}
               {navigator.share && (
                 <Button
                   onClick={handleNativeShare}
@@ -174,6 +183,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
                 </Button>
               )}
 
+              {/* Copy Link */}
               <Button
                 onClick={handleCopyLink}
                 className="w-full justify-start gap-3"
@@ -183,6 +193,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
                 {copied ? 'Link copied!' : 'Copy link'}
               </Button>
 
+              {/* Social Media Sharing */}
               <div className="grid grid-cols-3 gap-2">
                 <Button
                   onClick={() => handleSocialShare('twitter')}
@@ -212,6 +223,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
                 </Button>
               </div>
 
+              {/* Other Options */}
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   onClick={handleSendMessage}
@@ -233,6 +245,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
               </div>
             </div>
 
+            {/* Link Preview */}
             <div className="p-3 bg-muted/30 rounded-lg">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Link2 className="w-4 h-4" />
@@ -241,6 +254,7 @@ export function ShareModal({ isOpen, onClose, post }: ShareModalProps) {
             </div>
           </div>
 
+          {/* Footer */}
           <div className="flex justify-end gap-2 p-4 border-t">
             <Button variant="outline" onClick={onClose}>
               Cancel

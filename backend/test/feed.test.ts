@@ -36,6 +36,9 @@ describe('personalized feed', () => {
 
     await app.inject({ method: 'POST', url: `${BASE}/follows/${followed.user.id}`, headers: viewer.auth });
 
+    // Created in the OPPOSITE order to the expected ranking, so a merely
+    // chronological feed would fail every assertion below.
+    // (Followed AND interest-matching: must appear exactly once, in tier 0.)
     const followedPost = await post(app, followed, { content: 'also about #technology' });
     const topicPost = await post(app, topicAuthor, { content: 'shipping something #technology' });
     const strangerPost = await post(app, stranger, { content: 'unrelated chatter' });
@@ -43,7 +46,7 @@ describe('personalized feed', () => {
     const { posts } = await feed(app, viewer, '?limit=50');
     const ids = posts.map((p) => p.id);
 
-    expect(ids.filter((id) => id === followedPost.id)).toHaveLength(1);
+    expect(ids.filter((id) => id === followedPost.id)).toHaveLength(1); // deduped
     expect(ids.indexOf(followedPost.id)).toBeLessThan(ids.indexOf(topicPost.id));
     expect(ids.indexOf(topicPost.id)).toBeLessThan(ids.indexOf(strangerPost.id));
   });
@@ -54,7 +57,7 @@ describe('personalized feed', () => {
     const mine = await post(app, me, { content: 'my own post' });
     await post(app, other, { content: 'someone else, posted later' });
     const { posts } = await feed(app, me, '?limit=50');
-    expect(posts[0].id).toBe(mine.id);
+    expect(posts[0].id).toBe(mine.id); // newer stranger post still ranks below
   });
 
   it('paginates without repeats or gaps, and rotates sources (max 3 in a row per tier)', async () => {
@@ -69,6 +72,10 @@ describe('personalized feed', () => {
     for (let i = 0; i < 5; i++) fillerIds.push((await post(app, other, { content: `filler ${i}` })).id);
     const expected = [...followedIds, ...fillerIds];
 
+    // Cursor walk in tiny pages: every post arrives exactly once. (With
+    // interleaving, page COMPOSITION depends on the page size — a limit-2 walk
+    // legitimately orders differently than one limit-100 page — but repeats or
+    // gaps are still bugs.)
     const walked: string[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 60; page++) {
@@ -78,19 +85,21 @@ describe('personalized feed', () => {
       cursor = res.nextCursor;
       if (!cursor) break;
     }
-    expect(new Set(walked).size).toBe(walked.length);
-    for (const id of expected) expect(walked).toContain(id);
+    expect(new Set(walked).size).toBe(walked.length); // no post served twice
+    for (const id of expected) expect(walked).toContain(id); // nothing dropped
 
+    // A full page ROTATES sources: the followed account leads, but never more
+    // than 3 of its posts in a row before another source takes a turn.
     const { posts } = await feed(app, viewer, '?limit=20');
     const followedSet = new Set(followedIds);
-    expect(followedSet.has(posts[0].id)).toBe(true);
+    expect(followedSet.has(posts[0].id)).toBe(true); // followed still leads
     let run = 0;
     let maxRun = 0;
     for (const p of posts) {
       run = followedSet.has(p.id) ? run + 1 : 0;
       if (run > maxRun) maxRun = run;
     }
-    expect(maxRun).toBeLessThanOrEqual(3);
+    expect(maxRun).toBeLessThanOrEqual(3); // 5 followed posts never appear 4+ consecutively
   });
 
   it('falls back to chronological when the viewer follows nobody and has no interests', async () => {
@@ -165,9 +174,12 @@ describe('reply counts (regression)', () => {
 
     expect(await counts()).toEqual([1, 1, 1]);
 
+    // The original bug: `posts.replies_count` sitting at 0 while the reply row
+    // exists. Reads must not depend on that column any more.
     await getDb().prepare('UPDATE posts SET replies_count = 0 WHERE id = ?').run(created.id);
     expect(await counts()).toEqual([1, 1, 1]);
 
+    // Deleting the reply takes the count back down.
     const replyId = r.json().reply.id as string;
     await app.inject({ method: 'DELETE', url: `${BASE}/replies/${replyId}`, headers: replier.auth });
     expect(await counts()).toEqual([0, 0, 0]);
@@ -189,7 +201,7 @@ describe('scheduled posts', () => {
     const when = Date.now() + 60 * 60 * 1000;
 
     const scheduled = await post(app, author, { content: 'from the future #later', scheduledAt: when });
-    expect(scheduled.scheduledAt).toBe(when);
+    expect(scheduled.scheduledAt).toBe(when); // round-trips as UTC epoch millis
     expect(scheduled.isScheduled).toBe(true);
 
     const visibleTo = async (who: TestUser | null) => (await feed(app, who, '?limit=50')).posts.map((p) => p.id);
@@ -197,6 +209,7 @@ describe('scheduled posts', () => {
     expect(await visibleTo(other)).not.toContain(scheduled.id);
     expect(await visibleTo(null)).not.toContain(scheduled.id);
 
+    // Not readable by anyone but the author, and absent from their public profile.
     expect((await app.inject({ method: 'GET', url: `${BASE}/posts/${scheduled.id}`, headers: other.auth })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `${BASE}/posts/${scheduled.id}`, headers: author.auth })).statusCode).toBe(200);
     const publicProfile = (await app.inject({ method: 'GET', url: `${BASE}/posts/by-user/${author.user.id}`, headers: other.auth })).json();
@@ -204,12 +217,15 @@ describe('scheduled posts', () => {
     const ownProfile = (await app.inject({ method: 'GET', url: `${BASE}/posts/by-user/${author.user.id}`, headers: author.auth })).json();
     expect(ownProfile.posts.map((p: FeedPost) => p.id)).toContain(scheduled.id);
 
+    // Also excluded from hashtag pages while pending.
     const byTag = (await app.inject({ method: 'GET', url: `${BASE}/posts/by-hashtag/later` })).json();
     expect(byTag.posts.map((p: FeedPost) => p.id)).not.toContain(scheduled.id);
 
+    // The author can list what is queued.
     const queued = (await app.inject({ method: 'GET', url: `${BASE}/posts/scheduled`, headers: author.auth })).json();
     expect(queued.posts.map((p: FeedPost) => p.id)).toContain(scheduled.id);
 
+    // Time passes → the same filter now matches, with no scheduler involved.
     await getDb().prepare('UPDATE posts SET scheduled_at = ? WHERE id = ?').run(Date.now() - 1000, scheduled.id);
     expect(await visibleTo(other)).toContain(scheduled.id);
     expect((await app.inject({ method: 'GET', url: `${BASE}/posts/${scheduled.id}`, headers: other.auth })).statusCode).toBe(200);

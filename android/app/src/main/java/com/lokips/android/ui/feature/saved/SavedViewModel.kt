@@ -18,6 +18,7 @@ import javax.inject.Inject
 
 enum class SavedTab { POSTS, TOOLS, IDEAS }
 
+/** Saved-bookmarks VM — port of iOS `SavedView` (posts / tools / ideas tabs). */
 @HiltViewModel
 class SavedViewModel @Inject constructor(
     private val postRepository: PostRepository,
@@ -42,6 +43,7 @@ class SavedViewModel @Inject constructor(
         _ui.update { it.copy(tab = tab) }
     }
 
+    /** Load the active tab (called from the screen on tab change). */
     fun loadCurrent() {
         when (_ui.value.tab) {
             SavedTab.POSTS -> loadPosts()
@@ -71,6 +73,8 @@ class SavedViewModel @Inject constructor(
     private fun loadIdeas() {
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = it.ideas.isEmpty(), error = null) }
+            // No /innovation/ideas/saved endpoint — client-side filter on isSaved
+            // (the idea set is small), mirroring iOS `loadIdeas`.
             runCatching { innovationRepository.list(limit = 200) }
                 .onSuccess { all -> _ui.update { it.copy(ideas = all.filter { idea -> idea.isSaved }, isLoading = false, error = null) } }
                 .onFailure { e -> _ui.update { it.copy(isLoading = false, error = e.message ?: "Failed to load saved ideas") } }

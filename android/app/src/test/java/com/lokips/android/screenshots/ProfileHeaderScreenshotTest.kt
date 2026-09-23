@@ -19,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Headless render of the profile header (Phase 2) for side-by-side review. */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -32,7 +33,7 @@ class ProfileHeaderScreenshotTest {
         isOnboarded = true, allowMessages = true, emailVerified = true,
         joinedDate = "2025-01-01", createdAt = 1_710_000_000_000L,
         currentRole = "Mobile Lead", professionalCompany = "Lokips", location = "Bengaluru",
-        website = "https://lokips.com", cvPublished = true,
+        website = "https://lokips.com",
         subscriptionTier = SubscriptionTier.PORTFOLIO, followers = 1240, following = 318,
         interests = emptyList(), followingList = emptyList(),
     )
@@ -43,9 +44,9 @@ class ProfileHeaderScreenshotTest {
             Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) {
                 ProfileHeader(
                     user = user, isFollowing = false, followersCount = user.followers,
-                    followPending = false, isVerifying = false, isSelf = false,
+                    followPending = false, isSelf = false,
                     onOpenFollowers = {}, onOpenFollowing = {}, onOpenProfileViews = {},
-                    onOpenEdit = {}, onFollow = {}, onVerify = {}, onMessage = {},
+                    onOpenEdit = {}, onFollow = {}, onMessage = {},
                 )
             }
         }

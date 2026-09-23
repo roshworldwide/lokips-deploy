@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { LEGAL_LINKS } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
 
+// Help Categories
 const HELP_CATEGORIES = [
   { id: 'getting-started', icon: '🚀', label: 'Getting Started' },
   { id: 'account', icon: '👤', label: 'Account & Profile' },
@@ -13,18 +13,22 @@ const HELP_CATEGORIES = [
   { id: 'billing', icon: '💰', label: 'Finance & Billing' },
 ];
 
+// All FAQs
 const ALL_FAQS = [
+  // Getting Started
   { category: 'getting-started', question: 'What is Lokips?', answer: 'Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, join clubs, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt.' },
   { category: 'getting-started', question: 'How do I create an account?', answer: 'Click "Sign Up" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you\'re interested in and following some accounts. Your personalized feed will be ready immediately.' },
   { category: 'getting-started', question: 'How do I navigate the platform?', answer: 'Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Clubs (communities), Web Network (AI tools marketplace), Messages (DMs), Profile, and more.' },
   { category: 'getting-started', question: 'Is Lokips free to use?', answer: 'Yes! Lokips is free to use. You can post, browse tools, join clubs, and message others at no cost. Some premium features may be introduced in the future.' },
   
+  // Account & Profile
   { category: 'account', question: 'How do I edit my profile?', answer: 'Go to your Profile page and click "Edit Profile". You can change your display name, bio, profile picture, banner image, and other details.' },
   { category: 'account', question: 'How do I change my username?', answer: 'Go to Settings & Privacy → Account → Username → Edit. Your username must be unique and can contain letters, numbers, and underscores.' },
   { category: 'account', question: 'How do I change my password?', answer: 'Go to Settings & Privacy → Account → Password → Change. You\'ll need to enter your current password and then your new password twice.' },
-  { category: 'account', question: 'How do I delete my account?', answer: 'Go to Settings & Privacy → Account → Deactivate your account. This will log you out and hide your profile. Note: this cannot be undone in the current version.' },
+  { category: 'account', question: 'How do I delete my account?', answer: 'Go to Settings & Privacy → Account → Delete your account, choose a reason, and confirm your password. Your account is permanently deleted after a 31-day grace period — you can cancel anytime before then by logging back in. To hide your account without a countdown, use Deactivate instead, which is reversible at any time.' },
   { category: 'account', question: 'How do I make my account private?', answer: 'Go to Settings & Privacy → Privacy & Safety → toggle "Private Account". When enabled, only approved followers can see your posts.' },
   
+  // Feed & Posts
   { category: 'feed', question: 'How do I create a post?', answer: 'Click on the "What\'s going on?" composer at the top of your Social feed. Type your content, optionally add images, and click "Post". You can also create thread posts by clicking the thread icon.' },
   { category: 'feed', question: 'How do I use hashtags?', answer: 'Add # before a word in your post (e.g., #AI, #WebDev). Hashtags make your posts discoverable. Clicking a hashtag shows all posts with that tag.' },
   { category: 'feed', question: 'How does the feed algorithm work?', answer: 'Your feed is personalized based on: topics you selected during onboarding, accounts you follow, posts you\'ve liked and engaged with, and trending content on the platform.' },
@@ -33,33 +37,39 @@ const ALL_FAQS = [
   { category: 'feed', question: 'Can I pin a post to my profile?', answer: 'Yes! Click ⋯ on your own post and select "Pin to profile". The pinned post appears at the top of your profile for all visitors.' },
   { category: 'feed', question: 'What is fact-checking?', answer: 'Click ⋯ on any post and select "Request fact check". Our team reviews the post and may add a community note visible to all users — similar to X.com\'s Community Notes.' },
   
+  // AI Tools & Publishing
   { category: 'tools', question: 'How do I publish an AI tool?', answer: 'Go to the Publish page from the sidebar. Fill in your tool\'s name, description, category, website URL, and upload a code library (.zip file). The platform will auto-detect the tech stack used.' },
   { category: 'tools', question: 'What file formats can I upload?', answer: 'You can upload .zip and .rar files as code libraries. The platform extracts and displays the file structure like GitHub, and auto-detects technologies used (React, Python, Node.js, etc.).' },
   { category: 'tools', question: 'How do I find AI tools?', answer: 'Go to Web Network from the sidebar. Browse by category, search by keyword, or use the voice/image search features. Featured tools appear at the top.' },
   { category: 'tools', question: 'How does the smart search work?', answer: 'The Web Network search understands natural language. Type tool names for instant results, or describe what you need (like "I need text to speech tools") and the platform finds matching tools.' },
   { category: 'tools', question: 'Can I monetize my tools?', answer: 'Yes! When publishing a tool, you can set a price and add your subscription URL. Users who click "Purchase" are redirected to your payment page.' },
   
+  // Clubs
   { category: 'clubs', question: 'What are clubs?', answer: 'Clubs are community groups where people with shared interests can post, discuss, and collaborate. Think of them as focused forums or Discord servers within Lokips.' },
   { category: 'clubs', question: 'How do I create a club?', answer: 'Go to the Clubs page and click "Create Club". Fill in the name, description, category, and rules. You can make it public (anyone can join) or private (approval required).' },
   { category: 'clubs', question: 'How do I manage my club?', answer: 'As a club owner, click "Manage" on your club page. You can manage members, approve join requests, post announcements, review reported posts, and update settings.' },
   { category: 'clubs', question: 'Can I post in clubs?', answer: 'Yes! Each club has its own mini-composer. Posts in clubs are visible only to club members and don\'t appear in the main Social feed.' },
   
+  // Messages
   { category: 'messages', question: 'How do I send a direct message?', answer: 'Go to Messages from the sidebar. Click the "+" button, search for a user, and start chatting. You can also start a DM from someone\'s profile page.' },
   { category: 'messages', question: 'Can I send images and files in messages?', answer: 'Yes! Click the "+" button in the chat input to attach photos, videos, documents, or share your location.' },
   { category: 'messages', question: 'How do I reply to a specific message?', answer: 'Double-tap (or long-press on mobile) on any message to reply to it. Your reply will show a reference to the original message.' },
   { category: 'messages', question: 'Can I control who messages me?', answer: 'Yes! Go to Settings & Privacy → Privacy & Safety → "Who can send you direct messages". Options: Everyone, People you follow, or Nobody.' },
   
+  // Privacy & Safety
   { category: 'privacy', question: 'How do I block someone?', answer: 'Click ⋯ on their post → click their @username → select "Block". Blocked users can\'t see your profile or interact with your content.' },
   { category: 'privacy', question: 'How do I mute someone?', answer: 'Click ⋯ on their post → click their @username → select "Mute". Muted users\' posts won\'t appear in your feed, but they can still follow you.' },
   { category: 'privacy', question: 'How do I unblock or unmute someone?', answer: 'Go to Settings & Privacy → Blocked & Muted. You\'ll see lists of blocked and muted users with options to unblock/unmute.' },
   { category: 'privacy', question: 'How do I mute specific words?', answer: 'Go to Settings & Privacy → Content Preferences → Muted Words. Add any words you want to filter. Posts containing those words won\'t appear in your feed.' },
   { category: 'privacy', question: 'Is my data safe?', answer: 'Your data is stored locally on your device (localStorage). We do not send your data to external servers in the current version. When backend is connected, all data will be encrypted and stored securely.' },
   
+  // Finance & Billing
   { category: 'billing', question: 'What is the Executive Room?', answer: 'The Executive Room is your financial hub on Lokips. It shows your earnings from tool sales, subscription revenue, and payment history. This feature is being expanded.' },
   { category: 'billing', question: 'How do I get paid for my tools?', answer: 'When users purchase your tools, payments go through your subscription URL. In the future, Lokips will offer integrated payment processing.' },
   { category: 'billing', question: 'Are there any platform fees?', answer: 'Currently there are no platform fees. When integrated payments launch, Lokips will take a small percentage to maintain the platform.' },
 ];
 
+// Contact Form Modal Component
 function ContactFormModal({ onClose, type }: { onClose: () => void; type: 'support' | 'bug' }) {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
@@ -68,6 +78,7 @@ function ContactFormModal({ onClose, type }: { onClose: () => void; type: 'suppo
   function handleSubmit() {
     if (!subject.trim() || !message.trim()) return;
     
+    // Save to localStorage for now
     const tickets = JSON.parse(localStorage.getItem('lokips_support_tickets') || '[]');
     tickets.push({
       id: 'ticket-' + Date.now(),
@@ -150,6 +161,7 @@ function ContactFormModal({ onClose, type }: { onClose: () => void; type: 'suppo
   );
 }
 
+// Main Help Centre Component
 export default function HelpCentre() {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
@@ -158,6 +170,7 @@ export default function HelpCentre() {
   const [showContactForm, setShowContactForm] = useState(false);
   const [showBugReport, setShowBugReport] = useState(false);
 
+  // Search filter
   const filteredFaqs = searchQuery.trim()
     ? ALL_FAQS.filter(f => 
         f.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -171,6 +184,7 @@ export default function HelpCentre() {
   return (
     <div style={{ maxWidth: 700, margin: '0 auto', padding: '20px 16px' }}>
       
+      {/* Header */}
       <h1 style={{ fontSize: 28, fontWeight: 800, color: '#0F1419', marginBottom: 4 }}>
         Help Centre
       </h1>
@@ -178,6 +192,7 @@ export default function HelpCentre() {
         Find answers, get support, and learn how to use Lokips.
       </p>
 
+      {/* Search */}
       <div style={{ position: 'relative', marginBottom: 24 }}>
         <span style={{
           position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)',
@@ -196,6 +211,7 @@ export default function HelpCentre() {
         />
       </div>
 
+      {/* Category pills */}
       {!searchQuery && (
         <div style={{ marginBottom: 24 }}>
           <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', marginBottom: 10 }}>
@@ -221,12 +237,14 @@ export default function HelpCentre() {
         </div>
       )}
 
+      {/* Search results count */}
       {searchQuery && (
         <p style={{ fontSize: 14, color: '#536471', marginBottom: 12 }}>
           {filteredFaqs.length} result{filteredFaqs.length !== 1 ? 's' : ''} for "{searchQuery}"
         </p>
       )}
 
+      {/* FAQ list */}
       <div style={{ marginBottom: 32 }}>
         <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', marginBottom: 12 }}>
           {searchQuery ? 'Search Results' : activeCategory ? HELP_CATEGORIES.find(c => c.id === activeCategory)?.label : 'Frequently Asked Questions'}
@@ -273,16 +291,17 @@ export default function HelpCentre() {
         )}
       </div>
 
+      {/* Quick Links */}
       <div style={{ marginBottom: 32 }}>
         <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', marginBottom: 12 }}>
           Quick Links
         </h3>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           {[
-            { icon: '📝', label: 'Community Guidelines', desc: 'Rules for posting and interacting', href: LEGAL_LINKS.guidelines },
-            { icon: '🔒', label: 'Privacy Policy', desc: 'How we handle your data', href: LEGAL_LINKS.privacy },
-            { icon: '📋', label: 'Terms of Service', desc: 'Platform usage terms', href: LEGAL_LINKS.terms },
-            { icon: '🛡️', label: 'Safety Centre', desc: 'Reporting and blocking users', href: 'https://about.lokips.com' },
+            { icon: '📝', label: 'Community Guidelines', desc: 'Rules for posting and interacting', href: 'https://info.lokips.com' },
+            { icon: '🔒', label: 'Privacy Policy', desc: 'How we handle your data', href: 'https://info.lokips.com' },
+            { icon: '📋', label: 'Terms of Service', desc: 'Platform usage terms', href: 'https://info.lokips.com' },
+            { icon: '🛡️', label: 'Safety Centre', desc: 'Reporting and blocking users', href: 'https://info.lokips.com' },
           ].map((link, i) => (
             <div key={i} style={{
               padding: 16, borderRadius: 12, border: '1px solid #EFF3F4',
@@ -300,6 +319,7 @@ export default function HelpCentre() {
         </div>
       </div>
 
+      {/* Contact Support */}
       <div style={{
         padding: 24, borderRadius: 12, background: '#F8FBFE',
         border: '1px solid #E1ECF4', textAlign: 'center',
@@ -326,6 +346,7 @@ export default function HelpCentre() {
         </div>
       </div>
 
+      {/* Contact Form Modal */}
       {showContactForm && (
         <ContactFormModal onClose={() => setShowContactForm(false)} type="support" />
       )}

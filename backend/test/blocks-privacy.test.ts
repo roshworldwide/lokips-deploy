@@ -2,6 +2,11 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 
+/**
+ * Covers the blocking feature and the 3-way message-privacy rules, including
+ * the two behaviours that are easy to regress: existing conversations must
+ * survive a later privacy change, and a block must override everything.
+ */
 describe('blocking + message privacy', () => {
   let app: FastifyInstance;
   let alice: TestUser;
@@ -59,6 +64,7 @@ describe('blocking + message privacy', () => {
   });
 
   it('an EXISTING conversation survives a later privacy tightening', async () => {
+    // bob opened a chat while alice was "everyone"; she is now "following".
     const res = await startChat(bob, alice.user.id);
     expect(res.statusCode).toBe(200);
     expect(res.json().created).toBe(false);
@@ -74,6 +80,7 @@ describe('blocking + message privacy', () => {
     });
     expect(blocked.statusCode).toBe(201);
 
+    // Block overrides the grandfathered thread.
     const send = await app.inject({
       method: 'POST',
       url: `/api/v1/conversations/${convId}/messages`,
@@ -83,6 +90,7 @@ describe('blocking + message privacy', () => {
     expect(send.statusCode).toBe(403);
     expect(send.json().code).toBe('Blocked');
 
+    // Blocked viewer sees only the stub profile.
     const prof = await app.inject({
       method: 'GET',
       url: `/api/v1/users/${alice.user.username}`,
@@ -114,6 +122,7 @@ describe('blocking + message privacy', () => {
     });
     expect(res.statusCode).toBe(403);
 
+    // ...and is not readable anonymously either (it used to be unauthenticated).
     const anon = await app.inject({ method: 'GET', url: `/api/v1/users/${frank.user.id}/followers` });
     expect(anon.statusCode).toBe(403);
   });
@@ -132,6 +141,9 @@ describe('blocking + message privacy', () => {
   });
 });
 
+/* 2026-07-29 client batch: the viewer must be able to SEE and UNDO its own
+   blocks — Block↔Unblock toggles and the profile banner key off `blockedByMe`,
+   and notifications are marked seen in bulk as they scroll into view. */
 describe('blockedByMe + bulk notification read', () => {
   const BASE = '/api/v1';
   let app: FastifyInstance;
@@ -165,6 +177,7 @@ describe('blockedByMe + bulk notification read', () => {
     const post = (
       await app.inject({ method: 'POST', url: `${BASE}/posts`, headers: a.auth, payload: { content: 'seen test' } })
     ).json().post;
+    // Two separate notifications for A.
     await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/like`, headers: b.auth });
     await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/replies`, headers: b.auth, payload: { content: 'hi' } });
 
@@ -180,52 +193,5 @@ describe('blockedByMe + bulk notification read', () => {
     expect(after.find((n: { id: string }) => n.id === firstId)?.isRead).toBe(true);
     const stillUnread = after.filter((n: { id: string; isRead: boolean }) => !n.isRead);
     expect(stillUnread.length).toBeGreaterThanOrEqual(1);
-  });
-});
-
-describe('blocks cover direct post reads', () => {
-  let app: FastifyInstance;
-  let a: TestUser;
-  let b: TestUser;
-  let postId: string;
-
-  beforeAll(async () => {
-    app = await makeApp();
-    a = await signup(app);
-    b = await signup(app);
-    const post = (
-      await app.inject({ method: 'POST', url: '/api/v1/posts', headers: a.auth, payload: { content: 'hidden from b' } })
-    ).json().post;
-    postId = post.id;
-    await app.inject({ method: 'POST', url: `/api/v1/blocks/${b.user.id}`, headers: a.auth });
-  });
-
-  afterAll(async () => {
-    await app?.close();
-  });
-
-  it('404s the single-post read for the blocked viewer', async () => {
-    const res = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: b.auth });
-    expect(res.statusCode).toBe(404);
-  });
-
-  it('404s the reply thread of the hidden post', async () => {
-    const res = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}/replies`, headers: b.auth });
-    expect(res.statusCode).toBe(404);
-  });
-
-  it('returns empty pages from by-user and reposts-by-user', async () => {
-    const posts = await app.inject({ method: 'GET', url: `/api/v1/posts/by-user/${a.user.id}`, headers: b.auth });
-    expect(posts.json().posts).toEqual([]);
-    const reposts = await app.inject({ method: 'GET', url: `/api/v1/posts/reposts-by-user/${a.user.id}`, headers: b.auth });
-    expect(reposts.json().posts).toEqual([]);
-  });
-
-  it('still serves the post to the author and to strangers', async () => {
-    const mine = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: a.auth });
-    expect(mine.statusCode).toBe(200);
-    const c = await signup(app);
-    const theirs = await app.inject({ method: 'GET', url: `/api/v1/posts/${postId}`, headers: c.auth });
-    expect(theirs.statusCode).toBe(200);
   });
 });

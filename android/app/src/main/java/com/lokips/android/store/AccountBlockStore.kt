@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** A blocked/muted account remembered on-device — port of iOS `BlockedAccount`. */
 @Serializable
 data class BlockedAccount(
     val id: String,
@@ -16,6 +17,11 @@ data class BlockedAccount(
     val avatar: String? = null,
 )
 
+/**
+ * Client-side blocked + muted lists — port of iOS `AccountBlockStore`
+ * (`lokips_blocked_users` / `lokips_muted_users`). Used by Settings →
+ * Blocked & Muted and to filter the feed.
+ */
 @Singleton
 class AccountBlockStore @Inject constructor(
     @ApplicationContext context: Context,
@@ -29,13 +35,16 @@ class AccountBlockStore @Inject constructor(
 
     fun block(account: BlockedAccount) = upsert(account, KEY_BLOCKED)
 
+    /** Replace the local cache with the server's truth (GET /blocks). */
     fun replaceBlocked(accounts: List<BlockedAccount>) = write(accounts, KEY_BLOCKED)
 
+    /** Replace the local cache with the server's truth (GET /mutes). */
     fun replaceMuted(accounts: List<BlockedAccount>) = write(accounts, KEY_MUTED)
     fun unblock(id: String) = remove(id, KEY_BLOCKED)
     fun mute(account: BlockedAccount) = upsert(account, KEY_MUTED)
     fun unmute(id: String) = remove(id, KEY_MUTED)
 
+    /** Whether a user's content should be hidden (blocked or muted). */
     fun isHidden(userId: String): Boolean =
         blocked.any { it.id == userId } || muted.any { it.id == userId }
 

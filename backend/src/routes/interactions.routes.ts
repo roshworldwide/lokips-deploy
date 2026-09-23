@@ -5,7 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
-import { pushTo } from '../lib/pushNotify.js';
+import { notifyEngagement } from '../lib/engagementPush.js';
 
 const ShareBody = z.object({ channel: z.string().max(40).optional() }).strict();
 
@@ -22,11 +22,12 @@ async function notifyAuthor(
   const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(actorId)) as
     | { name: string; username: string; avatar_url: string | null }
     | undefined;
+  const notificationId = makeId('ntf');
   await db.prepare(
     `INSERT INTO notifications (id, user_id, actor_id, type, post_id, payload_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
-    makeId('ntf'),
+    notificationId,
     post.user_id,
     actorId,
     type,
@@ -39,12 +40,18 @@ async function notifyAuthor(
     }),
     Date.now(),
   );
-  void pushTo(post.user_id, {
-    title: me?.name ?? 'Someone',
-    body: type === 'like' ? 'liked your post' : 'reposted your post',
-    type,
-    postId,
+  // Batched, capped push (lib/engagementPush.ts) — the notifications row
+  // above is unconditional, this is best-effort and subject to the copy
+  // deck v2 frequency caps.
+  const name = me?.name ?? 'Someone';
+  void notifyEngagement(post.user_id, type, postId, {
+    title: type === 'like' ? `${name} liked your post 🤙` : `${name} reposted you 🔥`,
+    body:
+      type === 'like'
+        ? 'Post chal raha hai. Dekh le kya bola tune.'
+        : 'Post aage badh raha hai. Reach thodi expand ho gayi.',
     actorId,
+    notificationId,
   });
 }
 

@@ -1,0 +1,206 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap");
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+==========================================================================
+【AI HANDOVER NOTE】
+1. DESIGN PHILOSOPHY:
+   - Core design philosophy: Trust-First Professional Minimalism with Strategic Emphasis
+   - Visual style: Clean, authoritative interface with deliberate blue-white contrast that signals safety and professionalism. This is a consultation booking service where trust is the primary conversion barrier — every design decision reinforces credibility and transparency.
+   - Why this style: Lokips is positioning as a verified, safe alternative to freelance platforms. The design must feel institutional (trustworthy) yet approachable (not corporate-cold). The blue primary anchors to the parent platform's brand while maintaining independence. The generous whitespace and clear typography hierarchy ensure users can quickly scan trust signals (privacy policy, verification badges, transparent pricing) without cognitive overload.
+   - Variance level: MEDIUM — professional and restrained in palette/typography, but with intentional moments of emphasis (CTA buttons, trust badges, timer animation) that guide user action without feeling aggressive.
+
+2. TYPOGRAPHY:
+   - Sans (Inter): Chosen for its exceptional readability at all sizes and neutral-professional personality. Inter's slightly condensed proportions allow dense information (booking form fields, comparison tables, privacy policies) to breathe without feeling cramped. It's the workhorse font for body text, form labels, and UI elements — trustworthy without being boring.
+   - Display (Space Grotesk): Used sparingly for hero headlines and section titles. Space Grotesk brings a subtle geometric character and technical confidence that aligns with Lokips' developer-focused audience. Its slightly wider letterforms create visual authority in headings without overpowering the clean aesthetic.
+   - Mono (JetBrains Mono): Reserved for code snippets, tech stack tags, and pricing displays. Signals technical credibility and precision — essential for a developer consultation service.
+
+3. COLOR SYSTEM:
+   - Brand primary: OKLCH blue at hue 240 (true blue, not violet) — chosen to match Lokips platform theme while conveying trust, stability, and professionalism. This is the classic "enterprise trust" hue used by financial and healthcare platforms. Chroma is moderate (0.14 in light, 0.12 in dark) to feel confident without being loud.
+   - Semantic mapping: --primary is the Lokips blue, used for CTAs and key interactive elements. --accent is a slightly lighter, more saturated blue (hue 235, higher chroma) for hover states and secondary emphasis. --ring uses the same hue to maintain brand consistency across focus states.
+   - Success (hue 150, green): Used for trust badges, verification checkmarks, and post-booking confirmation. Warning (hue 45, amber) appears in the 10-minute timer and urgency indicators. Destructive (hue 10, red-orange) is reserved for form validation errors only.
+   - Neutrals are blue-tinted (C≈0.015 in light, 0.01 in dark) to create a cohesive, slightly cool atmosphere that feels clean and technical. Background is near-white (L=0.98) in light mode, deep blue-black (L=0.12) in dark mode.
+
+4. USAGE GUIDE:
+   - Layout type: Centered container (max-width 1280px) with full-width hero and trust sections. The booking modal should be a proper centered overlay (not edge-to-edge) with generous padding and clear visual hierarchy.
+   - Recommended effects: Subtle backdrop-blur on the booking modal overlay. Minimal shadows (prefer border-based separation). Use rim-light effect sparingly on trust badges and the timer component to add dimensionality without distraction.
+   - Project-specific rules: (1) Trust section must be visually prominent — consider a light blue background tint to separate it from surrounding white. (2) Form fields should have clear labels above inputs (not floating) for accessibility and clarity. (3) The 10-minute timer uses a circular progress ring with --warning (amber) accent against dark background — this is the one moment of visual drama, so make it count. (4) Comparison table should use alternating row backgrounds for scannability. (5) All CTAs use --primary with high contrast foreground; secondary actions use --secondary. (6) Mobile: stack comparison table vertically, expand booking modal to near-full-screen with scroll.
+==========================================================================
+*/
+
+:root {
+  /* Typography */
+  --font-sans: "Inter", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "Cascadia Code", monospace;
+  
+  /* Radius */
+  --radius: 0.5rem;
+
+  /* Core UI Tokens */
+  --background: oklch(0.98 0.015 240);
+  --foreground: oklch(0.15 0.02 240);
+  --card: oklch(1 0.008 240);
+  --card-foreground: oklch(0.15 0.02 240);
+  --popover: oklch(1 0.005 240);
+  --popover-foreground: oklch(0.15 0.02 240);
+  --primary: oklch(0.48 0.14 240);
+  --primary-foreground: oklch(0.98 0.01 240);
+  --secondary: oklch(0.92 0.02 240);
+  --secondary-foreground: oklch(0.2 0.03 240);
+  --muted: oklch(0.95 0.015 240);
+  --muted-foreground: oklch(0.48 0.02 240);
+  --accent: oklch(0.55 0.18 235);
+  --accent-foreground: oklch(0.98 0.01 235);
+  --destructive: oklch(0.55 0.22 10);
+  --destructive-foreground: oklch(0.98 0.01 10);
+  --border: oklch(0.88 0.02 240);
+  --input: oklch(0.88 0.02 240);
+  --ring: oklch(0.48 0.14 240);
+  
+  /* Chart Tokens */
+  --chart-1: oklch(0.48 0.14 240);
+  --chart-2: oklch(0.55 0.18 235);
+  --chart-3: oklch(0.58 0.16 150);
+  --chart-4: oklch(0.62 0.18 45);
+  --chart-5: oklch(0.52 0.12 280);
+  
+  /* Sidebar Tokens */
+  --sidebar: oklch(0.97 0.012 240);
+  --sidebar-foreground: oklch(0.25 0.02 240);
+  --sidebar-primary: oklch(0.48 0.14 240);
+  --sidebar-primary-foreground: oklch(0.98 0.01 240);
+  --sidebar-accent: oklch(0.92 0.02 240);
+  --sidebar-accent-foreground: oklch(0.2 0.03 240);
+  --sidebar-border: oklch(0.88 0.02 240);
+  --sidebar-ring: oklch(0.48 0.14 240);
+}
+
+.dark {
+  --background: oklch(0.12 0.01 240);
+  --foreground: oklch(0.92 0.01 240);
+  --card: oklch(0.16 0.012 240);
+  --card-foreground: oklch(0.92 0.01 240);
+  --popover: oklch(0.14 0.01 240);
+  --popover-foreground: oklch(0.92 0.01 240);
+  --primary: oklch(0.62 0.12 240);
+  --primary-foreground: oklch(0.12 0.01 240);
+  --secondary: oklch(0.22 0.015 240);
+  --secondary-foreground: oklch(0.88 0.01 240);
+  --muted: oklch(0.2 0.012 240);
+  --muted-foreground: oklch(0.58 0.015 240);
+  --accent: oklch(0.68 0.15 235);
+  --accent-foreground: oklch(0.12 0.01 235);
+  --destructive: oklch(0.62 0.2 10);
+  --destructive-foreground: oklch(0.95 0.01 10);
+  --border: oklch(0.28 0.015 240);
+  --input: oklch(0.28 0.015 240);
+  --ring: oklch(0.62 0.12 240);
+  
+  /* Chart Tokens */
+  --chart-1: oklch(0.62 0.12 240);
+  --chart-2: oklch(0.68 0.15 235);
+  --chart-3: oklch(0.65 0.14 150);
+  --chart-4: oklch(0.68 0.16 45);
+  --chart-5: oklch(0.58 0.1 280);
+  
+  /* Sidebar Tokens */
+  --sidebar: oklch(0.14 0.01 240);
+  --sidebar-foreground: oklch(0.88 0.01 240);
+  --sidebar-primary: oklch(0.62 0.12 240);
+  --sidebar-primary-foreground: oklch(0.12 0.01 240);
+  --sidebar-accent: oklch(0.22 0.015 240);
+  --sidebar-accent-foreground: oklch(0.88 0.01 240);
+  --sidebar-border: oklch(0.28 0.015 240);
+  --sidebar-ring: oklch(0.62 0.12 240);
+}
+
+@theme inline {
+  /* Shadcn Core Mapping */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Charts Mapping */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Sidebar Mapping */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Typography */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  /* Radius */
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth antialiased;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans min-h-screen;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold tracking-tight;
+  }
+
+  code, pre {
+    @apply font-mono;
+  }
+
+  ::selection {
+    @apply bg-primary/20 text-primary;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-muted-foreground/20 rounded-full hover:bg-muted-foreground/40;
+  }
+}

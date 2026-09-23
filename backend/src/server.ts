@@ -8,14 +8,20 @@ import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { env, corsOrigins } from './env.js';
 import { initDb, closeDb } from './db.js';
-import { ensureStorageBucketLimit } from './lib/storage.js';
 import { AppError } from './lib/errors.js';
-
-import accountRoutes from './routes/account.routes.js';
 import { runAccountLifecycleJobs } from './lib/accountPurge.js';
+import { runCampaignJobs } from './lib/campaigns.js';
+import { flushPushBatches } from './lib/engagementPush.js';
+import { runPostLowReachCheck, runCollabPendingCheck, runVideoFollowNudge } from './lib/notifCrons.js';
+import { runMediaCleanup, WEB_NETWORK_MEDIA_PREFIX, WEB_NETWORK_MEDIA_TTL_DAYS } from './lib/webNetworkMedia.js';
+import { ensureMediaLifecycleRule, ensurePublicReadPolicy, PUBLIC_MEDIA_PREFIX, s3Configured, s3DirectBase, storageConfigured } from './lib/storage.js';
+import { paymentProvider } from './providers/payments.js';
+
 import authRoutes from './routes/auth.routes.js';
+import accountRoutes from './routes/account.routes.js';
 import usersRoutes from './routes/users.routes.js';
 import followsRoutes from './routes/follows.routes.js';
 import blocksRoutes from './routes/blocks.routes.js';
@@ -26,6 +32,7 @@ import messagesRoutes from './routes/messages.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import clubsRoutes from './routes/clubs.routes.js';
 import toolsRoutes from './routes/tools.routes.js';
+import jobsRoutes from './routes/jobs.routes.js';
 import companiesRoutes from './routes/companies.routes.js';
 import adsRoutes from './routes/ads.routes.js';
 import analyticsRoutes from './routes/analytics.routes.js';
@@ -33,6 +40,7 @@ import premiumRoutes from './routes/premium.routes.js';
 import supportRoutes from './routes/support.routes.js';
 import innovationRoutes from './routes/innovation.routes.js';
 import uploadsRoutes from './routes/uploads.routes.js';
+import mediaRoutes from './routes/media.routes.js';
 import professionalRoutes from './routes/professional.routes.js';
 import searchRoutes from './routes/search.routes.js';
 import payoutsRoutes from './routes/payouts.routes.js';
@@ -41,11 +49,15 @@ import paymentsRoutes from './routes/payments.routes.js';
 import fundingRoutes from './routes/funding.routes.js';
 import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
+import webNetworkRoutes from './routes/webNetwork.routes.js';
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: env.NODE_ENV === 'production' ? 'info' : 'debug',
+      // Checklist 6.1 - never let a credential reach the log sink. Fastify's
+      // default serializers don't print bodies, but a `req.log.error({ err })`
+      // on a request object, or any future structured log, easily could.
       redact: {
         paths: [
           'req.headers.authorization',
@@ -67,19 +79,111 @@ export async function buildServer(): Promise<FastifyInstance> {
         censor: '[redacted]',
       },
     },
+    // Trust exactly ONE proxy hop (Fly's edge), not "any X-Forwarded-For I am
+    // handed". With `true`, a client could put an arbitrary address at the head
+    // of the chain and become that IP for rate-limiting purposes - the audit
+    // confirmed 30 failed logins with zero 429s by rotating the header.
     trustProxy: env.NODE_ENV === 'production' ? 1 : true,
-    bodyLimit: 12 * 1024 * 1024,
+    bodyLimit: 12 * 1024 * 1024, // 12 MB
     genReqId: () => `req_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 8)}`,
   });
 
+  // Apply the Postgres schema + migrations eagerly so a bad DB fails fast at boot.
   await initDb();
-  void ensureStorageBucketLimit();
   mkdirSync(resolve(process.cwd(), env.UPLOAD_DIR), { recursive: true });
 
-  await app.register(helmet, { contentSecurityPolicy: false });
+  // Resolve the payment provider at BOOT rather than on the first purchase, so
+  // "this deploy has no payment gateway" lands in the startup logs where
+  // someone will see it — not in a request trace after the first order has
+  // already been settled for free.
+  app.log.info({ provider: paymentProvider().name }, 'payment provider selected');
+
+  // Web Network media: make S3 itself expire uploads after 24h (no-op unless
+  // S3_BUCKET is configured — runMediaCleanup, scheduled further down, is the
+  // deletion path either way). Fire-and-forget: this must never block boot on
+  // an AWS call, and a failure here already logs + falls back on its own.
+  void ensureMediaLifecycleRule(WEB_NETWORK_MEDIA_PREFIX, WEB_NETWORK_MEDIA_TTL_DAYS);
+  // ... and readable, along with feed/profile media, or every download of
+  // those URLs 403s (see storage.ts). The two prefixes are kept apart on
+  // purpose: only the analysis one expires.
+  void ensurePublicReadPolicy([PUBLIC_MEDIA_PREFIX, WEB_NETWORK_MEDIA_PREFIX]);
+  // Feed/profile media goes to S3, falling back to Supabase Storage
+  // (lib/storage.ts header). Without either, every post image/video lands on
+  // local disk — ephemeral on Fly.
+  if (env.NODE_ENV === 'production' && !s3Configured() && !storageConfigured()) {
+    app.log.error('S3_BUCKET and SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY both unset — feed media will be written to local disk and lost on redeploy');
+  }
+
+  // CSP is intentionally OFF here: this process is a JSON API, not an HTML
+  // origin, so a Content-Security-Policy on its responses protects nothing. The
+  // web app's CSP is delivered by the static host (see Phase 5 / vercel.json).
+  // Helmet's other headers (HSTS, nosniff, frameguard, etc.) still apply.
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+    // Checklist 6.3 (HTTPS Enforcement). Explicit rather than relying on
+    // helmet's default so the window and the subdomain/preload posture are
+    // visible here: two years, every subdomain, eligible for the browser
+    // preload list. Only meaningful on an HTTPS response, which is why the
+    // hook below refuses plaintext requests outright.
+    hsts: { maxAge: 63072000, includeSubDomains: true, preload: true },
+    // Helmet defaults this to same-origin, which blocks every <img>/<video> the
+    // web app (www.lokips.com) loads from this API (api.lokips.com) — this
+    // process serves public media to other origins by design.
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  });
+
+  /**
+   * Reject any request that reached us over plain HTTP in production
+   * (checklist 6.3). Fly terminates TLS at its edge and forwards the original
+   * scheme in `X-Forwarded-Proto`.
+   *
+   * DENY on explicit evidence of plaintext, rather than requiring positive
+   * evidence of TLS. The difference decides whether a bug here is a 403 on a
+   * request that deserved one, or a total outage: the "require https" form
+   * fails closed on EVERY request the moment the forwarded header is missing
+   * or `trustProxy` is misread — which is also how internal callers (Fly's own
+   * health probe, a private-network request) legitimately arrive. This is a
+   * defence-in-depth layer behind `force_https` at the Fly edge; it must not
+   * be able to take the API down on its own. Same reasoning as the fail-open
+   * in `lib/authThrottle.ts`.
+   *
+   * A 403 rather than a redirect: this is an API, and every caller is a client
+   * we ship. Redirecting a POST silently drops its body and, more importantly,
+   * the credentials in that first plaintext request have already crossed the
+   * wire in the clear — quietly succeeding on the retry teaches nobody.
+   */
+  if (env.NODE_ENV === 'production') {
+    app.addHook('onRequest', async (req, reply) => {
+      const forwarded = req.headers['x-forwarded-proto'];
+      // A proxy chain appends, so the ORIGINAL client scheme is the first entry.
+      const clientProto = typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim().toLowerCase() : null;
+      if (clientProto !== 'http' || req.url === '/health') return;
+      return reply.code(403).send({
+        error: 'HttpsRequired',
+        message: 'this API is available over HTTPS only',
+        requestId: req.id,
+      });
+    });
+  }
+  // Global maintenance kill switch (MAINTENANCE_MODE=true). /health stays up
+  // so Fly's health checks don't kill the box while it's intentionally down.
+  if (env.MAINTENANCE_MODE) {
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.url === '/health') return;
+      return reply.code(503).header('Retry-After', '300').send({
+        error: 'MaintenanceMode',
+        message: 'Lokips is temporarily down for maintenance. Please try again shortly.',
+        requestId: req.id,
+      });
+    });
+  }
+
+  // Production CORS allowlist comes from CORS_ORIGIN and MUST include the web
+  // origins, e.g. https://lokips.com,https://www.lokips.com. Native iOS uses
+  // URLSession (no Origin header → allowed by the `!origin` branch below).
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true);
+      if (!origin) return cb(null, true); // server-to-server / curl / native apps
       cb(null, corsOrigins.includes(origin));
     },
     credentials: true,
@@ -88,26 +192,71 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
+    // `Fly-Client-IP` is stamped by Fly's edge and cannot be forged by the
+    // caller (any client-supplied copy is overwritten), so it is a sounder
+    // bucket key than req.ip, which derives from X-Forwarded-For. Falls back to
+    // req.ip off-Fly. The per-account throttles in lib/authThrottle.ts are the
+    // real brute-force defence; this layer just bounds a single noisy host.
     keyGenerator: (req) => {
       const flyIp = req.headers['fly-client-ip'];
       if (typeof flyIp === 'string' && flyIp) return flyIp;
       return req.ip;
     },
+    // Loopback is exempt so the local dev server and the in-process test
+    // harness aren't throttled. In production nothing reaches the API from
+    // 127.0.0.1 (Fly's proxy forwards with the real client address).
     allowList: ['127.0.0.1'],
   });
+
+  // S3 media URLs → the API's media proxy (see "Media proxy" in lib/storage.ts).
+  // Applied on the way OUT so every serializer, and URLs embedded in reply /
+  // message text, get it without touching each one — and rows uploaded before
+  // this existed keep working without a data migration. Only `media/<id>` and
+  // the legacy root-level `<id>` keys are rewritten: the Web Network analysis
+  // uploads (`web-network-uploads/`) are left as the exact URL the client must
+  // echo back to /analyze-media, and `private/` never appears in a response.
+  if (s3Configured()) {
+    const direct = s3DirectBase();
+    const escaped = direct.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Key must end at the JSON string end (`"`), a JSON escape, `)` (markdown
+    // in reply text) or whitespace — so a prefixed key never matches.
+    const directUrl = new RegExp(`${escaped}(?=(?:media/)?[A-Za-z0-9_-][A-Za-z0-9._-]*(?:["\\\\)\\s]|$))`, 'g');
+    app.addHook('onSend', async (req, reply, payload) => {
+      if (typeof payload !== 'string' || !payload.includes(direct)) return payload;
+      if (!String(reply.getHeader('content-type') ?? '').includes('json')) return payload;
+      return payload.replace(directUrl, `${req.protocol}://${req.hostname}/api/v1/media/`);
+    });
+  }
   await app.register(jwt, {
     secret: env.JWT_SECRET,
-    sign: { expiresIn: '7d' },
+    // Was 7d — every user, on every platform, got hard-logged-out a week after
+    // login no matter how active they were (no refresh-token flow exists to
+    // renew it silently). That's the "signed out after a few days" report.
+    // Safe to lengthen because revocation is already server-side (sessions
+    // table + `sid` claim, checked on every request in requireUser): logout,
+    // password change, and account deletion all still take effect immediately
+    // regardless of how long the JWT itself has left to live.
+    sign: { expiresIn: '60d' },
   });
   await app.register(multipart, {
+    // Video posts need a much higher per-file cap than images. Kept in sync with
+    // UPLOAD_MAX_BYTES in uploads.routes.ts (the truncation-reject message).
     limits: { fileSize: 50 * 1024 * 1024, files: 4 },
   });
+  // Only these render INLINE. Everything else the upload allowlist accepts -
+  // .html, .svg, .js, source files, archives - is forced to download instead.
+  //
+  // Checklist 4.1: the audit uploaded an .html file and fetched it back with
+  // `Content-Type: text/html` from the API origin, i.e. stored XSS on
+  // api.lokips.com. `X-Content-Type-Options: nosniff` does not help there,
+  // because the type is genuinely text/html. SVG is excluded from the inline
+  // set for the same reason - it is a script-bearing document, not just a
+  // picture.
   const INLINE_SAFE = new Set([
     '.png', '.jpg', '.jpeg', '.gif', '.webp',
     '.mp4', '.webm', '.mov',
     '.pdf',
   ]);
-
   await app.register(staticPlugin, {
     root: resolve(process.cwd(), env.UPLOAD_DIR),
     prefix: '/uploads/',
@@ -115,6 +264,9 @@ export async function buildServer(): Promise<FastifyInstance> {
     setHeaders: (res, path) => {
       const dot = path.lastIndexOf('.');
       const ext = dot === -1 ? '' : path.slice(dot).toLowerCase();
+      // A sandboxed, script-free context even for the inline types, so a file
+      // that slips past the extension check still can't execute or reach back
+      // out to the network.
       res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; media-src 'self'; sandbox");
       res.setHeader('X-Content-Type-Options', 'nosniff');
       if (!INLINE_SAFE.has(ext)) {
@@ -131,8 +283,8 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(accountRoutes, { prefix: '/account' });
       await api.register(usersRoutes, { prefix: '/users' });
-      await api.register(followsRoutes);
-      await api.register(blocksRoutes);
+      await api.register(followsRoutes); // mounts /follows + /users/:id/{followers,following}
+      await api.register(blocksRoutes); // mounts /blocks + /mutes
       await api.register(postsRoutes);
       await api.register(repliesRoutes);
       await api.register(interactionsRoutes);
@@ -140,6 +292,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(notificationsRoutes, { prefix: '/notifications' });
       await api.register(clubsRoutes, { prefix: '/clubs' });
       await api.register(toolsRoutes, { prefix: '/tools' });
+      if (env.WORK_ENABLED) await api.register(jobsRoutes);
       await api.register(companiesRoutes, { prefix: '/companies' });
       await api.register(adsRoutes, { prefix: '/ads' });
       await api.register(analyticsRoutes, { prefix: '/analytics' });
@@ -147,6 +300,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(supportRoutes, { prefix: '/support' });
       await api.register(innovationRoutes, { prefix: '/innovation' });
       await api.register(uploadsRoutes, { prefix: '/uploads' });
+      await api.register(mediaRoutes); // GET /media/<key> — S3 media via presigned redirect
       await api.register(professionalRoutes, { prefix: '/professional' });
       await api.register(searchRoutes, { prefix: '/search' });
       await api.register(payoutsRoutes, { prefix: '/payouts' });
@@ -155,6 +309,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(fundingRoutes, { prefix: '/funding' });
       await api.register(servicesRoutes, { prefix: '/services' });
       await api.register(trendingRoutes, { prefix: '/trending' });
+      await api.register(webNetworkRoutes, { prefix: '/web-network' });
     },
     { prefix: '/api/v1' },
   );
@@ -210,16 +365,50 @@ export async function buildServer(): Promise<FastifyInstance> {
   return app;
 }
 
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   buildServer()
     .then(async (app) => {
       await app.listen({ port: env.PORT, host: env.HOST });
-
-      void runAccountLifecycleJobs(app.log);
-      setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
       app.log.info(`lokips backend listening on ${env.HOST}:${env.PORT}`);
 
+      // Account lifecycle: purge accounts whose 31-day grace period elapsed and
+      // send the 7-/1-day reminders. Both passes are idempotent (a re-run finds
+      // nothing due, and reminders carry their own sent-marker), so this runs
+      // hourly rather than as a single nightly tick — accounts are removed
+      // promptly once their date passes rather than up to a day late, and two
+      // machines waking together cannot double-delete or double-mail. `unref`
+      // keeps the timer from holding the process open at shutdown.
+      void runAccountLifecycleJobs(app.log);
+      setInterval(() => void runAccountLifecycleJobs(app.log), 60 * 60 * 1000).unref();
+
+      // Campaign notifications (lib/campaigns.ts). Every 15 minutes, not
+      // hourly: sends are confined to five IST slot hours, and an hourly timer
+      // started at an arbitrary boot time drifts far enough to skip one
+      // entirely. Volume is bounded by the slots, the per-campaign cooldowns
+      // and the 2h global gap — never by the tick rate. A sweep outside a slot
+      // returns without touching the database.
+      setInterval(() => void runCampaignJobs(app.log), 15 * 60 * 1000).unref();
+
+      // Notification Copy Deck v2 (lib/engagementPush.ts, lib/notifCrons.ts).
+      // Batched engagement pushes flush every 2 minutes — the spec's 10-minute
+      // window is enforced by the query, not the tick rate, same reasoning as
+      // the campaign sweep above.
+      setInterval(() => void flushPushBatches(), 2 * 60 * 1000).unref();
+      setInterval(() => void runPostLowReachCheck(), 30 * 60 * 1000).unref();
+      setInterval(() => void runCollabPendingCheck(), 60 * 60 * 1000).unref();
+      setInterval(() => void runVideoFollowNudge(), 5 * 60 * 1000).unref();
+
+      // Web Network media: delete uploads whose 24h window elapsed (dev guide
+      // §9, "no exceptions"). Hourly and idempotent — a re-run finds nothing.
+      // Belt: an S3 bucket lifecycle rule enforces the same TTL server-side
+      // (no-op unless S3_BUCKET is set) — see server.ts's boot-time call to
+      // ensureMediaLifecycleRule below.
+      void runMediaCleanup(app.log);
+      setInterval(() => void runMediaCleanup(app.log), 60 * 60 * 1000).unref();
+
+      // Graceful shutdown (Fly/Render send SIGTERM): drain in-flight requests,
+      // then close the Postgres pool so connections are released cleanly.
       let closing = false;
       const shutdown = (sig: string) => {
         if (closing) return;

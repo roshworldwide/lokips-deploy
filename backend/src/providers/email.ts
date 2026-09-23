@@ -1,3 +1,7 @@
+/**
+ * Email provider abstraction. Dev impl logs; Resend impl sends real mail.
+ * Selected by env: EMAIL_ENABLED + RESEND_API_KEY + EMAIL_FROM → Resend, else dev.
+ */
 import { env } from '../env.js';
 
 export interface EmailMessage {
@@ -58,6 +62,7 @@ export function emailProvider(): EmailProvider {
   return _provider;
 }
 
+// ─── Plain, clean templates ────────────────────────────────────────────────
 const shell = (heading: string, body: string) => `<!doctype html><html><body style="margin:0;background:#f5f7fb;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <div style="max-width:480px;margin:0 auto;padding:32px 24px">
     <div style="background:#fff;border:1px solid #e6e9ef;border-radius:14px;padding:28px">
@@ -71,7 +76,7 @@ const shell = (heading: string, body: string) => `<!doctype html><html><body sty
 
 export function verificationEmail(code: string): EmailMessage & { to: string } {
   return {
-    to: '',
+    to: '', // filled by caller
     subject: 'Your Lokips verification code',
     html: shell(
       'Verify your email',
@@ -103,23 +108,34 @@ Team Lokips`,
   };
 }
 
-export function passwordResetEmail(code: string): EmailMessage & { to: string } {
+export function passwordResetEmail(link: string, code?: string): EmailMessage & { to: string } {
+  const codeBlock = code
+    ? `<p style="font-size:14px;color:#536471;margin:20px 0 4px">Or enter this code in the app:</p>
+       <p style="font-size:28px;font-weight:800;letter-spacing:6px;color:#1d9bf0;margin:0">${code}</p>`
+    : '';
   return {
     to: '',
     subject: 'Reset your Lokips password',
     html: shell(
       'Reset your password',
-      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Enter this code in the app to choose a new password. It expires in 30 minutes.</p>
-       <p style="font-size:28px;font-weight:800;letter-spacing:6px;color:#1d9bf0;margin:0">${code}</p>
-       <p style="font-size:12px;color:#8a94a6;margin:16px 0 0">If you didn't request this, you can ignore this email.</p>`,
+      `<p style="font-size:14px;color:#536471;margin:0 0 16px">Click the button to choose a new password. This link expires in 30 minutes.</p>
+       <a href="${link}" style="display:inline-block;background:#1d9bf0;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 20px;border-radius:9999px">Reset password</a>
+       <p style="font-size:12px;color:#8a94a6;margin:16px 0 0;word-break:break-all">${link}</p>
+       ${codeBlock}`,
     ),
-    text: `Your Lokips password reset code is ${code} — it expires in 30 minutes.`,
+    text: `Reset your Lokips password: ${link}${code ? ` (or use code ${code})` : ''} — expires in 30 minutes.`,
   };
 }
 
+// ─── Account lifecycle (deactivate / delete) ─────────────────────────────────
+
+/** Formats an epoch-ms instant as "24 September 2026" for email copy. */
 function longDate(epochMs: number): string {
   return new Date(epochMs).toLocaleDateString('en-GB', {
-    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
   });
 }
 

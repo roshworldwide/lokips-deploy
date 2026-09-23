@@ -14,6 +14,7 @@ const MessageParams = z
   .object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) })
   .strict();
 
+/** Parse a `deleted_for_json` array defensively — never throw on bad data. */
 function safeIdList(json: string | null): string[] {
   if (!json) return [];
   try {
@@ -47,6 +48,9 @@ const routes: FastifyPluginAsync = async (app) => {
   app.get('/conversations', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const db = getDb();
+    // Delivery receipt: the viewer's inbox now holds every message up to this
+    // instant — senders render the second (grey) tick once the recipient's
+    // last_delivered_at passes the message's created_at.
     await db
       .prepare('UPDATE conversation_participants SET last_delivered_at = ? WHERE user_id = ?')
       .run(Date.now(), me);
@@ -62,11 +66,11 @@ const routes: FastifyPluginAsync = async (app) => {
     const out = await Promise.all(convos.map(async (c) => {
       const participants = (await db
         .prepare(
-          `SELECT u.id, u.name, u.username, u.avatar_url, u.subscription_tier
+          `SELECT u.id, u.name, u.username, u.avatar_url
            FROM conversation_participants cp JOIN users u ON u.id = cp.user_id
            WHERE cp.conversation_id = ?`,
         )
-        .all(c.id)) as { id: string; name: string; username: string; avatar_url: string | null; subscription_tier: string | null }[];
+        .all(c.id)) as { id: string; name: string; username: string; avatar_url: string | null }[];
       const lastMsg = (await db
         .prepare('SELECT body, sender_id, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1')
         .get(c.id)) as { body: string; sender_id: string; created_at: number } | undefined;
@@ -80,7 +84,6 @@ const routes: FastifyPluginAsync = async (app) => {
           name: p.name,
           username: p.username,
           avatar: p.avatar_url,
-          subscriptionTier: p.subscription_tier ?? null,
         })),
         lastMessage: lastMsg
           ? { body: lastMsg.body, senderId: lastMsg.sender_id, createdAt: lastMsg.created_at }
@@ -102,6 +105,7 @@ const routes: FastifyPluginAsync = async (app) => {
       | undefined;
     if (!target) throw NotFound('user not found');
 
+    // find existing conversation with exactly these two participants
     const existing = (await db
       .prepare(
         `SELECT c.id FROM conversations c
@@ -111,15 +115,22 @@ const routes: FastifyPluginAsync = async (app) => {
          LIMIT 1`,
       )
       .get(me, targetUserId)) as { id: string } | undefined;
+    // An established thread is grandfathered: tightening the privacy setting
+    // later must never break a conversation that already exists. This lookup
+    // therefore runs BEFORE the permission checks below.
     if (existing) return { conversationId: existing.id, created: false };
 
+    // A block severs messaging in both directions, and takes precedence over
+    // every other rule (including an already-permissive privacy setting).
     if (await isBlockedEitherWay(me, targetUserId)) {
       throw new AppError(403, 'Blocked', 'You can no longer message this account');
     }
     if (!target.allow_messages) throw Forbidden('user is not accepting messages');
 
+    // Private accounts are followers-only regardless of the stored preference.
     const rule = target.is_private ? 'followers' : (target.who_can_message ?? 'everyone');
     if (rule === 'following') {
+      // Only people the TARGET follows may start a chat with them.
       const followed = await db
         .prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?')
         .get(targetUserId, me);
@@ -129,6 +140,7 @@ const routes: FastifyPluginAsync = async (app) => {
         });
       }
     } else if (rule === 'followers') {
+      // Only the TARGET's followers may start a chat with them.
       const follower = await db
         .prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?')
         .get(me, targetUserId);
@@ -155,6 +167,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
     await ensureParticipant(id, me);
+    // Fetching the thread = the messages reached this participant's device.
     await getDb()
       .prepare('UPDATE conversation_participants SET last_delivered_at = ? WHERE conversation_id = ? AND user_id = ?')
       .run(Date.now(), id, me);
@@ -182,15 +195,17 @@ const routes: FastifyPluginAsync = async (app) => {
       deleted_for_json: string;
     }[];
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
+    // Participants travel with the thread so a brand-new (message-less)
+    // conversation can paint its header immediately, instead of the client
+    // waiting for the inbox list to be primed (which showed "Conversation" + "?").
     const participants = (await getDb()
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, u.subscription_tier, cp.last_delivered_at
+        `SELECT u.id, u.name, u.username, u.avatar_url, cp.last_delivered_at
          FROM conversation_participants cp JOIN users u ON u.id = cp.user_id
          WHERE cp.conversation_id = ?`,
       )
       .all(id)) as {
-      id: string; name: string; username: string; avatar_url: string | null;
-      subscription_tier: string | null; last_delivered_at: number | null;
+      id: string; name: string; username: string; avatar_url: string | null; last_delivered_at: number | null;
     }[];
     return {
       participants: participants.map((p) => ({
@@ -198,10 +213,14 @@ const routes: FastifyPluginAsync = async (app) => {
         name: p.name,
         username: p.username,
         avatar: p.avatar_url,
-        subscriptionTier: p.subscription_tier ?? null,
+        // Lets the sender derive per-message ticks: read (readAt set) →
+        // delivered (createdAt <= other's lastDeliveredAt) → sent.
         lastDeliveredAt: p.last_delivered_at ?? 0,
       })),
       messages: rows
+        // "Delete for me" hides the row for that user only; "delete for
+        // everyone" keeps a tombstone both sides render as "This message was
+        // deleted" (WhatsApp behaviour).
         .filter((r) => !safeIdList(r.deleted_for_json).includes(me))
         .map((r) => {
           const wiped = r.deleted_for_everyone === 1;
@@ -223,12 +242,14 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.post('/conversations/:id/messages', { preHandler: requireUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/conversations/:id/messages', { preHandler: requireUser }, async (req, reply) => {
     const me = currentUserId(req);
     const { id: conversationId } = parseParams(req, IdParam);
     await ensureParticipant(conversationId, me);
     const body = parseBody(req, SendMessageBody);
     const db = getDb();
+    // A block stops further messages even in an already-established thread —
+    // this is the one rule that overrides the grandfathering above.
     const others = (await db
       .prepare('SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id <> ?')
       .all(conversationId, me)) as { user_id: string }[];
@@ -259,6 +280,7 @@ const routes: FastifyPluginAsync = async (app) => {
         'UPDATE conversation_participants SET unread_count = unread_count + 1 WHERE conversation_id = ? AND user_id <> ?',
       ).run(conversationId, me);
 
+      // notify each other participant
       const others = (await db
         .prepare('SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND user_id <> ?')
         .all(conversationId, me)) as { user_id: string }[];
@@ -283,11 +305,27 @@ const routes: FastifyPluginAsync = async (app) => {
           }),
           now,
         );
+        // Muting the sender silences the push (the message still arrives).
         if (!(await isMuted(o.user_id, me))) {
+          // A "message request" (spec §4): the sender's first message to a
+          // recipient who does not follow them back yet.
+          const recipientFollowsSender = await db
+            .prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?')
+            .get(o.user_id, me);
+          const isFirstMessage = !(await db
+            .prepare('SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id = ? AND id <> ? LIMIT 1')
+            .get(conversationId, me, messageId));
+          const isRequest = !recipientFollowsSender && isFirstMessage;
+
           void pushTo(o.user_id, {
-            title: meRow?.name ?? 'Someone',
-            body: body.body.length > 0 ? body.body.slice(0, 140) : 'sent you a message',
+            title: isRequest ? `${meRow?.name ?? 'Someone'} sent a message request` : meRow?.name ?? 'Someone',
+            body: isRequest
+              ? 'Tap to see. Ignore or reply — tera call.'
+              : body.body.length > 0
+                ? body.body.slice(0, 60)
+                : 'sent you a message',
             type: 'message',
+            category: 'dm',
             conversationId,
             actorId: me,
           });
@@ -311,6 +349,13 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
+  /**
+   * DELETE a message, WhatsApp-style.
+   *   scope=me       — hides it for the caller only (adds them to
+   *                    `deleted_for_json`); the other side is unaffected.
+   *   scope=everyone — tombstones it for both sides; only the SENDER may do
+   *                    this, and the UI renders "This message was deleted".
+   */
   app.post('/conversations/:id/messages/:messageId/delete', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id, messageId } = parseParams(req, MessageParams);

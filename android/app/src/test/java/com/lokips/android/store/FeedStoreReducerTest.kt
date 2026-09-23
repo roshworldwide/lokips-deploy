@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Exercises the single-source-of-truth cache reducer — mirror of iOS FeedStore. */
 class FeedStoreReducerTest {
     private object NoopHaptics : Haptics {
         override fun lightTap() {}
@@ -30,15 +31,24 @@ class FeedStoreReducerTest {
         shares = 0, impressions = 0, isLiked = liked,
     )
 
-    @Test fun refresh_populates_cache_and_preserves_order() = runTest {
+    /**
+     * `refresh` deliberately reorders each page inside FeedShuffle's windows, so
+     * the exact sequence is per-device by design — asserting a fixed order made
+     * this test fail on roughly half of all runs. What refresh actually promises
+     * is that the page arrives whole: every id listed, none lost or duplicated,
+     * each post in the cache, cursor carried through.
+     */
+    @Test fun refresh_populates_cache_with_the_whole_page() = runTest {
         val repo = mockk<PostRepository>()
         coEvery { repo.feed(any(), null, any()) } returns Page(listOf(post("p1"), post("p2")), "cur")
         val store = FeedStore(repo, NoopHaptics, CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
 
         store.refresh(FeedKind.FOR_YOU)
 
-        assertEquals(listOf("p1", "p2"), store.tab(FeedKind.FOR_YOU).value.postIds)
+        val ids = store.tab(FeedKind.FOR_YOU).value.postIds
+        assertEquals(listOf("p1", "p2"), ids.sorted())
         assertEquals("p1", store.post("p1")?.id)
+        assertEquals("p2", store.post("p2")?.id)
         assertEquals("cur", store.tab(FeedKind.FOR_YOU).value.nextCursor)
     }
 
@@ -55,6 +65,56 @@ class FeedStoreReducerTest {
         coVerify { repo.like("p1") }
     }
 
+    /**
+     * A thread is stored as ordinary chained posts, so the feed endpoint returns
+     * every part. Listing them all turned one thread into several unrelated rows
+     * (client 2026-08-16, issue 4) — the timeline takes the head only, while the
+     * continuations stay cached for the post page to unroll.
+     */
+    @Test fun thread_continuations_are_cached_but_not_listed_in_the_timeline() = runTest {
+        val repo = mockk<PostRepository>(relaxed = true)
+        coEvery { repo.feed(any(), null, any()) } returns Page(
+            listOf(
+                post("head").copy(threadId = "head", isThreadHead = true),
+                post("part2").copy(threadId = "head", parentId = "head"),
+                post("part3").copy(threadId = "head", parentId = "part2"),
+                post("standalone"),
+            ),
+            null,
+        )
+        val store = FeedStore(repo, NoopHaptics, CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
+
+        store.refresh(FeedKind.FOR_YOU)
+
+        assertEquals(
+            setOf("head", "standalone"),
+            store.tab(FeedKind.FOR_YOU).value.postIds.toSet(),
+        )
+        // Still in the SSOT — PostDetail reads them from here to show the thread.
+        assertEquals("part2", store.post("part2")?.id)
+        assertEquals("part3", store.post("part3")?.id)
+    }
+
+    @Test fun new_post_poll_ignores_thread_continuations() = runTest {
+        val repo = mockk<PostRepository>(relaxed = true)
+        coEvery { repo.feed(any(), null, any()) } returnsMany listOf(
+            Page(listOf(post("p1")), null),
+            Page(
+                listOf(
+                    post("p1"),
+                    post("head2").copy(threadId = "head2", isThreadHead = true),
+                    post("part2").copy(threadId = "head2", parentId = "head2"),
+                ),
+                null,
+            ),
+        )
+        val store = FeedStore(repo, NoopHaptics, CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
+        store.refresh(FeedKind.FOR_YOU)
+
+        // Only the head counts as a new post behind the "N new posts" pill.
+        assertEquals(listOf("head2"), store.peekNewPosts(FeedKind.FOR_YOU).map { it.id })
+    }
+
     @Test fun merge_keeps_local_viewer_state_takes_server_counts() = runTest {
         val repo = mockk<PostRepository>(relaxed = true)
         coEvery { repo.feed(any(), null, any()) } returnsMany listOf(
@@ -63,10 +123,10 @@ class FeedStoreReducerTest {
         )
         val store = FeedStore(repo, NoopHaptics, CoroutineScope(UnconfinedTestDispatcher(testScheduler)))
 
-        store.refresh(FeedKind.FOR_YOU)
-        store.refresh(FeedKind.FOR_YOU)
+        store.refresh(FeedKind.FOR_YOU) // local: liked=true, likes=5
+        store.refresh(FeedKind.FOR_YOU) // server: liked=false, likes=9
 
-        assertTrue(store.post("p1")!!.isLiked)
-        assertEquals(9, store.post("p1")!!.likes)
+        assertTrue(store.post("p1")!!.isLiked)    // viewer state preserved
+        assertEquals(9, store.post("p1")!!.likes)  // server count wins
     }
 }

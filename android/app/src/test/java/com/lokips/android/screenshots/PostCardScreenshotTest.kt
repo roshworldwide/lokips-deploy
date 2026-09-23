@@ -36,6 +36,11 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Headless pixel renders of the post card (the most-seen, pixel-parity-critical
+ * surface) for side-by-side review against iOS `PostCardView`. No emulator —
+ * Roborazzi renders the Composable via Robolectric. Run: `./gradlew recordRoborazziDebug`.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

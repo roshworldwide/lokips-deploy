@@ -67,6 +67,7 @@ interface AIInsight {
   };
 }
 
+// Mock AI recommendations
 const mockRecommendations: Recommendation[] = [
   {
     id: 'r1',
@@ -159,6 +160,7 @@ const mockRecommendations: Recommendation[] = [
   }
 ];
 
+// Mock AI insights
 const mockInsights: AIInsight[] = [
   {
     id: 'i1',
@@ -225,6 +227,7 @@ export function AIRecommendations() {
       .filter(r => !dismissedRecommendations.includes(r.id))
       .filter(r => selectedCategory === 'all' || r.category === selectedCategory)
       .sort((a, b) => {
+        // Sort by priority and confidence
         const priorityOrder = { high: 3, medium: 2, low: 1 };
         if (priorityOrder[a.priority] !== priorityOrder[b.priority]) {
           return priorityOrder[b.priority] - priorityOrder[a.priority];
@@ -235,8 +238,10 @@ export function AIRecommendations() {
 
   const refreshRecommendations = async () => {
     setIsRefreshing(true);
+    // Simulate AI processing
     await new Promise(resolve => setTimeout(resolve, 2000));
     
+    // In a real app, this would call an AI service
     const newRecommendations = [...mockRecommendations].map(r => ({
       ...r,
       confidence: Math.max(70, Math.min(95, r.confidence + (Math.random() - 0.5) * 10))
@@ -288,6 +293,7 @@ export function AIRecommendations() {
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-500 rounded-full flex items-center justify-center">
@@ -309,6 +315,7 @@ export function AIRecommendations() {
         </Button>
       </div>
 
+      {/* AI Insights */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -364,6 +371,7 @@ export function AIRecommendations() {
         </CardContent>
       </Card>
 
+      {/* Filters */}
       <div className="flex items-center gap-3">
         <Filter className="w-4 h-4 text-muted-foreground" />
         <div className="flex gap-2 flex-wrap">
@@ -380,6 +388,7 @@ export function AIRecommendations() {
         </div>
       </div>
 
+      {/* Recommendations */}
       <div className="space-y-4">
         <AnimatePresence>
           {filteredRecommendations.map((recommendation, index) => (

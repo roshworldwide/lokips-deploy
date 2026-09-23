@@ -20,6 +20,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.lokips.android.R
 
+/**
+ * Requests POST_NOTIFICATIONS (Android 13+) the Play-recommended way: show an
+ * in-context rationale FIRST, then launch the system dialog. No-op below 33 (the
+ * permission is granted at install). Asks once per process; "Not now" backs off.
+ */
 @Composable
 fun NotificationPermissionEffect() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
@@ -30,7 +35,7 @@ fun NotificationPermissionEffect() {
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { /* granted or not — push simply stays off until the user enables it in Settings */ }
 
     LaunchedEffect(Unit) {
         val granted = ContextCompat.checkSelfPermission(

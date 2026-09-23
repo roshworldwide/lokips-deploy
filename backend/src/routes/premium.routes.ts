@@ -5,7 +5,13 @@ import { currentUserId, requireUser } from '../auth/middleware.js';
 import { parseBody } from '../lib/validate.js';
 import { createOrder, publicOrder } from '../lib/orders.js';
 import { BadRequest, Conflict } from '../lib/errors.js';
+import { makeId } from '../lib/paginate.js';
+import { pushTo } from '../lib/pushNotify.js';
 
+/**
+ * StoreKit product ids (launch guide 2026-08-21) → tier + period. The ids are
+ * the contract with App Store Connect — copy exactly, never re-derive.
+ */
 const APPLE_PRODUCTS: Record<string, { tier: 'portfolio' | 'bureaucrat'; period: 'monthly' | 'yearly' }> = {
   'com.lokips.portfolio.monthly': { tier: 'portfolio', period: 'monthly' },
   'com.lokips.portfolio.yearly': { tier: 'portfolio', period: 'yearly' },
@@ -17,6 +23,7 @@ const APPLE_BUNDLE_ID = 'com.lokips.ios';
 
 const AppleTransactionBody = z.object({ signedTransaction: z.string().min(20).max(20_000) }).strict();
 
+/** Decode the payload segment of a StoreKit 2 signed transaction (JWS). */
 function decodeJwsPayload(jws: string): Record<string, unknown> {
   const parts = jws.split('.');
   if (parts.length !== 3) throw BadRequest('signedTransaction is not a JWS');
@@ -51,6 +58,8 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/subscribe', { preHandler: requireUser }, async (req, reply) => {
+    // Subscriptions are now PAID: create an order. The tier is granted only when
+    // the order is paid (auto in dev / via verified webhook in production).
     const userId = currentUserId(req);
     const body = parseBody(req, SubscribeBody);
     const { order, keyId } = await createOrder(userId, 'premium', {
@@ -65,10 +74,27 @@ const routes: FastifyPluginAsync = async (app) => {
         order.status === 'paid'
           ? null
           : { keyId, orderId: order.provider_order_id, amount: order.amount_inr * 100, currency: order.currency },
+      // back-compat: present only when already settled (dev / free)
       tier: order.status === 'paid' ? body.tier : undefined,
     };
   });
 
+  /**
+   * Apple In-App Purchase redemption (launch guide 2026-08-21). The iOS app
+   * verifies the transaction ON DEVICE with StoreKit 2 (`VerificationResult`
+   * cryptographic check) and forwards the signed transaction here so the tier
+   * exists server-side — surviving reinstalls and applying on web/Android too.
+   *
+   * Validation here: JWS payload decodes, bundle id matches, the product id is
+   * one of ours, the subscription hasn't expired, and the ORIGINAL transaction
+   * id isn't already attached to a different account (an Apple subscription
+   * unlocks exactly one Lokips account; Restore on the same account is
+   * idempotent).
+   *
+   * HARDENING TODO (flagged at launch): the JWS signature chain is not yet
+   * re-verified server-side — device-side StoreKit verification is trusted.
+   * Follow up with App Store Server API lookup or x5c chain verification.
+   */
   app.post('/apple', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, AppleTransactionBody);
@@ -102,14 +128,40 @@ const routes: FastifyPluginAsync = async (app) => {
       )
       .run(product.tier, purchaseDate, originalTransactionId, expiresDate, Date.now(), userId);
 
+    // Transactional (spec §15) — bypasses quiet hours/caps, still respects
+    // is_internal/push_muted (see lib/pushNotify.ts's gate).
+    void pushTo(userId, {
+      title: `Welcome to ${product.tier} 🔥`,
+      body: 'Sab features unlocked. Explore kar le.',
+      type: 'subscription_started',
+      route: 'premium',
+      category: 'transactional',
+    });
+
     return { ok: true, tier: product.tier, period: product.period, renewsAt: expiresDate };
   });
 
   app.post('/cancel', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
+    const now = Date.now();
     await getDb()
-      .prepare("UPDATE users SET subscription_tier = 'free', subscription_started_at = NULL, updated_at = ? WHERE id = ?")
-      .run(Date.now(), userId);
+      .prepare(
+        "UPDATE users SET subscription_tier = 'free', subscription_started_at = NULL, subscription_cancelled_at = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(now, now, userId);
+    // In-app-only confirmation (spec §8) — no push, the 14-day winback
+    // campaign (lib/campaigns.ts: subscription_cancel_winback) is the push.
+    await getDb()
+      .prepare(
+        `INSERT INTO notifications (id, user_id, type, payload_json, created_at)
+         VALUES (?, ?, 'subscription_cancelled', ?, ?)`,
+      )
+      .run(
+        makeId('ntf'),
+        userId,
+        JSON.stringify({ title: 'Plan cancelled 🤙', body: 'Feedback do, kya kam pada. Wapas aane pe 20% off pakka.' }),
+        now,
+      );
     return { ok: true, tier: 'free' };
   });
 };

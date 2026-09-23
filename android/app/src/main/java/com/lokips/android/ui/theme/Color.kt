@@ -3,6 +3,13 @@ package com.lokips.android.ui.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
+/**
+ * Lokips color tokens — a 1:1 port of iOS `DesignSystem.swift` (which itself
+ * mirrors the web `src/index.css` literal X-style palette). Light + dark.
+ *
+ * iOS resolves these as `UIColor` dynamic providers; on Android we hold two
+ * immutable sets and swap them via a CompositionLocal in [LokipsTheme].
+ */
 @Immutable
 data class LokipsColors(
     val blue: Color,
@@ -16,6 +23,7 @@ data class LokipsColors(
     val error: Color,
     val success: Color,
     val like: Color,
+    /** White text on a filled brand button. */
     val onBrand: Color,
     val isDark: Boolean,
 )

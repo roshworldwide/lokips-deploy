@@ -6,6 +6,7 @@ import { BadRequest } from '../lib/errors.js';
 import { parseBody } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { encryptField, maskAccount, maskPan } from '../lib/crypto.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const RequestPayoutBody = z
   .object({ amount: z.number().int().min(100).max(10_000_000) })
@@ -54,6 +55,16 @@ const routes: FastifyPluginAsync = async (app) => {
     await db.prepare(
       'INSERT INTO payouts (id, user_id, amount, status, requested_at, bank_name, account_last4) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).run(id, userId, body.amount, 'processing', now, banking.bank_name, banking.account_last4);
+    // Payout requested (copy deck v2 §8) — capped/cooldown'd as category
+    // 'money', not transactional: it isn't in the explicit transactional list
+    // (receipts/password-reset/welcome/tool-boost/api-error).
+    void pushTo(userId, {
+      title: 'Payout processing 🤙',
+      body: `₹${body.amount} 3-5 din me account me. Nachne ka time.`,
+      type: 'payout_requested',
+      category: 'money',
+      route: 'wallet/payouts',
+    });
     reply.code(201);
     return {
       payout: {
@@ -74,6 +85,8 @@ const routes: FastifyPluginAsync = async (app) => {
       .prepare('SELECT * FROM banking_details WHERE user_id = ?')
       .get(userId)) as any | undefined;
     if (!row) return { banking: null };
+    // SECURITY: never return the full account number. `accountNumber` carries a
+    // masked value only; the full number is write-only (stored AES-256-GCM).
     return {
       banking: {
         holderName: row.holder_name,
@@ -92,6 +105,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const userId = currentUserId(req);
     const body = parseBody(req, SaveBankingBody);
     const last4 = body.accountNumber.slice(-4);
+    // Encrypt PII at rest (AES-256-GCM). last4 stays plaintext for display/masking.
     const encAccount = encryptField(body.accountNumber);
     const encPan = body.pan ? encryptField(body.pan) : null;
     await getDb()

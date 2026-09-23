@@ -17,6 +17,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Headless render of the bookable-services catalog (web `Services.tsx`) for
+ * side-by-side review. Uses the real [LokipsService.all] client catalog so the
+ * card list, prices and CTAs match the shipping screen.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

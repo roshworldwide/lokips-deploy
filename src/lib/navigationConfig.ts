@@ -7,7 +7,7 @@ import {
   Bookmark,
   Bell,
   Sparkles,
-  Gem,
+  Diamond,
   HelpCircle,
   Settings,
   MoreHorizontal,
@@ -22,10 +22,10 @@ export interface NavigationItem {
   label: string;
   path: string | ((username?: string) => string);
   badge?: number;
-  isMore?: boolean;
+  isMore?: boolean; // Flag for "More" menu item
 }
 
-export const getNavigationItems = (username?: string): NavigationItem[] => [
+export const getNavigationItems = (username?: string, userType?: string): NavigationItem[] => [
   { icon: Users, label: 'Social', path: ROUTE_PATHS.HOME },
   { icon: Play, label: 'Videos', path: ROUTE_PATHS.VIDEOS },
   { icon: Globe, label: 'Web Network', path: ROUTE_PATHS.AI_NETWORK },
@@ -33,8 +33,8 @@ export const getNavigationItems = (username?: string): NavigationItem[] => [
   { icon: UserIcon, label: 'Profile', path: `/profile/${username || 'user'}` },
   { icon: Bookmark, label: 'Saved', path: ROUTE_PATHS.SAVED },
   { icon: Bell, label: 'Notifications', path: ROUTE_PATHS.NOTIFICATIONS },
-  { icon: Gem, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
+  { icon: Diamond, label: 'Executive Room', path: ROUTE_PATHS.PREMIUM },
   { icon: Wrench, label: 'Services', path: ROUTE_PATHS.SERVICES },
   { icon: Settings, label: 'Settings & Privacy', path: ROUTE_PATHS.SETTINGS },
-  { icon: MoreHorizontal, label: 'More', path: '#', isMore: true },
+  { icon: MoreHorizontal, label: 'More', path: '#', isMore: true }, // More menu with dropdown
 ];

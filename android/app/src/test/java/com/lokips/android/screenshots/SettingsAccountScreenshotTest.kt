@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Headless render of the Settings → Account tab for side-by-side review. */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -34,7 +35,7 @@ class SettingsAccountScreenshotTest {
                     email = "rosh@lokips.com",
                     phone = "Not set",
                     phoneVerified = false,
-                    isDeleting = false,
+                    isProcessing = false,
                     editingName = false,
                     nameDraft = "",
                     onNameDraftChange = {},
@@ -43,6 +44,7 @@ class SettingsAccountScreenshotTest {
                     onSaveName = {},
                     onVerifyPhone = {},
                     onChangePassword = {},
+                    onDeactivateAccount = {},
                     onDeleteAccount = {},
                 )
             }

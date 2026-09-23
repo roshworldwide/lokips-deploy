@@ -22,6 +22,7 @@ export default function EditTool() {
     fetchTool(id)
       .then((t) => {
         if (cancelled) return;
+        // Owner-only edit (the backend also enforces this on save).
         if (user?.id && t.sellerId && t.sellerId !== user.id) {
           navigate('/manage-projects');
           return;
@@ -59,6 +60,7 @@ export default function EditTool() {
       return;
     }
 
+    // Show success message
     const successDiv = document.createElement('div');
     successDiv.className = 'fixed top-4 right-4 z-50 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg flex items-center gap-2';
     successDiv.innerHTML = `
@@ -89,6 +91,7 @@ export default function EditTool() {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Header */}
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center gap-4">
@@ -108,12 +111,14 @@ export default function EditTool() {
         </div>
       </div>
 
+      {/* Content */}
       <div className="container mx-auto px-4 py-8 max-w-3xl">
         <Card>
           <CardHeader>
             <h2 className="text-xl font-bold">Tool Information</h2>
           </CardHeader>
           <CardContent className="space-y-6">
+            {/* Tool Name */}
             <div>
               <label className="text-sm font-medium mb-2 block">Tool Name</label>
               <input
@@ -125,6 +130,7 @@ export default function EditTool() {
               />
             </div>
 
+            {/* Description */}
             <div>
               <label className="text-sm font-medium mb-2 block">Description</label>
               <textarea
@@ -135,6 +141,7 @@ export default function EditTool() {
               />
             </div>
 
+            {/* Category */}
             <div>
               <label className="text-sm font-medium mb-2 block">Category</label>
               <select
@@ -153,6 +160,7 @@ export default function EditTool() {
               </select>
             </div>
 
+            {/* Website URL */}
             <div>
               <label className="text-sm font-medium mb-2 block">Website URL</label>
               <input
@@ -164,6 +172,7 @@ export default function EditTool() {
               />
             </div>
 
+            {/* Price */}
             <div>
               <label className="text-sm font-medium mb-2 block">Price</label>
               <input
@@ -175,6 +184,7 @@ export default function EditTool() {
               />
             </div>
 
+            {/* Tags */}
             <div>
               <label className="text-sm font-medium mb-2 block">Tags (comma-separated)</label>
               <input
@@ -189,6 +199,7 @@ export default function EditTool() {
               />
             </div>
 
+            {/* Action Buttons */}
             <div className="flex gap-3 pt-4">
               <Button
                 variant="outline"

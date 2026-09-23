@@ -20,6 +20,7 @@ import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/** Avatar + name/@handle row used by Followers/Following + ProfileViews. */
 @Composable
 fun UserRow(
     name: String,

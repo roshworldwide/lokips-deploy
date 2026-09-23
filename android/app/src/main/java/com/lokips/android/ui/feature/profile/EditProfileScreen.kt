@@ -25,18 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -65,6 +61,7 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 
+/** Edit the signed-in user's profile — port of web `EditProfile.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditProfileScreen(
@@ -90,15 +87,7 @@ fun EditProfileScreen(
         onBirthday = viewModel::setBirthday,
         onSkills = viewModel::setSkills,
         onTagline = viewModel::setTagline,
-        onCurrentRole = viewModel::setCurrentRole,
-        onCompany = viewModel::setCompany,
         onIndustry = viewModel::setIndustry,
-        onExperience = viewModel::setExperience,
-        onEducation = viewModel::setEducation,
-        onPortfolio = viewModel::setPortfolio,
-        onAchievements = viewModel::setAchievements,
-        onAddCertification = viewModel::addCertification,
-        onRemoveCertification = viewModel::removeCertification,
         onCompanyName = viewModel::setCompanyName,
         onDescription = viewModel::setDescription,
         onCompanySize = viewModel::setCompanySize,
@@ -110,6 +99,11 @@ fun EditProfileScreen(
     )
 }
 
+/**
+ * Stateless edit-profile form body. Takes an [EditProfileViewModel.UiState] plus
+ * field-setter lambdas — zero VM/repo/launcher access — so it can be Roborazzi-rendered
+ * with a mock, fully-populated state.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditProfileContent(
@@ -126,15 +120,7 @@ internal fun EditProfileContent(
     onBirthday: (String) -> Unit = {},
     onSkills: (String) -> Unit = {},
     onTagline: (String) -> Unit = {},
-    onCurrentRole: (String) -> Unit = {},
-    onCompany: (String) -> Unit = {},
     onIndustry: (String) -> Unit = {},
-    onExperience: (String) -> Unit = {},
-    onEducation: (String) -> Unit = {},
-    onPortfolio: (String) -> Unit = {},
-    onAchievements: (String) -> Unit = {},
-    onAddCertification: (String) -> Unit = {},
-    onRemoveCertification: (Int) -> Unit = {},
     onCompanyName: (String) -> Unit = {},
     onDescription: (String) -> Unit = {},
     onCompanySize: (String) -> Unit = {},
@@ -149,10 +135,21 @@ internal fun EditProfileContent(
     Column(Modifier.fillMaxSize().background(colors.background)) {
         TopAppBar(
             title = { Text("Edit profile", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-            navigationIcon = { IconButton(onClick = onClose) { Text("Cancel", style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.padding(start = 8.dp)) } },
+            // An X rather than the word "Cancel" (client 2026-08-16) — this is a
+            // full-screen modal editor, and close-without-saving is what the
+            // icon means everywhere else in the app.
+            navigationIcon = {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Filled.Close, "Cancel editing", tint = colors.ink)
+                }
+            },
             actions = {
-                Box(Modifier.padding(end = 16.dp).clickable(enabled = !ui.isSubmitting && !ui.uploading) { onSave() }) {
-                    if (ui.isSubmitting) CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                // Saving spans two requests, so the button has to stay busy for
+                // both — otherwise it re-enables mid-save and a second tap fires
+                // the whole thing again.
+                val busy = ui.isSubmitting
+                Box(Modifier.padding(end = 16.dp).clickable(enabled = !busy && !ui.uploading) { onSave() }) {
+                    if (busy) CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                     else Text("Save", style = LokipsType.sans(15, FontWeight.Bold), color = colors.blue)
                 }
             },
@@ -160,6 +157,7 @@ internal fun EditProfileContent(
         )
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            // Banner + overlapping avatar, both tappable to change.
             Box(Modifier.fillMaxWidth().height(150.dp).clickable { onPickBanner() }) {
                 if (!ui.bannerUrl.isNullOrBlank()) {
                     AsyncImage(ui.bannerUrl, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -174,6 +172,7 @@ internal fun EditProfileContent(
                             Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) {
                                 Icon(Icons.Filled.PhotoCamera, null, tint = Color.White, modifier = Modifier.size(22.dp))
                             }
+                            // Banner remove (X) — clears the current banner. Mirrors web.
                             if (!ui.bannerUrl.isNullOrBlank()) {
                                 Box(
                                     Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
@@ -202,12 +201,14 @@ internal fun EditProfileContent(
             Box(Modifier.height(52.dp))
 
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                // Common fields (both account types).
                 Labeled("Name", counter = "${ui.name.length}/50") { LokipsTextField(ui.name, onName, placeholder = "Your name") }
                 Labeled("Bio", counter = "${ui.bio.length}/160") { LokipsTextField(ui.bio, onBio, placeholder = "Tell us about yourself", singleLine = false) }
                 Labeled("Location") { LokipsTextField(ui.location, onLocation, placeholder = "Where are you based?") }
                 Labeled("Website") { LokipsTextField(ui.website, onWebsite, placeholder = "https://yourwebsite.com", keyboardType = KeyboardType.Uri) }
 
                 if (!ui.isCompany) {
+                    // Birthday (individual only).
                     Labeled("Birthday", helper = "This won't be shown publicly. It helps us show you relevant content and ads.") {
                         LokipsTextField(ui.birthday, onBirthday, placeholder = "YYYY-MM-DD", keyboardType = KeyboardType.Number)
                     }
@@ -216,10 +217,10 @@ internal fun EditProfileContent(
                 if (ui.isCompany) {
                     CompanyForm(ui, onCompanyName, onTagline, onDescription, onIndustry, onCompanySize, onEmail, onPhone, onCountry, onCity, onAddress)
                 } else {
+                    // Skills (individual only).
                     Labeled("Skills", helper = "Add up to 5 skills that represent your expertise") {
                         LokipsTextField(ui.skills, onSkills, placeholder = "AI, Machine Learning, Python (comma separated)")
                     }
-                    ProfessionalDetails(ui, onCurrentRole, onCompany, onIndustry, onExperience, onEducation, onPortfolio, onAchievements, onAddCertification, onRemoveCertification)
                 }
 
                 ui.error?.let { Text(it, style = LokipsType.sans(13), color = colors.error) }
@@ -229,6 +230,7 @@ internal fun EditProfileContent(
     }
 }
 
+/** Company-account field set. Mirrors the web `isCompany` branch. */
 @Composable
 private fun CompanyForm(
     ui: EditProfileViewModel.UiState,
@@ -255,120 +257,11 @@ private fun CompanyForm(
     Labeled("Country") { LokipsTextField(ui.country, onCountry, placeholder = "India") }
     Labeled("City") { LokipsTextField(ui.city, onCity, placeholder = "Mumbai") }
     Labeled("Address") { LokipsTextField(ui.address, onAddress, placeholder = "123 Street, Wadala, 400031") }
-
 }
 
+/** Searchable company field backed by the COMPANIES list with a "+ Add" option. */
 @Composable
-private fun ProfessionalDetails(
-    ui: EditProfileViewModel.UiState,
-    onCurrentRole: (String) -> Unit,
-    onCompany: (String) -> Unit,
-    onIndustry: (String) -> Unit,
-    onExperience: (String) -> Unit,
-    onEducation: (String) -> Unit,
-    onPortfolio: (String) -> Unit,
-    onAchievements: (String) -> Unit,
-    onAddCertification: (String) -> Unit,
-    onRemoveCertification: (Int) -> Unit,
-) {
-    val colors = LokipsTheme.colors
-    Column(Modifier.fillMaxWidth().lokipsCard(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("💼", style = LokipsType.sans(20))
-            Text("Professional Details", style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
-            Text("(Optional)", style = LokipsType.sans(12), color = colors.muted)
-        }
-
-        Labeled("Current Role / Title") { LokipsTextField(ui.currentRole, onCurrentRole, placeholder = "e.g. Senior AI Engineer") }
-
-        CompanyAutocompleteField(
-            value = ui.professionalCompany,
-            onSelect = onCompany,
-        )
-
-        SelectField(
-            label = "Industry",
-            value = ui.industry,
-            placeholder = "Select Industry",
-            options = INDUSTRIES,
-            onSelect = onIndustry,
-        )
-
-        SelectField(
-            label = "Years of Experience",
-            value = ui.experience,
-            placeholder = "Select Experience",
-            options = EXPERIENCE_RANGES,
-            onSelect = onExperience,
-        )
-
-        Labeled("Education") { LokipsTextField(ui.education, onEducation, placeholder = "e.g. B.Tech in Computer Science, IIT Delhi") }
-        Labeled("Portfolio / Personal Website") { LokipsTextField(ui.portfolio, onPortfolio, placeholder = "https://yourname.dev", keyboardType = KeyboardType.Uri) }
-
-        CertificationsSection(ui, onAddCertification, onRemoveCertification)
-
-        Labeled("Achievements / Awards", helper = "One per line") {
-            LokipsTextField(
-                ui.achievements,
-                onAchievements,
-                placeholder = "e.g. Forbes 30 Under 30\nWinner - TechCrunch Hackathon 2025",
-                singleLine = false,
-            )
-        }
-
-    }
-}
-
-@Composable
-private fun CertificationsSection(
-    ui: EditProfileViewModel.UiState,
-    onAddCertification: (String) -> Unit,
-    onRemoveCertification: (Int) -> Unit,
-) {
-    val colors = LokipsTheme.colors
-    var certName by remember { mutableStateOf("") }
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            onAddCertification(certName.ifBlank { "Certificate" })
-            certName = ""
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Certifications", style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
-        ui.certifications.forEachIndexed { idx, cert ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, colors.border, RoundedCornerShape(10.dp)).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Filled.Description, null, tint = colors.blue, modifier = Modifier.size(20.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(cert.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
-                    Text(if (cert.file.isNotBlank()) "PDF uploaded" else "No file", style = LokipsType.sans(12), color = colors.muted)
-                }
-                IconButton(onClick = { onRemoveCertification(idx) }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Filled.Delete, "Delete certification", tint = colors.error, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { LokipsTextField(certName, { certName = it }, placeholder = "Certificate name") }
-            Row(
-                Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                    .clickable { pdfPicker.launch("application/pdf") }.padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(Icons.Filled.UploadFile, null, tint = colors.ink, modifier = Modifier.size(16.dp))
-                Text("Upload PDF", style = LokipsType.sans(13, FontWeight.Medium), color = colors.ink)
-            }
-        }
-        Text("Add certificate name and upload PDF (max 5MB)", style = LokipsType.sans(12), color = colors.muted)
-    }
-}
-
-@Composable
-private fun CompanyAutocompleteField(value: String, onSelect: (String) -> Unit) {
+internal fun CompanyAutocompleteField(value: String, onSelect: (String) -> Unit) {
     val colors = LokipsTheme.colors
     var query by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
@@ -413,8 +306,9 @@ private fun CompanyAutocompleteField(value: String, onSelect: (String) -> Unit) 
     }
 }
 
+/** Label + a tap-to-open single-select dropdown (web `<select>` equivalent). */
 @Composable
-private fun SelectField(label: String, value: String, placeholder: String, options: List<String>, onSelect: (String) -> Unit) {
+internal fun SelectField(label: String, value: String, placeholder: String, options: List<String>, onSelect: (String) -> Unit) {
     val colors = LokipsTheme.colors
     var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -461,20 +355,3 @@ private fun Labeled(label: String, counter: String? = null, helper: String? = nu
     }
 }
 
-@Composable
-private fun ToggleRow(
-    label: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-    subtitle: String? = null,
-    trackColor: Color = LokipsTheme.colors.blue,
-) {
-    val colors = LokipsTheme.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = LokipsType.sans(16, FontWeight.Medium), color = colors.ink)
-            if (subtitle != null) Text(subtitle, style = LokipsType.sans(12), color = colors.muted)
-        }
-        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = trackColor, checkedThumbColor = Color.White))
-    }
-}

@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.lokips.android",
+      "sha256_cert_fingerprints": [
+        "0C:63:85:9F:1D:C7:2F:5F:9D:1A:64:36:2E:CE:28:1A:F1:BC:9D:3A:16:27:0D:B4:9B:85:72:6F:1D:4A:D6:6F"
+      ]
+    }
+  }
+]

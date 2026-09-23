@@ -23,6 +23,10 @@ import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 
+/**
+ * Simple bordered input — port of iOS `LokipsTextFieldStyle`: 17pt text, surface
+ * fill, 8dp #CFD9DE border, 12×14 padding.
+ */
 @Composable
 fun LokipsTextField(
     value: String,

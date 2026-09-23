@@ -27,6 +27,7 @@ export function useCommentInteractions(
 
     const wasLiked = likedComments.has(commentId);
     
+    // Update local liked state
     setLikedComments(prev => {
       const newSet = new Set(prev);
       if (wasLiked) {
@@ -37,6 +38,7 @@ export function useCommentInteractions(
       return newSet;
     });
 
+    // Update comment likes in the comments array
     const toggleLike = (comments: any[]): any[] => {
       return comments.map(c => {
         if (c.id === commentId) {
@@ -65,6 +67,7 @@ export function useCommentInteractions(
 
     const wasReposted = repostedComments.has(commentId);
     
+    // Update local reposted state
     setRepostedComments(prev => {
       const newSet = new Set(prev);
       if (wasReposted) {
@@ -75,6 +78,7 @@ export function useCommentInteractions(
       return newSet;
     });
 
+    // Update comment reposts in the comments array
     const toggleRepost = (comments: any[]): any[] => {
       return comments.map(c => {
         if (c.id === commentId) {
@@ -97,6 +101,7 @@ export function useCommentInteractions(
 
   const handleShare = useCallback((comment: any) => {
     console.log('📤 Share comment:', comment.id);
+    // This will be handled by the parent component
   }, []);
 
   const isLiked = useCallback((commentId: string) => likedComments.has(commentId), [likedComments]);

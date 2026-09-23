@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Belt-and-braces for the release resource shrinker. The sound URI is built
+  from R.raw.notification (a real bytecode reference the shrinker traces), so
+  this is a second line of defense, not the primary guard — see
+  NotificationPublisher.notificationSoundUri(). Do NOT add tools:shrinkMode
+  here; that changes shrinking behaviour for the whole app.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/notification" />

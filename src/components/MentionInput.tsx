@@ -1,3 +1,11 @@
+/**
+ * MentionInput — Reusable @mention-aware textarea
+ * - Detects when user types `@` followed by characters
+ * - Shows an autocomplete dropdown of users/companies from lokips_all_users
+ * - Selecting a suggestion inserts the @username into the text
+ * - Displays @mentions as highlighted blue text (via overlay)
+ * - Fully works in InlinePostCreator, PostCreationModal, MobileCreatePost
+ */
 import React, {
   useState,
   useRef,
@@ -6,13 +14,16 @@ import React, {
   memo,
 } from 'react';
 
+// ─────────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────────
 interface MentionUser {
   id: string;
   name: string;
   username: string;
   avatar?: string | null;
   isVerified?: boolean;
-  accountType?: string;
+  accountType?: string; // 'company' | 'individual'
   isCompany?: boolean;
 }
 
@@ -28,6 +39,11 @@ interface MentionInputProps {
   textareaRef?: React.RefObject<HTMLTextAreaElement>;
 }
 
+// ─────────────────────────────────────────────────────────────────
+// Helpers
+// ─────────────────────────────────────────────────────────────────
+
+/** Load all users from localStorage (deduplicated) */
 function loadAllUsers(): MentionUser[] {
   try {
     const raw: any[] = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
@@ -42,13 +58,20 @@ function loadAllUsers(): MentionUser[] {
   }
 }
 
+/**
+ * Given the current text and cursor position, figure out if cursor is
+ * inside an @mention query. Returns { mentionStart, query } or null.
+ */
 function getMentionQuery(text: string, cursorPos: number): { mentionStart: number; query: string } | null {
+  // Look backwards from cursor for '@'
   let i = cursorPos - 1;
   while (i >= 0) {
     const ch = text[i];
+    // Stop on whitespace/newline — means we've gone past the word
     if (/[\s\n]/.test(ch)) return null;
     if (ch === '@') {
       const query = text.slice(i + 1, cursorPos);
+      // Only trigger if query is reasonable length
       if (query.length <= 25) {
         return { mentionStart: i, query };
       }
@@ -59,6 +82,10 @@ function getMentionQuery(text: string, cursorPos: number): { mentionStart: numbe
   return null;
 }
 
+/**
+ * Highlight @mentions in text by splitting into parts.
+ * Returns an array of { text, isMention } objects.
+ */
 function parseMentions(text: string): Array<{ text: string; isMention: boolean }> {
   const parts: Array<{ text: string; isMention: boolean }> = [];
   const regex = /@(\w+)/g;
@@ -77,6 +104,9 @@ function parseMentions(text: string): Array<{ text: string; isMention: boolean }
   return parts;
 }
 
+// ─────────────────────────────────────────────────────────────────
+// Mention Dropdown
+// ─────────────────────────────────────────────────────────────────
 interface MentionDropdownProps {
   users: MentionUser[];
   onSelect: (user: MentionUser) => void;
@@ -108,7 +138,7 @@ const MentionDropdown = memo(({ users, onSelect, activeIndex }: MentionDropdownP
         <button
           key={user.id}
           onMouseDown={(e) => {
-            e.preventDefault();
+            e.preventDefault(); // Prevent textarea blur
             onSelect(user);
           }}
           style={{
@@ -132,6 +162,7 @@ const MentionDropdown = memo(({ users, onSelect, activeIndex }: MentionDropdownP
               idx === activeIndex ? '#F0F8FF' : 'transparent';
           }}
         >
+          {/* Avatar */}
           <div
             style={{
               width: 36,
@@ -159,6 +190,7 @@ const MentionDropdown = memo(({ users, onSelect, activeIndex }: MentionDropdownP
             )}
           </div>
 
+          {/* Name + handle */}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div
               style={{
@@ -227,6 +259,9 @@ const MentionDropdown = memo(({ users, onSelect, activeIndex }: MentionDropdownP
 
 MentionDropdown.displayName = 'MentionDropdown';
 
+// ─────────────────────────────────────────────────────────────────
+// Main MentionInput Component
+// ─────────────────────────────────────────────────────────────────
 export const MentionInput = memo(
   ({
     value,
@@ -248,10 +283,12 @@ export const MentionInput = memo(
     const [activeIndex, setActiveIndex] = useState(0);
     const allUsersRef = useRef<MentionUser[]>([]);
 
+    // Load users once on mount (cache in ref)
     useEffect(() => {
       allUsersRef.current = loadAllUsers();
     }, []);
 
+    // Refresh user cache when a new user is added (e.g. signup)
     useEffect(() => {
       const refresh = () => {
         allUsersRef.current = loadAllUsers();
@@ -260,6 +297,7 @@ export const MentionInput = memo(
       return () => window.removeEventListener('lokips-user-ready', refresh);
     }, []);
 
+    // Auto-resize textarea
     useEffect(() => {
       const ta = taRef.current;
       if (!ta) return;
@@ -282,6 +320,7 @@ export const MentionInput = memo(
         setMentionQuery(query);
         setActiveIndex(0);
 
+        // Filter users
         const q = query.toLowerCase();
         const matched = allUsersRef.current
           .filter((u) => {
@@ -307,6 +346,7 @@ export const MentionInput = memo(
 
     const handleKeyUp = useCallback(
       (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        // Re-check on cursor movement (arrow keys)
         if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
           const ta = e.currentTarget;
           updateMentionState(ta.value, ta.selectionStart ?? 0);
@@ -341,16 +381,19 @@ export const MentionInput = memo(
     const selectUser = useCallback(
       (user: MentionUser) => {
         if (mentionStart < 0) return;
+        // Replace the @query with @username + space
         const before = value.slice(0, mentionStart);
         const after = value.slice(taRef.current?.selectionStart ?? value.length);
         const inserted = `@${user.username} `;
         const newValue = before + inserted + after;
         onChange(newValue);
 
+        // Clear mention state
         setMentionQuery(null);
         setSuggestions([]);
         setActiveIndex(0);
 
+        // Restore focus + move cursor to after the inserted mention
         requestAnimationFrame(() => {
           const ta = taRef.current;
           if (!ta) return;
@@ -363,6 +406,7 @@ export const MentionInput = memo(
     );
 
     const handleBlur = useCallback(() => {
+      // Delay to allow onMouseDown on dropdown button to fire first
       setTimeout(() => {
         setMentionQuery(null);
         setSuggestions([]);
@@ -416,12 +460,17 @@ export const MentionInput = memo(
 
 MentionInput.displayName = 'MentionInput';
 
+// ─────────────────────────────────────────────────────────────────
+// renderPostText — inline code + mentions + hashtags renderer
+// Used in Cards.tsx, PostDetailModal.tsx etc.
+// ─────────────────────────────────────────────────────────────────
 export function renderMentionsInText(
   text: string,
   onMentionClick?: (username: string) => void
 ): React.ReactNode[] {
   if (!text) return [];
 
+  // Split by @mention, #hashtag, and `code`
   const regex = /(`[^`]+`|@\w+|#\w+)/g;
   const parts = text.split(regex);
 

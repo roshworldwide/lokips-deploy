@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.dp
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Reusable empty-state — port of iOS `EmptyStateView`. Used by Saved, Inbox,
+ * Search, Notifications, etc.
+ */
 @Composable
 fun EmptyStateView(
     icon: ImageVector,

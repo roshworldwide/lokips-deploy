@@ -20,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Headless render of the owner Manage Projects dashboard (Web Network tab). */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,6 +40,7 @@ class ManageProjectsScreenshotTest {
     )
 
     private val state = ManageProjectsViewModel.UiState(
+        // tab defaults to ManageTab.LIVE — the Web Network dashboard.
         myTools = liveTools,
         collabs = MyCollaborations(
             incoming = emptyList(),

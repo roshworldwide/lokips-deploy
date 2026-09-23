@@ -1,4 +1,3 @@
-import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPost } from '@/lib/apiClient';
 
 export interface ApiReply {
@@ -9,7 +8,6 @@ export interface ApiReply {
   authorName: string;
   authorHandle: string;
   authorAvatar: string | null;
-  authorSubscriptionTier?: string | null;
   content: string;
   mentionedUsers: string[];
   isHidden: boolean;
@@ -18,10 +16,10 @@ export interface ApiReply {
   createdAt: number;
   likes: number;
   reposts: number;
+  /** DIRECT children only — a reply is a full post with its own reply count. */
   repliesCount: number;
   isLiked: boolean;
   isReposted: boolean;
-  isSaved: boolean;
 }
 
 export interface ReplyPage {
@@ -42,11 +40,14 @@ export async function fetchReplies(
   const params = new URLSearchParams();
   if (opts.cursor) params.set('cursor', opts.cursor);
   if (opts.limit) params.set('limit', String(opts.limit));
+  // X.com model: one level per fetch. No parent → the post's direct replies;
+  // with parent → that reply's direct children.
   if (opts.parent) params.set('parent', opts.parent);
   const qs = params.toString();
   return apiGet<ReplyPage>(`/posts/${encodeURIComponent(postId)}/replies${qs ? `?${qs}` : ''}`);
 }
 
+/** A single reply — used to open a reply as a full post (deep links included). */
 export async function fetchReply(replyId: string): Promise<ApiReply> {
   const r = await apiGet<{ reply: ApiReply }>(`/replies/${encodeURIComponent(replyId)}`);
   return r.reply;
@@ -54,11 +55,6 @@ export async function fetchReply(replyId: string): Promise<ApiReply> {
 
 export async function createReply(postId: string, payload: CreateReplyPayload): Promise<ApiReply> {
   const r = await apiPost<{ reply: ApiReply }>(`/posts/${encodeURIComponent(postId)}/replies`, payload);
-  track('reply_created', {
-    post_id: postId,
-    parent_id: payload.parentReplyId ?? postId,
-    is_reply_to_reply: Boolean(payload.parentReplyId),
-  });
   return r.reply;
 }
 
@@ -68,10 +64,6 @@ export async function deleteReplyApi(replyId: string): Promise<void> {
 
 export async function toggleReplyLikeApi(replyId: string): Promise<{ isLiked: boolean }> {
   return apiPost<{ isLiked: boolean }>(`/replies/${encodeURIComponent(replyId)}/like`);
-}
-
-export async function toggleReplySaveApi(replyId: string): Promise<{ isSaved: boolean }> {
-  return apiPost<{ isSaved: boolean }>(`/replies/${encodeURIComponent(replyId)}/save`);
 }
 
 export async function toggleReplyRepostApi(replyId: string): Promise<{ isReposted: boolean }> {

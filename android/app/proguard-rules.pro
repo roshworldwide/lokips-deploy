@@ -40,3 +40,22 @@
 
 # ─── Firebase (guarded) ──────────────────────────────────────────────────────
 -dontwarn com.google.firebase.**
+
+# ─── Razorpay Checkout ───────────────────────────────────────────────────────
+# Razorpay's published R8 rules, minus the ones already declared above
+# (-keepattributes *Annotation*) and the ProGuard-only -optimizations directive,
+# which R8 ignores.
+#
+# The SDK drives its sheet from a WebView and delivers the result by locating
+# `onPayment*` on the host Activity reflectively, so both the SDK's own classes
+# and MainActivity's callbacks have to survive minification — an obfuscated
+# `onPaymentSuccess` means every payment silently reports nothing.
+-keep class com.razorpay.** { *; }
+-dontwarn com.razorpay.**
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclasseswithmembers class * {
+    public void onPayment*(...);
+}

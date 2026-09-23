@@ -60,6 +60,7 @@ import com.lokips.android.data.model.CreateAdCampaignPayload
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.repository.AdRepository
 import com.lokips.android.data.repository.ClubRepository
+import com.lokips.android.core.payments.userMessage
 import com.lokips.android.data.repository.PaymentsRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.ToolRepository
@@ -80,6 +81,7 @@ import javax.inject.Inject
 
 private val WizardBlue = Color(0xFF1D9BF0)
 
+// ─── Pricing config — mirrors web CPM_CONFIG (src/pages/AdsOffice.tsx:25-31). ───
 private data class Cpm(val rate: Int, val min: Int, val max: Int)
 
 private fun cpmFor(type: AdCampaignType): Cpm = when (type) {
@@ -88,11 +90,22 @@ private fun cpmFor(type: AdCampaignType): Cpm = when (type) {
     AdCampaignType.VIDEOS -> Cpm(170, 800, 1000)
     AdCampaignType.CLUBS -> Cpm(40, 800, 1400)
     AdCampaignType.FINANCE_OFFICE -> Cpm(200, 800, 1000)
-    AdCampaignType.PROFILE -> Cpm(55, 800, 1400)
+    AdCampaignType.PROFILE -> Cpm(55, 800, 1400) // boost — CPM unused
 }
 
+/** Group-separated rupees, e.g. 12,500. */
 private fun grouped(n: Int): String = "%,d".format(n)
 
+/**
+ * Ad-campaign creation wizard — parity port of the web Ads Office flow
+ * (src/pages/AdsOffice.tsx). Dynamic step count: Web Network skips the Goal step
+ * (4 steps), everything else has 5 (Placement / Content / Budget / Goal / Review).
+ * Spring Boost & Profile use a per-minute/per-hour boost pricing model.
+ *
+ * Digital-goods gating (App/Play 3.1.1): funding a campaign triggers a payment
+ * order, so when [BuildConfig.PURCHASES_ENABLED] is false the review step shows a
+ * read-only "Fund campaigns on the web" note instead of an active Pay button.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CampaignWizardScreen(
@@ -122,6 +135,12 @@ fun CampaignWizardScreen(
     )
 }
 
+/**
+ * Stateless body of [CampaignWizardScreen]. All wizard step / form state is UI
+ * state and stays local here; only the VM- and env-backed values are hoisted to
+ * params so this can render without a Hilt host (initial render = the placement
+ * chooser). See [CampaignWizardScreen] for behavior.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CampaignWizardContent(
@@ -180,6 +199,8 @@ internal fun CampaignWizardContent(
         else -> ""
     }
 
+    // Load promotable content when entering the content step (skip web-network
+    // sub-type selection and profile, which don't list content).
     LaunchedEffect(step, type, subType) {
         val t = type
         if (step == 1 && t != null && t != AdCampaignType.PROFILE &&
@@ -209,6 +230,7 @@ internal fun CampaignWizardContent(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
         )
 
+        // Progress bar + "Step X of Y — Label" (only during the wizard).
         if (step > 0) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Row(
@@ -375,6 +397,8 @@ internal fun CampaignWizardContent(
     }
 }
 
+// ─── Step 0: Placement / Type ──────────────────────────────────────────────────
+
 @Composable
 private fun TypeStep(onSelect: (AdCampaignType) -> Unit) {
     val colors = LokipsTheme.colors
@@ -398,6 +422,8 @@ private fun TypeStep(onSelect: (AdCampaignType) -> Unit) {
         }
     }
 }
+
+// ─── Step 1a: Web Network sub-type ─────────────────────────────────────────────
 
 private data class SubTypeOption(val id: String, val name: String, val desc: String)
 
@@ -466,6 +492,8 @@ private fun SubTypeStep(onSelect: (String) -> Unit) {
     }
 }
 
+// ─── Step 1b: Profile promotion ────────────────────────────────────────────────
+
 @Composable
 private fun ProfileStep(userName: String, userHandle: String, onPromote: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -492,6 +520,8 @@ private fun ProfileStep(userName: String, userHandle: String, onPromote: () -> U
         PillAction(text = "Promote My Profile →", enabled = true, onClick = onPromote)
     }
 }
+
+// ─── Step 1c: Content picker ───────────────────────────────────────────────────
 
 @Composable
 private fun ContentStep(
@@ -522,6 +552,7 @@ private fun ContentStep(
                 Text("No content found", style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
                 Text(emptyMessage(type), style = LokipsType.sans(14), color = colors.muted)
             }
+            // No Next button — cannot proceed without content.
         }
         return
     }
@@ -618,6 +649,8 @@ private fun emptyMessage(type: AdCampaignType): String = when (type) {
     AdCampaignType.PROFILE -> ""
 }
 
+// ─── Step 2: Budget ────────────────────────────────────────────────────────────
+
 private fun boostRate(type: AdCampaignType): Int = if (type == AdCampaignType.PROFILE) 40 else 8
 private fun boostMin(type: AdCampaignType): Int = if (type == AdCampaignType.PROFILE) 4 else 30
 private fun boostUnit(type: AdCampaignType): String = if (type == AdCampaignType.PROFILE) "hours" else "minutes"
@@ -673,6 +706,7 @@ private fun BudgetStep(
         return
     }
 
+    // CPM: daily budget × duration days.
     val cpm = cpmFor(type)
     val daily = amount.coerceAtLeast(200)
     val days = duration.coerceAtLeast(1)
@@ -750,6 +784,8 @@ private fun EstimateFigure(value: String, label: String, modifier: Modifier = Mo
     }
 }
 
+// ─── Step 3: Goal ──────────────────────────────────────────────────────────────
+
 private data class GoalOption(val goal: AdGoal, val name: String, val desc: String)
 
 private val GOAL_OPTIONS = listOf(
@@ -807,6 +843,8 @@ private fun GoalStep(
     }
 }
 
+// ─── Step 4: Review & Pay ──────────────────────────────────────────────────────
+
 @Composable
 private fun BillingStep(
     type: AdCampaignType,
@@ -835,6 +873,7 @@ private fun BillingStep(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Review & Pay", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
 
+        // Invoice card
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, RoundedCornerShape(12.dp))) {
             Column(Modifier.fillMaxWidth().background(colors.ink).padding(horizontal = 16.dp, vertical = 14.dp)) {
                 Text("CAMPAIGN INVOICE", style = LokipsType.sans(11), color = colors.background.copy(alpha = 0.7f))
@@ -905,6 +944,8 @@ private fun InvoiceRow(label: String, value: String, isLink: Boolean = false) {
     }
 }
 
+// ─── Success dialog ────────────────────────────────────────────────────────────
+
 @Composable
 private fun SuccessDialog(message: String, onDone: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -939,6 +980,8 @@ private fun SuccessDialog(message: String, onDone: () -> Unit) {
     }
 }
 
+// ─── Shared widgets ────────────────────────────────────────────────────────────
+
 @Composable
 private fun PillAction(
     text: String,
@@ -965,6 +1008,9 @@ private fun PillAction(
     }
 }
 
+// ─── Display helpers ───────────────────────────────────────────────────────────
+
+/** Wizard type-picker names — mirror web StepTypeSelect (AdsOffice.tsx:70-77). */
 private fun wizardTypeName(type: AdCampaignType): String = when (type) {
     AdCampaignType.SOCIAL_FEED -> "Social Feed"
     AdCampaignType.WEB_NETWORK -> "Web Network"
@@ -983,6 +1029,8 @@ private fun subTypeSuffix(subType: String?): String = when (subType) {
 
 private fun isValidUrl(value: String): Boolean =
     value.isNotBlank() && Patterns.WEB_URL.matcher(value).matches()
+
+// MARK: - ViewModel
 
 @HiltViewModel
 class CampaignWizardViewModel @Inject constructor(
@@ -1013,6 +1061,7 @@ class CampaignWizardViewModel @Inject constructor(
     private val _content = MutableStateFlow(ContentState())
     val content: StateFlow<ContentState> = _content.asStateFlow()
 
+    /** Load the user's promotable items for the chosen campaign type. */
     fun loadContent(type: AdCampaignType) {
         val uid = currentUserId
         _content.update { ContentState(loading = true) }
@@ -1067,6 +1116,8 @@ class CampaignWizardViewModel @Inject constructor(
                             )
                         }
                     }
+                    // No Android data source for funding listings — renders the
+                    // "No content found" empty state (see report backendGaps).
                     AdCampaignType.FINANCE_OFFICE -> emptyList()
                     AdCampaignType.PROFILE -> emptyList()
                 }
@@ -1081,6 +1132,11 @@ class CampaignWizardViewModel @Inject constructor(
         else -> content
     }
 
+    /**
+     * Create the campaign (server creates it as a draft), then fund it through the
+     * order flow — it activates only when the ads order is paid (dev auto-settles).
+     * Only invoked when `PURCHASES_ENABLED` is true.
+     */
     fun submit(
         type: AdCampaignType,
         subType: String?,
@@ -1129,7 +1185,9 @@ class CampaignWizardViewModel @Inject constructor(
                 haptics.lightTap()
                 onCreated(campaign)
             } else {
-                onError("Payment not completed.")
+                // A dismissed checkout sheet is a cancellation, not a failure —
+                // the campaign is created but inactive, and the payer can retry.
+                outcome.userMessage()?.let(onError)
             }
         }
     }

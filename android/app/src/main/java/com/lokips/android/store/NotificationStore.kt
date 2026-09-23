@@ -13,6 +13,11 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Global notification badge state — port of iOS `NotificationStore`. Tracks the
+ * unread count and polls `/notifications/unread-count` every 30s while in the
+ * foreground (the full list lives in the NotificationsView paginator).
+ */
 @Singleton
 class NotificationStore @Inject constructor(
     private val notificationRepository: NotificationRepository,
@@ -48,6 +53,7 @@ class NotificationStore @Inject constructor(
         runCatching { _unreadCount.value = notificationRepository.unreadCount() }
     }
 
+    /** Local bulk-seen decrement (server call handled by the caller). */
     fun decrementUnread() {
         if (_unreadCount.value > 0) _unreadCount.value -= 1
     }
@@ -55,7 +61,7 @@ class NotificationStore @Inject constructor(
     suspend fun markRead(id: String) {
         if (_unreadCount.value > 0) _unreadCount.value -= 1
         runCatching { notificationRepository.markRead(id) }
-            .onFailure { _unreadCount.value += 1 }
+            .onFailure { _unreadCount.value += 1 } // rollback
     }
 
     suspend fun markAllRead() {

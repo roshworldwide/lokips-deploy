@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Lokips</string>
-    <string name="default_notification_channel_id">lokips_default</string>
+    <!-- Bumped from "lokips_default" when the custom notification sound was
+         added: NotificationChannel sound is immutable after first creation,
+         so a new id is the only way existing installs pick it up. See
+         LokipsApplication.createDefaultNotificationChannel(). -->
+    <string name="default_notification_channel_id">lokips_alerts_v2</string>
     <string name="default_notification_channel_name">General</string>
 
     <!-- POST_NOTIFICATIONS rationale (Android 13+). -->

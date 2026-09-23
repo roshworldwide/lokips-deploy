@@ -28,7 +28,7 @@ interface RealTimeUpdate {
   userId?: string;
   userName?: string;
   userAvatar?: string;
-  targetId?: string;
+  targetId?: string; // post id, tool id, etc.
   targetType?: 'post' | 'tool' | 'user';
   metadata?: {
     count?: number;
@@ -68,6 +68,7 @@ export function useRealTime() {
   return context;
 }
 
+// Mock real-time updates generator
 const generateMockUpdate = (): RealTimeUpdate => {
   const types: RealTimeUpdate['type'][] = ['like', 'comment', 'share', 'follow', 'view', 'purchase'];
   const type = types[Math.floor(Math.random() * types.length)];
@@ -126,11 +127,13 @@ export function RealTimeProvider({ children }: { children: ReactNode }) {
     recentActivity: [] as RealTimeUpdate[]
   });
 
+  // Simulate real-time connection
   useEffect(() => {
     if (!isLiveMode) return;
 
     const interval = setInterval(() => {
-      const isConnected = Math.random() > 0.05;
+      // Simulate connection status
+      const isConnected = Math.random() > 0.05; // 95% uptime
       
       setConnectionStatus(prev => ({
         ...prev,
@@ -140,10 +143,11 @@ export function RealTimeProvider({ children }: { children: ReactNode }) {
         reconnectAttempts: isConnected ? 0 : prev.reconnectAttempts + 1
       }));
 
-      if (isConnected && Math.random() < 0.3) {
+      if (isConnected && Math.random() < 0.3) { // 30% chance of new update
         const newUpdate = generateMockUpdate();
-        setUpdates(prev => [newUpdate, ...prev.slice(0, 49)]);
+        setUpdates(prev => [newUpdate, ...prev.slice(0, 49)]); // Keep last 50 updates
         
+        // Update live stats
         setLiveStats(prev => ({
           activeUsers: prev.activeUsers + Math.floor(Math.random() * 10) - 5,
           totalViews: prev.totalViews + Math.floor(Math.random() * 20) + 1,
@@ -151,11 +155,12 @@ export function RealTimeProvider({ children }: { children: ReactNode }) {
           recentActivity: [newUpdate, ...prev.recentActivity.slice(0, 9)]
         }));
       }
-    }, 3000);
+    }, 3000); // Check every 3 seconds
 
     return () => clearInterval(interval);
   }, [isLiveMode]);
 
+  // Simulate periodic stats updates
   useEffect(() => {
     if (!isLiveMode) return;
 
@@ -166,7 +171,7 @@ export function RealTimeProvider({ children }: { children: ReactNode }) {
         totalViews: prev.totalViews + Math.floor(Math.random() * 50) + 10,
         totalEngagement: prev.totalEngagement + Math.floor(Math.random() * 10) + 2
       }));
-    }, 10000);
+    }, 10000); // Update every 10 seconds
 
     return () => clearInterval(statsInterval);
   }, [isLiveMode]);
@@ -189,6 +194,7 @@ export function RealTimeProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Connection status indicator
 export function ConnectionStatusIndicator() {
   const { connectionStatus, isLiveMode } = useRealTime();
 
@@ -223,6 +229,7 @@ export function ConnectionStatusIndicator() {
   );
 }
 
+// Live activity feed
 export function LiveActivityFeed({ maxItems = 10 }: { maxItems?: number }) {
   const { updates, isLiveMode, setLiveMode } = useRealTime();
 
@@ -340,6 +347,7 @@ export function LiveActivityFeed({ maxItems = 10 }: { maxItems?: number }) {
   );
 }
 
+// Live stats dashboard
 export function LiveStats() {
   const { liveStats, isLiveMode } = useRealTime();
 
@@ -401,6 +409,7 @@ export function LiveStats() {
   );
 }
 
+// Real-time toggle control
 export function RealTimeToggle() {
   const { isLiveMode, setLiveMode } = useRealTime();
 

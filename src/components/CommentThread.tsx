@@ -36,6 +36,7 @@ interface CommentThreadProps {
   defaultExpanded?: boolean;
 }
 
+// Mock data for demonstration
 const MOCK_COMMENTS: Comment[] = [
   {
     id: '1',
@@ -96,6 +97,8 @@ const MOCK_COMMENTS: Comment[] = [
   },
 ];
 
+// Tool comment counts are computed by the backend now; just nudge the UI to
+// refresh tool data after a comment changes (no localStorage source of truth).
 function updateToolCommentsCount(_toolId: string, _count: number) {
   window.dispatchEvent(new CustomEvent('tool-published'));
 }
@@ -107,6 +110,7 @@ export function CommentThread({
   initialComments = MOCK_COMMENTS,
   defaultExpanded = false,
 }: CommentThreadProps) {
+  // Load comments from localStorage or use initial comments
   const [comments, setComments] = useState<Comment[]>(() => {
     try {
       const storedComments = localStorage.getItem(`lokips_tool_comments_${postId}`);
@@ -118,6 +122,7 @@ export function CommentThread({
     } catch (error) {
       console.error('Error loading comments from localStorage:', error);
     }
+    // Use initialComments (empty array for user tools, MOCK_COMMENTS for demo tools)
     return initialComments;
   });
   
@@ -131,11 +136,13 @@ export function CommentThread({
 
   const totalComments = countComments(comments);
   
+  // Save comments to localStorage whenever they change
   useEffect(() => {
     try {
       localStorage.setItem(`lokips_tool_comments_${postId}`, JSON.stringify(comments));
       console.log('💾 Saved comments to localStorage for tool:', postId, 'count:', comments.length);
       
+      // Update tool's commentsCount in localStorage
       updateToolCommentsCount(postId, totalComments);
     } catch (error) {
       console.error('Error saving comments to localStorage:', error);
@@ -152,6 +159,7 @@ export function CommentThread({
     if (!newComment.trim()) return;
 
     setIsSubmitting(true);
+    // Simulate API call
     await new Promise((resolve) => setTimeout(resolve, 500));
 
     const comment: Comment = {
@@ -168,6 +176,8 @@ export function CommentThread({
     setNewComment('');
     setIsSubmitting(false);
     
+    // Notify the owner of the commented item (no localStorage tool lookup — the
+    // owner id is passed in as a prop; tools are API-sourced now).
     try {
       if (postOwnerId && postOwnerId !== currentUser.id) {
         createToolNotification(
@@ -203,6 +213,7 @@ export function CommentThread({
       parentId: replyingTo.commentId,
     };
 
+    // Add reply to the correct parent comment
     const addReplyToComment = (comments: Comment[]): Comment[] => {
       return comments.map((comment) => {
         if (comment.id === replyingTo.commentId) {
@@ -265,6 +276,7 @@ export function CommentThread({
 
   return (
     <div className="border-t border-border pt-4">
+      {/* Comments Header */}
       <button
         onClick={() => setShowComments(!showComments)}
         className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors mb-4"
@@ -277,6 +289,7 @@ export function CommentThread({
 
       {showComments && (
         <div className="space-y-4">
+          {/* New Comment Form */}
           <div className="flex gap-3">
             <Avatar className="w-10 h-10 flex-shrink-0">
               <AvatarImage src={currentUser.avatar} />
@@ -317,6 +330,7 @@ export function CommentThread({
             </div>
           </div>
 
+          {/* Comments List */}
           {comments.length === 0 ? (
             <div className="text-center py-12">
               <MessageSquare className="w-12 h-12 mx-auto mb-3 text-muted-foreground" />
@@ -336,6 +350,7 @@ export function CommentThread({
                     onDelete={handleDelete}
                   />
 
+                  {/* Inline Reply Form */}
                   {replyingTo?.commentId === comment.id && (
                     <div className="ml-8">
                       <ReplyForm

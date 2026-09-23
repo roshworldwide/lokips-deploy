@@ -1,5 +1,6 @@
 import type { Migration } from './helpers.js';
 
+/** Finance Office funding listings (was localStorage `lokips_fund_listings`). */
 export const m012FundListings: Migration = {
   version: 12,
   name: 'fund_listings',

@@ -1,8 +1,15 @@
+/**
+ * Analytics Pro Dashboard — Real data-driven dashboard
+ * Reads from localStorage: posts, tools, impressions, followers, profile views
+ */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
 
+// ─────────────────────────────────────────────────────────────────
+// HELPER: time-ago label
+// ─────────────────────────────────────────────────────────────────
 function getTimeAgo(ts: number): string {
   const diff = Date.now() - ts;
   const mins = Math.floor(diff / 60000);
@@ -14,6 +21,10 @@ function getTimeAgo(ts: number): string {
   if (days < 7) return `${days}d ago`;
   return `${Math.floor(days / 7)}w ago`;
 }
+
+// ─────────────────────────────────────────────────────────────────
+// SUB-COMPONENTS
+// ─────────────────────────────────────────────────────────────────
 
 interface StatCardProps {
   label: string;
@@ -100,6 +111,9 @@ function EmptyState({ text }: { text: string }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// IMPRESSION LINE CHART
+// ─────────────────────────────────────────────────────────────────
 interface ImpressionEntry {
   timestamp: number;
   type?: string;
@@ -166,6 +180,9 @@ function ImpressionChart({ impressions, timeRange }: { impressions: ImpressionEn
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// ENGAGEMENT PIE CHART
+// ─────────────────────────────────────────────────────────────────
 interface PieChartProps {
   likes: number;
   comments: number;
@@ -225,6 +242,9 @@ function EngagementPieChart({ likes, comments, reposts, saves }: PieChartProps) 
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// TIME OF DAY BAR CHART
+// ─────────────────────────────────────────────────────────────────
 function TimeOfDayChart({ impressions }: { impressions: ImpressionEntry[] }) {
   const hourly = new Array(24).fill(0);
   impressions.forEach(imp => {
@@ -272,18 +292,23 @@ function TimeOfDayChart({ impressions }: { impressions: ImpressionEntry[] }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// MAIN DASHBOARD
+// ─────────────────────────────────────────────────────────────────
 function AnalyticsDashboard() {
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
   const [timeRange, setTimeRange] = useState(7);
   const [showTimeDropdown, setShowTimeDropdown] = useState(false);
 
+  // Close dropdown on outside click
   useEffect(() => {
     const close = () => setShowTimeDropdown(false);
     document.addEventListener('click', close);
     return () => document.removeEventListener('click', close);
   }, []);
 
+  // ─── Load all data from localStorage ───
   const currentUser = useMemo(() => {
     try { return JSON.parse(localStorage.getItem('lokips_current_user') || '{}'); }
     catch { return {}; }
@@ -323,14 +348,17 @@ function AnalyticsDashboard() {
     catch { return []; }
   }, [currentUser.id]);
 
+  // ─── Time range boundaries ───
   const rangeStart = Date.now() - timeRange * 24 * 60 * 60 * 1000;
   const prevRangeStart = rangeStart - timeRange * 24 * 60 * 60 * 1000;
 
+  // ─── My content ───
   const myPosts = allPosts.filter((p: any) => (p.userId || p.authorId) === currentUser.id);
   const myTools = allTools.filter((t: any) => (t.publisherId || t.userId) === currentUser.id);
   const myPostIds = new Set(myPosts.map((p: any) => p.id));
   const myToolIds = new Set(myTools.map((t: any) => t.id));
 
+  // ─── Impressions ───
   const myImpressions = impressionLog.filter(i =>
     i.type === 'impression' &&
     (myPostIds.has(i.contentId) || myToolIds.has(i.contentId))
@@ -342,14 +370,17 @@ function AnalyticsDashboard() {
   const totalToolImpressions = myTools.reduce((sum: number, t: any) => sum + (t.impressions || 0), 0);
   const totalImpressions = Math.max(currentImpressions.length, totalPostImpressions + totalToolImpressions);
 
+  // ─── Likes ───
   const totalLikes =
     myPosts.reduce((sum: number, p: any) => sum + (p.likes?.length || 0), 0) +
     myTools.reduce((sum: number, t: any) => sum + (t.likes?.length || 0), 0);
 
+  // ─── Comments / Reposts / Saves ───
   const totalComments = myPosts.reduce((sum: number, p: any) => sum + (p.comments?.length || 0), 0);
   const totalReposts = myPosts.reduce((sum: number, p: any) => sum + (p.reposts?.length || 0), 0);
   const totalSaves = myPosts.reduce((sum: number, p: any) => sum + (p.saves?.length || 0), 0);
 
+  // ─── Followers ───
   const followers = allUsers.filter((u: any) => {
     try {
       const theirFollowing: string[] = JSON.parse(localStorage.getItem('lokips_following_' + u.id) || '[]');
@@ -360,15 +391,18 @@ function AnalyticsDashboard() {
   const followingCount = following.length;
   const mutualCount = followers.filter((f: any) => following.includes(f.id)).length;
 
+  // ─── Profile views ───
   const myProfileViews = profileViews.filter((v: any) => v.viewedUserId === currentUser.id);
   const recentProfileViews = myProfileViews.filter((v: any) => v.timestamp >= rangeStart);
 
+  // ─── % change ───
   function calcChange(curr: number, prev: number): number {
     if (prev === 0) return curr > 0 ? 100 : 0;
     return Math.round(((curr - prev) / prev) * 100);
   }
   const impressionChange = calcChange(currentImpressions.length, prevImpressions.length);
 
+  // ─── Time range labels ───
   const timeLabels: Record<number, string> = {
     7: 'Last 7 days',
     14: 'Last 14 days',
@@ -376,6 +410,7 @@ function AnalyticsDashboard() {
     90: 'Last 90 days',
   };
 
+  // ─── Quick action handlers ───
   const quickActions = [
     { label: 'New Post', icon: '✏️', path: ROUTE_PATHS.SOCIAL },
     { label: 'Publish Tool', icon: '🔧', path: ROUTE_PATHS.PUBLISH },
@@ -388,6 +423,7 @@ function AnalyticsDashboard() {
   return (
     <div style={{ maxWidth: 700, margin: '0 auto', paddingBottom: 80 }}>
 
+      {/* ── HEADER ── */}
       <div style={{
         padding: '12px 16px', borderBottom: '1px solid #EFF3F4',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -398,6 +434,7 @@ function AnalyticsDashboard() {
         zIndex: 10,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {/* Back button */}
           <button
             onClick={() => navigate(ROUTE_PATHS.SOCIAL)}
             style={{
@@ -411,6 +448,7 @@ function AnalyticsDashboard() {
           <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: 0 }}>Analytics Pro</h2>
         </div>
 
+        {/* Time range selector */}
         <div style={{ position: 'relative' }} onClick={e => e.stopPropagation()}>
           <button
             onClick={() => setShowTimeDropdown(v => !v)}
@@ -454,6 +492,7 @@ function AnalyticsDashboard() {
 
       <div style={{ padding: '0 16px' }}>
 
+        {/* ── OVERVIEW STAT CARDS (2×2 on mobile, 4 cols on desktop) ── */}
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(4, 1fr)',
@@ -468,10 +507,12 @@ function AnalyticsDashboard() {
           <StatCard label="Profile Views" value={recentProfileViews.length} change={null} icon="👤" />
         </div>
 
+        {/* ── IMPRESSIONS OVER TIME ── */}
         <AnalyticsSection title="Impressions Over Time" icon="📈">
           <ImpressionChart impressions={currentImpressions} timeRange={timeRange} />
         </AnalyticsSection>
 
+        {/* ── WHO VIEWED YOUR PROFILE ── */}
         <AnalyticsSection title="Who Viewed Your Profile" icon="👀">
           {recentProfileViews.length === 0 ? (
             <EmptyState text="No profile views recorded yet. Views are tracked when users visit your profile." />
@@ -535,6 +576,7 @@ function AnalyticsDashboard() {
           )}
         </AnalyticsSection>
 
+        {/* ── TOP PERFORMING POSTS ── */}
         <AnalyticsSection title="Top Performing Posts" icon="🔥">
           {myPosts.length === 0 ? (
             <EmptyState text="Publish posts to see performance analytics." />
@@ -576,6 +618,7 @@ function AnalyticsDashboard() {
           )}
         </AnalyticsSection>
 
+        {/* ── TOP PERFORMING TOOLS ── */}
         <AnalyticsSection title="Top Performing Tools" icon="🔧">
           {myTools.length === 0 ? (
             <EmptyState text="Publish tools on Web Network to see performance analytics." />
@@ -611,6 +654,7 @@ function AnalyticsDashboard() {
           )}
         </AnalyticsSection>
 
+        {/* ── FOLLOWER ANALYTICS ── */}
         <AnalyticsSection title="Follower Analytics" icon="👥">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 16 }}>
             <MiniStatCard label="Following" value={followingCount} color="#1D9BF0" />
@@ -618,6 +662,7 @@ function AnalyticsDashboard() {
             <MiniStatCard label="Mutual" value={mutualCount} color="#7C3AED" />
           </div>
 
+          {/* Top industries of followers */}
           {(() => {
             const industries: Record<string, number> = {};
             followers.forEach((f: any) => {
@@ -653,6 +698,7 @@ function AnalyticsDashboard() {
             );
           })()}
 
+          {/* Recent new followers */}
           {(() => {
             const recentFollowers = followers
               .filter((f: any) => f.followedAt && f.followedAt >= rangeStart)
@@ -680,6 +726,7 @@ function AnalyticsDashboard() {
           })()}
         </AnalyticsSection>
 
+        {/* ── ENGAGEMENT BREAKDOWN ── */}
         <AnalyticsSection title="Engagement Breakdown" icon="📊">
           <EngagementPieChart
             likes={totalLikes}
@@ -689,10 +736,12 @@ function AnalyticsDashboard() {
           />
         </AnalyticsSection>
 
+        {/* ── BEST TIME TO POST ── */}
         <AnalyticsSection title="Best Time to Post" icon="⏰">
           <TimeOfDayChart impressions={myImpressions} />
         </AnalyticsSection>
 
+        {/* ── COMPANIES CHECKING YOUR TOOLS ── */}
         <AnalyticsSection title="Companies Checking Your Tools" icon="🏢">
           {(() => {
             const toolViewers = impressionLog.filter(i =>
@@ -734,6 +783,7 @@ function AnalyticsDashboard() {
           })()}
         </AnalyticsSection>
 
+        {/* ── CONTENT SUMMARY ── */}
         <AnalyticsSection title="Content Summary" icon="📋">
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
             <MiniStatCard label="Total Posts" value={myPosts.length} color="#0F1419" />
@@ -751,6 +801,7 @@ function AnalyticsDashboard() {
           </div>
         </AnalyticsSection>
 
+        {/* ── QUICK ACTIONS ── */}
         <div style={{ marginTop: 24, marginBottom: 24 }}>
           <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 12, fontWeight: 500 }}>
             Quick Actions
@@ -776,6 +827,7 @@ function AnalyticsDashboard() {
 
       </div>
 
+      {/* Mobile CSS */}
       <style>{`
         @media (max-width: 768px) {
           .stats-overview-grid {
@@ -795,12 +847,17 @@ function AnalyticsDashboard() {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// PROFILE VIEW TRACKER — exported for use in Profile.tsx
+// ─────────────────────────────────────────────────────────────────
 export function trackProfileView(viewedUserId: string): void {
   try {
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
+    // Don't track self-views
     if (!currentUser.id || currentUser.id === viewedUserId) return;
 
     const views = JSON.parse(localStorage.getItem('lokips_profile_views') || '[]');
+    // 1-hour cooldown: same viewer → same profile within 1 hour is not tracked
     const recentView = views.find((v: any) =>
       v.viewerId === currentUser.id &&
       v.viewedUserId === viewedUserId &&
@@ -824,8 +881,13 @@ export function trackProfileView(viewedUserId: string): void {
     localStorage.setItem('lokips_profile_views', JSON.stringify(views));
     console.log('✅ Profile view tracked successfully:', { viewer: currentUser.id, viewed: viewedUserId, totalViews: views.length });
   } catch {
+    // silently fail
   }
 }
+
+// ─────────────────────────────────────────────────────────────────
+// COMPANY DASHBOARD HELPER COMPONENTS
+// ─────────────────────────────────────────────────────────────────
 
 function CompanyStatCard({ label, value, icon }: { label: string; value: number | string; icon: string }) {
   return (
@@ -893,6 +955,9 @@ function DemographicBreakdown({
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// COMPANY ANALYTICS DASHBOARD
+// ─────────────────────────────────────────────────────────────────
 function CompanyAnalyticsDashboard() {
   const navigate = useNavigate();
   const [timeRange, setTimeRange] = useState(30);
@@ -957,6 +1022,7 @@ function CompanyAnalyticsDashboard() {
 
   const rangeStart = Date.now() - timeRange * 24 * 60 * 60 * 1000;
 
+  // My content
   const myPosts = useMemo(() => allPosts.filter((p: any) => (p.userId || p.authorId) === currentUser.id), [allPosts, currentUser.id]);
   const myTools = useMemo(() => allTools.filter((t: any) => (t.publisherId || t.userId) === currentUser.id), [allTools, currentUser.id]);
   const myListings = useMemo(() => allListings.filter((l: any) => (l.publisherId || l.userId) === currentUser.id), [allListings, currentUser.id]);
@@ -965,6 +1031,7 @@ function CompanyAnalyticsDashboard() {
   const myPostIds = useMemo(() => new Set(myPosts.map((p: any) => p.id)), [myPosts]);
   const myToolIds = useMemo(() => new Set(myTools.map((t: any) => t.id)), [myTools]);
 
+  // Metrics
   const myImpressions = useMemo(() =>
     impressionLog.filter(i => i.type === 'impression' && (myPostIds.has(i.contentId) || myToolIds.has(i.contentId))),
     [impressionLog, myPostIds, myToolIds]);
@@ -1001,6 +1068,7 @@ function CompanyAnalyticsDashboard() {
     { label: 'Edit Profile', icon: '🏢', path: '/profile' },
   ];
 
+  // Profile completeness check
   const profileFields = [
     { label: 'Company Name', filled: !!currentUser.name },
     { label: 'Bio', filled: !!currentUser.bio },
@@ -1020,6 +1088,7 @@ function CompanyAnalyticsDashboard() {
   return (
     <div style={{ maxWidth: 700, margin: '0 auto', paddingBottom: 80 }}>
 
+      {/* HEADER */}
       <div style={{
         padding: '12px 16px', borderBottom: '1px solid #EFF3F4',
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1027,6 +1096,7 @@ function CompanyAnalyticsDashboard() {
         backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)', zIndex: 10,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {/* Back button */}
           <button
             onClick={() => navigate(ROUTE_PATHS.SOCIAL)}
             style={{
@@ -1040,6 +1110,7 @@ function CompanyAnalyticsDashboard() {
           <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0F1419', margin: 0 }}>Company Analytics</h2>
         </div>
 
+        {/* Time range selector */}
         <div style={{ position: 'relative' }}>
           <button
             onClick={e => { e.stopPropagation(); setShowTimeDropdown(d => !d); }}
@@ -1080,6 +1151,7 @@ function CompanyAnalyticsDashboard() {
 
       <div style={{ padding: '0 16px' }}>
 
+        {/* Company identity row */}
         <div style={{ padding: '16px 0 8px', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
             width: 48, height: 48, borderRadius: 12, background: '#1D9BF0', flexShrink: 0,
@@ -1105,21 +1177,31 @@ function CompanyAnalyticsDashboard() {
           </div>
         </div>
 
+        {/* ── ROW 1: Primary stats ── */}
         <div
           className="company-stats-grid"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, margin: '12px 0 20px' }}
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, margin: '12px 0 10px' }}
         >
           <CompanyStatCard label="Impressions" value={totalImpressions} icon="👁️" />
           <CompanyStatCard label="Reach" value={uniqueReach} icon="📡" />
+        </div>
+
+        {/* ── ROW 2: Secondary stats ── */}
+        <div
+          className="company-stats-grid"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 20 }}
+        >
           <CompanyStatCard label="Followers" value={followers.length} icon="👥" />
           <CompanyStatCard label="Profile Views" value={myProfileViews.length} icon="👤" />
           <CompanyStatCard label="Tools Published" value={myTools.length} icon="🔧" />
         </div>
 
+        {/* ── BRAND VISIBILITY ── */}
         <CompanySection title="Brand Visibility" icon="📈">
           <ImpressionChart impressions={currentImpressions} timeRange={timeRange} />
         </CompanySection>
 
+        {/* ── WHO'S CHECKING YOUR COMPANY ── */}
         <CompanySection title="Who's Checking Your Company" icon="👀">
           {myProfileViews.length === 0 ? (
             <CompanyEmpty text="When users visit your company profile, they'll appear here." />
@@ -1183,6 +1265,7 @@ function CompanyAnalyticsDashboard() {
           })()}
         </CompanySection>
 
+        {/* ── PUBLISHED TOOLS PERFORMANCE ── */}
         <CompanySection title="Published Tools Performance" icon="🔧">
           {myTools.length === 0 ? (
             <CompanyEmpty text="Publish tools on Web Network to track their performance." />
@@ -1217,6 +1300,7 @@ function CompanyAnalyticsDashboard() {
           )}
         </CompanySection>
 
+        {/* ── FOLLOWER DEMOGRAPHICS ── */}
         <CompanySection title="Follower Demographics" icon="👥">
           {followers.length === 0 ? (
             <CompanyEmpty text="Grow your followers to see demographic insights." />
@@ -1266,6 +1350,7 @@ function CompanyAnalyticsDashboard() {
           )}
         </CompanySection>
 
+        {/* ── FUNDRAISING ANALYTICS ── */}
         <CompanySection title="Fundraising Analytics" icon="💰">
           {myListings.length === 0 ? (
             <CompanyEmpty text="Create a fundraising listing in Finance Office to track investor interest." />
@@ -1308,6 +1393,7 @@ function CompanyAnalyticsDashboard() {
           )}
         </CompanySection>
 
+        {/* ── AD CAMPAIGN PERFORMANCE ── */}
         <CompanySection title="Ad Campaign Performance" icon="📢">
           {myCampaigns.length === 0 ? (
             <CompanyEmpty text="Create ad campaigns in Ads Office to track performance." />
@@ -1365,6 +1451,7 @@ function CompanyAnalyticsDashboard() {
           )}
         </CompanySection>
 
+        {/* ── CONTENT PERFORMANCE ── */}
         <CompanySection title="Content Performance" icon="📋">
           {myPosts.length === 0 ? (
             <CompanyEmpty text="Publish posts to see content performance." />
@@ -1426,6 +1513,7 @@ function CompanyAnalyticsDashboard() {
           })()}
         </CompanySection>
 
+        {/* ── COMPANY PROFILE COMPLETENESS ── */}
         <CompanySection title="Company Profile Completeness" icon="✅">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
@@ -1454,6 +1542,7 @@ function CompanyAnalyticsDashboard() {
           </div>
         </CompanySection>
 
+        {/* ── QUICK ACTIONS ── */}
         <div style={{ marginTop: 24, marginBottom: 24 }}>
           <p style={{ fontSize: 11, letterSpacing: 2, textTransform: 'uppercase', color: '#536471', marginBottom: 12, fontWeight: 500 }}>
             Quick Actions
@@ -1479,6 +1568,7 @@ function CompanyAnalyticsDashboard() {
 
       </div>
 
+      {/* Mobile CSS */}
       <style>{`
         @media (max-width: 768px) {
           .company-stats-grid {
@@ -1498,6 +1588,9 @@ function CompanyAnalyticsDashboard() {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────
+// DASHBOARD ROUTER — detects account type and renders correct view
+// ─────────────────────────────────────────────────────────────────
 export default function EnhancedDashboard() {
   const currentUser = useMemo(() => {
     try { return JSON.parse(localStorage.getItem('lokips_current_user') || '{}'); }

@@ -1,4 +1,3 @@
-import { track } from '@/lib/analytics/analytics';
 import { apiGet, apiPost } from '@/lib/apiClient';
 import type { OrderResponse } from '@/lib/payments';
 
@@ -12,6 +11,8 @@ export async function fetchPremiumStatus(): Promise<PremiumStatus> {
   return apiGet<PremiumStatus>('/premium/me');
 }
 
+/** Creates a premium order (paid via Razorpay; dev auto-settles). The tier is
+ * granted only once the order is paid — complete it with completePayment(). */
 export async function subscribeTier(
   tier: 'portfolio' | 'bureaucrat',
   plan?: 'individual' | 'group',
@@ -21,7 +22,5 @@ export async function subscribeTier(
 }
 
 export async function cancelSubscription(): Promise<{ ok: boolean; tier: string }> {
-  const res = await apiPost<{ ok: boolean; tier: string }>('/premium/cancel', {});
-  track('subscription_cancelled', { plan: res.tier });
-  return res;
+  return apiPost<{ ok: boolean; tier: string }>('/premium/cancel', {});
 }

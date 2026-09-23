@@ -30,15 +30,17 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   const isSelfPost = post.authorId === currentUser.id || post.userId === currentUser.id;
   const { deletePost: deletePostFromContext } = usePostDistribution();
 
+  // Smooth close function
   function handleClose() {
     setIsClosing(true);
     setTimeout(() => {
       setIsOpen(false);
       setIsClosing(false);
       setShowUserSubmenu(false);
-    }, 150);
+    }, 150); // Match animation duration
   }
 
+  // Calculate position when opening
   function handleOpen(e: React.MouseEvent) {
     e.stopPropagation();
     
@@ -47,9 +49,10 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
       return;
     }
     
+    // Check if near bottom of screen
     const buttonRect = e.currentTarget.getBoundingClientRect();
     const spaceBelow = window.innerHeight - buttonRect.bottom;
-    const menuHeight = isSelfPost ? 220 : 320;
+    const menuHeight = isSelfPost ? 220 : 320; // Estimated menu height
     
     setShowAbove(spaceBelow < menuHeight);
     setIsOpen(true);
@@ -57,6 +60,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     setShowUserSubmenu(false);
   }
 
+  // Close on outside click
   useEffect(() => {
     if (!isOpen) return;
     
@@ -76,16 +80,25 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     };
   }, [isOpen]);
 
+  // Show toast notification
   function showToast(message: string) {
     setToast(message);
     setTimeout(() => setToast(null), 1500);
   }
 
+  // Helper
   function isFollowing(userId: string) {
     const following = JSON.parse(localStorage.getItem('lokips_following') || '[]');
     return following.includes(userId);
   }
 
+  // DELETE POST — fires immediately. PostDistributionContext.deletePost runs
+  // optimistic removal + API call + rollback on error, and we surface a toast
+  // either way. (Confirmation dialogs were intentionally dropped: native
+  // confirm() is suppressed in some embedded contexts, and portal-mounted
+  // Radix dialogs aren't picked up by some QA-automation harnesses. Users
+  // intentionally selected "Delete post" from a menu that requires two clicks
+  // to reach, which is enough friction.)
   async function handleDeletePost() {
     setIsOpen(false);
     setIsClosing(false);
@@ -99,6 +112,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     }
   }
 
+  // VIEW IMPRESSIONS
   function handleViewImpressions() {
     handleClose();
     
@@ -113,6 +127,10 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     setShowImpressionsModal(true);
   }
 
+  // PIN TO PROFILE — server-backed. This used to flip a flag inside a
+  // `lokips_all_posts` localStorage blob that the profile never read, so the
+  // toast appeared but nothing was ever pinned. The pin now lives on the user
+  // row (one per profile) and the profile lifts it to the top.
   async function handlePinPost() {
     handleClose();
     const wasPinned = !!post.isPinned;
@@ -132,11 +150,13 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     }
   }
 
+  // CHANGE WHO CAN REPLY
   function handleChangeReply() {
     handleClose();
     setShowReplySettingsModal(true);
   }
 
+  // NOT INTERESTED
   function handleNotInterested() {
     handleClose();
     
@@ -155,11 +175,13 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     showToast('Got it. We\'ll show you less of this.');
   }
 
+  // REPORT POST
   function handleReportPost() {
     handleClose();
     setShowReportModal(true);
   }
 
+  // REQUEST FACT CHECK
   function handleFactCheck() {
     handleClose();
     
@@ -176,10 +198,14 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     showToast('Fact check requested. Our team will review.');
   }
 
+  // BLOCK USER — persisted server-side so Settings › Blocked and the profile
+  // "has blocked you" screen stay in sync.
   async function handleBlockUser() {
     handleClose();
     setShowUserSubmenu(false);
     const handle = post.authorHandle || post.authorUsername || 'user';
+    // Toggle through the shared BlocksContext → profile, settings list and
+    // every other menu update instantly.
     if (isBlocked(post.authorId)) {
       const ok = await unblockViaCtx(post.authorId);
       showToast(ok ? `Unblocked @${handle}` : 'Could not unblock');
@@ -189,6 +215,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     }
   }
 
+  // MUTE USER
   async function handleMuteUser() {
     handleClose();
     setShowUserSubmenu(false);
@@ -201,6 +228,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
     }
   }
 
+  // FOLLOW/UNFOLLOW
   function handleToggleFollow() {
     handleClose();
     setShowUserSubmenu(false);
@@ -300,6 +328,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
   return (
     <>
       <div style={{ position: 'relative' }}>
+        {/* Meatball button ⋯ */}
         <button
           ref={buttonRef}
           onClick={handleOpen}
@@ -322,6 +351,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
           ⋯
         </button>
 
+        {/* Dropdown menu */}
         {isOpen && (
           <div
             ref={menuRef}
@@ -432,6 +462,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
         )}
       </div>
 
+      {/* Toast notification */}
       {toast && (
         <div
           className="toast-notification"
@@ -472,6 +503,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
         </div>
       )}
 
+      {/* Report Modal */}
       {showReportModal && (
         <div
           onClick={() => setShowReportModal(false)}
@@ -539,6 +571,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
               <button
                 key={option.id}
                 onClick={() => {
+                  // Persisted server-side (post_reports) for the Lokips moderation team.
                   reportPost(post.id, option.id, option.label)
                     .then(() => showToast('Report submitted. We\'ll review it.'))
                     .catch(() => showToast('Couldn\'t submit report. Try again.'));
@@ -571,6 +604,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
         </div>
       )}
 
+      {/* Impressions Modal */}
       {showImpressionsModal && impressionsData && (
         <div
           onClick={() => setShowImpressionsModal(false)}
@@ -643,6 +677,7 @@ export function MeatballMenu({ post, onClose }: MeatballMenuProps) {
         </div>
       )}
 
+      {/* Reply Settings Modal */}
       {showReplySettingsModal && (
         <div
           onClick={() => setShowReplySettingsModal(false)}

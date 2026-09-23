@@ -38,6 +38,11 @@ googleServices = "4.4.2"
 # Java 8+ API desugaring (java.time on minSdk 24)
 desugar = "2.1.2"
 
+# Payments — Razorpay native Android Checkout. Handles the UPI-intent / card /
+# netbanking sheet and hands back the signed (order, payment, signature) triple
+# that POST /payments/verify checks server-side.
+razorpayCheckout = "1.6.41"
+
 # Test
 junit = "4.13.2"
 turbine = "1.2.0"
@@ -98,6 +103,10 @@ firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 
 # Desugaring
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar" }
+
+
+# Payments
+razorpay-checkout = { module = "com.razorpay:checkout", version.ref = "razorpayCheckout" }
 
 # Test
 junit = { module = "junit:junit", version.ref = "junit" }

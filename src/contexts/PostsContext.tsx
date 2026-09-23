@@ -2,6 +2,13 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Post } from '@/lib/index';
 import { createPost, deletePostApi, fetchFeed, type CreatePostPayload } from '@/lib/api/posts';
 
+/**
+ * Lightweight backend-backed Posts provider.
+ *
+ * Most of the UI uses `usePostDistribution()` (in PostDistributionContext) for
+ * the feed; this provider exists for the rare components that imported the
+ * older API and is now a thin wrapper around `/api/v1/feed`.
+ */
 interface PostsContextType {
   posts: Post[];
   isLoading: boolean;
@@ -34,6 +41,7 @@ export function PostsProvider({ children }: { children: React.ReactNode }) {
   }, [refreshPosts]);
 
   const addPost = useCallback(async (payload: CreatePostPayload | Post): Promise<Post | null> => {
+    // Accept either a CreatePostPayload (new path) or a legacy Post object.
     const body: CreatePostPayload =
       'content' in payload && typeof (payload as Post).timestamp === 'string'
         ? {
@@ -61,7 +69,7 @@ export function PostsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deletePost = useCallback(async (postId: string) => {
-    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    setPosts((prev) => prev.filter((p) => p.id !== postId)); // optimistic
     try {
       await deletePostApi(postId);
     } catch (err) {

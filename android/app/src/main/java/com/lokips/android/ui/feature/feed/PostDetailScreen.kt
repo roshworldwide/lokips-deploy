@@ -1,19 +1,15 @@
 package com.lokips.android.ui.feature.feed
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -30,30 +26,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Mood
 import androidx.compose.material.icons.outlined.RemoveRedEye
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,22 +56,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
-import com.lokips.android.core.common.ReplyContent
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Reply
@@ -95,18 +73,10 @@ import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.UserAvatar
-import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
-internal class ReplyAttachController(
-    private val onPickImage: (onPicked: () -> Unit, onDone: (String?, String?) -> Unit) -> Unit,
-    private val onPickVideo: (onPicked: () -> Unit, onDone: (String?, String?) -> Unit) -> Unit,
-) {
-    fun pickImage(onPicked: () -> Unit, onDone: (String?, String?) -> Unit) = onPickImage(onPicked, onDone)
-    fun pickVideo(onPicked: () -> Unit, onDone: (String?, String?) -> Unit) = onPickVideo(onPicked, onDone)
-}
-
+/** Full post + threaded replies — port of iOS `PostDetailView` / web `SinglePostPage`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostDetailScreen(
@@ -114,16 +84,23 @@ fun PostDetailScreen(
     onBack: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    /** Set = show only this reply + its subtree (X-style reply thread view). */
     focusReplyId: String? = null,
+    /** Navigate to a reply's own thread; null disables tap-to-open. */
     onOpenReplyThread: ((String) -> Unit)? = null,
+    /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
-    onOpenPost: ((String) -> Unit)? = null,
+    /** Opens another post — used by the tapped continuations of this thread. */
+    onOpenPost: (String) -> Unit = {},
     viewModel: PostDetailViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(postId, focusReplyId) { viewModel.load(postId, focusReplyId) }
     val post by viewModel.post.collectAsStateWithLifecycle()
     val ui by viewModel.ui.collectAsStateWithLifecycle()
 
+    // Media pickers live HERE (not in the stateless content) so headless
+    // renders don't need an ActivityResultRegistry. The pending pair routes the
+    // single picker result to whichever composer (bottom or nested) asked.
     var pendingImage by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
     var pendingVideo by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -168,6 +145,7 @@ fun PostDetailScreen(
         onRetry = viewModel::retry,
         onRetryReplies = viewModel::retryReplies,
         onLoadMoreReplies = viewModel::loadMoreReplies,
+        // In a focused thread the bottom composer replies to the focused reply.
         onSubmitReply = { viewModel.submitReply(it, parentReplyId = focusReplyId) },
         onSubmitNestedReply = { text, parentId -> viewModel.submitReply(text, parentReplyId = parentId) },
         onToggleReplyLike = viewModel::toggleReplyLike,
@@ -178,6 +156,7 @@ fun PostDetailScreen(
     )
 }
 
+/** Stateless body of [PostDetailScreen] — full post + threaded replies + composer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PostDetailContent(
@@ -189,7 +168,8 @@ internal fun PostDetailContent(
     focusReplyId: String? = null,
     onOpenReplyThread: ((String) -> Unit)? = null,
     onOpenVideo: (String) -> Unit = {},
-    onOpenPost: ((String) -> Unit)? = null,
+    /** Opens another post — a tapped continuation of this post's thread. */
+    onOpenPost: (String) -> Unit = {},
     onRetry: () -> Unit,
     onRetryReplies: () -> Unit,
     onLoadMoreReplies: () -> Unit,
@@ -199,11 +179,17 @@ internal fun PostDetailContent(
     onToggleReplyRepost: (String) -> Unit,
     onToggleReplySave: (String) -> Unit,
     onDeleteReply: (String) -> Unit,
+    // Null under headless/screenshot rendering — attach buttons become no-ops.
     attach: ReplyAttachController? = null,
 ) {
     val colors = LokipsTheme.colors
     val currentUserId = LocalCurrentUser.current?.id
 
+    // Lift the whole screen (incl. the bottom ReplyComposer) above the soft
+    // keyboard AND, when the keyboard is closed, above the gesture/navigation bar.
+    // With enableEdgeToEdge() the manifest's adjustResize no longer insets Compose
+    // content, so both insets must be applied here (parity with ConversationScreen).
+    // union() takes the MAX per side, so ime + navigationBars never double-pad.
     Column(
         Modifier
             .fillMaxSize()
@@ -224,25 +210,42 @@ internal fun PostDetailContent(
         val p = post
         when {
             p != null -> {
+                // Pure X.com threading: this screen lists exactly ONE level.
+                // Full-post view → the post's direct replies. Reply-as-post
+                // view (focusReplyId set) → the focused reply rendered like a
+                // post, with ITS direct children below. Going deeper is always
+                // a tap that opens the next reply as its own post — no
+                // "Show/Hide replies", no nesting lines.
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     if (focusReplyId == null) {
-                        item {
-                            PostHeader(
-                                p,
-                                onOpenProfile,
-                                onOpenHashtag,
-                                onOpenVideo = { onOpenVideo(p.id) },
-                                thread = ui.threadPosts,
-                                onOpenPost = onOpenPost,
+                        // Full-post view: the POST is the hero.
+                        item { PostHeader(p, onOpenProfile, onOpenHashtag, onOpenVideo = { onOpenVideo(p.id) }) }
+                        // …followed by the rest of the author's thread, in order,
+                        // before any replies (client 2026-08-16, issue 4: the
+                        // continuation posts had nowhere to appear, so a thread
+                        // read as a single post here and as loose posts in the feed).
+                        items(ui.threadPosts, key = { "thread-${it.id}" }) { part ->
+                            ThreadContinuationRow(
+                                post = part,
+                                onOpenProfile = onOpenProfile,
+                                onOpenHashtag = onOpenHashtag,
+                                onOpen = { onOpenPost(part.id) },
                             )
                         }
                     } else {
+                        // REPLY-AS-POST view (X model, client 2026-08-05): the
+                        // focused REPLY is the hero, with the conversation that
+                        // led to it above as tappable context. Previously the
+                        // original post stayed the hero and the reply was just
+                        // another row, so a reply-to-a-reply had nowhere to live.
                         item(key = "ancestor-post") {
                             AncestorRow(
                                 name = p.authorName,
                                 handle = p.authorHandle,
                                 avatar = p.authorAvatar,
                                 content = p.content,
+                                onOpenHashtag = onOpenHashtag,
+                                onOpenProfile = onOpenProfile,
                                 onClick = { onOpenReplyThread?.invoke("") },
                             )
                         }
@@ -252,6 +255,8 @@ internal fun PostDetailContent(
                                 handle = anc.authorHandle,
                                 avatar = anc.authorAvatar,
                                 content = anc.content,
+                                onOpenHashtag = onOpenHashtag,
+                                onOpenProfile = onOpenProfile,
                                 onClick = { onOpenReplyThread?.invoke(anc.id) },
                             )
                         }
@@ -353,6 +358,7 @@ internal fun PostDetailContent(
     }
 }
 
+/** Retry card — port of web `FeedErrorState` (AlertTriangle + message + "Tap to retry"). */
 @Composable
 private fun FeedErrorView(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -381,34 +387,11 @@ private fun FeedErrorView(message: String, onRetry: () -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun LoadMoreRepliesRow(isLoading: Boolean, onClick: () -> Unit) {
-    val colors = LokipsTheme.colors
-    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), Alignment.Center) {
-        if (isLoading) {
-            CircularProgressIndicator(color = colors.blue, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-        } else {
-            Text(
-                "Load more replies",
-                style = LokipsType.sans(14, FontWeight.SemiBold),
-                color = colors.ink,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.hover)
-                    .clickable { onClick() }
-                    .padding(horizontal = 20.dp, vertical = 9.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun PostHeader(
     post: Post,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenVideo: (() -> Unit)? = null,
-    thread: List<Post> = emptyList(),
-    onOpenPost: ((String) -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -438,6 +421,9 @@ private fun PostHeader(
         )
 
         if (post.media.isNotEmpty()) {
+            // Feed parity on the detail page: the video AUTOPLAYS (mute toggle
+            // lower-right, inside PostMediaGallery) and tapping it opens the
+            // reels player; back returns here.
             val isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO
             val detailPlayer = if (isVideo) rememberFeedVideoPlayer(post.media[0]) else null
             PostMediaGallery(
@@ -448,6 +434,7 @@ private fun PostHeader(
             )
         }
 
+        // Timestamp + views
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -473,28 +460,17 @@ private fun PostHeader(
             Text(replyAudienceLabel(post.replySettings.permission), style = LokipsType.sans(13, FontWeight.Medium), color = colors.success)
         }
 
-        if (thread.isNotEmpty()) {
-            Column(Modifier.padding(top = 2.dp)) {
-                thread.forEachIndexed { index, segment ->
-                    ThreadSegmentRow(
-                        post = segment,
-                        isLast = index == thread.lastIndex,
-                        onOpenProfile = onOpenProfile,
-                        onOpenHashtag = onOpenHashtag,
-                        onOpenPost = onOpenPost,
-                    )
-                }
-            }
-        }
-
         HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
+        // Engagement stats — order matches web: Reposts, Likes, Replies.
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Stat(if (post.reposts == 1) "Repost" else "Reposts", post.reposts)
             Stat(if (post.likes == 1) "Like" else "Likes", post.likes)
+            // Wire field stays `comments`; the LABEL is "Replies" — a response to a
+            // post is a reply in this product.
             Stat(if (post.comments == 1) "Reply" else "Replies", post.comments)
         }
 
@@ -504,79 +480,70 @@ private fun PostHeader(
     }
 }
 
+/**
+ * One continuation post of a thread, rendered under the post it continues.
+ *
+ * Anatomy mirrors [AncestorRow] — avatar with a rail running up to the previous
+ * part — because that IS the thread look: one author, one continuous column.
+ * Each part keeps its own action bar (it is a post in its own right) and opens
+ * as its own page when tapped.
+ */
 @Composable
-private fun ThreadSegmentRow(
+private fun ThreadContinuationRow(
     post: Post,
-    isLast: Boolean,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
-    onOpenPost: ((String) -> Unit)?,
+    onOpen: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .then(
-                if (onOpenPost != null) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onOpenPost(post.id) }
-                } else Modifier,
-            )
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen() },
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxHeight(),
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            UserAvatar(post.authorName, post.authorAvatar, size = 40.dp)
-            if (!isLast) {
-                Box(
-                    Modifier
-                        .padding(top = 4.dp)
-                        .width(2.dp)
-                        .weight(1f)
-                        .heightIn(min = 12.dp)
-                        .background(colors.border),
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                UserAvatar(name = post.authorName, imageUrl = post.authorAvatar, size = 40.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(post.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                    SubscriptionBadge(post.authorSubscriptionTier, size = 14.dp)
+                    Text(
+                        "@${post.authorHandle}",
+                        style = LokipsType.sans(13), color = colors.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("·", color = colors.muted)
+                    Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted)
+                }
+                HashtagText(
+                    content = post.content,
+                    fontSize = 15,
+                    onHashtag = onOpenHashtag,
+                    onMention = onOpenProfile,
                 )
+                if (post.media.isNotEmpty()) {
+                    PostMediaGallery(
+                        post.media,
+                        isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO,
+                    )
+                }
+                PostActionsBar(post, compact = true, showImpressions = false, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        Column(
-            modifier = Modifier.weight(1f).padding(bottom = if (isLast) 0.dp else 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(post.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                SubscriptionBadge(post.authorSubscriptionTier, size = 14.dp)
-                Text(
-                    "@${post.authorHandle}",
-                    style = LokipsType.sans(13),
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text("·", color = colors.muted)
-                Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted)
-            }
-            ReplyRichContent(
-                content = post.content,
-                onOpenHashtag = onOpenHashtag,
-                onOpenProfile = onOpenProfile,
-                fontSize = 15,
-            )
-            if (post.media.isNotEmpty()) {
-                PostMediaGallery(
-                    post.media,
-                    isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO,
-                )
-            }
-        }
+        HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
+/**
+ * A REPLY RENDERED AS A POST — the hero of the reply-as-post view (X model).
+ * Same anatomy as [PostHeader]: large avatar, name/handle, body, timestamp,
+ * an engagement row and an action bar — because a reply IS a post.
+ */
 @Composable
 private fun ReplyHero(
     reply: Reply,
@@ -620,12 +587,15 @@ private fun ReplyHero(
         }
 
         Spacer(Modifier.height(12.dp))
+        // The hero rendered raw content, so a reply whose body is an attached
+        // image showed the storage URL as text instead of the picture
+        // (client 2026-08-16, issue 9). Same renderer as the reply list.
         ReplyRichContent(
             content = reply.content,
             onOpenHashtag = onOpenHashtag,
             onOpenProfile = onOpenProfile,
-            fontSize = 16,
             modifier = Modifier.padding(horizontal = 16.dp),
+            fontSize = 16,
         )
 
         Spacer(Modifier.height(12.dp))
@@ -648,6 +618,9 @@ private fun ReplyHero(
         }
         HorizontalDivider(color = colors.border)
 
+        // Identical atoms, order and sizing to PostActionsBar — reply, repost,
+        // like, share, save, each WITH its count (the reply bar used to be
+        // three bare icons with no numbers).
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -669,12 +642,8 @@ private fun ReplyHero(
                 onClick = onLike,
             )
             Action(Icons.Outlined.Share, null, colors.muted, 18.dp, 13, "Share") {
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Reply by @${reply.authorHandle} on Lokips")
-                    putExtra(Intent.EXTRA_TEXT, ShareLinks.replyThread(reply.postId, reply.id))
-                }
-                heroContext.startActivity(Intent.createChooser(send, null))
+                // Plain link only, same as PostActionsBar (client spec 2026-08-14).
+                ShareLinks.send(heroContext, ShareLinks.post(reply.postId))
             }
             Action(
                 icon = if (reply.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -688,15 +657,24 @@ private fun ReplyHero(
     }
 }
 
+/**
+ * One compact row of the conversation ABOVE the focused reply (the root post or
+ * an ancestor reply). Tapping it opens that node as the hero.
+ */
 @Composable
 private fun AncestorRow(
     name: String,
     handle: String,
     avatar: String?,
     content: String,
+    onOpenHashtag: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // Mirrors the web ancestor strip: full-size avatar with a rail running down
+    // to the next node, name + handle, then the full body in ink — so the
+    // context above the hero reads as the same conversation, not a footnote.
     Row(
         Modifier
             .fillMaxWidth()
@@ -723,21 +701,16 @@ private fun AncestorRow(
                 Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
                 Text("@$handle", style = LokipsType.sans(15), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(ancestorSnippet(content), style = LokipsType.sans(15), color = colors.ink)
+            // Rich, like every other rendering of a reply body — an ancestor
+            // that attached an image used to show its storage URL as text.
+            ReplyRichContent(
+                content = content,
+                onOpenHashtag = onOpenHashtag,
+                onOpenProfile = onOpenProfile,
+                fontSize = 15,
+            )
         }
     }
-}
-
-private fun ancestorSnippet(content: String): String {
-    val parsed = ReplyContent.parse(content)
-    val parts = buildList {
-        val prose = parsed.text.trim()
-        if (prose.isNotEmpty()) add(prose)
-        if (parsed.images.isNotEmpty()) add("📷 Photo")
-        if (parsed.videos.isNotEmpty()) add("🎬 Video")
-        if (parsed.codeSnippets.isNotEmpty()) add("💻 Code")
-    }
-    return if (parts.isEmpty()) content else parts.joinToString("  ")
 }
 
 @Composable
@@ -749,569 +722,10 @@ private fun Stat(label: String, value: Int) {
     }
 }
 
-@Composable
-private fun ReplyRow(
-    reply: Reply,
-    isPending: Boolean,
-    isFailed: Boolean,
-    isAuthor: Boolean,
-    canDelete: Boolean,
-    onOpenProfile: (String) -> Unit,
-    onOpenHashtag: (String) -> Unit,
-    onLike: () -> Unit,
-    onRepost: () -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-    onSubmitNested: (String) -> Unit,
-    onOpenThread: (() -> Unit)? = null,
-    isFocused: Boolean = false,
-    attach: ReplyAttachController? = null,
-) {
-    val colors = LokipsTheme.colors
-    val context = LocalContext.current
-    var showReplyBox by remember(reply.id) { mutableStateOf(false) }
-    var nestedText by remember(reply.id) { mutableStateOf("") }
-    val canReplyHere = !isPending && !isFailed
-    val canOpenThread = onOpenThread != null && !isPending && !isFailed && !isFocused
-
-    Column {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Spacer(Modifier.width(16.dp))
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (canOpenThread) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onOpenThread?.invoke() }
-                    } else Modifier,
-                )
-                .padding(end = 16.dp)
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            UserAvatar(reply.authorName, reply.authorAvatar, size = 36.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(reply.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                    if (isAuthor) {
-                        Text(
-                            "Author",
-                            style = LokipsType.sans(10, FontWeight.SemiBold),
-                            color = colors.muted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.hover)
-                                .padding(horizontal = 6.dp, vertical = 0.dp),
-                        )
-                    }
-                    Text("@${reply.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
-                    Text("·", color = colors.muted)
-                    Text(RelativeTime.short(reply.createdAt), style = LokipsType.sans(12), color = colors.muted)
-                    if (isPending) {
-                        Text("· sending…", style = LokipsType.sans(12), color = colors.muted)
-                    }
-                    if (isFailed) {
-                        Text("· failed", style = LokipsType.sans(12), color = colors.error)
-                    }
-                }
-                ReplyRichContent(content = reply.content, onOpenHashtag = onOpenHashtag, onOpenProfile = onOpenProfile)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    ReplyAction(
-                        icon = Icons.AutoMirrored.Outlined.Comment,
-                        count = reply.repliesCount,
-                        tint = colors.muted,
-                        contentDescription = "Reply",
-                        enabled = canReplyHere,
-                        onClick = { showReplyBox = !showReplyBox },
-                    )
-                    ReplyAction(
-                        icon = Icons.Filled.Repeat,
-                        count = reply.reposts,
-                        tint = if (reply.isReposted) colors.success else colors.muted,
-                        contentDescription = "Repost",
-                        enabled = !isPending,
-                        onClick = onRepost,
-                    )
-                    ReplyAction(
-                        icon = if (reply.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        count = reply.likes,
-                        tint = if (reply.isLiked) colors.like else colors.muted,
-                        contentDescription = "Like",
-                        enabled = !isPending,
-                        onClick = onLike,
-                    )
-                    ReplyAction(
-                        icon = Icons.Outlined.Share,
-                        count = null,
-                        tint = colors.muted,
-                        contentDescription = "Share",
-                        onClick = {
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Reply by @${reply.authorHandle} on Lokips")
-                                putExtra(Intent.EXTRA_TEXT, ShareLinks.replyThread(reply.postId, reply.id))
-                            }
-                            context.startActivity(Intent.createChooser(send, null))
-                        },
-                    )
-                    ReplyAction(
-                        icon = if (reply.isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        count = null,
-                        tint = if (reply.isSaved) colors.blue else colors.muted,
-                        contentDescription = "Save",
-                        enabled = !isPending,
-                        onClick = onSave,
-                    )
-                    if (canDelete && !isPending) {
-                        ReplyAction(
-                            icon = Icons.Filled.Delete,
-                            count = null,
-                            tint = colors.muted,
-                            contentDescription = "Delete",
-                            onClick = onDelete,
-                        )
-                    }
-                }
-
-                if (showReplyBox) {
-                    NestedReplyBox(
-                        replyId = reply.id,
-                        authorName = reply.authorName,
-                        text = nestedText,
-                        onTextChange = { nestedText = it },
-                        onCancel = { showReplyBox = false; nestedText = "" },
-                        onSubmit = { content ->
-                            onSubmitNested(content)
-                            nestedText = ""
-                            showReplyBox = false
-                        },
-                        attach = attach,
-                    )
-                }
-            }
-        }
-        }
-        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
-    }
-}
-
-@Composable
-private fun ReplyAction(
-    icon: ImageVector,
-    count: Int?,
-    tint: Color,
-    contentDescription: String?,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(14.dp))
-        if (count != null) {
-            Text(CompactNumber.format(count), style = LokipsType.sans(12), color = tint)
-        }
-    }
-}
-
-@Composable
-private fun NestedReplyBox(
-    replyId: String,
-    authorName: String,
-    text: String,
-    onTextChange: (String) -> Unit,
-    onCancel: () -> Unit,
-    onSubmit: (String) -> Unit,
-    attach: ReplyAttachController?,
-) {
-    val colors = LokipsTheme.colors
-    val draft = remember(replyId) { ReplyDraftAttachments() }
-    val canReply = (text.trim().isNotEmpty() || draft.hasAny) && !draft.uploading
-
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.hover)
-                .padding(10.dp),
-        ) {
-            if (text.isEmpty()) {
-                Text("Reply to $authorName…", style = LokipsType.sans(14), color = colors.muted)
-            }
-            BasicTextField(
-                value = text,
-                onValueChange = onTextChange,
-                textStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = colors.ink),
-                cursorBrush = SolidColor(colors.blue),
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        ReplyDraftPreviews(draft)
-
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            ReplyToolbar(draft = draft, attach = attach, onEmoji = { onTextChange(text + it) })
-            Box(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Cancel",
-                    style = LokipsType.sans(13, FontWeight.Medium),
-                    color = colors.muted,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable { draft.clear(); onCancel() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-                Text(
-                    "Reply",
-                    style = LokipsType.sans(13, FontWeight.Bold),
-                    color = colors.onBrand,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (canReply) colors.blue else colors.blueDisabled)
-                        .clickable(enabled = canReply) {
-                            onSubmit(draft.buildContent(text))
-                            draft.clear()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReplyComposer(
-    replyToHandle: String,
-    isSubmitting: Boolean,
-    onSubmit: (String) -> Unit,
-    attach: ReplyAttachController? = null,
-) {
-    val colors = LokipsTheme.colors
-    val currentUser = LocalCurrentUser.current
-    var text by remember { mutableStateOf("") }
-    val draft = remember { ReplyDraftAttachments() }
-    val canReply = (text.trim().isNotEmpty() || draft.hasAny) && !draft.uploading
-
-    Column(Modifier.fillMaxWidth().background(colors.surface)) {
-        HorizontalDivider(color = colors.border)
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            UserAvatar(currentUser?.name ?: "?", currentUser?.avatar, size = 40.dp)
-            Column(Modifier.weight(1f)) {
-                Box(Modifier.fillMaxWidth()) {
-                    if (text.isEmpty()) {
-                        Text("Reply to @$replyToHandle", style = LokipsType.sans(14), color = colors.muted)
-                    }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        textStyle = TextStyle(fontFamily = InterFamily, fontSize = 14.sp, color = colors.ink),
-                        cursorBrush = SolidColor(colors.blue),
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                ReplyDraftPreviews(draft, modifier = Modifier.padding(top = 8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ReplyToolbar(draft = draft, attach = attach, onEmoji = { text += it })
-                    Box(Modifier.weight(1f))
-                    Text(
-                        "Reply",
-                        style = LokipsType.sans(14, FontWeight.Bold),
-                        color = colors.onBrand,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (canReply && !isSubmitting) colors.blue else colors.blueDisabled)
-                            .clickable(enabled = canReply && !isSubmitting) {
-                                onSubmit(draft.buildContent(text))
-                                text = ""
-                                draft.clear()
-                            }
-                            .padding(horizontal = 18.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-internal class ReplyDraftAttachments {
-    var imageUrl by mutableStateOf<String?>(null)
-    var videoUrl by mutableStateOf<String?>(null)
-    var uploading by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
-    var codeSnippets by mutableStateOf(listOf<ReplyContent.CodeSnippet>())
-
-    val hasAny: Boolean get() = imageUrl != null || videoUrl != null || codeSnippets.isNotEmpty()
-
-    fun buildContent(text: String): String = ReplyContent.build(
-        text = text,
-        images = listOfNotNull(imageUrl),
-        videos = listOfNotNull(videoUrl),
-        codeSnippets = codeSnippets,
-    )
-
-    fun clear() {
-        imageUrl = null
-        videoUrl = null
-        uploading = false
-        error = null
-        codeSnippets = emptyList()
-    }
-}
-
-@Composable
-internal fun ReplyToolbar(
-    draft: ReplyDraftAttachments,
-    attach: ReplyAttachController?,
-    onEmoji: (String) -> Unit,
-) {
-    val colors = LokipsTheme.colors
-    var showCode by remember { mutableStateOf(false) }
-    var showEmoji by remember { mutableStateOf(false) }
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ReplyToolbarIcon(Icons.Outlined.Image, "Attach image", enabled = !draft.uploading) {
-            attach?.pickImage(
-                { draft.uploading = true; draft.error = null },
-                { url, err ->
-                    draft.uploading = false
-                    if (url != null) draft.imageUrl = url else draft.error = err
-                },
-            )
-        }
-        ReplyToolbarIcon(Icons.Outlined.Videocam, "Attach video", enabled = !draft.uploading) {
-            attach?.pickVideo(
-                { draft.uploading = true; draft.error = null },
-                { url, err ->
-                    draft.uploading = false
-                    if (url != null) draft.videoUrl = url else draft.error = err
-                },
-            )
-        }
-        ReplyToolbarIcon(Icons.Outlined.Code, "Insert code snippet") { showCode = true }
-        Box {
-            ReplyToolbarIcon(Icons.Outlined.Mood, "Insert emoji") { showEmoji = true }
-            DropdownMenu(expanded = showEmoji, onDismissRequest = { showEmoji = false }) {
-                COMMON_EMOJIS.chunked(5).forEach { row ->
-                    Row {
-                        row.forEach { e ->
-                            Text(
-                                e,
-                                fontSize = 20.sp,
-                                modifier = Modifier.clickable { onEmoji(e) }.padding(6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if (draft.uploading) {
-            CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.padding(start = 4.dp).size(14.dp))
-        }
-    }
-
-    if (showCode) {
-        CodeEditorDialog(
-            onDismiss = { showCode = false },
-            onAdd = { lang, code ->
-                draft.codeSnippets = draft.codeSnippets + ReplyContent.CodeSnippet(lang, code)
-                showCode = false
-            },
-        )
-    }
-}
-
-@Composable
-private fun ReplyToolbarIcon(
-    icon: ImageVector,
-    contentDescription: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Icon(
-        icon,
-        contentDescription,
-        tint = if (enabled) LokipsTheme.colors.blue else LokipsTheme.colors.muted,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(enabled = enabled) { onClick() }
-            .padding(6.dp)
-            .size(18.dp),
-    )
-}
-
-@Composable
-internal fun ReplyDraftPreviews(draft: ReplyDraftAttachments, modifier: Modifier = Modifier) {
-    val colors = LokipsTheme.colors
-    if (draft.imageUrl == null && draft.videoUrl == null && draft.codeSnippets.isEmpty() && draft.error == null) return
-
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        draft.imageUrl?.let { url ->
-            Box {
-                AsyncImage(
-                    model = url,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)),
-                )
-                DraftRemoveBadge(Modifier.align(Alignment.TopEnd)) { draft.imageUrl = null }
-            }
-        }
-        draft.videoUrl?.let {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black)
-                    .heightIn(min = 72.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.PlayArrow, "Attached video", tint = Color.White, modifier = Modifier.size(32.dp))
-                DraftRemoveBadge(Modifier.align(Alignment.TopEnd)) { draft.videoUrl = null }
-            }
-        }
-        draft.codeSnippets.forEachIndexed { index, snippet ->
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(colors.hover)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Outlined.Code, null, tint = colors.muted, modifier = Modifier.size(14.dp))
-                Text(
-                    snippet.language.ifBlank { "code" },
-                    style = LokipsType.mono(12),
-                    color = colors.ink,
-                )
-                Icon(
-                    Icons.Filled.Close, "Remove snippet", tint = colors.muted,
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clickable { draft.codeSnippets = draft.codeSnippets.filterIndexed { i, _ -> i != index } },
-                )
-            }
-        }
-        draft.error?.let { Text(it, style = LokipsType.sans(12), color = colors.error) }
-    }
-}
-
-@Composable
-private fun DraftRemoveBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier = modifier
-            .padding(4.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.6f))
-            .clickable { onClick() }
-            .padding(4.dp),
-    ) {
-        Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(12.dp))
-    }
-}
-
-@Composable
-private fun ReplyRichContent(
-    content: String,
-    onOpenHashtag: (String) -> Unit,
-    onOpenProfile: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    fontSize: Int = 14,
-) {
-    val colors = LokipsTheme.colors
-    val context = LocalContext.current
-    val parsed = remember(content) { ReplyContent.parse(content) }
-
-    if (!parsed.hasAttachments) {
-        HashtagText(content = content, fontSize = fontSize, onHashtag = onOpenHashtag, onMention = onOpenProfile, modifier = modifier)
-        return
-    }
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (parsed.text.isNotBlank()) {
-            HashtagText(content = parsed.text, fontSize = fontSize, onHashtag = onOpenHashtag, onMention = onOpenProfile)
-        }
-        parsed.codeSnippets.forEach { snippet ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.hover)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (snippet.language.isNotEmpty() && snippet.language != "text") {
-                    Text(snippet.language.uppercase(), style = LokipsType.sans(10, FontWeight.SemiBold), color = colors.muted)
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    Text(snippet.code, style = LokipsType.mono(12), color = colors.ink)
-                }
-            }
-        }
-        parsed.images.forEach { url ->
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .clip(RoundedCornerShape(10.dp)),
-            )
-        }
-        parsed.videos.forEach { url ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.Black)
-                    .clickable {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.PlayArrow, "Play video", tint = Color.White, modifier = Modifier.size(40.dp))
-            }
-        }
-    }
-}
-
 private fun replyAudienceLabel(permission: ReplyPermission): String = when (permission) {
     ReplyPermission.EVERYONE -> "Everyone can reply"
     ReplyPermission.FOLLOWING -> "People you follow can reply"
     ReplyPermission.MENTIONED -> "Mentioned users can reply"
     ReplyPermission.VERIFIED -> "Verified accounts can reply"
 }
+

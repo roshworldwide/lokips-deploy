@@ -9,3 +9,9 @@ uploads
 .vscode
 coverage
 .DS_Store
+
+# Keep the build context small — none of this belongs in a runtime image.
+test
+migrations-sqlite-legacy
+scripts
+*.md

@@ -69,6 +69,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Edit Tool — port of web `src/pages/EditTool.tsx`. Prefills from
+ * [ToolRepository.fetch], enforces owner-only edit, and saves through
+ * [ToolRepository.update]. Fields: Tool Name, Description, Category (8 fixed
+ * web options), Website URL, Price ("Free" or ₹value) and comma-separated Tags.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditToolScreen(
@@ -95,6 +101,11 @@ fun EditToolScreen(
     )
 }
 
+/**
+ * STATELESS Edit-Tool form body. Takes the hydrated [EditToolViewModel.UiState]
+ * plus field-setter lambdas — zero VM/repo access — so it can be Roborazzi-rendered
+ * with a mock, fully-populated state.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditToolContent(
@@ -230,6 +241,7 @@ private fun EditInput(
     }
 }
 
+/** The 8 fixed category options the web Edit Tool page offers. */
 @Composable
 private fun CategoryDropdown(selected: String, onSelect: (String) -> Unit) {
     val colors = LokipsTheme.colors
@@ -292,6 +304,7 @@ class EditToolViewModel @Inject constructor(
                 onDenied()
                 return@launch
             }
+            // Owner-only edit (the backend also enforces this on save).
             val meId = sessionManager.user?.id
             if (meId != null && tool.ownerId.isNotEmpty() && tool.ownerId != meId) {
                 onDenied()

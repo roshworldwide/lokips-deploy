@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
 
+// ─── Types ───────────────────────────────────────────────────────────────────
 export interface CodeSnippetData {
   id: string;
   code: string;
@@ -9,6 +10,7 @@ export interface CodeSnippetData {
   lineCount: number;
 }
 
+// ─── Language list ────────────────────────────────────────────────────────────
 export const SNIPPET_LANGUAGES = [
   'JavaScript', 'TypeScript', 'Python', 'Java', 'C++', 'C#', 'C',
   'Go', 'Rust', 'Swift', 'Kotlin', 'Ruby', 'PHP', 'HTML', 'CSS',
@@ -19,20 +21,26 @@ export const SNIPPET_LANGUAGES = [
   'Other',
 ];
 
+// ─── Syntax highlighter (simple, no external deps) ───────────────────────────
 function highlightLine(line: string, language: string): string {
   const lang = language.toLowerCase();
 
+  // Escape HTML first
   let html = line
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
+  // Comments (green) — must come first
   html = html.replace(/(\/\/[^\n]*$|#[^\n]*$)/gm, '<span style="color:#6A9955">$1</span>');
 
+  // Strings (orange/brown)
   html = html.replace(/(["'`])((?:[^\\]|\\.)*?)\1/g, '<span style="color:#CE9178">$1$2$1</span>');
 
+  // Numbers
   html = html.replace(/\b(\d+\.?\d*)\b/g, '<span style="color:#B5CEA8">$1</span>');
 
+  // Keywords by language
   const kw = '<span style="color:#569CD6">$1</span>';
   if (['javascript', 'typescript', 'react (jsx)', 'vue', 'angular'].includes(lang)) {
     html = html.replace(/\b(const|let|var|function|return|if|else|for|while|switch|case|break|continue|class|new|this|import|export|from|default|async|await|try|catch|throw|typeof|instanceof|in|of|true|false|null|undefined|void|delete|yield|static|extends|super|constructor|get|set)\b/g, kw);
@@ -57,11 +65,13 @@ function highlightLine(line: string, language: string): string {
     html = html.replace(/\b(func|return|if|else|for|while|switch|case|break|var|let|class|struct|enum|protocol|import|guard|self|super|init|nil|true|false|override|static|private|public|internal)\b/g, kw);
   }
 
+  // Function calls (yellow)
   html = html.replace(/\b([a-zA-Z_]\w*)\s*\(/g, '<span style="color:#DCDCAA">$1</span>(');
 
   return html;
 }
 
+// ─── CodeSnippetBlock ─────────────────────────────────────────────────────────
 export const CodeSnippetBlock = memo(function CodeSnippetBlock({ snippet }: { snippet: CodeSnippetData }) {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -85,6 +95,7 @@ export const CodeSnippetBlock = memo(function CodeSnippetBlock({ snippet }: { sn
       style={{ borderRadius: 12, overflow: 'hidden', marginTop: 10, border: '1px solid #2D2D2D' }}
       onClick={(e) => e.stopPropagation()}
     >
+      {/* Header bar */}
       <div style={{ padding: '6px 12px', background: '#2D2D2D', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', gap: 5 }}>
@@ -113,6 +124,7 @@ export const CodeSnippetBlock = memo(function CodeSnippetBlock({ snippet }: { sn
         </button>
       </div>
 
+      {/* Code body with line numbers */}
       <div style={{ background: '#1E1E1E', padding: '10px 0', overflowX: 'auto', position: 'relative' }}>
         <table style={{ borderCollapse: 'collapse', width: '100%' }}>
           <tbody>
@@ -164,6 +176,7 @@ export const CodeSnippetBlock = memo(function CodeSnippetBlock({ snippet }: { sn
   );
 });
 
+// ─── Fallback clipboard copy ──────────────────────────────────────────────────
 function fallbackCopy(text: string) {
   const ta = document.createElement('textarea');
   ta.value = text;
@@ -175,16 +188,21 @@ function fallbackCopy(text: string) {
   document.body.removeChild(ta);
 }
 
+// ─── CodeEditorModal — PORTALLED to document.body for full isolation ──────────
+// Uses UNCONTROLLED textarea (ref) to avoid re-rendering the parent on every keystroke
 interface CodeEditorModalProps {
   onSubmit: (snippet: CodeSnippetData) => void;
   onClose: () => void;
 }
 
 export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose }: CodeEditorModalProps) {
+  // language and fileName are lightweight string state — fine to keep controlled
   const [language, setLanguage] = useState('JavaScript');
   const [fileName, setFileName] = useState('');
+  // lineInfo is only updated on blur or submit — not on every keystroke
   const [lineInfo, setLineInfo] = useState({ lines: 1, chars: 0 });
 
+  // UNCONTROLLED textarea — no re-render on keystroke, instant response
   const codeRef = useRef<HTMLTextAreaElement>(null);
 
   const updateLineInfo = useCallback(() => {
@@ -217,6 +235,7 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
     }
   }, [updateLineInfo]);
 
+  // Stop backdrop click from leaking into composer beneath
   const stopProp = useCallback((e: React.MouseEvent) => e.stopPropagation(), []);
 
   const modal = (
@@ -237,6 +256,7 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
         onClick={stopProp}
         onMouseDown={stopProp}
       >
+        {/* Header */}
         <div style={{
           padding: '14px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -250,6 +270,7 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
         </div>
 
         <div style={{ padding: 20 }}>
+          {/* Language */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Language</label>
             <select
@@ -265,6 +286,7 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
             </select>
           </div>
 
+          {/* File name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               File name <span style={{ fontWeight: 400, color: '#536471' }}>(optional)</span>
@@ -282,9 +304,11 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
             />
           </div>
 
+          {/* Code textarea — UNCONTROLLED for zero-lag typing */}
           <div style={{ marginBottom: 16 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Code</label>
             <div style={{ borderRadius: 12, overflow: 'hidden', border: '1px solid #2D2D2D' }}>
+              {/* Traffic-light header */}
               <div style={{ padding: '8px 14px', background: '#2D2D2D', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#FF5F56' }} />
@@ -295,6 +319,7 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
                   {fileName || language.toLowerCase()}
                 </span>
               </div>
+              {/* Uncontrolled textarea — ref only, no value prop, no onChange re-render */}
               <textarea
                 ref={codeRef}
                 defaultValue=""
@@ -318,6 +343,7 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
             </p>
           </div>
 
+          {/* Submit */}
           <button
             onClick={handleSubmit}
             style={{
@@ -332,9 +358,11 @@ export const CodeEditorModal = memo(function CodeEditorModal({ onSubmit, onClose
     </div>
   );
 
+  // Portal to document.body — completely outside the composer, zero parent re-renders
   return createPortal(modal, document.body);
 });
 
+// ─── Mini snippet preview (used in composer) ─────────────────────────────────
 export const CodeSnippetPreview = memo(function CodeSnippetPreview({
   snippet,
   onRemove,

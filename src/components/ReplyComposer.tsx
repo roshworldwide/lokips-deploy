@@ -54,17 +54,21 @@ export function ReplyComposer({
                        (user?.id === parentReply.userId ? user : null)) : 
                       postAuthor;
 
+  // Character limit
   const CHARACTER_LIMIT = 280;
   const remainingChars = CHARACTER_LIMIT - content.length;
 
+  // Auto-focus textarea when opened
   useEffect(() => {
     if (isOpen && textareaRef.current) {
       textareaRef.current.focus();
       
+      // Auto-mention the user we're replying to
       if (replyToUser && !mentionedUsers.includes(replyToUser.username || '')) {
         const mention = `@${replyToUser.username} `;
         setContent(mention);
         setMentionedUsers([replyToUser.username || '']);
+        // Set cursor after the mention
         setTimeout(() => {
           if (textareaRef.current) {
             textareaRef.current.setSelectionRange(mention.length, mention.length);
@@ -74,14 +78,17 @@ export function ReplyComposer({
     }
   }, [isOpen, replyToUser, mentionedUsers]);
 
+  // Handle mention detection
   const handleContentChange = (value: string) => {
     setContent(value);
     
+    // Extract mentions from content
     const mentionPattern = /@(\w+)/g;
     const mentions = value.match(mentionPattern)?.map(m => m.slice(1)) || [];
     setMentionedUsers(mentions);
   };
 
+  // Handle submit
   const handleSubmit = async () => {
     if (!content.trim() || isSubmitting) return;
     
@@ -99,6 +106,7 @@ export function ReplyComposer({
     }
   };
 
+  // Handle key press
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -106,6 +114,7 @@ export function ReplyComposer({
     }
   };
 
+  // Get reply permission icon
   const getPermissionIcon = (permission: ReplyPermission) => {
     switch (permission) {
       case 'everyone':
@@ -144,6 +153,7 @@ export function ReplyComposer({
           )}
           onClick={(e) => e.stopPropagation()}
         >
+          {/* Header */}
           <div className="flex items-center justify-between p-4 border-b">
             <div className="flex items-center gap-3">
               <Button
@@ -175,7 +185,9 @@ export function ReplyComposer({
             </Button>
           </div>
 
+          {/* Content */}
           <div className="flex-1 overflow-y-auto">
+            {/* Original Post/Reply Context */}
             <div className="p-4 border-b bg-muted/30">
               <div className="flex gap-3">
                 <Avatar className="w-10 h-10 flex-shrink-0">
@@ -199,6 +211,7 @@ export function ReplyComposer({
               </div>
             </div>
 
+            {/* Reply Composer */}
             <div className="p-4">
               <div className="flex gap-3">
                 <Avatar className="w-10 h-10 flex-shrink-0">
@@ -206,6 +219,7 @@ export function ReplyComposer({
                   <AvatarFallback>{user?.name?.[0] || 'U'}</AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
+                  {/* Replying to indicator */}
                   <div className="mb-2">
                     <span className="text-sm text-muted-foreground">
                       Replying to{' '}
@@ -215,6 +229,7 @@ export function ReplyComposer({
                     </span>
                   </div>
 
+                  {/* Text input */}
                   <Textarea
                     ref={textareaRef}
                     value={content}
@@ -225,6 +240,7 @@ export function ReplyComposer({
                     maxLength={CHARACTER_LIMIT}
                   />
 
+                  {/* Mentioned users */}
                   {mentionedUsers.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {mentionedUsers.map((username, index) => (
@@ -239,8 +255,10 @@ export function ReplyComposer({
             </div>
           </div>
 
+          {/* Footer */}
           <div className="p-4 border-t bg-muted/30">
             <div className="flex items-center justify-between">
+              {/* Reply permission info */}
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 {getPermissionIcon(post.replySettings.permission)}
                 <span>
@@ -255,6 +273,7 @@ export function ReplyComposer({
                 </span>
               </div>
 
+              {/* Character count */}
               <div className="flex items-center gap-3">
                 <span className={cn(
                   "text-xs font-medium",
@@ -264,6 +283,7 @@ export function ReplyComposer({
                   {remainingChars}
                 </span>
                 
+                {/* Progress circle */}
                 <div className="relative w-5 h-5">
                   <svg className="w-5 h-5 transform -rotate-90" viewBox="0 0 20 20">
                     <circle

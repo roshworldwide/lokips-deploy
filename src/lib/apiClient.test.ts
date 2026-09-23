@@ -33,6 +33,7 @@ describe('apiClient error envelope', () => {
     expect(apiErrorMessage(netErr)).toBe(OFFLINE_MESSAGE);
     expect(friendlyErrorMessage(netErr)).toBe(OFFLINE_MESSAGE);
 
+    // A gateway that can't reach the app server reads the same way to a user.
     expect(isOfflineError(new ApiError(503, 'ServiceUnavailable', 'upstream down'))).toBe(true);
   });
 

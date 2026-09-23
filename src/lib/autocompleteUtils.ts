@@ -1,18 +1,23 @@
 import { AITool } from './index';
 
+// ========== BUILD SUGGESTIONS LIST ==========
 export function buildSuggestionsList(tools: AITool[]): string[] {
   const suggestions = new Set<string>();
   
   tools.forEach(tool => {
+    // Add tool names
     if (tool.name) suggestions.add(tool.name);
     
+    // Add categories
     if (tool.category) suggestions.add(tool.category);
     
+    // Add tags
     if (Array.isArray(tool.tags)) {
       tool.tags.forEach(tag => suggestions.add(tag));
     }
   });
   
+  // Add common search phrases people might type
   const commonSearches = [
     'Text to Speech', 'Speech to Text', 'Image Generation',
     'Image Editing', 'Video Editing', 'Code Generation',
@@ -36,6 +41,7 @@ export function buildSuggestionsList(tools: AITool[]): string[] {
   return Array.from(suggestions);
 }
 
+// ========== GET AUTOCOMPLETE SUGGESTIONS ==========
 export function getAutocompleteSuggestions(
   query: string,
   allSuggestions: string[],
@@ -45,14 +51,17 @@ export function getAutocompleteSuggestions(
   
   const lower = query.toLowerCase().trim();
   
+  // Priority 1: Starts with the query (like Google — these appear first)
   const startsWith = allSuggestions.filter(s =>
     s.toLowerCase().startsWith(lower)
   );
   
+  // Priority 2: Contains the query anywhere
   const contains = allSuggestions.filter(s =>
     s.toLowerCase().includes(lower) && !s.toLowerCase().startsWith(lower)
   );
   
+  // Merge: startsWith first, then contains
   const merged = [...startsWith, ...contains];
   
   return merged.slice(0, maxResults);

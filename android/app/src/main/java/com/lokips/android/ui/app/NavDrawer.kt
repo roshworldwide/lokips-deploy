@@ -16,10 +16,11 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CurrencyRupee
+import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -27,9 +28,9 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartDisplay
-import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +59,7 @@ import com.lokips.android.core.navigation.AnalyticsProRoute
 import com.lokips.android.core.navigation.HelpCentreRoute
 import com.lokips.android.core.navigation.RevenueAnalyticsRoute
 import com.lokips.android.core.navigation.SavedRoute
+import com.lokips.android.core.navigation.ScheduledPostsRoute
 import com.lokips.android.core.navigation.ServicesListRoute
 import com.lokips.android.core.navigation.SettingsRoute
 import com.lokips.android.core.navigation.SocialRoute
@@ -69,6 +71,12 @@ import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Left navigation drawer — port of iOS `NavDrawer` (web `LogoDropdownMenu`): logo
+ * + close header, a profile row, the 10 nav items in web order, a "More" submenu
+ * popup (Clubs/Ads/Innovation/Dashboard/Help Centre), Settings & Privacy, and Log
+ * out. This is the app's primary navigation (no bottom tab bar).
+ */
 @Composable
 fun NavDrawer(
     userName: String,
@@ -85,6 +93,7 @@ fun NavDrawer(
     val colors = LokipsTheme.colors
     Surface(color = colors.background, modifier = Modifier.fillMaxHeight().width(320.dp)) {
         Column(Modifier.fillMaxHeight()) {
+            // Header: logo + close
             Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -96,6 +105,7 @@ fun NavDrawer(
             }
             HorizontalDivider(color = colors.border)
 
+            // Profile row + account-management menu (web: LogoDropdownMenu profile section)
             ProfileSection(
                 userName = userName,
                 userHandle = userHandle,
@@ -116,8 +126,9 @@ fun NavDrawer(
                 DrawerRow(Icons.Outlined.ChatBubbleOutline, "Messages") { onNavigate(MessagesRoute) }
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
                 DrawerRow(Icons.Outlined.Bookmark, "Saved") { onNavigate(SavedRoute) }
+                DrawerRow(Icons.Outlined.Schedule, "Scheduled Posts") { onNavigate(ScheduledPostsRoute) }
                 DrawerRow(Icons.Outlined.Notifications, "Notifications") { onNavigate(ActivityRoute) }
-                DrawerRow(Icons.Outlined.WorkspacePremium, "Executive Room") { onNavigate(PremiumRoute) }
+                DrawerRow(Icons.Outlined.Diamond, "Executive Room") { onNavigate(PremiumRoute) }
                 DrawerRow(Icons.Outlined.Build, "Services") { onNavigate(ServicesListRoute) }
                 MoreRow(onNavigate)
             }
@@ -137,6 +148,11 @@ fun NavDrawer(
     }
 }
 
+/**
+ * Profile row with a trailing MoreHoriz toggle that expands an account-management
+ * menu — mirrors web `LogoDropdownMenu` (mobile drawer): other signed-in accounts
+ * (tap to switch), 'Add an existing account', and 'Create a new account'.
+ */
 @Composable
 private fun ProfileSection(
     userName: String,
@@ -177,6 +193,7 @@ private fun ProfileSection(
         if (showAccountMenu) {
             HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 12.dp))
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Other signed-in accounts — tap to switch (SessionManager.switchAccount)
                 otherAccounts.forEach { account ->
                     Row(
                         modifier = Modifier
@@ -249,8 +266,9 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MoreItem(Icons.Outlined.Groups, "Clubs") { open = false; onNavigate(ClubsRoute) }
             MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
-            MoreItem(Icons.Outlined.WorkOutline, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }
-            MoreItem(Icons.Outlined.BarChart, "Revenue") { open = false; onNavigate(RevenueAnalyticsRoute) }
+            // MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) } // temporarily hidden
+            MoreItem(Icons.Outlined.CurrencyRupee, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }
+            MoreItem(Icons.Outlined.CurrencyRupee, "Revenue") { open = false; onNavigate(RevenueAnalyticsRoute) }
             MoreItem(Icons.AutoMirrored.Outlined.HelpOutline, "Help Centre") { open = false; onNavigate(HelpCentreRoute) }
         }
     }

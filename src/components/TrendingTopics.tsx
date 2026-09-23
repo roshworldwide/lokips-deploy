@@ -15,6 +15,7 @@ interface TrendingTopic {
 
 interface TrendingTopicsProps {
   className?: string;
+  /** Pass a counter that increments whenever a new post is created, to re-trigger analysis */
   refreshTrigger?: number;
 }
 
@@ -26,6 +27,7 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
   const [showMenuId, setShowMenuId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Full server-ranked list; `expanded` decides how many rows are shown.
   const [allTopics, setAllTopics] = useState<TrendingTopic[]>([]);
 
   const loadTopics = useCallback(() => {
@@ -43,16 +45,19 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
       .finally(() => setLoading(false));
   }, []);
 
+  // Load on mount and refresh periodically.
   useEffect(() => {
     loadTopics();
     const interval = setInterval(loadTopics, 60_000);
     return () => clearInterval(interval);
   }, [loadTopics]);
 
+  // Re-fetch when refreshTrigger increments (new post created)
   useEffect(() => {
     if (refreshTrigger !== undefined && refreshTrigger > 0) loadTopics();
   }, [refreshTrigger, loadTopics]);
 
+  // Listen for new post events from ANY composer
   useEffect(() => {
     const handleNewPost = () => loadTopics();
     window.addEventListener('lokips-post-created', handleNewPost);
@@ -63,11 +68,13 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
     };
   }, [loadTopics]);
 
+  // Slice for the collapsed view.
   useEffect(() => {
     setTopics(expanded ? allTopics : allTopics.slice(0, 5));
   }, [allTopics, expanded]);
 
   const handleTopicClick = (hashtag: string) => {
+    // Navigate directly to results page with auto-execute
     navigate(`/search/results?q=${encodeURIComponent(hashtag)}`);
   };
 
@@ -78,10 +85,12 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
 
   return (
     <div className={cn('bg-card border border-black/20 rounded-2xl overflow-hidden', className)}>
+      {/* Header */}
       <div className="px-4 py-3 border-b border-border flex items-center gap-2">
         <h2 className="text-lg font-bold">Trending</h2>
       </div>
 
+      {/* Topics list */}
       <div>
         {loading ? (
           <div className="px-4 py-6 text-sm text-muted-foreground text-center">Loading trending topics…</div>
@@ -113,17 +122,21 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex-1 min-w-0">
+                      {/* Rank + category */}
                       <div className="text-xs text-muted-foreground mb-1">
                         {topic.rank} · {topic.category}
                       </div>
+                      {/* Hashtag / keyword */}
                       <div className="font-bold text-foreground mb-1 truncate">
                         {topic.hashtag}
                       </div>
+                      {/* Post count */}
                       <div className="text-xs text-muted-foreground">
                         {formatPostCount(topic.postCount)} post{topic.postCount !== 1 ? 's' : ''}
                       </div>
                     </div>
 
+                    {/* Three-dot menu on hover */}
                     {hoveredId === topic.id && (
                       <button
                         onClick={(e) => {
@@ -137,6 +150,7 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
                     )}
                   </div>
 
+                  {/* Dropdown */}
                   {showMenuId === topic.id && (
                     <div
                       className="absolute right-4 top-12 z-50 bg-popover border border-border rounded-lg shadow-lg py-1 min-w-[200px]"
@@ -163,6 +177,7 @@ export function TrendingTopics({ className, refreshTrigger }: TrendingTopicsProp
         )}
       </div>
 
+      {/* Show more / less */}
       {allTopics.length > 5 && (
         <button
           onClick={() => setExpanded(!expanded)}

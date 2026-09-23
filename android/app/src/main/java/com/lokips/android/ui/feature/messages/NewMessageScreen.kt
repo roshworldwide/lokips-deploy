@@ -66,6 +66,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Pick a user to start a conversation — port of iOS `NewMessageView`. Debounced
+ * user search; tapping a result find-or-creates a conversation and navigates in.
+ * Pushed → back-arrow top bar.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewMessageScreen(
@@ -90,6 +95,10 @@ fun NewMessageScreen(
     )
 }
 
+/**
+ * Stateless body of [NewMessageScreen] — extracted so the populated
+ * search-results state can be rendered headlessly (Roborazzi) with mock users.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewMessageContent(
@@ -251,6 +260,7 @@ class NewMessageViewModel @Inject constructor(
             val users = userRepository.search(q, limit = 20)
             _ui.update { it.copy(results = users) }
         } catch (_: ApiError) {
+            // best-effort
         } finally {
             _ui.update { it.copy(isSearching = false) }
         }

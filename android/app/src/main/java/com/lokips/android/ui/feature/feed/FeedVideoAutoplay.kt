@@ -16,8 +16,18 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 
+/** A feed video item must be at least this fraction on-screen to autoplay. */
 private const val MIN_VISIBLE_FRACTION = 0.6f
 
+/**
+ * Tracks which video post should autoplay while scrolling the social feed: the
+ * FIRST visible video item whose bounds are >= 60% inside the viewport. Backed
+ * by [derivedStateOf] over the [LazyListState] layout info, so it only changes
+ * (and only recomposes readers) when the winning post id actually changes.
+ *
+ * [videoPostIds] must be the item keys of the feed's video posts (the feed
+ * keys its post items by post id).
+ */
 @Composable
 internal fun rememberActiveVideoPostId(
     listState: LazyListState,
@@ -41,6 +51,13 @@ internal fun rememberActiveVideoPostId(
     }
 }
 
+/**
+ * The ONE ExoPlayer shared by every feed card (memory: never one per card).
+ * Full volume + looping + no controls; [activeVideoUrl] is the currently-active
+ * post's clip (null pauses and clears). Released when the feed screen leaves
+ * composition; lifecycle-aware so backgrounding the app pauses playback and
+ * returning resumes it. Returns null under inspection (previews / Roborazzi).
+ */
 @Composable
 internal fun rememberFeedVideoPlayer(activeVideoUrl: String?): Player? {
     if (LocalInspectionMode.current) return null
@@ -48,12 +65,13 @@ internal fun rememberFeedVideoPlayer(activeVideoUrl: String?): Player? {
     val player = remember {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE
-            volume = 1f
+            volume = 1f // Product decision: feed autoplay plays WITH sound.
             playWhenReady = true
         }
     }
     DisposableEffect(Unit) { onDispose { player.release() } }
 
+    // Pause on app background (ON_STOP), resume on return — only if a clip is loaded.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->

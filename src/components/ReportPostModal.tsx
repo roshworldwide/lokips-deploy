@@ -43,6 +43,9 @@ export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostMod
 
     const clubId = post.clubId;
 
+    // Ordinary (non-club) posts go to the Lokips moderation team via the API.
+    // This path used to bail out with "Cannot report a non-club post", which
+    // is why Report Post appeared to do nothing outside clubs.
     if (!clubId) {
       setSubmitting(true);
       try {
@@ -77,6 +80,7 @@ export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostMod
 
     const existing = JSON.parse(localStorage.getItem(`club_reports_${clubId}`) || '[]');
     
+    // Check if already reported by this user
     const alreadyReported = existing.some((r: any) => r.postId === post.id && r.reportedByHandle === (user?.username ? `@${user.username}` : '@anonymous'));
     
     if (alreadyReported) {

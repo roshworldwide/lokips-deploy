@@ -10,9 +10,11 @@ interface NotificationItemProps {
   onClick: (notification: Notification) => void;
 }
 
+// ─── Handle Accept / Decline from within the notification ────────────────────
 async function handleCollabResponse(notification: any, responseStatus: 'accepted' | 'declined') {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
 
+  // 1. Accept/reject the collaboration request on the backend.
   const toolId = notification.toolId || notification.projectId;
   const requestId = notification.requestId;
   if (toolId && requestId) {
@@ -24,6 +26,7 @@ async function handleCollabResponse(notification: any, responseStatus: 'accepted
     }
   }
 
+  // 2. Mark this notification as responded in publisher's notifications
   const publisherNotifs = JSON.parse(localStorage.getItem(`lokips_notifications_${currentUser.id}`) || '[]');
   const updatedPublisherNotifs = publisherNotifs.map((n: any) =>
     (n.id === notification.id || (n.type === 'collaboration_request' && n.requestId === notification.requestId))
@@ -32,6 +35,7 @@ async function handleCollabResponse(notification: any, responseStatus: 'accepted
   );
   localStorage.setItem(`lokips_notifications_${currentUser.id}`, JSON.stringify(updatedPublisherNotifs));
 
+  // 3. Notify the REQUESTER (the person who sent the request)
   const requesterNotif = {
     id: 'notif-collab-resp-' + Date.now(),
     type: responseStatus === 'accepted' ? 'collaboration_accepted' : 'collaboration_declined',
@@ -51,6 +55,7 @@ async function handleCollabResponse(notification: any, responseStatus: 'accepted
   requesterNotifs.unshift(requesterNotif);
   localStorage.setItem(`lokips_notifications_${notification.userId}`, JSON.stringify(requesterNotifs));
 
+  // Dispatch event so UI refreshes
   window.dispatchEvent(new CustomEvent('collab-response-updated', { detail: { notificationId: notification.id } }));
 
   console.log('🤝 Collaboration', responseStatus, 'for', notification.toolName || notification.projectName);
@@ -63,6 +68,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
   const [responded, setResponded] = useState((notification as any).responded || false);
   const [responseStatus, setResponseStatus] = useState<string | null>((notification as any).responseStatus || null);
 
+  // ─── COLLABORATION REQUEST — shown to PUBLISHER only ─────────────────────
   if (notification.type === 'collaboration_request') {
     const notifAny = notification as any;
     const isPublisher = notifAny.targetUserId === currentUser.id;
@@ -72,6 +78,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
         style={{ background: notification.isRead ? '#FFFFFF' : '#F8FBFE' }}
         className="flex gap-3 p-4 border-b border-border"
       >
+        {/* Requester avatar */}
         <div style={{
           width: 40, height: 40, borderRadius: '50%', background: '#7C3AED20',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -94,6 +101,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
             </p>
           )}
 
+          {/* Accept/Decline — ONLY shown to publisher, ONLY when not yet responded */}
           {isPublisher && !responded && (
             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
               <button
@@ -123,6 +131,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
             </div>
           )}
 
+          {/* Already responded */}
           {(responded || (notifAny.responded)) && (
             <span style={{
               fontSize: 12, fontWeight: 600,
@@ -138,6 +147,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
+  // ─── COLLABORATION ACCEPTED — shown to requester ─────────────────────────
   if (notification.type === 'collaboration_accepted' as any) {
     const notifAny = notification as any;
     return (
@@ -164,6 +174,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
+  // ─── COLLABORATION DECLINED — shown to requester ─────────────────────────
   if (notification.type === 'collaboration_declined' as any) {
     const notifAny = notification as any;
     return (
@@ -187,6 +198,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
+  // ─── FILE UPLOADED — shown to publisher ──────────────────────────────────
   if (notification.type === 'collaboration_file_upload' as any) {
     const notifAny = notification as any;
     return (
@@ -215,6 +227,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
+  // ─── UPDATE APPROVED ──────────────────────────────────────────────────────
   if (notification.type === 'collaboration_update_approved' as any) {
     const notifAny = notification as any;
     return (
@@ -241,6 +254,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
+  // ─── UPDATE REJECTED ──────────────────────────────────────────────────────
   if (notification.type === 'collaboration_update_rejected' as any) {
     const notifAny = notification as any;
     return (
@@ -321,6 +335,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
     );
   }
 
+  // ─── DEFAULT: existing notification types ────────────────────────────────
   const config: Record<string, { icon: string; color: string; label: string }> = {
     like: { icon: '❤️', color: '#F91880', label: 'liked your post' },
     comment: { icon: '💬', color: '#1D9BF0', label: 'replied to your post' },
@@ -346,6 +361,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
         background: notification.isRead ? '#FFFFFF' : '#F8FBFE',
       }}
     >
+      {/* Icon */}
       <div
         className="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-xl"
         style={{ backgroundColor: color + '20' }}
@@ -353,7 +369,9 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
         {icon}
       </div>
 
+      {/* Content */}
       <div className="flex-1 min-w-0">
+        {/* Avatar + text */}
         <div className="flex items-start gap-2 mb-1">
           <Avatar className="w-6 h-6 flex-shrink-0">
             <AvatarImage src={notification.userAvatar || undefined} />
@@ -373,6 +391,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
           </p>
         </div>
 
+        {/* Preview text */}
         {((notification as any).postPreview || (notification as any).commentText || (notification as any).messagePreview || notification.toolName) && (
           <div className="text-sm text-muted-foreground mb-1">
             {notification.type === 'comment' || notification.type === 'reply'
@@ -393,6 +412,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
           </div>
         )}
 
+        {/* Post image thumbnail */}
         {(notification as any).postImage && (
           <div className="mb-2">
             <img
@@ -403,6 +423,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
           </div>
         )}
 
+        {/* Follow back button */}
         {notification.type === 'follow' && (
           <div className="mt-2">
             <Button
@@ -416,6 +437,7 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
           </div>
         )}
 
+        {/* Legacy collaboration type (invite) */}
         {notification.type === 'collaboration' && (
           <div className="flex gap-2 mt-2">
             <Button size="sm" className="h-8 text-xs" onClick={(e) => e.stopPropagation()}>
@@ -427,11 +449,13 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
           </div>
         )}
 
+        {/* Time ago */}
         <div className="text-xs text-muted-foreground mt-1">
           {timeAgo}
         </div>
       </div>
 
+      {/* Unread dot */}
       {!notification.isRead && (
         <div className="flex-shrink-0 w-2 h-2 bg-primary rounded-full mt-2" />
       )}

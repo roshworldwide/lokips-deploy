@@ -1,6 +1,5 @@
-import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect } from 'react';
-import { Search, ArrowLeft, Users, Hash, Zap } from 'lucide-react';
+import { Search, ArrowLeft, Users, Hash, Globe } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -12,7 +11,6 @@ import { adaptApiPost } from '@/lib/api/posts';
 import { adaptApiTool } from '@/lib/api/tools';
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
 import type { Post } from '@/lib/index';
-import { SubscriptionBadge, normalizeTier, getUserSubscriptionTier } from '@/components/VerifiedBadge';
 
 interface SearchResult {
   id: string;
@@ -49,11 +47,13 @@ const SearchResultsPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const query = searchParams.get('q') || '';
   
+  // ✅ FIX: Default to 'posts' tab when query is a hashtag (starts with #)
   const isHashtagSearch = query.startsWith('#') || query.startsWith('%23');
-  const [activeTab, setActiveTab] = useState<'accounts' | 'posts' | 'aitools' | 'whoToFollow'>(isHashtagSearch ? 'posts' : 'accounts');
+  const [activeTab, setActiveTab] = useState<'accounts' | 'posts' | 'aitools' | 'work' | 'whoToFollow'>(isHashtagSearch ? 'posts' : 'accounts');
   const [searchQuery, setSearchQuery] = useState(query);
   const [filter, setFilter] = useState<'top' | 'latest'>('top');
 
+  // Sync searchQuery and tab when URL query param changes (e.g., hashtag click navigates here)
   useEffect(() => {
     setSearchQuery(query);
     if (query.startsWith('#') || query.startsWith('%23')) {
@@ -61,6 +61,8 @@ const SearchResultsPage: React.FC = () => {
     }
   }, [query]);
 
+  // Fetch EVERYTHING (posts, people, tools) from the backend whenever
+  // the query changes — the tabs below render real results, not mocks.
   const [apiResults, setApiResults] = useState<SearchResults | null>(null);
   const [apiPosts, setApiPosts] = useState<Post[]>([]);
   const [apiPostsLoading, setApiPostsLoading] = useState(false);
@@ -84,11 +86,14 @@ const SearchResultsPage: React.FC = () => {
     return () => { cancelled = true; };
   }, [query]);
 
+  // Local follow state for the People tab (userId → following?).
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>({});
 
 
 
 
+  // Who to Follow — real accounts relevant to the query (the backend matches
+  // profiles plus authors/likers of keyword posts), most-followed first.
   const whoToFollowUsers = React.useMemo(() => {
     return (apiResults?.users ?? [])
       .filter((u) => u.id !== user?.id)
@@ -100,16 +105,13 @@ const SearchResultsPage: React.FC = () => {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      track('global_search_submitted', {
-        query_len: searchQuery.trim().length,
-        tab: activeTab === 'aitools' ? 'web_network' : activeTab === 'accounts' ? 'people' : activeTab,
-      });
       navigate(`/search/results?q=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
 
   const handleFollowToggle = (accountId: string) => {
     const isFollowing = !!followingMap[accountId];
+    // Optimistic flip; revert on API failure.
     setFollowingMap((m) => ({ ...m, [accountId]: !isFollowing }));
     const req: Promise<unknown> = isFollowing ? unfollowUserApi(accountId) : followUserApi(accountId);
     req.catch(() => setFollowingMap((m) => ({ ...m, [accountId]: isFollowing })));
@@ -118,10 +120,12 @@ const SearchResultsPage: React.FC = () => {
   const tabs = [
     { id: 'accounts', label: 'People', icon: Users },
     { id: 'posts', label: 'Posts', icon: Hash },
-    { id: 'aitools', label: 'Web Network', icon: Zap },
+    { id: 'aitools', label: 'Web Network', icon: Globe },
     { id: 'whoToFollow', label: 'Who to Follow', icon: Users }
   ];
 
+  // People tab — real users whose profile matches OR who posted/liked posts
+  // containing the keyword (backend upgraded 2026-07-27).
   const renderAccounts = () => {
     if (apiPostsLoading) {
       return <div className="text-center py-12 text-muted-foreground">Searching…</div>;
@@ -142,10 +146,7 @@ const SearchResultsPage: React.FC = () => {
             <div key={account.id} className="bg-card rounded-lg border p-4">
               <div className="flex items-start justify-between">
                 <button
-                  onClick={() => {
-                track('search_result_clicked', { tab: 'people', object_id: account.username });
-                navigate(`/profile/${account.username}`);
-              }}
+                  onClick={() => navigate(`/profile/${account.username}`)}
                   className="flex items-start gap-3 flex-1 text-left"
                 >
                   <UserAvatar
@@ -198,6 +199,7 @@ const SearchResultsPage: React.FC = () => {
         </div>
       );
     }
+    // Top = most engaged first; Latest = newest first.
     const sorted = [...apiPosts].sort((a, b) =>
       filter === 'top'
         ? (b.likes + b.comments) - (a.likes + a.comments)
@@ -210,6 +212,8 @@ const SearchResultsPage: React.FC = () => {
     );
   };
 
+  // Web Network tab — FULL tool cards from the real catalogue (was: demo-data
+  // name filtering). Backend /search now returns decorated ApiTool rows.
   const renderAITools = () => {
     if (apiPostsLoading) {
       return <div className="text-center py-12 text-muted-foreground">Searching…</div>;
@@ -253,10 +257,6 @@ const SearchResultsPage: React.FC = () => {
                       <span className="text-white text-xs">✓</span>
                     </div>
                   )}
-                  {(() => {
-                    const t = normalizeTier((user as any).subscriptionTier) ?? getUserSubscriptionTier((user as any).id ?? '');
-                    return t ? <SubscriptionBadge tier={t} size={13} /> : null;
-                  })()}
                 </div>
                 <p className="text-sm text-muted-foreground truncate">@{user.username}</p>
                 <p className="text-xs text-muted-foreground truncate">{user.bio}</p>
@@ -297,6 +297,7 @@ const SearchResultsPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Header */}
       <div className="sticky top-0 z-50 bg-background/80 backdrop-blur border-b">
         <div className="flex items-center gap-4 p-4">
           <button
@@ -321,23 +322,14 @@ const SearchResultsPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Tabs */}
         <div className="flex border-b">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             return (
               <button
                 key={tab.id}
-                onClick={() => {
-                  const name = (t: string) =>
-                    t === 'aitools' ? 'web_network' : t === 'accounts' ? 'people' : t;
-                  if (tab.id !== activeTab) {
-                    track('search_tab_changed', {
-                      from_tab: name(activeTab),
-                      to_tab: name(String(tab.id)),
-                    });
-                  }
-                  setActiveTab(tab.id as any);
-                }}
+                onClick={() => setActiveTab(tab.id as any)}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors relative",
                   activeTab === tab.id
@@ -355,6 +347,7 @@ const SearchResultsPage: React.FC = () => {
           })}
         </div>
         
+        {/* Filter Pills (for Posts and AI Tools tabs only) */}
         {(activeTab === 'posts' || activeTab === 'aitools') && (
           <div className="flex gap-3 px-4 py-3 border-b border-border">
             <button
@@ -383,6 +376,7 @@ const SearchResultsPage: React.FC = () => {
         )}
       </div>
 
+      {/* Content */}
       <div className="max-w-5xl mx-auto p-4">
         {query && (
           <div className="mb-6">

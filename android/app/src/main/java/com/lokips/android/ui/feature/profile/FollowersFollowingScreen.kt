@@ -79,6 +79,7 @@ class FollowersFollowingViewModel @Inject constructor(
         val followers: List<User> = emptyList(),
         val following: List<User> = emptyList(),
         val pendingRequests: List<User> = emptyList(),
+        /** Per-request in-flight guard (keyed by requester id). */
         val busy: Set<String> = emptySet(),
     )
 
@@ -94,6 +95,7 @@ class FollowersFollowingViewModel @Inject constructor(
         return isOwnProfile(u) && (u.isPrivate == true || _ui.value.pendingRequests.isNotEmpty())
     }
 
+    /** Followers/following lists are hidden on a private account unless owner or follower. */
     fun canSeeLists(): Boolean {
         val u = _ui.value.profileUser ?: return false
         val isPrivate = u.isPrivate == true
@@ -136,6 +138,7 @@ class FollowersFollowingViewModel @Inject constructor(
             runCatching { followRepository.acceptRequest(requester.id) }
                 .onSuccess {
                     _ui.update { it.copy(pendingRequests = it.pendingRequests.filter { r -> r.id != requester.id }) }
+                    // The accepted user is now a follower — refresh that list.
                     _ui.value.profileUser?.let { owner ->
                         val refreshed = runCatching { followRepository.followers(owner.id) }.getOrNull()
                         if (refreshed != null) _ui.update { it.copy(followers = refreshed) }
@@ -145,18 +148,21 @@ class FollowersFollowingViewModel @Inject constructor(
         }
     }
 
+    /** Drop a follower from MY followers list (owner-only affordance). */
     fun removeFollower(target: User) {
         if (_ui.value.busy.contains(target.id)) return
         _ui.update { it.copy(busy = it.busy + target.id, followers = it.followers.filter { u -> u.id != target.id }) }
         viewModelScope.launch {
             runCatching { followRepository.removeFollower(target.id) }
                 .onFailure {
+                    // Roll the row back if the server refused.
                     _ui.update { st -> st.copy(followers = (st.followers + target).sortedBy { u -> u.name }) }
                 }
             _ui.update { it.copy(busy = it.busy - target.id) }
         }
     }
 
+    /** Stop following someone from MY following list. */
     fun unfollow(target: User) {
         if (_ui.value.busy.contains(target.id)) return
         _ui.update { it.copy(busy = it.busy + target.id, following = it.following.filter { u -> u.id != target.id }) }
@@ -182,6 +188,7 @@ class FollowersFollowingViewModel @Inject constructor(
     }
 }
 
+/** Tabbed followers/following/requests list — port of web `FollowersFollowing.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FollowersFollowingScreen(
@@ -208,6 +215,7 @@ fun FollowersFollowingScreen(
     )
 }
 
+/** Stateless followers/following/requests body — Roborazzi-renderable with a mock [FollowersFollowingViewModel.UiState]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FollowersFollowingContent(
@@ -219,6 +227,7 @@ internal fun FollowersFollowingContent(
     onOpenProfile: (String) -> Unit = {},
     onAccept: (User) -> Unit = {},
     onDecline: (User) -> Unit = {},
+    /** True when these are the viewer's OWN lists (enables Remove/Unfollow). */
     isSelf: Boolean = false,
     onRemoveFollower: (User) -> Unit = {},
     onUnfollow: (User) -> Unit = {},
@@ -227,6 +236,7 @@ internal fun FollowersFollowingContent(
     val owner = ui.profileUser
 
     var tab by remember(initialTab) { mutableStateOf(initialTab) }
+    // Fall back to Followers if the Requests tab isn't available.
     val activeTab = if (tab == FollowTab.REQUESTS && !showRequests) FollowTab.FOLLOWERS else tab
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -279,6 +289,7 @@ internal fun FollowersFollowingContent(
                         )
                         else -> UserList(
                             ui.followers, onOpenProfile,
+                            // On your OWN list you can drop a follower.
                             actionLabel = if (isSelf) "Remove" else null,
                             busy = ui.busy,
                             onAction = onRemoveFollower,
@@ -337,6 +348,7 @@ internal fun FollowersFollowingContent(
 private fun UserList(
     users: List<User>,
     onOpenProfile: (String) -> Unit,
+    /** Label for the inline action ("Remove" / "Unfollow"); null = no action. */
     actionLabel: String? = null,
     busy: Set<String> = emptySet(),
     onAction: (User) -> Unit = {},

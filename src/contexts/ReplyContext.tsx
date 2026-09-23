@@ -12,10 +12,18 @@ import {
   hideReplyApi,
   toggleReplyLikeApi,
   toggleReplyRepostApi,
-  toggleReplySaveApi,
 } from '@/lib/api/replies';
 import { ApiError, friendlyErrorMessage } from '@/lib/apiClient';
 
+/**
+ * Reply (the wire shape used by all comment UI) — slightly richer than the
+ * backend's ApiReply so the UI can drive optimistic insert / delete.
+ *
+ * `pending`  — true while a POST /replies is in flight; the client uses a
+ *              temporary `tmp_*` id and swaps the real id in on success.
+ * `failed`   — true if the POST /replies call failed (the row gets retained
+ *              briefly so the user can see the error toast and retry).
+ */
 export interface Reply {
   id: string;
   postId: string;
@@ -24,12 +32,12 @@ export interface Reply {
   authorName?: string;
   authorHandle?: string;
   authorAvatar?: string | null;
-  authorSubscriptionTier?: string | null;
   content: string;
   timestamp: string;
   likes: number;
   reposts: number;
   shares: number;
+  /** DIRECT children only (X.com model) — shown as the reply's own reply count. */
   repliesCount: number;
   replies: Reply[];
   isHidden: boolean;
@@ -37,20 +45,20 @@ export interface Reply {
   mentionedUsers: string[];
   pending?: boolean;
   failed?: boolean;
-  isLiked?: boolean;
-  isReposted?: boolean;
-  isSaved?: boolean;
 }
 
 interface ReplyContextType {
+  /** Replies for a post (already nested into a tree). */
   getRepliesForPost: (postId: string) => Reply[];
 
+  /** Lifecycle for the lazy /posts/:id/replies fetch. */
   isLoadingReplies: (postId: string) => boolean;
   hasMoreReplies: (postId: string) => boolean;
   errorForPost: (postId: string) => ApiError | null;
   loadReplies: (postId: string) => Promise<void>;
   loadMoreReplies: (postId: string) => Promise<void>;
 
+  /** Optimistic insert. Returns the temp Reply (with `pending:true`). */
   addReply: (
     postId: string,
     content: string,
@@ -58,25 +66,31 @@ interface ReplyContextType {
     mentionedUsers?: string[],
   ) => Promise<Reply | null>;
 
+  /** Optimistic deletion (author or post author). Returns true if the optimistic delete went through. */
   deleteReply: (postId: string, replyId: string) => Promise<boolean>;
 
+  /** Toggle a reply's like — optimistic with revert. */
   toggleReplyLike: (postId: string, replyId: string) => Promise<void>;
+  /** Toggle a reply's repost — optimistic with revert. */
   toggleReplyRepost: (postId: string, replyId: string) => Promise<void>;
-  toggleReplySave: (replyId: string) => Promise<void>;
+  /** Hide a reply (post author only) — optimistic with revert. */
   hideReply: (postId: string, replyId: string) => Promise<boolean>;
 
+  /** Visible (non-hidden) reply count for a post. */
   getReplyCount: (postId: string) => number;
-  hydrateReplyFlags: (r: { id: string; isLiked?: boolean; isReposted?: boolean; isSaved?: boolean }) => void;
   isReplyLiked: (replyId: string) => boolean;
   isReplyReposted: (replyId: string) => boolean;
-  isReplySaved: (replyId: string) => boolean;
-  getReplyCounts: (reply: { id: string; likes?: number; reposts?: number }) => { likes: number; reposts: number };
 }
 
 const ReplyContext = createContext<ReplyContextType | undefined>(undefined);
 
 const PAGE_SIZE = 20;
 
+/**
+ * A thread container is either a post's direct replies (key = postId) or a
+ * reply's direct children (key = `postId//replyId`) — the X.com model keeps
+ * exactly one level per container.
+ */
 export function replyContainerKey(postId: string, parentReplyId?: string): string {
   return parentReplyId ? `${postId}//${parentReplyId}` : postId;
 }
@@ -88,6 +102,7 @@ function parseContainerKey(key: string): { postId: string; parent?: string } {
 }
 
 interface PostThreadState {
+  /** Flat list of every reply we've loaded for this post (top-level + nested). */
   replies: Reply[];
   cursor: string | null;
   hasMore: boolean;
@@ -114,7 +129,6 @@ function adaptApiReply(r: ApiReply): Reply {
     authorName: r.authorName,
     authorHandle: r.authorHandle,
     authorAvatar: r.authorAvatar,
-    authorSubscriptionTier: r.authorSubscriptionTier ?? null,
     content: r.content,
     timestamp: r.timestamp,
     likes: r.likes,
@@ -125,12 +139,10 @@ function adaptApiReply(r: ApiReply): Reply {
     isHidden: r.isHidden,
     hiddenBy: r.hiddenBy ?? undefined,
     mentionedUsers: r.mentionedUsers,
-    isLiked: r.isLiked,
-    isReposted: r.isReposted,
-    isSaved: r.isSaved,
   };
 }
 
+/** Build a tree from the flat list using `parentReplyId`. */
 function buildTree(flat: Reply[]): Reply[] {
   const byId = new Map<string, Reply>();
   for (const r of flat) byId.set(r.id, { ...r, replies: [] });
@@ -143,6 +155,11 @@ function buildTree(flat: Reply[]): Reply[] {
       roots.push(r);
     }
   }
+  // X-style thread order: chronological (oldest first) at every level, so a
+  // conversation reads top-to-bottom — matches the backend's created_at ASC
+  // and the Android client. A just-typed (pending) reply is naturally newest,
+  // so it appears at the bottom of its level, right where it will stay once
+  // the server confirms it (no jumping).
   const sortLevel = (arr: Reply[]) => {
     arr.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
     for (const child of arr) sortLevel(child.replies);
@@ -161,9 +178,13 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
   const { bumpReplyCount, raiseReplyCountTo, getPostInteraction } = useUniversalPostActions();
   const { toast } = useToast();
 
+  // The feed's post objects live in PostDistributionContext; the numbers the
+  // action bar actually renders live in UniversalPostActionsContext. Any reply
+  // mutation has to move BOTH, otherwise the counter under a post never budges.
   const postsRef = useRef<typeof posts>(posts);
   postsRef.current = posts;
 
+  /** Apply a relative change to a post's reply counter everywhere it's shown. */
   const applyReplyDelta = useCallback(
     (postId: string, delta: number) => {
       if (!delta) return;
@@ -176,7 +197,9 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [bumpReplyCount, updatePost],
   );
 
+  // Map of postId → thread state. Lazily populated.
   const [threads, setThreads] = useState<Record<string, PostThreadState>>({});
+  // Stable per-post fetcher gate so concurrent loads don't dupe.
   const inflightRef = useRef<Set<string>>(new Set());
 
   const getThread = useCallback(
@@ -191,12 +214,19 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  // ── Reply count helpers (sync the post's `comments` counter) ──────────────
   const visibleCount = useCallback((replies: Reply[]): number => {
     let n = 0;
     for (const r of replies) if (!r.isHidden && !r.failed) n++;
     return n;
   }, []);
 
+  /**
+   * Raise (never lower) a post's counter to at least the number of replies we
+   * have actually loaded. Used after a fetch: the loaded list is a *lower*
+   * bound on the true total because replies are paginated, so we only ever
+   * correct the count upwards from here.
+   */
   const reconcileFromLoaded = useCallback(
     (postId: string, flat: Reply[]) => {
       const loaded = visibleCount(flat);
@@ -208,6 +238,8 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     },
     [raiseReplyCountTo, updatePost, visibleCount],
   );
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   const loadReplies = useCallback(
     async (key: string) => {
@@ -226,6 +258,10 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
           loading: false,
           error: null,
         }));
+        // If the server's `comments` counter is behind what we just loaded
+        // (stale/never-incremented count), correct it upward so the feed,
+        // detail view and profile all show a truthful number. Direct replies
+        // to the post only — a reply's children never move the post counter.
         if (!parent) reconcileFromLoaded(postId, adapted);
       } catch (err) {
         const apiErr =
@@ -272,6 +308,7 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [getThread, setThread],
   );
 
+  /** Bump a reply's own repliesCount in every container that renders it. */
   const bumpChildCount = useCallback((parentReplyId: string, delta: number) => {
     setThreads((all) => {
       const next: typeof all = {};
@@ -287,16 +324,15 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  // ── Optimistic insert ─────────────────────────────────────────────────────
+
   const addReply = useCallback(
     async (
-      container: string,
+      postId: string,
       content: string,
-      explicitParentReplyId?: string,
+      parentReplyId?: string,
       mentionedUsers: string[] = [],
     ): Promise<Reply | null> => {
-      const parsedContainer = parseContainerKey(container);
-      const postId = parsedContainer.postId;
-      const parentReplyId = explicitParentReplyId ?? parsedContainer.parent;
       if (!user?.id) {
         toast({ title: 'Sign in required', description: 'You need to be signed in to reply.', variant: 'destructive' });
         return null;
@@ -326,31 +362,39 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
         pending: true,
       };
 
+      // Insert optimistically into the container it will render in: the post's
+      // direct list, or the parent reply's children list. Counters follow the
+      // X.com model — a nested reply bumps its PARENT reply's count, never the
+      // post's (the post shows direct replies only).
       const bucket = replyContainerKey(postId, parentReplyId);
       setThread(bucket, (prev) => ({ ...prev, replies: [optimistic, ...prev.replies] }));
       if (parentReplyId) bumpChildCount(parentReplyId, 1);
-      applyReplyDelta(postId, 1);
+      else applyReplyDelta(postId, 1);
 
       try {
         const payload: CreateReplyPayload = { content: trimmed, parentReplyId, mentionedUsers };
         const created = await apiCreateReply(postId, payload);
+        // Swap the temp reply with the real one (preserve any UI-only fields).
         setThread(bucket, (prev) => ({
           ...prev,
           replies: prev.replies.map((r) => (r.id === tempId ? { ...adaptApiReply(created) } : r)),
         }));
         return adaptApiReply(created);
       } catch (err) {
+        // Mark as failed; consumers can show a "couldn't post — retry" indicator.
         setThread(bucket, (prev) => ({
           ...prev,
           replies: prev.replies.map((r) => (r.id === tempId ? { ...r, pending: false, failed: true } : r)),
         }));
+        // Roll the optimistic +1 back — the reply never made it to the server.
         if (parentReplyId) bumpChildCount(parentReplyId, -1);
-        applyReplyDelta(postId, -1);
+        else applyReplyDelta(postId, -1);
         toast({
           title: 'Could not post reply',
           description: friendlyErrorMessage(err),
           variant: 'destructive',
         });
+        // Drop the failed row after a short delay so the form clears cleanly.
         setTimeout(() => {
           setThread(bucket, (prev) => ({
             ...prev,
@@ -363,9 +407,13 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [user, toast, setThread, applyReplyDelta, bumpChildCount],
   );
 
+  // ── Optimistic delete ─────────────────────────────────────────────────────
+
   const deleteReply = useCallback(
     async (postId: string, replyId: string): Promise<boolean> => {
+      // Snapshot for revert.
       const snapshot = getThread(postId).replies;
+      // Optimistic: drop the reply AND any direct/indirect descendants.
       const dropIds = new Set<string>([replyId]);
       let added = true;
       while (added) {
@@ -382,17 +430,19 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
       const parsedKey = parseContainerKey(postId);
       setThread(postId, (prev) => ({ ...prev, replies: next }));
       if (parsedKey.parent) bumpChildCount(parsedKey.parent, -removed);
-      applyReplyDelta(parsedKey.postId, -removed);
+      else applyReplyDelta(parsedKey.postId, -removed);
 
+      // If the row was a temp/failed local-only reply, no API call needed.
       if (replyId.startsWith('tmp_')) return true;
 
       try {
         await deleteReplyApi(replyId);
         return true;
       } catch (err) {
+        // Revert
         setThread(postId, (prev) => ({ ...prev, replies: snapshot }));
         if (parsedKey.parent) bumpChildCount(parsedKey.parent, removed);
-        applyReplyDelta(parsedKey.postId, removed);
+        else applyReplyDelta(parsedKey.postId, removed);
         toast({
           title: 'Could not delete reply',
           description: friendlyErrorMessage(err),
@@ -404,6 +454,8 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [getThread, setThread, applyReplyDelta, bumpChildCount, visibleCount, toast],
   );
 
+  // ── Like / Repost / Hide (optimistic with revert) ─────────────────────────
+
   const toggleReplyLike = useCallback(
     async (postId: string, replyId: string): Promise<void> => {
       if (!user?.id) {
@@ -412,12 +464,10 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
       }
       const snapshot = getThread(postId).replies;
       const target = snapshot.find((r) => r.id === replyId);
-      if (target?.pending) return;
-      const wasLiked = isReplyLikedRef.current.has(replyId);
-      setReplyCounts((m) => {
-        const base = m[replyId]?.likes ?? target?.likes ?? 0;
-        return { ...m, [replyId]: { ...m[replyId], likes: Math.max(0, base + (wasLiked ? -1 : 1)) } };
-      });
+      if (!target) return;
+      // A reply that hasn't been persisted yet can't be liked on the server.
+      const wasLiked = target.pending ? false : isReplyLikedRef.current.has(replyId);
+      // Optimistic
       isReplyLikedRef.current = new Set(
         wasLiked
           ? [...isReplyLikedRef.current].filter((id) => id !== replyId)
@@ -432,6 +482,7 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
       try {
         await toggleReplyLikeApi(replyId);
       } catch (err) {
+        // Revert
         isReplyLikedRef.current = new Set(
           wasLiked
             ? [...isReplyLikedRef.current, replyId]
@@ -443,10 +494,6 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
             r.id === replyId ? { ...r, likes: Math.max(0, r.likes + (wasLiked ? 1 : -1)) } : r,
           ),
         }));
-        setReplyCounts((m) => {
-          const cur = m[replyId]?.likes;
-          return cur == null ? m : { ...m, [replyId]: { ...m[replyId], likes: Math.max(0, cur + (wasLiked ? 1 : -1)) } };
-        });
         toast({
           title: wasLiked ? 'Could not unlike' : 'Could not like',
           description: friendlyErrorMessage(err),
@@ -462,12 +509,8 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
       if (!user?.id) return;
       const snapshot = getThread(postId).replies;
       const target = snapshot.find((r) => r.id === replyId);
-      if (target?.pending) return;
+      if (!target) return;
       const wasReposted = isReplyRepostedRef.current.has(replyId);
-      setReplyCounts((m) => {
-        const base = m[replyId]?.reposts ?? target?.reposts ?? 0;
-        return { ...m, [replyId]: { ...m[replyId], reposts: Math.max(0, base + (wasReposted ? -1 : 1)) } };
-      });
       isReplyRepostedRef.current = new Set(
         wasReposted
           ? [...isReplyRepostedRef.current].filter((id) => id !== replyId)
@@ -503,42 +546,11 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [user, getThread, setThread, toast],
   );
 
-  const toggleReplySave = useCallback(
-    async (replyId: string): Promise<void> => {
-      if (!user?.id) {
-        toast({ title: 'Sign in required', description: 'You need to be signed in to save replies.', variant: 'destructive' });
-        return;
-      }
-      const wasSaved = isReplySavedRef.current.has(replyId);
-      isReplySavedRef.current = new Set(
-        wasSaved
-          ? [...isReplySavedRef.current].filter((id) => id !== replyId)
-          : [...isReplySavedRef.current, replyId],
-      );
-      setThreads((t) => ({ ...t }));
-      try {
-        await toggleReplySaveApi(replyId);
-      } catch (err) {
-        isReplySavedRef.current = new Set(
-          wasSaved
-            ? [...isReplySavedRef.current, replyId]
-            : [...isReplySavedRef.current].filter((id) => id !== replyId),
-        );
-        setThreads((t) => ({ ...t }));
-        toast({
-          title: wasSaved ? 'Could not unsave' : 'Could not save',
-          description: friendlyErrorMessage(err),
-          variant: 'destructive',
-        });
-      }
-    },
-    [user, toast],
-  );
-
   const hideReply = useCallback(
     async (postId: string, replyId: string): Promise<boolean> => {
       const snapshot = getThread(postId).replies;
       const wasVisible = snapshot.some((r) => r.id === replyId && !r.isHidden && !r.failed);
+      // Optimistic
       setThread(postId, (prev) => ({
         ...prev,
         replies: prev.replies.map((r) => (r.id === replyId ? { ...r, isHidden: true, hiddenBy: user?.id } : r)),
@@ -546,7 +558,7 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
       const hideKey = parseContainerKey(postId);
       if (wasVisible) {
         if (hideKey.parent) bumpChildCount(hideKey.parent, -1);
-        applyReplyDelta(hideKey.postId, -1);
+        else applyReplyDelta(hideKey.postId, -1);
       }
       try {
         await hideReplyApi(replyId);
@@ -555,7 +567,7 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
         setThread(postId, (prev) => ({ ...prev, replies: snapshot }));
         if (wasVisible) {
           if (hideKey.parent) bumpChildCount(hideKey.parent, 1);
-          applyReplyDelta(hideKey.postId, 1);
+          else applyReplyDelta(hideKey.postId, 1);
         }
         toast({ title: 'Could not hide reply', description: friendlyErrorMessage(err), variant: 'destructive' });
         return false;
@@ -564,22 +576,29 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [user, getThread, setThread, applyReplyDelta, bumpChildCount, toast],
   );
 
+  // ── Read-side helpers ─────────────────────────────────────────────────────
+
   const isReplyLikedRef = useRef<Set<string>>(new Set());
   const isReplyRepostedRef = useRef<Set<string>>(new Set());
-  const isReplySavedRef = useRef<Set<string>>(new Set());
-  const [replyCounts, setReplyCounts] = useState<Record<string, { likes?: number; reposts?: number }>>({});
 
+  // Whenever a thread page is loaded, hydrate the like/repost ref maps from
+  // the server's per-viewer flags so the heart icon is filled correctly.
+  // (Triggered inside loadReplies via a useEffect — but since loadReplies is
+  // called imperatively, we hydrate inline below by reading thread state.)
   React.useEffect(() => {
     const liked = new Set<string>();
     const reposted = new Set<string>();
     for (const t of Object.values(threads)) {
       for (const r of t.replies) {
-        const apiR = r as Reply & { isLiked?: boolean; isReposted?: boolean; isSaved?: boolean };
+        // Backend returns isLiked/isReposted per-viewer; we encoded those into
+        // the optimistic mutations above. Initial hydration uses the raw API
+        // response, so we copy those flags here.
+        const apiR = r as Reply & { isLiked?: boolean; isReposted?: boolean };
         if (apiR.isLiked) liked.add(r.id);
         if (apiR.isReposted) reposted.add(r.id);
-        if (apiR.isSaved) isReplySavedRef.current.add(r.id);
       }
     }
+    // Merge — don't clobber optimistic toggles that haven't been confirmed yet.
     for (const id of liked) isReplyLikedRef.current.add(id);
     for (const id of reposted) isReplyRepostedRef.current.add(id);
   }, [threads]);
@@ -596,6 +615,12 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
   const hasMoreReplies = useCallback((postId: string) => (threads[postId] ?? EMPTY_STATE).hasMore, [threads]);
   const errorForPost = useCallback((postId: string) => (threads[postId] ?? EMPTY_STATE).error, [threads]);
 
+  /**
+   * The count to display for a post. The API's `comments` field (mirrored in
+   * UniversalPostActionsContext, and optimistically bumped on every reply) is
+   * the source of truth; the locally-loaded reply list acts as a floor so the
+   * number can never render lower than the replies actually on screen.
+   */
   const getReplyCount = useCallback(
     (postId: string): number =>
       Math.max(
@@ -605,29 +630,8 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     [threads, visibleCount, getPostInteraction],
   );
 
-  const hydrateReplyFlags = useCallback(
-    (r: { id: string; isLiked?: boolean; isReposted?: boolean; isSaved?: boolean }) => {
-      if (!r?.id) return;
-      if (r.isLiked) isReplyLikedRef.current.add(r.id);
-      if (r.isReposted) isReplyRepostedRef.current.add(r.id);
-      if (r.isSaved) isReplySavedRef.current.add(r.id);
-      setThreads((t) => ({ ...t }));
-    },
-    [],
-  );
-
   const isReplyLiked = useCallback((replyId: string) => isReplyLikedRef.current.has(replyId), []);
   const isReplyReposted = useCallback((replyId: string) => isReplyRepostedRef.current.has(replyId), []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- threads dependency retriggers reads after the ref mutates
-  const isReplySaved = useCallback((replyId: string) => isReplySavedRef.current.has(replyId), [threads]);
-
-  const getReplyCounts = useCallback(
-    (reply: { id: string; likes?: number; reposts?: number }) => ({
-      likes: replyCounts[reply.id]?.likes ?? reply.likes ?? 0,
-      reposts: replyCounts[reply.id]?.reposts ?? reply.reposts ?? 0,
-    }),
-    [replyCounts],
-  );
 
   const value: ReplyContextType = {
     getRepliesForPost,
@@ -640,14 +644,10 @@ export function ReplyProvider({ children }: { children: React.ReactNode }) {
     deleteReply,
     toggleReplyLike,
     toggleReplyRepost,
-    toggleReplySave,
     hideReply,
     getReplyCount,
-    hydrateReplyFlags,
     isReplyLiked,
     isReplyReposted,
-    isReplySaved,
-    getReplyCounts,
   };
 
   return <ReplyContext.Provider value={value}>{children}</ReplyContext.Provider>;

@@ -4,11 +4,13 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import JSZip from 'jszip';
 
+// ========== TECH STACK DETECTION FUNCTION ==========
 async function detectTechStack(zipContents: JSZip): Promise<string[]> {
   const detected = new Set<string>();
   const fileNames: string[] = [];
   const extensions = new Set<string>();
   
+  // Collect all file names and extensions
   zipContents.forEach((relativePath, zipEntry) => {
     if (!zipEntry.dir) {
       fileNames.push(relativePath.toLowerCase());
@@ -17,6 +19,9 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     }
   });
   
+  // ========== DETECT BY FILE EXTENSIONS ==========
+  
+  // JavaScript / TypeScript
   if (extensions.has('js') || extensions.has('mjs') || extensions.has('cjs')) {
     detected.add('JavaScript');
   }
@@ -27,6 +32,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('React');
   }
   
+  // Python
   if (extensions.has('py') || extensions.has('pyw') || extensions.has('ipynb')) {
     detected.add('Python');
   }
@@ -34,6 +40,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Jupyter Notebook');
   }
   
+  // Java
   if (extensions.has('java') || extensions.has('jar')) {
     detected.add('Java');
   }
@@ -41,6 +48,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Kotlin');
   }
   
+  // C / C++ / C#
   if (extensions.has('c') || extensions.has('h')) {
     detected.add('C');
   }
@@ -51,31 +59,38 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('C#');
   }
   
+  // Go
   if (extensions.has('go')) {
     detected.add('Go');
   }
   
+  // Rust
   if (extensions.has('rs')) {
     detected.add('Rust');
   }
   
+  // Ruby
   if (extensions.has('rb') || extensions.has('erb')) {
     detected.add('Ruby');
   }
   
+  // PHP
   if (extensions.has('php')) {
     detected.add('PHP');
   }
   
+  // Swift
   if (extensions.has('swift')) {
     detected.add('Swift');
   }
   
+  // Dart / Flutter
   if (extensions.has('dart')) {
     detected.add('Dart');
     detected.add('Flutter');
   }
   
+  // Web
   if (extensions.has('html') || extensions.has('htm')) {
     detected.add('HTML');
   }
@@ -86,6 +101,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Sass/SCSS');
   }
   
+  // Vue / Svelte
   if (extensions.has('vue')) {
     detected.add('Vue.js');
   }
@@ -93,34 +109,44 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Svelte');
   }
   
+  // Shell
   if (extensions.has('sh') || extensions.has('bash')) {
     detected.add('Shell/Bash');
   }
   
+  // SQL
   if (extensions.has('sql')) {
     detected.add('SQL');
   }
   
+  // R
   if (extensions.has('r') || extensions.has('rmd')) {
     detected.add('R');
   }
   
+  // Lua
   if (extensions.has('lua')) {
     detected.add('Lua');
   }
   
+  // Solidity
   if (extensions.has('sol')) {
     detected.add('Solidity');
   }
   
+  // Terraform
   if (extensions.has('tf')) {
     detected.add('Terraform');
   }
   
+  // ========== DETECT BY CONFIG FILES ==========
+  
+  // Node.js / npm
   if (fileNames.some(f => f.endsWith('package.json'))) {
     detected.add('Node.js');
   }
   
+  // Python package managers
   if (fileNames.some(f => f.endsWith('requirements.txt'))) {
     detected.add('pip');
   }
@@ -131,23 +157,28 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Pipenv');
   }
   
+  // Docker
   if (fileNames.some(f => f.endsWith('dockerfile') || f.includes('docker-compose'))) {
     detected.add('Docker');
   }
   
+  // Kubernetes
   if (fileNames.some(f => f.includes('kubernetes') || f.includes('k8s'))) {
     detected.add('Kubernetes');
   }
   
+  // Go modules
   if (fileNames.some(f => f.endsWith('go.mod') || f.endsWith('go.sum'))) {
     detected.add('Go');
   }
   
+  // Rust
   if (fileNames.some(f => f.endsWith('cargo.toml'))) {
     detected.add('Rust');
     detected.add('Cargo');
   }
   
+  // Ruby
   if (fileNames.some(f => f.endsWith('gemfile'))) {
     detected.add('Ruby');
     detected.add('Bundler');
@@ -156,6 +187,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Ruby on Rails');
   }
   
+  // PHP
   if (fileNames.some(f => f.endsWith('composer.json'))) {
     detected.add('PHP');
     detected.add('Composer');
@@ -164,55 +196,69 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
     detected.add('Laravel');
   }
   
+  // .NET
   if (fileNames.some(f => f.endsWith('.csproj') || f.endsWith('.sln'))) {
     detected.add('.NET');
   }
   
+  // GitHub Actions
   if (fileNames.some(f => f.includes('.github/workflows'))) {
     detected.add('GitHub Actions');
   }
   
+  // GitLab CI
   if (fileNames.some(f => f.endsWith('.gitlab-ci.yml'))) {
     detected.add('GitLab CI');
   }
   
+  // Tailwind
   if (fileNames.some(f => f.includes('tailwind.config'))) {
     detected.add('Tailwind CSS');
   }
   
+  // Vite
   if (fileNames.some(f => f.includes('vite.config'))) {
     detected.add('Vite');
   }
   
+  // Webpack
   if (fileNames.some(f => f.includes('webpack.config'))) {
     detected.add('Webpack');
   }
   
+  // Next.js
   if (fileNames.some(f => f.includes('next.config'))) {
     detected.add('Next.js');
   }
   
+  // Nuxt
   if (fileNames.some(f => f.includes('nuxt.config'))) {
     detected.add('Nuxt.js');
   }
   
+  // Angular
   if (fileNames.some(f => f.includes('angular.json'))) {
     detected.add('Angular');
   }
   
+  // Flutter / Dart
   if (fileNames.some(f => f.endsWith('pubspec.yaml'))) {
     detected.add('Flutter');
     detected.add('Dart');
   }
   
+  // Gradle
   if (fileNames.some(f => f.endsWith('build.gradle') || f.endsWith('build.gradle.kts'))) {
     detected.add('Gradle');
   }
   
+  // Maven
   if (fileNames.some(f => f.endsWith('pom.xml'))) {
     detected.add('Maven');
     detected.add('Java');
   }
+  
+  // ========== DEEP SCAN: package.json ==========
   
   try {
     const packageJsonFiles = Object.keys(zipContents.files).filter(f => f.toLowerCase().endsWith('package.json'));
@@ -223,6 +269,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
         const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
         
         if (allDeps) {
+          // Frameworks
           if (allDeps['react'] || allDeps['react-dom']) detected.add('React');
           if (allDeps['next']) detected.add('Next.js');
           if (allDeps['vue']) detected.add('Vue.js');
@@ -234,6 +281,7 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
           if (allDeps['koa']) detected.add('Koa');
           if (allDeps['@nestjs/core']) detected.add('NestJS');
           
+          // Databases
           if (allDeps['mongoose'] || allDeps['mongodb']) detected.add('MongoDB');
           if (allDeps['pg'] || allDeps['postgres']) detected.add('PostgreSQL');
           if (allDeps['mysql'] || allDeps['mysql2']) detected.add('MySQL');
@@ -244,12 +292,14 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
           if (allDeps['firebase'] || allDeps['firebase-admin']) detected.add('Firebase');
           if (allDeps['@supabase/supabase-js']) detected.add('Supabase');
           
+          // AI / ML
           if (allDeps['openai']) detected.add('OpenAI API');
           if (allDeps['@anthropic-ai/sdk']) detected.add('Anthropic API');
           if (allDeps['langchain'] || allDeps['@langchain/core']) detected.add('LangChain');
           if (allDeps['@tensorflow/tfjs']) detected.add('TensorFlow.js');
           if (allDeps['replicate']) detected.add('Replicate');
           
+          // CSS / UI
           if (allDeps['tailwindcss']) detected.add('Tailwind CSS');
           if (allDeps['bootstrap']) detected.add('Bootstrap');
           if (allDeps['@mui/material']) detected.add('Material UI');
@@ -257,23 +307,28 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
           if (allDeps['@chakra-ui/react']) detected.add('Chakra UI');
           if (allDeps['sass']) detected.add('Sass/SCSS');
           
+          // Build tools
           if (allDeps['vite']) detected.add('Vite');
           if (allDeps['webpack']) detected.add('Webpack');
           if (allDeps['esbuild']) detected.add('esbuild');
           
+          // Testing
           if (allDeps['jest']) detected.add('Jest');
           if (allDeps['vitest']) detected.add('Vitest');
           if (allDeps['cypress']) detected.add('Cypress');
           if (allDeps['@playwright/test']) detected.add('Playwright');
           
+          // Auth
           if (allDeps['jsonwebtoken']) detected.add('JWT');
           if (allDeps['passport']) detected.add('Passport.js');
           if (allDeps['next-auth']) detected.add('NextAuth.js');
           
+          // State management
           if (allDeps['redux'] || allDeps['@reduxjs/toolkit']) detected.add('Redux');
           if (allDeps['zustand']) detected.add('Zustand');
           if (allDeps['mobx']) detected.add('MobX');
           
+          // Others
           if (allDeps['socket.io'] || allDeps['socket.io-client']) detected.add('Socket.IO');
           if (allDeps['axios']) detected.add('Axios');
           if (allDeps['graphql'] || allDeps['@apollo/client']) detected.add('GraphQL');
@@ -290,6 +345,8 @@ async function detectTechStack(zipContents: JSZip): Promise<string[]> {
   } catch (e) {
     console.log('Could not parse package.json:', e);
   }
+  
+  // ========== DEEP SCAN: requirements.txt ==========
   
   try {
     const reqFiles = Object.keys(zipContents.files).filter(f => f.toLowerCase().endsWith('requirements.txt'));
@@ -343,21 +400,20 @@ interface ExtractedFile {
 
 interface Library {
   id: string;
-  zipFile?: File;
+  zipFile?: File; // ✅ Make optional for serialization
   zipFileName: string;
   zipFileSize: number;
-  zipFileData?: string;
+  zipFileData?: string; // ✅ Add for base64 storage
   extractedFiles: ExtractedFile[];
   isRar: boolean;
 }
 
 interface LibraryUploadSectionProps {
-  onLibraryFilesChange?: (files: File[]) => void;
   onLibrariesChange: (libraries: Library[]) => void;
-  onTechDetected?: (technologies: string[]) => void;
+  onTechDetected?: (technologies: string[]) => void; // ✅ NEW: Callback for detected tech
 }
 
-export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, onTechDetected }: LibraryUploadSectionProps) {
+export function LibraryUploadSection({ onLibrariesChange, onTechDetected }: LibraryUploadSectionProps) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -366,6 +422,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
     const file = event.target.files?.[0];
     if (!file) return;
 
+    // Validate file type
     const isZip = file.name.toLowerCase().endsWith('.zip');
     const isRar = file.name.toLowerCase().endsWith('.rar');
 
@@ -375,6 +432,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
       return;
     }
 
+    // Validate size (50MB max)
     if (file.size > 50 * 1024 * 1024) {
       alert('File size must be under 50MB');
       event.target.value = '';
@@ -384,6 +442,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
     setIsUploading(true);
     setUploadProgress(0);
 
+    // Simulate upload progress
     const progressInterval = setInterval(() => {
       setUploadProgress(prev => Math.min(prev + 10, 90));
     }, 200);
@@ -392,17 +451,21 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
       let extractedFiles: ExtractedFile[] = [];
 
       if (isZip) {
+        // Extract zip contents using JSZip
         const zip = new JSZip();
         const contents = await zip.loadAsync(file);
 
+        // Extract files (excluding hidden/system files)
         const filePromises: Promise<void>[] = [];
         
         contents.forEach((path, entry) => {
+          // Skip macOS and hidden files
           if (path.startsWith('__MACOSX') || path.includes('.DS_Store') || path.startsWith('.')) {
             return;
           }
 
           if (!entry.dir) {
+            // Get file size asynchronously
             const promise = entry.async('uint8array').then((data) => {
               extractedFiles.push({
                 name: entry.name,
@@ -415,6 +478,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
             });
             filePromises.push(promise);
           } else {
+            // Directory
             extractedFiles.push({
               name: entry.name,
               path: path,
@@ -426,8 +490,10 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
           }
         });
 
+        // Wait for all file size calculations
         await Promise.all(filePromises);
 
+        // Build tree with depth levels
         extractedFiles = extractedFiles.map(file => {
           const parts = file.path.split('/').filter(Boolean);
           return {
@@ -437,6 +503,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
           };
         });
 
+        // ⭐ NEW: Auto-detect tech stack from zip contents
         if (onTechDetected) {
           const detectedTech = await detectTechStack(contents);
           if (detectedTech.length > 0) {
@@ -445,6 +512,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
         }
 
       } else if (isRar) {
+        // RAR: Just show the file with a note
         extractedFiles = [{
           name: file.name,
           path: file.name,
@@ -456,32 +524,35 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
         }];
       }
 
+      // Convert File to base64 for storage
       const reader = new FileReader();
       reader.onloadend = () => {
         const base64Data = reader.result as string;
         
+        // Create library object with base64 data instead of File object
         const newLibrary: Library = {
           id: Date.now().toString(),
-          zipFile: file,
+          zipFile: file, // Keep for local display
           zipFileName: file.name,
           zipFileSize: file.size,
           extractedFiles,
           isRar,
         };
 
+        // Create serializable version for saving
         const serializableLibrary = {
           id: newLibrary.id,
           zipFileName: newLibrary.zipFileName,
           zipFileSize: newLibrary.zipFileSize,
-          zipFileData: base64Data,
+          zipFileData: base64Data, // ✅ Add base64 data for storage
           extractedFiles: newLibrary.extractedFiles,
           isRar: newLibrary.isRar,
         };
 
         const updatedLibraries = [...libraries, newLibrary];
         setLibraries(updatedLibraries);
-        onLibraryFilesChange?.(updatedLibraries.map((l) => l.zipFile).filter((f): f is File => !!f));
         
+        // Pass serializable version to parent
         onLibrariesChange([...libraries.map(lib => ({
           id: lib.id,
           zipFileName: lib.zipFileName,
@@ -508,12 +579,12 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
       alert('Error reading file: ' + (error as Error).message);
     }
 
+    // Reset input
     event.target.value = '';
   };
 
   const handleRemoveLibrary = (id: string) => {
     const updatedLibraries = libraries.filter(lib => lib.id !== id);
-    onLibraryFilesChange?.(updatedLibraries.map((l) => l.zipFile).filter((f): f is File => !!f));
     setLibraries(updatedLibraries);
     onLibrariesChange(updatedLibraries);
   };
@@ -561,6 +632,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
         </label>
       </div>
 
+      {/* Upload Progress */}
       {isUploading && (
         <Card className="p-4">
           <div className="space-y-2">
@@ -578,6 +650,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
         </Card>
       )}
 
+      {/* Existing Libraries */}
       {libraries.map((library) => (
         <FileTree
           key={library.id}
@@ -587,6 +660,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
         />
       ))}
 
+      {/* Empty State */}
       {libraries.length === 0 && !isUploading && (
         <Card className="p-8 text-center border-dashed">
           <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
@@ -618,6 +692,7 @@ export function LibraryUploadSection({ onLibraryFilesChange, onLibrariesChange, 
   );
 }
 
+// File Tree Component
 function FileTree({ 
   library, 
   onRemove, 
@@ -628,6 +703,7 @@ function FileTree({
   onDownload: () => void;
 }) {
   const sortedFiles = [...library.extractedFiles].sort((a, b) => {
+    // Directories first, then files alphabetically
     if (a.isDirectory && !b.isDirectory) return -1;
     if (!a.isDirectory && b.isDirectory) return 1;
     return a.path.localeCompare(b.path);
@@ -635,6 +711,7 @@ function FileTree({
 
   return (
     <Card className="overflow-hidden">
+      {/* Header */}
       <div className="p-4 bg-muted/30 border-b border-border flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Folder className="w-5 h-5 text-primary" />
@@ -655,6 +732,7 @@ function FileTree({
         </Button>
       </div>
 
+      {/* File List */}
       <div className="max-h-[400px] overflow-y-auto">
         {library.isRar && library.extractedFiles[0]?.isRarArchive ? (
           <div className="p-4 text-center text-sm text-muted-foreground">
@@ -686,6 +764,7 @@ function FileTree({
         )}
       </div>
 
+      {/* Original Zip at Bottom */}
       <div className="p-4 bg-muted/20 border-t border-border">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -711,6 +790,7 @@ function FileTree({
   );
 }
 
+// Helper: Get icon based on file extension
 function getFileIcon(filename: string): string {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   const icons: Record<string, string> = {
@@ -728,6 +808,7 @@ function getFileIcon(filename: string): string {
   return icons[ext] || '📄';
 }
 
+// Helper: Format file size
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';

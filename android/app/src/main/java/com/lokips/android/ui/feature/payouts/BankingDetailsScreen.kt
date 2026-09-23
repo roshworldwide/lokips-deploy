@@ -58,6 +58,14 @@ import javax.inject.Inject
 private val VerifiedGreen = Color(0xFF2E7D32)
 private val PendingAmber = Color(0xFFF57F17)
 
+/**
+ * Banking details form — port of the web `RevenueAnalytics.tsx` `BankingSection`
+ * form + status banner. A status banner ("Banking details verified" /
+ * "Banking details required") sits above a labelled entry form ("Save & Verify").
+ * The account-number field is never pre-filled; the user must re-enter (and
+ * confirm) to overwrite. This is money-out plumbing, so it is NOT gated by
+ * `PURCHASES_ENABLED`.
+ */
 @Composable
 fun BankingDetailsScreen(
     onBack: () -> Unit,
@@ -82,6 +90,11 @@ fun BankingDetailsScreen(
     )
 }
 
+/**
+ * Stateless banking-form body. Hoisted out of [BankingDetailsScreen] so it can
+ * be rendered headlessly (Roborazzi) without a Hilt host — appearance is
+ * identical to the wired screen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BankingDetailsContent(
@@ -127,6 +140,7 @@ internal fun BankingDetailsContent(
         ) {
             StatusBanner(ui.existing)
 
+            // Banking Details entry form.
             Section(header = "Banking Details") {
                 LabeledField(
                     label = "Account Holder Name *",
@@ -152,6 +166,7 @@ internal fun BankingDetailsContent(
                 if (ui.accountMismatch) {
                     Text("Account numbers do not match.", style = LokipsType.sans(13, FontWeight.Medium), color = colors.error)
                 }
+                // IFSC/PAN are upper-cased on save in the VM.
                 LabeledField(
                     label = "IFSC Code *",
                     value = ui.ifsc,
@@ -257,6 +272,8 @@ private fun Section(header: String, content: @Composable () -> Unit) {
     }
 }
 
+// MARK: - ViewModel
+
 @HiltViewModel
 class BankingDetailsViewModel @Inject constructor(
     private val payoutRepository: PayoutRepository,
@@ -276,9 +293,13 @@ class BankingDetailsViewModel @Inject constructor(
         val isSaving: Boolean = false,
         val error: String? = null,
     ) {
+        // Inline "Account numbers do not match." indicator (only once the user
+        // has typed something in the confirm field).
         val accountMismatch: Boolean
             get() = confirmAccountNumber.isNotEmpty() && accountNumber != confirmAccountNumber
 
+        // Mirrors web `handleSave`: holder / account / IFSC / bank / PAN are all
+        // required, and the two account-number fields must match.
         val canSave: Boolean
             get() = holderName.trim().length >= 2 &&
                 accountNumber.trim().length >= 5 &&
@@ -313,6 +334,7 @@ class BankingDetailsViewModel @Inject constructor(
                         existing = existing,
                         holderName = existing.holderName,
                         bankName = existing.bankName,
+                        // accountNumber NOT pre-filled — backend only ever returns last 4.
                         ifsc = existing.ifsc,
                         pan = existing.pan ?: "",
                         upiId = existing.upiId ?: "",
@@ -328,6 +350,8 @@ class BankingDetailsViewModel @Inject constructor(
         if (!s.canSave) return
         viewModelScope.launch {
             _ui.update { it.copy(isSaving = true, error = null) }
+            // NOTE: `branchName` is collected for parity with web but the backend
+            // `/payouts/banking` payload does not accept it, so it is not sent.
             val payload = SaveBankingPayload(
                 holderName = s.holderName.trim(),
                 accountNumber = s.accountNumber.trim(),

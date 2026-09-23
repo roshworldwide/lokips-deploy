@@ -35,6 +35,10 @@ import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Generic Phase-0/1 placeholder body. Real feature screens replace these in their
+ * scheduled phase; until then the drawer/nav routes here so the app compiles.
+ */
 @Composable
 fun StubScreen(title: String, phase: String, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -48,6 +52,7 @@ fun StubScreen(title: String, phase: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** Drawer-reached stub: top bar with a hamburger. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SectionStub(title: String, phase: String, onOpenDrawer: () -> Unit) {
@@ -56,6 +61,7 @@ fun SectionStub(title: String, phase: String, onOpenDrawer: () -> Unit) {
     }
 }
 
+/** Pushed stub: top bar with a back arrow. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PushedStub(title: String, phase: String, onBack: () -> Unit) {
@@ -79,6 +85,7 @@ private fun StubScaffold(title: String, phase: String, navigationIcon: @Composab
     }
 }
 
+/** Bootstrapping splash — port of iOS `SplashView`. */
 @Composable
 fun SplashScreen(modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
@@ -87,6 +94,10 @@ fun SplashScreen(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // Client (2026-07-27): the full logo must sit INSIDE a circle, 40%
+        // smaller than before. Same treatment as the web SplashScreen: a 90.dp
+        // white circle with a hairline border, the mark Fit at 60% of it
+        // (54.dp = old 90.dp − 40%) so nothing is cropped by the circle.
         Box(
             modifier = Modifier
                 .size(90.dp)
@@ -104,5 +115,25 @@ fun SplashScreen(modifier: Modifier = Modifier) {
         }
         Text("Lokips", style = LokipsType.sans(28, FontWeight.Bold), color = colors.ink, modifier = Modifier.padding(top = 20.dp))
         CircularProgressIndicator(color = colors.blue, modifier = Modifier.padding(top = 16.dp).size(28.dp))
+    }
+}
+
+/** Shown whenever the backend reports MAINTENANCE_MODE (see AuthEventBus.maintenance). */
+@Composable
+fun MaintenanceScreen(modifier: Modifier = Modifier) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = modifier.fillMaxSize().background(colors.background).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("We'll be right back", style = LokipsType.sans(22, FontWeight.SemiBold), color = colors.ink, textAlign = TextAlign.Center)
+        Text(
+            "Lokips is temporarily down for maintenance. Please check back shortly.",
+            style = LokipsType.sans(15, FontWeight.Normal),
+            color = colors.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 }

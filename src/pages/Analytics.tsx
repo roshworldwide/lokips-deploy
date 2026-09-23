@@ -63,6 +63,7 @@ interface AnalyticsData {
   };
 }
 
+// Mock analytics data
 const mockAnalyticsData: AnalyticsData = {
   overview: {
     totalViews: 125420,
@@ -188,6 +189,7 @@ export default function UserAnalyticsDashboard() {
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="max-w-7xl mx-auto space-y-6">
+        {/* Header */}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-bold">Analytics Dashboard</h1>
@@ -218,6 +220,7 @@ export default function UserAnalyticsDashboard() {
           </div>
         </div>
 
+        {/* Overview Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           <Card>
             <CardContent className="p-6">
@@ -298,6 +301,7 @@ export default function UserAnalyticsDashboard() {
           </Card>
         </div>
 
+        {/* Main Content */}
         <Tabs defaultValue="overview" className="space-y-6">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -307,6 +311,7 @@ export default function UserAnalyticsDashboard() {
 
           <TabsContent value="overview" className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Views Chart */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -334,6 +339,7 @@ export default function UserAnalyticsDashboard() {
                 </CardContent>
               </Card>
 
+              {/* Engagement Chart */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -383,6 +389,7 @@ export default function UserAnalyticsDashboard() {
               </Card>
             </div>
 
+            {/* Revenue Chart */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -413,6 +420,7 @@ export default function UserAnalyticsDashboard() {
 
           <TabsContent value="performance" className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Top Tools */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -447,6 +455,7 @@ export default function UserAnalyticsDashboard() {
                 </CardContent>
               </Card>
 
+              {/* Top Posts */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -490,6 +499,7 @@ export default function UserAnalyticsDashboard() {
 
           <TabsContent value="audience" className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Age Demographics */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -512,6 +522,7 @@ export default function UserAnalyticsDashboard() {
                 </CardContent>
               </Card>
 
+              {/* Geographic Distribution */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -534,6 +545,7 @@ export default function UserAnalyticsDashboard() {
                 </CardContent>
               </Card>
 
+              {/* Device Types */}
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">

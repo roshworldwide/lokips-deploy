@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Round-trip contract with the web app's `src/lib/composer/attachments.ts`:
+ * build → parse must recover prose, code snippets, and media URLs exactly.
+ */
 class ReplyContentTest {
 
     @Test
@@ -24,6 +28,7 @@ class ReplyContentTest {
             videos = listOf("https://cdn.lokips.com/uploads/clip.mp4"),
             codeSnippets = listOf(code),
         )
+        // Web format: parts joined by blank lines — prose, code, then media.
         assertEquals(
             "Here you go\n\n```kotlin\nfun main() {\n    println(\"hi\")\n}\n```\n\n" +
                 "https://cdn.lokips.com/uploads/pic.jpg\n\nhttps://cdn.lokips.com/uploads/clip.mp4",
@@ -56,6 +61,36 @@ class ReplyContentTest {
         val parsed = ReplyContent.parse(built)
         assertTrue(parsed.images.isEmpty())
         assertEquals(1, parsed.codeSnippets.size)
+    }
+
+    /**
+     * A Supabase object URL doesn't have to end in a file extension, and one
+     * that didn't used to fall through to the prose branch — which is how a
+     * reply's attached photo rendered as a raw link (client 2026-08-16, issue 9).
+     */
+    @Test
+    fun `extensionless storage urls are media, not prose`() {
+        val url = "https://zqiqrsxalkinhgcydcup.supabase.co/storage/v1/object/public/uploads/8f2c1a90-4e11"
+        val parsed = ReplyContent.parse("look at this\n\n$url")
+        assertEquals("look at this", parsed.text)
+        assertEquals(listOf(url), parsed.images)
+    }
+
+    @Test
+    fun `signed storage urls with query params are media`() {
+        val url = "https://zqiqrsxalkinhgcydcup.supabase.co/storage/v1/object/sign/uploads/abc?token=ey.J0"
+        val parsed = ReplyContent.parse(url)
+        assertEquals(listOf(url), parsed.images)
+        assertEquals("", parsed.text)
+    }
+
+    /** Ordinary links must still read as prose — the widening is upload paths only. */
+    @Test
+    fun `plain links are left in the prose`() {
+        val parsed = ReplyContent.parse("read https://lokips.com/blog/launch for the details")
+        assertEquals("read https://lokips.com/blog/launch for the details", parsed.text)
+        assertTrue(parsed.images.isEmpty())
+        assertTrue(parsed.videos.isEmpty())
     }
 
     @Test

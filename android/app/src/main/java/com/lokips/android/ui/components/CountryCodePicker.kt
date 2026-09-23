@@ -36,6 +36,10 @@ import com.lokips.android.core.common.PhoneCountry
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Tap-to-open country dial-code picker — port of iOS `CountryCodePickerButton`.
+ * Shows flag + dial code; opens a searchable bottom sheet.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CountryCodePickerButton(

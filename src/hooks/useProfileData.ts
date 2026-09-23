@@ -8,25 +8,41 @@ import { adaptApiUser } from '@/hooks/useAuth';
 const PAGE_LIMIT = 20;
 
 export interface ProfileData {
+  /** Adapted legacy User ready for the existing profile UI. */
   profileUser: User | null;
   profileLoading: boolean;
   profileError: string | null;
 
+  /**
+   * This profile's owner has blocked the viewer. The API only returns an
+   * id/name/username stub, so the page must render nothing but the notice.
+   */
   hasBlockedYou: boolean;
+  /** Private account the viewer doesn't follow — show the private-account state. */
   isLocked: boolean;
 
+  /** Cursor-paginated post feed for this profile. */
   posts: Post[];
   postsLoading: boolean;
   postsError: string | null;
   hasMorePosts: boolean;
   loadMorePosts: () => void;
 
+  /** Follow state (optimistic). */
   isFollowing: boolean;
   followersCount: number;
   handleFollow: () => void;
   followPending: boolean;
 }
 
+/**
+ * Loads a public profile by username from the backend and manages:
+ *   - cursor-paginated post feed
+ *   - optimistic follow / unfollow with instant counter update
+ *
+ * Pass `currentUser` from `useAuth()` so follow state is derived from live
+ * auth data rather than a stale localStorage scan.
+ */
 export function useProfileData(username: string | undefined, currentUser: User | null): ProfileData {
   const [profileUser, setProfileUser] = useState<User | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -45,8 +61,10 @@ export function useProfileData(username: string | undefined, currentUser: User |
   const [hasBlockedYou, setHasBlockedYou] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
 
+  // Cancel stale loads when username changes.
   const reqId = useRef(0);
 
+  // ── Profile load ────────────────────────────────────────────────────────────
   useEffect(() => {
     if (!username) return;
     const myReq = ++reqId.current;
@@ -67,6 +85,7 @@ export function useProfileData(username: string | undefined, currentUser: User |
         setHasBlockedYou(res.hasBlockedYou);
         setIsLocked(res.isLocked);
         setFollowersCount(adapted.followers ?? 0);
+        // Derive follow state from the logged-in user's followingList.
         setIsFollowing(!!currentUser?.followingList?.includes(adapted.id));
       })
       .catch((e: Error) => {
@@ -79,12 +98,15 @@ export function useProfileData(username: string | undefined, currentUser: User |
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username]);
 
+  // Re-derive isFollowing if the auth user's followingList changes.
   useEffect(() => {
     if (!profileUser) return;
     setIsFollowing(!!currentUser?.followingList?.includes(profileUser.id));
   }, [currentUser?.followingList, profileUser]);
 
+  // ── First page of posts (fires once profileUser is known) ──────────────────
   useEffect(() => {
+    // Blocked / locked profiles serve no posts — don't bother asking.
     if (!profileUser?.id || hasBlockedYou || isLocked) return;
     const myReq = reqId.current;
     setPostsLoading(true);
@@ -106,6 +128,7 @@ export function useProfileData(username: string | undefined, currentUser: User |
       });
   }, [profileUser?.id, hasBlockedYou, isLocked]);
 
+  // ── Pagination ─────────────────────────────────────────────────────────────
   const loadingMoreRef = useRef(false);
 
   const loadMorePosts = useCallback(() => {
@@ -126,6 +149,9 @@ export function useProfileData(username: string | undefined, currentUser: User |
       });
   }, [profileUser?.id, cursor]);
 
+  // Listen for post deletions from anywhere in the app (MeatballMenu fires
+  // `lokips-post-deleted` after a successful API delete) and drop the row
+  // locally so the profile feed doesn't show stale rows.
   useEffect(() => {
     const onDeleted = (e: Event) => {
       const detail = (e as CustomEvent<{ postId: string }>).detail;
@@ -136,10 +162,12 @@ export function useProfileData(username: string | undefined, currentUser: User |
     return () => window.removeEventListener('lokips-post-deleted', onDeleted);
   }, []);
 
+  // ── Follow / Unfollow ──────────────────────────────────────────────────────
   const handleFollow = useCallback(() => {
     if (!currentUser || !profileUser || followPending) return;
     const next = !isFollowing;
 
+    // Optimistic update.
     setIsFollowing(next);
     setFollowersCount((c) => Math.max(0, next ? c + 1 : c - 1));
     setFollowPending(true);
@@ -150,12 +178,16 @@ export function useProfileData(username: string | undefined, currentUser: User |
 
     call
       .catch(() => {
+        // Roll back on failure.
         setIsFollowing(!next);
         setFollowersCount((c) => Math.max(0, next ? c - 1 : c + 1));
       })
       .finally(() => setFollowPending(false));
   }, [currentUser, profileUser, isFollowing, followPending]);
 
+  // For the signed-in user's OWN profile, prefer the live auth user so profile
+  // edits (name, avatar, bio, open-to-work / hiring) and the avatar ring/badge
+  // reflect instantly instead of showing the once-fetched, now-stale copy.
   const effectiveProfileUser =
     profileUser && currentUser && profileUser.id === currentUser.id
       ? ({ ...profileUser, ...currentUser } as User)

@@ -7,10 +7,16 @@ import { parseParams } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { publicUser, type UserRow } from '../lib/serializers.js';
 import { pushTo } from '../lib/pushNotify.js';
+import { notifyEngagement } from '../lib/engagementPush.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
+/**
+ * A private account's follower/following lists are visible only to the account
+ * itself and its approved followers. Blocked viewers never see them. These
+ * routes were previously unauthenticated and fully public.
+ */
 async function ensureListVisible(ownerId: string, viewerId: string | null) {
   const db = getDb();
   const owner = (await db.prepare('SELECT id, is_private FROM users WHERE id = ?').get(ownerId)) as
@@ -60,6 +66,8 @@ const routes: FastifyPluginAsync = async (app) => {
       | undefined;
     const payload = JSON.stringify({ userName: meRow?.name, userHandle: meRow?.username, userAvatar: meRow?.avatar_url });
 
+    // Private target → hold a pending request (kept out of `follows` so existing
+    // follower counts/feeds are unaffected until the owner approves).
     if (target.is_private) {
       await db.prepare('INSERT INTO follow_requests (requester_id, target_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(me, userId, Date.now());
       await db.prepare(
@@ -71,16 +79,24 @@ const routes: FastifyPluginAsync = async (app) => {
       return { ok: true, isFollowing: false, pending: true };
     }
 
+    // Public target → instant follow.
     await db.prepare('INSERT INTO follows (follower_id, followed_id, created_at) VALUES (?, ?, ?)').run(me, userId, Date.now());
+    const notificationId = makeId('ntf');
     await db.prepare(
       `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
        VALUES (?, ?, ?, 'follow', ?, ?)`,
-    ).run(makeId('ntf'), userId, me, payload, Date.now());
-    void pushTo(userId, { title: meRow?.name ?? 'Someone', body: 'started following you', type: 'follow', actorId: me });
+    ).run(notificationId, userId, me, payload, Date.now());
+    void notifyEngagement(userId, 'follow', 'follow', {
+      title: `${meRow?.name ?? 'Someone'} started following you`,
+      body: 'Nayaa fan mila. Follow back optional, no pressure.',
+      actorId: me,
+      notificationId,
+    });
     reply.code(201);
     return { ok: true, isFollowing: true, pending: false };
   });
 
+  // GET /follows/requests — pending requests TO the signed-in user.
   app.get('/follows/requests', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const rows = (await getDb()
@@ -93,6 +109,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { requests: rows.map((r) => ({ ...publicUser(r), requestedAt: r.requested_at })) };
   });
 
+  // POST /follows/:userId/accept — approve a pending request FROM :userId.
   app.post('/follows/:userId/accept', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { userId } = parseParams(req, UserIdParam);
@@ -107,9 +124,11 @@ const routes: FastifyPluginAsync = async (app) => {
       `INSERT INTO notifications (id, user_id, actor_id, type, payload_json, created_at)
        VALUES (?, ?, ?, 'follow_accepted', ?, ?)`,
     ).run(makeId('ntf'), userId, me, JSON.stringify({ userName: meRow?.name, userHandle: meRow?.username, userAvatar: meRow?.avatar_url }), Date.now());
+    void pushTo(userId, { title: meRow?.name ?? 'Someone', body: 'accepted your follow request', type: 'follow_accepted', actorId: me });
     return { ok: true };
   });
 
+  // POST /follows/:userId/decline — reject a pending request FROM :userId.
   app.post('/follows/:userId/decline', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { userId } = parseParams(req, UserIdParam);
@@ -124,6 +143,11 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true, isFollowing: false };
   });
 
+  /**
+   * Remove a FOLLOWER — the mirror of unfollow. `userId` is the person who
+   * follows me; this drops their follow of my account. Works for private and
+   * public, individual and company accounts alike.
+   */
   app.delete('/follows/followers/:userId', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { userId } = parseParams(req, UserIdParam);
@@ -136,9 +160,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureListVisible(userId, tryCurrentUserId(req));
     const rows = (await getDb()
       .prepare(
-        `SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id
-           WHERE f.followed_id = ? AND COALESCE(u.status, 'active') = 'active'
-           ORDER BY f.created_at DESC LIMIT 200`,
+        `SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followed_id = ? ORDER BY f.created_at DESC LIMIT 200`,
       )
       .all(userId)) as UserRow[];
     return { users: await Promise.all(rows.map(async (r) => publicUser(r, await userExtras(r.id)))) };
@@ -149,9 +171,7 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureListVisible(userId, tryCurrentUserId(req));
     const rows = (await getDb()
       .prepare(
-        `SELECT u.* FROM follows f JOIN users u ON u.id = f.followed_id
-           WHERE f.follower_id = ? AND COALESCE(u.status, 'active') = 'active'
-           ORDER BY f.created_at DESC LIMIT 200`,
+        `SELECT u.* FROM follows f JOIN users u ON u.id = f.followed_id WHERE f.follower_id = ? ORDER BY f.created_at DESC LIMIT 200`,
       )
       .all(userId)) as UserRow[];
     return { users: await Promise.all(rows.map(async (r) => publicUser(r, await userExtras(r.id)))) };

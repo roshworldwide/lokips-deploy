@@ -1,21 +1,30 @@
 # syntax=docker/dockerfile:1.6
 
+# ─── Stage 1: build ──────────────────────────────────────────────────────────
 FROM node:20-alpine AS builder
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --no-audit --no-fund
+# Pure-JS deps (pg, @supabase/supabase-js) — no native toolchain needed.
+# The LOCKFILE is copied and `npm ci` used, not `npm install`: without it every
+# image build re-resolves semver ranges, so the artifact you tested and the one
+# you deploy can contain different dependency versions.
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
 COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
+# Strip dev deps from the built node_modules (keeps the runtime image small).
 RUN npm prune --omit=dev
 
+# ─── Stage 2: runtime ────────────────────────────────────────────────────────
 FROM node:20-alpine AS runtime
 WORKDIR /app
 
-RUN apk add --no-cache tini wget && \
+# tini gives us proper PID-1 signal handling. ffmpeg (+ ffprobe) is used by
+# lib/videoFrames.ts to sample frames out of Web Network video uploads for Grok.
+RUN apk add --no-cache tini wget ffmpeg && \
     addgroup -S app && adduser -S app -G app
 
 COPY --from=builder /app/node_modules ./node_modules
@@ -23,6 +32,9 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src/schema.pg.sql ./dist/schema.pg.sql
 COPY package.json ./
 
+# /app/uploads is only used when Supabase Storage is NOT configured (local-disk
+# fallback). On a stateless host it is ephemeral — configure SUPABASE_* for
+# durable media. DATABASE_URL (Postgres/Supabase) is provided at runtime.
 RUN mkdir -p /app/uploads && chown -R app:app /app
 USER app
 

@@ -1,14 +1,18 @@
-import { track } from '@/lib/analytics/analytics';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { ROUTE_PATHS } from '@/lib/index';
-import { createServiceBooking } from '@/lib/api/services';
+import { createServiceBooking, payForBooking, type CreateBookingResponse } from '@/lib/api/services';
+import { paymentErrorMessage, preloadCheckout } from '@/lib/payments';
 import { useAuth } from '@/hooks/useAuth';
 
+// Issue 2: "AI for Everyone" (srv-4) links out to the education portal instead of
+// opening the in-app detail/booking flow.
 const AI_COURSE_URL = 'https://education.lokips.com';
+// "Developer Help" (srv-1) also links out — every entry point opens this site.
 const DEVELOPER_HELP_URL = 'https://developerhelp.lokips.com';
 
+// ─── Types ────────────────────────────────────────────────────────────────────
 interface ServiceStat {
   value: string;
   label: string;
@@ -42,6 +46,7 @@ interface Service {
   steps?: ServiceStep[];
 }
 
+// ─── Data ────────────────────────────────────────────────────────────────────
 function getServicesData(): Service[] {
   return [
     {
@@ -236,6 +241,7 @@ function getServicesData(): Service[] {
   ];
 }
 
+// ─── Startup Industries ───────────────────────────────────────────────────────
 const STARTUP_INDUSTRIES = [
   'Agriculture & Agritech',
   'Artificial Intelligence & Machine Learning',
@@ -270,12 +276,14 @@ const STARTUP_INDUSTRIES = [
   'Other',
 ];
 
+// ─── India States & UTs ──────────────────────────────────────────────────────
 const INDIA_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
   'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka',
   'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram',
   'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu',
   'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
+  // Union Territories
   'Andaman and Nicobar Islands', 'Chandigarh',
   'Dadra and Nagar Haveli and Daman and Diu', 'Delhi (National Capital Territory)',
   'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry',
@@ -294,6 +302,7 @@ const INCORPORATION_TYPES = [
   { value: 'not_sure', label: "Not Sure — Help Me Decide" },
 ];
 
+// ─── Incorporation Modal (srv-2) ──────────────────────────────────────────────
 function IncorporationModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [companyName, setCompanyName] = useState('');
@@ -373,6 +382,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
         background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 440,
         maxHeight: '92vh', overflow: 'auto',
       }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -386,7 +396,9 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
             background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471',
           }}>✕</button>
         </div>
+        {/* Form */}
         <div style={{ padding: '16px 20px' }}>
+          {/* Company Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Proposed Company Name
@@ -399,6 +411,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
             />
             <p style={{ fontSize: 11, color: '#9CA3AF', margin: '4px 0 0' }}>MCA will verify availability during filing</p>
           </div>
+          {/* Number of Directors */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Number of Directors
@@ -413,6 +426,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
             />
             <p style={{ fontSize: 11, color: '#9CA3AF', margin: '4px 0 0' }}>Minimum 2 for Pvt Ltd, 1 for OPC</p>
           </div>
+          {/* City */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               City
@@ -424,6 +438,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
               style={inputStyle}
             />
           </div>
+          {/* State */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               State / Union Territory
@@ -441,6 +456,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
               </select>
             </div>
           </div>
+          {/* Pincode */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Pincode
@@ -454,6 +470,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
               style={inputStyle}
             />
           </div>
+          {/* Incorporation Type */}
           <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Incorporation Type
@@ -476,6 +493,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
               </p>
             )}
           </div>
+          {/* Submit */}
           <button
             onClick={handleSubmit}
             style={{
@@ -495,6 +513,7 @@ function IncorporationModal({ service, onClose }: { service: Service; onClose: (
   );
 }
 
+// ─── Startup Consultation Modal (srv-3) ───────────────────────────────────────
 function StartupConsultationModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [legalName, setLegalName] = useState('');
@@ -505,6 +524,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
   const [city, setCity] = useState('Mumbai');
   const [submitted, setSubmitted] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
 
   const inputStyle: React.CSSProperties = {
     width: '100%', padding: '11px 14px', borderRadius: 10,
@@ -543,62 +563,19 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
     );
   }
 
-  if (showPayment) {
+  // Real Razorpay checkout. What was here was a mock sheet whose UPI / Card /
+  // Net-Banking rows each just set `submitted = true`, so the booking showed
+  // as confirmed without a payment ever being taken.
+  if (showPayment && booking) {
     return (
-      <div style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: 16,
-      }} onClick={onClose}>
-        <div style={{
-          background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 420,
-          maxHeight: '90vh', overflow: 'auto',
-        }} onClick={e => e.stopPropagation()}>
-          <div style={{
-            padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          }}>
-            <button onClick={() => setShowPayment(false)} style={{
-              background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#0F1419',
-            }}>←</button>
-            <h3 style={{ fontSize: 17, fontWeight: 800, margin: 0 }}>Complete Payment</h3>
-            <button onClick={onClose} style={{
-              background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471',
-            }}>✕</button>
-          </div>
-          <div style={{ padding: '20px 20px 12px' }}>
-            <div style={{ background: '#F7F9FA', borderRadius: 14, padding: '16px 18px', marginBottom: 20 }}>
-              <p style={{ fontSize: 13, color: '#536471', margin: '0 0 6px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Order Summary</p>
-              <p style={{ fontSize: 16, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{service.name}</p>
-              <p style={{ fontSize: 13, color: '#536471', margin: 0 }}>1:1 session with a startup advisor</p>
-              <div style={{ borderTop: '1px solid #EFF3F4', marginTop: 12, paddingTop: 12, display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 15, color: '#0F1419', fontWeight: 600 }}>Total</span>
-                <span style={{ fontSize: 18, fontWeight: 800, color: '#0F1419' }}>₹{service.price.toLocaleString('en-IN')}</span>
-              </div>
-            </div>
-            <p style={{ fontSize: 13, color: '#536471', margin: '0 0 14px', fontWeight: 600 }}>Select Payment Method</p>
-            {[
-              { icon: '📱', label: 'UPI (GPay, PhonePe, Paytm)' },
-              { icon: '💳', label: 'Credit / Debit Card' },
-              { icon: '🏦', label: 'Net Banking' },
-            ].map((method, i) => (
-              <div key={i} style={{
-                padding: '14px 16px', borderRadius: 12, marginBottom: 8,
-                border: '1px solid #EFF3F4', background: '#FFFFFF',
-                display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer',
-              }} onClick={() => setSubmitted(true)}>
-                <span style={{ fontSize: 22 }}>{method.icon}</span>
-                <span style={{ fontSize: 14, fontWeight: 500, color: '#0F1419' }}>{method.label}</span>
-                <span style={{ marginLeft: 'auto', color: '#CFD9DE', fontSize: 16 }}>›</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ padding: '4px 20px 24px' }}>
-            <p style={{ fontSize: 11, color: '#9CA3AF', textAlign: 'center', margin: 0 }}>
-              🔒 Payments are secure and encrypted.
-            </p>
-          </div>
-        </div>
-      </div>
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name: currentUser?.name, email: currentUser?.email, contact: currentUser?.phone }}
+        onBack={() => setShowPayment(false)}
+        onClose={onClose}
+        onPaid={() => setSubmitted(true)}
+      />
     );
   }
 
@@ -609,14 +586,14 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
     try {
-      await createServiceBooking('srv-3', {
+      setBooking(await createServiceBooking('srv-3', {
         legalName: legalName.trim(),
         industry,
         directors: Number(directors),
         description: description.trim(),
         state,
         city: city.trim(),
-      });
+      }));
     } catch (e) {
       alert('Could not submit: ' + (e as Error).message);
       return;
@@ -633,6 +610,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
         background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 440,
         maxHeight: '92vh', overflow: 'auto',
       }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -646,7 +624,9 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
             background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471',
           }}>✕</button>
         </div>
+        {/* Form */}
         <div style={{ padding: '16px 20px' }}>
+          {/* Legal Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Startup Legal Name
@@ -659,6 +639,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
             />
             <p style={{ fontSize: 11, color: '#9CA3AF', margin: '4px 0 0' }}>As registered or planned to be registered</p>
           </div>
+          {/* Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Industry
@@ -672,6 +653,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
               </select>
             </div>
           </div>
+          {/* Number of Directors */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Number of Directors / Founders
@@ -685,6 +667,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
               style={inputStyle}
             />
           </div>
+          {/* Startup Description */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Startup Description
@@ -697,6 +680,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
               style={{ ...inputStyle, resize: 'none', lineHeight: 1.5 }}
             />
           </div>
+          {/* State */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               State / Union Territory
@@ -709,6 +693,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
               </select>
             </div>
           </div>
+          {/* City */}
           <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               City
@@ -720,6 +705,7 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
               style={inputStyle}
             />
           </div>
+          {/* Submit */}
           <button
             onClick={handleSubmit}
             style={{
@@ -739,9 +725,61 @@ function StartupConsultationModal({ service, onClose }: { service: Service; onCl
   );
 }
 
+// ─── Shared payment screen ───────────────────────────────────────────────────
+/**
+ * Real Razorpay checkout for a service booking.
+ *
+ * What stood here before was a mock: three payment-method rows (UPI / Card /
+ * Net Banking) that all called `setSubmitted(true)`. The booking was created,
+ * the server handed back a razorpay handle, and the client dropped it — so the
+ * user saw "Booking Confirmed!" without ever being charged and the booking sat
+ * at `pending` forever.
+ *
+ * The method rows are gone rather than re-skinned: Razorpay's own sheet is
+ * where UPI / card / net-banking are actually chosen, so listing them here
+ * only duplicated that choice one screen early.
+ */
 function SharedPaymentScreen({
-  service, onBack, onClose, onPaid,
-}: { service: Service; onBack: () => void; onClose: () => void; onPaid: () => void }) {
+  service, booking, payer, onBack, onClose, onPaid,
+}: {
+  service: Service;
+  booking: CreateBookingResponse;
+  payer?: { name?: string; email?: string; contact?: string };
+  onBack: () => void;
+  onClose: () => void;
+  onPaid: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Warm the Checkout script while the summary is being read, so the sheet
+  // opens immediately on tap rather than after a cold script fetch.
+  useEffect(() => { preloadCheckout(); }, []);
+
+  const amount = booking.order?.amountInr ?? booking.booking.amountInr ?? service.price;
+
+  const handlePay = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await payForBooking(booking, {
+        name: payer?.name,
+        email: payer?.email,
+        contact: payer?.contact,
+        description: service.name,
+      });
+      if (r.paid) onPaid();
+      else setError(r.reason ?? 'Payment did not complete.');
+    } catch (e) {
+      // null = the payer closed Checkout; drop them back on the summary with
+      // no scolding.
+      setError(paymentErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div style={{
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
@@ -755,9 +793,9 @@ function SharedPaymentScreen({
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         }}>
-          <button onClick={onBack} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#0F1419' }}>←</button>
+          <button onClick={onBack} disabled={busy} style={{ background: 'none', border: 'none', fontSize: 20, cursor: busy ? 'default' : 'pointer', color: '#0F1419', opacity: busy ? 0.4 : 1 }}>←</button>
           <h3 style={{ fontSize: 17, fontWeight: 800, margin: 0 }}>Complete Payment</h3>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471' }}>✕</button>
+          <button onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', fontSize: 20, cursor: busy ? 'default' : 'pointer', color: '#536471', opacity: busy ? 0.4 : 1 }}>✕</button>
         </div>
         <div style={{ padding: '20px 20px 12px' }}>
           <div style={{ background: '#F7F9FA', borderRadius: 14, padding: '16px 18px', marginBottom: 20 }}>
@@ -765,28 +803,35 @@ function SharedPaymentScreen({
             <p style={{ fontSize: 16, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{service.name}</p>
             <div style={{ borderTop: '1px solid #EFF3F4', marginTop: 12, paddingTop: 12, display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 15, color: '#0F1419', fontWeight: 600 }}>Total</span>
-              <span style={{ fontSize: 18, fontWeight: 800, color: '#0F1419' }}>₹{service.price.toLocaleString('en-IN')}</span>
+              <span style={{ fontSize: 18, fontWeight: 800, color: '#0F1419' }}>₹{amount.toLocaleString('en-IN')}</span>
             </div>
           </div>
-          <p style={{ fontSize: 13, color: '#536471', margin: '0 0 14px', fontWeight: 600 }}>Select Payment Method</p>
-          {[
-            { icon: '📱', label: 'UPI (GPay, PhonePe, Paytm)' },
-            { icon: '💳', label: 'Credit / Debit Card' },
-            { icon: '🏦', label: 'Net Banking' },
-          ].map((method, i) => (
-            <div key={i} style={{
-              padding: '14px 16px', borderRadius: 12, marginBottom: 8,
-              border: '1px solid #EFF3F4', background: '#FFFFFF',
-              display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer',
-            }} onClick={onPaid}>
-              <span style={{ fontSize: 22 }}>{method.icon}</span>
-              <span style={{ fontSize: 14, fontWeight: 500, color: '#0F1419' }}>{method.label}</span>
-              <span style={{ marginLeft: 'auto', color: '#CFD9DE', fontSize: 16 }}>›</span>
-            </div>
-          ))}
+
+          {error && (
+            <div role="alert" style={{
+              borderRadius: 12, border: '1px solid #FCA5A5', background: '#FEF2F2',
+              color: '#991B1B', padding: '11px 13px', marginBottom: 14, fontSize: 13, lineHeight: 1.5,
+            }}>{error}</div>
+          )}
+
+          <button
+            onClick={handlePay}
+            disabled={busy}
+            style={{
+              width: '100%', padding: '15px 20px', borderRadius: 9999,
+              background: busy ? '#8ECDF7' : '#1D9BF0', color: '#FFFFFF',
+              border: 'none', fontSize: 15, fontWeight: 700,
+              cursor: busy ? 'default' : 'pointer',
+            }}
+          >
+            {busy ? 'Opening secure checkout…' : `Pay ₹${amount.toLocaleString('en-IN')}`}
+          </button>
+          <p style={{ fontSize: 12, color: '#536471', textAlign: 'center', margin: '12px 0 0', lineHeight: 1.5 }}>
+            Pay by UPI, card or net banking on the next screen.
+          </p>
         </div>
         <div style={{ padding: '4px 20px 24px' }}>
-          <p style={{ fontSize: 11, color: '#9CA3AF', textAlign: 'center', margin: 0 }}>🔒 Payments are secure and encrypted.</p>
+          <p style={{ fontSize: 11, color: '#9CA3AF', textAlign: 'center', margin: 0 }}>🔒 Payments are processed securely by Razorpay.</p>
         </div>
       </div>
     </div>
@@ -814,6 +859,7 @@ function SharedConfirmScreen({ service, onClose, message }: { service: Service; 
   );
 }
 
+// ─── Mock Startup Pitch Modal (srv-5) ─────────────────────────────────────────
 function MockPitchModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [legalName, setLegalName] = useState('');
@@ -824,6 +870,9 @@ function MockPitchModal({ service, onClose }: { service: Service; onClose: () =>
   const [city, setCity] = useState('Mumbai');
   const [pitchDeck, setPitchDeck] = useState<File | null>(null);
   const [step, setStep] = useState<'form' | 'payment' | 'done'>('form');
+  // The server's razorpay handle for this booking — dropped on the floor
+  // before, which is why nobody was ever charged for these services.
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
 
   const inputStyle: React.CSSProperties = {
     width: '100%', padding: '11px 14px', borderRadius: 10,
@@ -837,7 +886,18 @@ function MockPitchModal({ service, onClose }: { service: Service; onClose: () =>
   };
 
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your booking for ${service.name}. An evaluator will reach out within 48 hours to schedule your mock session.`} />;
-  if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
+  if (step === 'payment' && booking) {
+    return (
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name: currentUser?.name, email: currentUser?.email, contact: currentUser?.phone }}
+        onBack={() => setStep('form')}
+        onClose={onClose}
+        onPaid={() => setStep('done')}
+      />
+    );
+  }
 
   const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
@@ -846,7 +906,7 @@ function MockPitchModal({ service, onClose }: { service: Service; onClose: () =>
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
     try {
-      await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city });
+      setBooking(await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city }));
     } catch (e) {
       alert('Could not submit: ' + (e as Error).message);
       return;
@@ -943,6 +1003,7 @@ function MockPitchModal({ service, onClose }: { service: Service; onClose: () =>
   );
 }
 
+// ─── Pitch Your Project Modal (srv-7) — same form as MockPitch ────────────────
 function PitchYourProjectModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [legalName, setLegalName] = useState('');
@@ -953,6 +1014,9 @@ function PitchYourProjectModal({ service, onClose }: { service: Service; onClose
   const [city, setCity] = useState('Mumbai');
   const [pitchDeck, setPitchDeck] = useState<File | null>(null);
   const [step, setStep] = useState<'form' | 'payment' | 'done'>('form');
+  // The server's razorpay handle for this booking — dropped on the floor
+  // before, which is why nobody was ever charged for these services.
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
 
   const inputStyle: React.CSSProperties = {
     width: '100%', padding: '11px 14px', borderRadius: 10,
@@ -966,7 +1030,18 @@ function PitchYourProjectModal({ service, onClose }: { service: Service; onClose
   };
 
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your project pitch submission for ${service.name}. Our team will review your deck and reach out within 7 days with investor matches.`} />;
-  if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
+  if (step === 'payment' && booking) {
+    return (
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name: currentUser?.name, email: currentUser?.email, contact: currentUser?.phone }}
+        onBack={() => setStep('form')}
+        onClose={onClose}
+        onPaid={() => setStep('done')}
+      />
+    );
+  }
 
   const handleSubmit = async () => {
     if (!legalName.trim()) { alert('Please enter the startup legal name.'); return; }
@@ -975,7 +1050,7 @@ function PitchYourProjectModal({ service, onClose }: { service: Service; onClose
     if (!description.trim()) { alert('Please provide a brief description of your startup.'); return; }
     if (!city.trim()) { alert('Please enter the city.'); return; }
     try {
-      await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city });
+      setBooking(await createServiceBooking(service.id, { legalName, industry, directors: Number(directors), description, city }));
     } catch (e) {
       alert('Could not submit: ' + (e as Error).message);
       return;
@@ -1072,6 +1147,7 @@ function PitchYourProjectModal({ service, onClose }: { service: Service; onClose
   );
 }
 
+// ─── Job Types ────────────────────────────────────────────────────────────────
 const JOB_TYPES = [
   'Full-Time (On-site)',
   'Full-Time (Hybrid)',
@@ -1083,6 +1159,7 @@ const JOB_TYPES = [
   'Apprenticeship',
 ];
 
+// ─── Day Before Interview Modal (srv-6) ───────────────────────────────────────
 function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [name, setName] = useState(currentUser.name || '');
@@ -1096,6 +1173,9 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
   const [expectedCtc, setExpectedCtc] = useState('');
   const [resume, setResume] = useState<File | null>(null);
   const [step, setStep] = useState<'form' | 'payment' | 'done'>('form');
+  // The server's razorpay handle for this booking — dropped on the floor
+  // before, which is why nobody was ever charged for these services.
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
 
   const inputStyle: React.CSSProperties = {
     width: '100%', padding: '11px 14px', borderRadius: 10,
@@ -1109,7 +1189,18 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
   };
 
   if (step === 'done') return <SharedConfirmScreen service={service} onClose={onClose} message={`We've received your booking for ${service.name}. A senior developer who knows your target company will reach out to confirm your session time.`} />;
-  if (step === 'payment') return <SharedPaymentScreen service={service} onBack={() => setStep('form')} onClose={onClose} onPaid={() => setStep('done')} />;
+  if (step === 'payment' && booking) {
+    return (
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name: currentUser?.name, email: currentUser?.email, contact: currentUser?.phone }}
+        onBack={() => setStep('form')}
+        onClose={onClose}
+        onPaid={() => setStep('done')}
+      />
+    );
+  }
 
   const handleSubmit = async () => {
     if (!name.trim()) { alert('Please enter your name.'); return; }
@@ -1122,7 +1213,7 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
     if (!currentCtc.trim()) { alert('Please enter your current CTC.'); return; }
     if (!expectedCtc.trim()) { alert('Please enter your expected CTC.'); return; }
     try {
-      await createServiceBooking(service.id, { name, phone, currentCompany, currentIndustry, appliedCompany, appliedIndustry, jobType, currentCtc, expectedCtc });
+      setBooking(await createServiceBooking(service.id, { name, phone, currentCompany, currentIndustry, appliedCompany, appliedIndustry, jobType, currentCtc, expectedCtc }));
     } catch (e) {
       alert('Could not submit: ' + (e as Error).message);
       return;
@@ -1151,19 +1242,24 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471' }}>✕</button>
         </div>
         <div style={{ padding: '16px 20px' }}>
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Full Name</label>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" style={inputStyle} />
           </div>
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Phone Number</label>
             <input value={phone} onChange={e => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile number" type="tel" style={inputStyle} />
           </div>
+          {/* Section divider */}
           <p style={{ fontSize: 12, fontWeight: 700, color: '#536471', textTransform: 'uppercase', letterSpacing: 1, margin: '4px 0 12px', borderTop: '1px solid #EFF3F4', paddingTop: 12 }}>Current Position</p>
+          {/* Current Company */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Current Company</label>
             <input value={currentCompany} onChange={e => setCurrentCompany(e.target.value)} placeholder="e.g. Infosys, Startup, Fresher" style={inputStyle} />
           </div>
+          {/* Current Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Current Industry</label>
             <div style={{ position: 'relative' }}>
@@ -1173,15 +1269,19 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
               </select>
             </div>
           </div>
+          {/* Current CTC */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Current CTC</label>
             <input value={currentCtc} onChange={e => setCurrentCtc(e.target.value)} placeholder="e.g. ₹6 LPA or Fresher" style={inputStyle} />
           </div>
+          {/* Section divider */}
           <p style={{ fontSize: 12, fontWeight: 700, color: '#536471', textTransform: 'uppercase', letterSpacing: 1, margin: '4px 0 12px', borderTop: '1px solid #EFF3F4', paddingTop: 12 }}>Applied Position</p>
+          {/* Applied Company */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Company You Applied To</label>
             <input value={appliedCompany} onChange={e => setAppliedCompany(e.target.value)} placeholder="e.g. Google, Amazon, Razorpay" style={inputStyle} />
           </div>
+          {/* Applied Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Applied Company Industry</label>
             <div style={{ position: 'relative' }}>
@@ -1191,6 +1291,7 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
               </select>
             </div>
           </div>
+          {/* Job Type */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Job Type</label>
             <div style={{ position: 'relative' }}>
@@ -1200,10 +1301,12 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
               </select>
             </div>
           </div>
+          {/* Expected CTC */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Expected CTC</label>
             <input value={expectedCtc} onChange={e => setExpectedCtc(e.target.value)} placeholder="e.g. ₹12 LPA" style={inputStyle} />
           </div>
+          {/* Resume Upload */}
           <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Resume <span style={{ color: '#536471', fontWeight: 400 }}>(PDF only)</span></label>
             <label style={{
@@ -1238,6 +1341,7 @@ function DayBeforeInterviewModal({ service, onClose }: { service: Service; onClo
   );
 }
 
+// ─── AI for Everyone — Career Paths & Streams ─────────────────────────────────
 const CAREER_PATHS = [
   'Software Engineer / Developer',
   'Doctor / Medical Professional',
@@ -1285,6 +1389,7 @@ const STUDENT_STREAMS = [
   'Other',
 ];
 
+// ─── Shared Application Success Popup ────────────────────────────────────────
 function AiApplicationSuccessPopup({ onClose }: { onClose: () => void }) {
   return (
     <div style={{
@@ -1319,6 +1424,7 @@ function AiApplicationSuccessPopup({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ─── AI Student Application Modal ────────────────────────────────────────────
 function AiStudentModal({ onClose }: { onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const phoneVerified = currentUser.phoneVerified || currentUser.phone_verified || false;
@@ -1379,6 +1485,7 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
         background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 440,
         maxHeight: '92vh', overflow: 'auto',
       }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1391,16 +1498,19 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471' }}>✕</button>
         </div>
         <div style={{ padding: '16px 20px' }}>
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Full Name</label>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" style={inputStyle} />
           </div>
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Phone Number {phoneVerified && <span style={{ fontSize: 11, color: '#2E7D32', fontWeight: 400 }}>✓ auto-filled from profile</span>}
             </label>
             <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 XXXXXXXXXX" type="tel" style={inputStyle} readOnly={phoneVerified} />
           </div>
+          {/* Academic Level */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Academic Level</label>
             <div style={{ position: 'relative' }}>
@@ -1414,10 +1524,12 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* School/College Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>School / College Name</label>
             <input value={schoolCollegeName} onChange={e => setSchoolCollegeName(e.target.value)} placeholder="e.g. St. Xavier's College" style={inputStyle} />
           </div>
+          {/* State */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>State / Union Territory</label>
             <div style={{ position: 'relative' }}>
@@ -1426,14 +1538,17 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* City */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>City</label>
             <input value={city} onChange={e => setCity(e.target.value)} placeholder="Mumbai" style={inputStyle} />
           </div>
+          {/* Pincode */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Pincode</label>
             <input value={pincode} onChange={e => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="400031" maxLength={6} style={inputStyle} />
           </div>
+          {/* High School: Career Path */}
           {isHighSchool && (
             <div style={{ marginBottom: 14 }}>
               <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>What do you want to become?</label>
@@ -1448,6 +1563,7 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
               )}
             </div>
           )}
+          {/* College/Graduate: Stream */}
           {isCollegeOrAbove && (
             <>
               <div style={{ marginBottom: 14 }}>
@@ -1468,6 +1584,7 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
               </div>
             </>
           )}
+          {/* Submit */}
           <button onClick={handleSubmit} style={{
             width: '100%', padding: 14, borderRadius: 9999,
             background: '#1D9BF0', color: '#FFFFFF',
@@ -1482,6 +1599,7 @@ function AiStudentModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ─── AI Working Professionals Application Modal ───────────────────────────────
 function AiProfessionalModal({ onClose }: { onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const phoneVerified = currentUser.phoneVerified || currentUser.phone_verified || false;
@@ -1532,6 +1650,7 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
         background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 440,
         maxHeight: '92vh', overflow: 'auto',
       }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1544,16 +1663,19 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471' }}>✕</button>
         </div>
         <div style={{ padding: '16px 20px' }}>
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Full Name</label>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" style={inputStyle} />
           </div>
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Phone Number {phoneVerified && <span style={{ fontSize: 11, color: '#2E7D32', fontWeight: 400 }}>✓ auto-filled from profile</span>}
             </label>
             <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 XXXXXXXXXX" type="tel" style={inputStyle} readOnly={phoneVerified} />
           </div>
+          {/* Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Current Industry</label>
             <div style={{ position: 'relative' }}>
@@ -1563,6 +1685,7 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* State */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>State / Union Territory</label>
             <div style={{ position: 'relative' }}>
@@ -1571,19 +1694,23 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* City */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>City</label>
             <input value={city} onChange={e => setCity(e.target.value)} placeholder="Mumbai" style={inputStyle} />
           </div>
+          {/* Pincode */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Pincode</label>
             <input value={pincode} onChange={e => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="400031" maxLength={6} style={inputStyle} />
           </div>
+          {/* Working As */}
           <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Working As</label>
             <input value={workingAs} onChange={e => setWorkingAs(e.target.value)} placeholder="Software Engineer" style={inputStyle} />
             <p style={{ fontSize: 11, color: '#9CA3AF', margin: '4px 0 0' }}>Your current job title or role</p>
           </div>
+          {/* Submit */}
           <button onClick={handleSubmit} style={{
             width: '100%', padding: 14, borderRadius: 9999,
             background: '#1D9BF0', color: '#FFFFFF',
@@ -1598,6 +1725,7 @@ function AiProfessionalModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ─── AI Business Owners Application Modal ────────────────────────────────────
 function AiBusinessModal({ onClose }: { onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const phoneVerified = currentUser.phoneVerified || currentUser.phone_verified || false;
@@ -1649,6 +1777,7 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
         background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 440,
         maxHeight: '92vh', overflow: 'auto',
       }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -1661,20 +1790,24 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471' }}>✕</button>
         </div>
         <div style={{ padding: '16px 20px' }}>
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Your Name</label>
             <input value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" style={inputStyle} />
           </div>
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Phone Number {phoneVerified && <span style={{ fontSize: 11, color: '#2E7D32', fontWeight: 400 }}>✓ auto-filled from profile</span>}
             </label>
             <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 XXXXXXXXXX" type="tel" style={inputStyle} readOnly={phoneVerified} />
           </div>
+          {/* Business Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Business Name</label>
             <input value={businessName} onChange={e => setBusinessName(e.target.value)} placeholder="e.g. Sharma Traders Pvt Ltd" style={inputStyle} />
           </div>
+          {/* Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Business Industry</label>
             <div style={{ position: 'relative' }}>
@@ -1684,6 +1817,7 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* State */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>State / Union Territory</label>
             <div style={{ position: 'relative' }}>
@@ -1692,14 +1826,17 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* City */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>City</label>
             <input value={city} onChange={e => setCity(e.target.value)} placeholder="Mumbai" style={inputStyle} />
           </div>
+          {/* Pincode */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Pincode</label>
             <input value={pincode} onChange={e => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="400031" maxLength={6} style={inputStyle} />
           </div>
+          {/* Team Size */}
           <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>Team Size <span style={{ color: '#9CA3AF', fontWeight: 400 }}>(optional)</span></label>
             <div style={{ position: 'relative' }}>
@@ -1713,6 +1850,7 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
               </select>
             </div>
           </div>
+          {/* Submit */}
           <button onClick={handleSubmit} style={{
             width: '100%', padding: 14, borderRadius: 9999,
             background: '#1D9BF0', color: '#FFFFFF',
@@ -1727,6 +1865,7 @@ function AiBusinessModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ─── AI for Everyone — Three-Section Panel (rendered inside ServiceDetailPage) ─
 function AiForEveryoneSection() {
   const [activeTab, setActiveTab] = useState<'student' | 'professional' | 'business'>('student');
   const [openStudent, setOpenStudent] = useState(false);
@@ -1758,6 +1897,7 @@ function AiForEveryoneSection() {
 
   return (
     <>
+      {/* ── Tab Selector (horizontal scroll) ── */}
       <div style={{
         padding: '0 0 0 0',
         borderBottom: '1px solid #EFF3F4',
@@ -1792,6 +1932,7 @@ function AiForEveryoneSection() {
         </div>
       </div>
 
+      {/* ── Section 1: For Students ── */}
       {activeTab === 'student' && (
       <div style={{ padding: '32px 20px', borderBottom: '1px solid #EFF3F4' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -1847,6 +1988,7 @@ function AiForEveryoneSection() {
       </div>
       )}
 
+      {/* ── Section 2: For Working Professionals ── */}
       {activeTab === 'professional' && (
       <div style={{ padding: '32px 20px', borderBottom: '1px solid #EFF3F4' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -1908,6 +2050,7 @@ function AiForEveryoneSection() {
       </div>
       )}
 
+      {/* ── Section 3: For Business Owners ── */}
       {activeTab === 'business' && (
       <div style={{ padding: '32px 20px', borderBottom: '1px solid #EFF3F4' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -1969,6 +2112,7 @@ function AiForEveryoneSection() {
       </div>
       )}
 
+      {/* Modals */}
       {openStudent && <AiStudentModal onClose={() => setOpenStudent(false)} />}
       {openProfessional && <AiProfessionalModal onClose={() => setOpenProfessional(false)} />}
       {openBusiness && <AiBusinessModal onClose={() => setOpenBusiness(false)} />}
@@ -1976,6 +2120,7 @@ function AiForEveryoneSection() {
   );
 }
 
+// ─── Booking Form Modal (Developer Consultation) ─────────────────────────────
 function BookingModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [name, setName] = useState(currentUser.name || '');
@@ -1986,6 +2131,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
   const [issue, setIssue] = useState('');
   const [showPayment, setShowPayment] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
 
   if (submitted) {
     return (
@@ -2015,67 +2161,19 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
     );
   }
 
-  if (showPayment) {
+  // Real Razorpay checkout. What was here was a mock sheet whose UPI / Card /
+  // Net-Banking rows each just set `submitted = true`, so the booking showed
+  // as confirmed without a payment ever being taken.
+  if (showPayment && booking) {
     return (
-      <div style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000, padding: 16,
-      }} onClick={onClose}>
-        <div style={{
-          background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 420,
-          maxHeight: '90vh', overflow: 'auto',
-        }} onClick={e => e.stopPropagation()}>
-          <div style={{
-            padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          }}>
-            <button onClick={() => setShowPayment(false)} style={{
-              background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#0F1419',
-            }}>←</button>
-            <h3 style={{ fontSize: 17, fontWeight: 800, margin: 0 }}>Complete Payment</h3>
-            <button onClick={onClose} style={{
-              background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471',
-            }}>✕</button>
-          </div>
-          <div style={{ padding: '20px 20px 12px' }}>
-            <div style={{
-              background: '#F7F9FA', borderRadius: 14, padding: '16px 18px', marginBottom: 20,
-            }}>
-              <p style={{ fontSize: 13, color: '#536471', margin: '0 0 6px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 1 }}>Order Summary</p>
-              <p style={{ fontSize: 16, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{service.name}</p>
-              <p style={{ fontSize: 13, color: '#536471', margin: 0 }}>Callback within 5 minutes • Screen-sharing session</p>
-              <div style={{ borderTop: '1px solid #EFF3F4', marginTop: 12, paddingTop: 12, display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 15, color: '#0F1419', fontWeight: 600 }}>Total</span>
-                <span style={{ fontSize: 18, fontWeight: 800, color: '#0F1419' }}>₹{service.price.toLocaleString('en-IN')}</span>
-              </div>
-            </div>
-            <p style={{ fontSize: 13, color: '#536471', margin: '0 0 14px', fontWeight: 600 }}>Select Payment Method</p>
-            {[
-              { icon: '📱', label: 'UPI (GPay, PhonePe, Paytm)' },
-              { icon: '💳', label: 'Credit / Debit Card' },
-              { icon: '🏦', label: 'Net Banking' },
-            ].map((method, i) => (
-              <div key={i} style={{
-                padding: '14px 16px', borderRadius: 12, marginBottom: 8,
-                border: '1px solid #EFF3F4', background: '#FFFFFF',
-                display: 'flex', alignItems: 'center', gap: 12,
-                cursor: 'pointer',
-              }}
-                onClick={() => setSubmitted(true)}
-              >
-                <span style={{ fontSize: 22 }}>{method.icon}</span>
-                <span style={{ fontSize: 14, fontWeight: 500, color: '#0F1419' }}>{method.label}</span>
-                <span style={{ marginLeft: 'auto', color: '#CFD9DE', fontSize: 16 }}>›</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ padding: '4px 20px 24px' }}>
-            <p style={{ fontSize: 11, color: '#9CA3AF', textAlign: 'center', margin: 0 }}>
-              🔒 Payments are secure and encrypted. You'll be notified once payment is confirmed.
-            </p>
-          </div>
-        </div>
-      </div>
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name: name, email: email, contact: phone }}
+        onBack={() => setShowPayment(false)}
+        onClose={onClose}
+        onPaid={() => setSubmitted(true)}
+      />
     );
   }
 
@@ -2084,7 +2182,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
     if (!email.trim()) { alert('Please enter your email.'); return; }
     if (!issue.trim()) { alert('Please briefly describe your issue.'); return; }
     try {
-      await createServiceBooking(service.id, { name: name.trim(), email: email.trim(), phone: phone.trim(), issue: issue.trim() });
+      setBooking(await createServiceBooking(service.id, { name: name.trim(), email: email.trim(), phone: phone.trim(), issue: issue.trim() }));
     } catch (e) {
       alert('Could not create booking: ' + (e as Error).message);
       return;
@@ -2101,6 +2199,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
         background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 420,
         maxHeight: '90vh', overflow: 'auto',
       }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{
           padding: '16px 20px', borderBottom: '1px solid #EFF3F4',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -2113,7 +2212,9 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
             background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471',
           }}>✕</button>
         </div>
+        {/* Form */}
         <div style={{ padding: '16px 20px' }}>
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Your Name
@@ -2129,6 +2230,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
               }}
             />
           </div>
+          {/* Email */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Email Address
@@ -2145,6 +2247,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
               }}
             />
           </div>
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Phone Number
@@ -2161,6 +2264,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
             />
             <p style={{ fontSize: 11, color: '#9CA3AF', margin: '4px 0 0' }}>We'll call you on this number within 5 minutes</p>
           </div>
+          {/* Issue description */}
           <div style={{ marginBottom: 20 }}>
             <label style={{ fontSize: 13, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 6 }}>
               Explain your issue briefly
@@ -2178,6 +2282,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
             />
             <p style={{ fontSize: 11, color: '#9CA3AF', margin: '4px 0 0' }}>The more detail you share, the faster we solve it</p>
           </div>
+          {/* Submit */}
           <button
             onClick={handleSubmit}
             style={{
@@ -2197,6 +2302,7 @@ function BookingModal({ service, onClose }: { service: Service; onClose: () => v
   );
 }
 
+// ─── Service Card ─────────────────────────────────────────────────────────────
 function ServiceCard({ service, onViewDetails, onBookNow }: { service: Service; onViewDetails: () => void; onBookNow: () => void }) {
   const [cardHover, setCardHover] = useState(false);
   const [viewHover, setViewHover] = useState(false);
@@ -2215,10 +2321,12 @@ function ServiceCard({ service, onViewDetails, onBookNow }: { service: Service; 
       onMouseEnter={() => setCardHover(true)}
       onMouseLeave={() => setCardHover(false)}
     >
+      {/* Name */}
       <div style={{ marginBottom: 10 }}>
         <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: 0 }}>{service.name}</h3>
       </div>
 
+      {/* Short description — 3-line clamp */}
       <p style={{
         fontSize: 14, color: '#536471', lineHeight: 1.5, margin: '0 0 14px',
         display: '-webkit-box',
@@ -2229,6 +2337,7 @@ function ServiceCard({ service, onViewDetails, onBookNow }: { service: Service; 
         {service.shortDesc}
       </p>
 
+      {/* Price */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
         {service.price === 0 ? (
           <span style={{
@@ -2242,6 +2351,7 @@ function ServiceCard({ service, onViewDetails, onBookNow }: { service: Service; 
         )}
       </div>
 
+      {/* Action buttons */}
       <div className="service-buttons" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
         <button
           onClick={(e) => { e.stopPropagation(); onViewDetails(); }}
@@ -2255,6 +2365,7 @@ function ServiceCard({ service, onViewDetails, onBookNow }: { service: Service; 
           onMouseLeave={() => setViewHover(false)}
         >View Details</button>
 
+        {/* For srv-4: Apply Now goes to detail page; for others: Book Now triggers booking flow */}
         {service.id === 'srv-4' ? (
           <button
             onClick={(e) => { e.stopPropagation(); onViewDetails(); }}
@@ -2287,11 +2398,13 @@ function ServiceCard({ service, onViewDetails, onBookNow }: { service: Service; 
   );
 }
 
+// ─── Service Detail Page (Marketing Style) ────────────────────────────────────
 function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () => void }) {
   return (
     <div style={{ maxWidth: 600, margin: '0 auto', paddingBottom: 100 }}>
       <SEO title={`${service.name} — Lokips Services`} description={service.shortDesc} />
 
+      {/* ===== STICKY HEADER ===== */}
       <div style={{
         padding: '12px 16px',
         borderBottom: '1px solid #EFF3F4',
@@ -2316,25 +2429,30 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         <span style={{ fontSize: 15, fontWeight: 700, color: '#0F1419' }}>{service.name}</span>
       </div>
 
+      {/* ===== HERO SECTION ===== */}
       <div style={{
         padding: '40px 20px 32px',
         borderBottom: '1px solid #EFF3F4',
       }}>
+        {/* Category pill */}
         <span style={{
           display: 'inline-block', padding: '4px 12px', borderRadius: 9999,
           background: '#EFF3F4', color: '#536471', fontSize: 12, fontWeight: 500,
           marginBottom: 12,
         }}>{service.category}</span>
 
+        {/* Service name */}
         <h1 style={{
           fontSize: 28, fontWeight: 800, color: '#0F1419',
           lineHeight: 1.2, margin: '0 0 8px', letterSpacing: -0.5,
         }}>{service.name}</h1>
 
+        {/* Tagline */}
         <p style={{
           fontSize: 16, color: '#536471', lineHeight: 1.5, margin: '0 0 20px',
         }}>{service.tagline}</p>
 
+        {/* Price + Response time */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           {service.price === 0 ? (
             <span style={{ fontSize: 32, fontWeight: 800, color: '#2E7D32' }}>FREE</span>
@@ -2353,6 +2471,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       </div>
 
+      {/* ===== THE PROBLEM — Dark block (not for srv-4) ===== */}
       {service.id !== 'srv-4' && service.problemText && (
         <div style={{
           margin: 0, padding: '28px 20px',
@@ -2368,6 +2487,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== THE SOLUTION (not for srv-4) ===== */}
       {service.id !== 'srv-4' && service.solutionText && (
         <div style={{
           padding: '28px 20px',
@@ -2383,6 +2503,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== STATS ROW — Big numbers (not for srv-4) ===== */}
       {service.id !== 'srv-4' && service.stats && service.stats.length > 0 && (
         <div style={{
           display: 'grid',
@@ -2405,6 +2526,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== WHAT'S INCLUDED — Visual checklist ===== */}
       {service.includes && service.includes.length > 0 && (
         <div style={{ padding: '28px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{
@@ -2430,6 +2552,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== COMPARISON BLOCK — Others vs Lokips (not for srv-4) ===== */}
       {service.id !== 'srv-4' && service.comparison && (
         <div style={{ padding: '28px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{
@@ -2437,6 +2560,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
             color: '#536471', marginBottom: 20, fontWeight: 500, margin: '0 0 20px',
           }}>Why Lokips?</p>
           <div className="comparison-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+            {/* Others column */}
             <div style={{
               background: '#FFF5F5', padding: '20px 16px', borderRadius: '12px 0 0 12px',
             }}>
@@ -2453,6 +2577,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
                 </p>
               ))}
             </div>
+            {/* Lokips column */}
             <div style={{
               background: '#F0FFF4', padding: '20px 16px', borderRadius: '0 12px 12px 0',
             }}>
@@ -2473,6 +2598,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== HOW IT WORKS — Numbered steps (not for srv-4) ===== */}
       {service.id !== 'srv-4' && service.steps && service.steps.length > 0 && (
         <div style={{ padding: '28px 20px', borderBottom: '1px solid #EFF3F4' }}>
           <p style={{
@@ -2484,12 +2610,14 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
               display: 'flex', gap: 14,
               marginBottom: i < (service.steps?.length ?? 0) - 1 ? 20 : 0,
             }}>
+              {/* Number circle */}
               <div style={{
                 width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
                 background: '#0F1419', color: '#FFFFFF',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: 14, fontWeight: 700,
               }}>{i + 1}</div>
+              {/* Text */}
               <div style={{ paddingTop: 6 }}>
                 <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: '0 0 4px' }}>{step.title}</p>
                 <p style={{ fontSize: 13, color: '#536471', margin: 0, lineHeight: 1.5 }}>{step.desc}</p>
@@ -2499,8 +2627,10 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== AI FOR EVERYONE — Three Audience Sections (srv-4 only) ===== */}
       {service.id === 'srv-4' && <AiForEveryoneSection />}
 
+      {/* ===== TRUST SIGNALS (not for srv-4) ===== */}
       {service.id !== 'srv-4' && (
         <div style={{
           padding: '20px',
@@ -2516,8 +2646,10 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
         </div>
       )}
 
+      {/* ===== STICKY BOTTOM CTA (not for srv-4) ===== */}
       {service.id !== 'srv-4' && <DetailStickyBookingCTA service={service} />}
 
+      {/* Mobile styles */}
       <style>{`
         @media (max-width: 600px) {
           .comparison-grid {
@@ -2535,6 +2667,7 @@ function ServiceDetailPage({ service, onBack }: { service: Service; onBack: () =
   );
 }
 
+// ─── Detail Page sticky CTA — extracted to support its own booking modal state ─
 function DetailStickyBookingCTA({ service }: { service: Service }) {
   const [showBooking, setShowBooking] = useState(false);
   const [showIncorporation, setShowIncorporation] = useState(false);
@@ -2634,6 +2767,9 @@ function DetailStickyBookingCTA({ service }: { service: Service }) {
   );
 }
 
+// ─── Shared form styles for web/mobile dev modals ────────────────────────────
+
+// ─── Shared form styles ───────────────────────────────────────────────────────
 const fStyle: React.CSSProperties = {
   width: '100%', padding: '11px 14px', borderRadius: 10,
   border: '1.5px solid #EFF3F4', fontSize: 14, color: '#0F1419',
@@ -2646,9 +2782,12 @@ const fSelectStyle: React.CSSProperties = {
 };
 const fLabelStyle: React.CSSProperties = { fontSize: 13, fontWeight: 600, color: '#0F1419', marginBottom: 5, display: 'block' };
 
+// ─── Full Stack Web Dev Booking Modal (srv-8) ─────────────────────────────────
 function WebDevBookingModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
   const [submitted, setSubmitted] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
   const [name, setName] = useState(currentUser?.name || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [city, setCity] = useState('');
@@ -2663,13 +2802,29 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
   const handleSubmit = async () => {
     if (!canSubmit) return;
     try {
-      await createServiceBooking(service.id, { name, phone, city, state, pages, industry, background, description });
+      setBooking(await createServiceBooking(service.id, { name, phone, city, state, pages, industry, background, description }));
     } catch (e) {
       alert('Could not submit: ' + (e as Error).message);
       return;
     }
-    setSubmitted(true);
+    setShowPayment(true);
   };
+
+  // ₹4,999 services that went straight from "Submit" to "Booking Confirmed"
+  // with no payment step at all — the razorpay handle the server returned was
+  // never used, so the booking sat at `pending` and nothing was charged.
+  if (showPayment && booking) {
+    return (
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name, email: currentUser?.email, contact: phone }}
+        onBack={() => setShowPayment(false)}
+        onClose={onClose}
+        onPaid={() => setSubmitted(true)}
+      />
+    );
+  }
 
   if (submitted) {
     return (
@@ -2689,6 +2844,7 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 3000, padding: 16 }} onClick={onClose}>
       <div style={{ background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 520, maxHeight: '92vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #EFF3F4', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 1 }}>
           <h3 style={{ fontSize: 17, fontWeight: 800, margin: 0, color: '#0F1419' }}>🌐 Full Stack Web Development</h3>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471', lineHeight: 1 }}>✕</button>
@@ -2699,11 +2855,13 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             Tell us about your project. No payment required — we'll review your requirements and contact you with a detailed quote.
           </p>
 
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Full Name *</label>
             <input style={fStyle} value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" />
           </div>
 
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>
               Phone Number *
@@ -2712,6 +2870,7 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             <input style={fStyle} value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 XXXXX XXXXX" />
           </div>
 
+          {/* City & State row */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
             <div>
               <label style={fLabelStyle}>City *</label>
@@ -2726,6 +2885,7 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             </div>
           </div>
 
+          {/* Number of pages */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Number of Pages / Screens *</label>
             <select style={fSelectStyle} value={pages} onChange={e => setPages(e.target.value)}>
@@ -2738,6 +2898,7 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             </select>
           </div>
 
+          {/* Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Industry *</label>
             <select style={fSelectStyle} value={industry} onChange={e => setIndustry(e.target.value)}>
@@ -2746,6 +2907,7 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             </select>
           </div>
 
+          {/* Background */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Your Background *</label>
             <div style={{ display: 'flex', gap: 10 }}>
@@ -2760,6 +2922,7 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             </div>
           </div>
 
+          {/* Describe what you want to build */}
           <div style={{ marginBottom: 6 }}>
             <label style={fLabelStyle}>Describe What You Want to Build * <span style={{ fontWeight: 400, color: '#536471' }}>({description.length}/500)</span></label>
             <textarea
@@ -2771,10 +2934,12 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
             />
           </div>
 
+          {/* Disclaimer */}
           <p style={{ fontSize: 12, color: '#AAB8C2', textAlign: 'center', margin: '10px 0 18px', fontStyle: 'italic' }}>
             Actual time frame and cost may vary depending upon your needs.
           </p>
 
+          {/* Submit */}
           <button
             onClick={handleSubmit}
             disabled={!canSubmit}
@@ -2793,9 +2958,12 @@ function WebDevBookingModal({ service, onClose }: { service: Service; onClose: (
   );
 }
 
+// ─── Mobile App Dev Booking Modal (srv-9) ─────────────────────────────────────
 function MobileAppBookingModal({ service, onClose }: { service: Service; onClose: () => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
   const [submitted, setSubmitted] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [booking, setBooking] = useState<CreateBookingResponse | null>(null);
   const [name, setName] = useState(currentUser?.name || '');
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [city, setCity] = useState('');
@@ -2811,13 +2979,29 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
   const handleSubmit = async () => {
     if (!canSubmit) return;
     try {
-      await createServiceBooking(service.id, { name, phone, city, state, pages, industry, background, hasWebsite, description });
+      setBooking(await createServiceBooking(service.id, { name, phone, city, state, pages, industry, background, hasWebsite, description }));
     } catch (e) {
       alert('Could not submit: ' + (e as Error).message);
       return;
     }
-    setSubmitted(true);
+    setShowPayment(true);
   };
+
+  // ₹7,999 services that went straight from "Submit" to "Booking Confirmed"
+  // with no payment step at all — the razorpay handle the server returned was
+  // never used, so the booking sat at `pending` and nothing was charged.
+  if (showPayment && booking) {
+    return (
+      <SharedPaymentScreen
+        service={service}
+        booking={booking}
+        payer={{ name, email: currentUser?.email, contact: phone }}
+        onBack={() => setShowPayment(false)}
+        onClose={onClose}
+        onPaid={() => setSubmitted(true)}
+      />
+    );
+  }
 
   if (submitted) {
     return (
@@ -2837,6 +3021,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 3000, padding: 16 }} onClick={onClose}>
       <div style={{ background: '#FFFFFF', borderRadius: 20, width: '100%', maxWidth: 520, maxHeight: '92vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
+        {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid #EFF3F4', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 1 }}>
           <h3 style={{ fontSize: 17, fontWeight: 800, margin: 0, color: '#0F1419' }}>📱 Android / iOS Development</h3>
           <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#536471', lineHeight: 1 }}>✕</button>
@@ -2847,11 +3032,13 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             Tell us about your app idea. No payment required — we'll review your requirements and contact you with a detailed quote.
           </p>
 
+          {/* Name */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Full Name *</label>
             <input style={fStyle} value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" />
           </div>
 
+          {/* Phone */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>
               Phone Number *
@@ -2860,6 +3047,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             <input style={fStyle} value={phone} onChange={e => setPhone(e.target.value)} placeholder="+91 XXXXX XXXXX" />
           </div>
 
+          {/* City & State */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
             <div>
               <label style={fLabelStyle}>City *</label>
@@ -2874,6 +3062,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             </div>
           </div>
 
+          {/* Number of screens */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Number of Screens / Sections *</label>
             <select style={fSelectStyle} value={pages} onChange={e => setPages(e.target.value)}>
@@ -2886,6 +3075,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             </select>
           </div>
 
+          {/* Industry */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Industry *</label>
             <select style={fSelectStyle} value={industry} onChange={e => setIndustry(e.target.value)}>
@@ -2894,6 +3084,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             </select>
           </div>
 
+          {/* Background */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Your Background *</label>
             <div style={{ display: 'flex', gap: 10 }}>
@@ -2908,6 +3099,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             </div>
           </div>
 
+          {/* Do you have a website? */}
           <div style={{ marginBottom: 14 }}>
             <label style={fLabelStyle}>Do You Have an Existing Website? *</label>
             <select style={fSelectStyle} value={hasWebsite} onChange={e => setHasWebsite(e.target.value)}>
@@ -2917,6 +3109,7 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             </select>
           </div>
 
+          {/* Describe the app */}
           <div style={{ marginBottom: 6 }}>
             <label style={fLabelStyle}>Describe What You Want to Build * <span style={{ fontWeight: 400, color: '#536471' }}>({description.length}/500)</span></label>
             <textarea
@@ -2928,10 +3121,12 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
             />
           </div>
 
+          {/* Disclaimer */}
           <p style={{ fontSize: 12, color: '#AAB8C2', textAlign: 'center', margin: '10px 0 18px', fontStyle: 'italic' }}>
             Actual time frame and cost may vary depending upon your needs.
           </p>
 
+          {/* Submit */}
           <button
             onClick={handleSubmit}
             disabled={!canSubmit}
@@ -2950,12 +3145,14 @@ function MobileAppBookingModal({ service, onClose }: { service: Service; onClose
   );
 }
 
+// ─── Main Services Page ───────────────────────────────────────────────────────
 export default function Services() {
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [bookingService, setBookingService] = useState<Service | null>(null);
   const navigate = useNavigate();
   const { user } = useAuth();
 
+  // Issue 1: Incorporation (srv-2) is a company-only service — hide it for individual accounts.
   const isCompany =
     (user as any)?.type === 'company' || (user as any)?.accountType === 'company';
   const services = getServicesData().filter((s) => s.id !== 'srv-2' || isCompany);
@@ -2972,7 +3169,6 @@ export default function Services() {
     if (service.id === 'srv-4') {
       setSelectedService(service);
     } else if (service.id === 'srv-1') {
-      track('devhelp_booking_started');
       setBookingService(service);
     } else if (service.id === 'srv-2') {
       setIncorporationService(service);
@@ -3005,6 +3201,7 @@ export default function Services() {
     <div style={{ maxWidth: 700, margin: '0 auto' }}>
       <SEO title="Services — Lokips" description="Expert services for developers and founders — consultation, development, courses, and more." />
 
+      {/* Sticky header with back button */}
       <div style={{
         padding: '12px 16px', borderBottom: '1px solid #EFF3F4',
         position: 'sticky', top: 0, background: '#FFFFFF', zIndex: 10,
@@ -3029,6 +3226,9 @@ export default function Services() {
           key={service.id}
           service={service}
           onViewDetails={() => {
+            // External-redirect services open their site (covers card click,
+            // "View Details", and "Apply Now" — all route here): srv-4 → education,
+            // srv-1 (Developer Help) → developerhelp.lokips.com.
             if (service.id === 'srv-4') {
               window.open(AI_COURSE_URL, '_blank', 'noopener,noreferrer');
               return;
@@ -3051,31 +3251,40 @@ export default function Services() {
         />
       ))}
 
+      {/* Booking modal for service cards list (Developer Consultation) */}
       {bookingService && (
         <BookingModal service={bookingService} onClose={() => setBookingService(null)} />
       )}
+      {/* Incorporation modal */}
       {incorporationService && (
         <IncorporationModal service={incorporationService} onClose={() => setIncorporationService(null)} />
       )}
+      {/* Startup Consultation modal */}
       {startupConsultationService && (
         <StartupConsultationModal service={startupConsultationService} onClose={() => setStartupConsultationService(null)} />
       )}
+      {/* Mock Startup Pitch modal */}
       {mockPitchService && (
         <MockPitchModal service={mockPitchService} onClose={() => setMockPitchService(null)} />
       )}
+      {/* Day Before Interview modal */}
       {dayBeforeInterviewService && (
         <DayBeforeInterviewModal service={dayBeforeInterviewService} onClose={() => setDayBeforeInterviewService(null)} />
       )}
+      {/* Pitch Your Project modal */}
       {pitchProjectService && (
         <PitchYourProjectModal service={pitchProjectService} onClose={() => setPitchProjectService(null)} />
       )}
+      {/* Full Stack Web Dev modal */}
       {webDevService && (
         <WebDevBookingModal service={webDevService} onClose={() => setWebDevService(null)} />
       )}
+      {/* Mobile App Dev modal */}
       {mobileAppService && (
         <MobileAppBookingModal service={mobileAppService} onClose={() => setMobileAppService(null)} />
       )}
 
+      {/* Mobile styles */}
       <style>{`
         @media (max-width: 768px) {
           .service-buttons {

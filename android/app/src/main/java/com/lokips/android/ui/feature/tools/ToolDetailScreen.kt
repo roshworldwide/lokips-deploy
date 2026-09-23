@@ -82,7 +82,9 @@ import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.ToolCollaborator
+import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.ToolComment
+import com.lokips.android.data.model.UserStub
 import com.lokips.android.data.model.ToolVersion
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.store.SessionManager
@@ -101,6 +103,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Web ToolDetail tabs — Overview · Libraries · Comments · Collaborators. */
 enum class ToolDetailTab(val label: String) {
     OVERVIEW("Overview"),
     LIBRARIES("Libraries"),
@@ -108,6 +111,11 @@ enum class ToolDetailTab(val label: String) {
     COLLABORATORS("Collaborators"),
 }
 
+/**
+ * Tool detail — port of iOS `ToolDetailView`. VM-bound shell that collects state
+ * and delegates to the stateless [ToolDetailContent] (which the screenshot test
+ * renders directly with mock data).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolDetailScreen(
@@ -197,12 +205,8 @@ fun ToolDetailScreen(
                     }
                 },
                 onShare = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Check out ${tool.name} on Lokips")
-                        putExtra(Intent.EXTRA_TEXT, "Check out ${tool.name} on Lokips\n${ShareLinks.tool(tool.id)}")
-                    }
-                    context.startActivity(Intent.createChooser(send, null))
+                    // Fixed template + Lokips tool page link (client spec 2026-08-14).
+                    ShareLinks.send(context, ShareLinks.toolMessage(tool.name, tool.tagline, tool.id))
                 },
                 onOpenPublisher = { tool.publisherHandle?.let(onOpenProfile) },
                 onSendMessage = { toast.show("Messaging the publisher is on the web for now") },
@@ -211,6 +215,9 @@ fun ToolDetailScreen(
                 onPostComment = {
                     vm.postComment(newComment) { newComment = "" }
                 },
+                pendingCommentIds = ui.pendingCommentIds,
+                commentError = ui.commentError,
+                onDismissCommentError = { vm.clearCommentError() },
             )
 
             ui.isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -245,12 +252,17 @@ fun ToolDetailScreen(
     }
 }
 
+/**
+ * STATELESS tool-detail body — every datum and event arrives as a param so the
+ * screenshot test can render it directly. No VM / repo access.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ToolDetailContent(
     tool: Tool,
     comments: List<ToolComment>,
     collaborators: List<ToolCollaborator>,
+    /** Accepted collaborators (public endpoint) shown in the Collaborators tab. */
     publicCollaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic> = emptyList(),
     versions: List<ToolVersion>,
     selectedTab: ToolDetailTab,
@@ -272,6 +284,11 @@ internal fun ToolDetailContent(
     collaborationStatus: String = "none",
     onOpenRelated: (String) -> Unit = {},
     onExploreMore: () -> Unit = {},
+    /** Optimistic comments still in flight — rendered with a "Posting…" stamp. */
+    pendingCommentIds: Set<String> = emptySet(),
+    /** Client-facing copy for a comment the server rejected. */
+    commentError: String? = null,
+    onDismissCommentError: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     Column(
@@ -290,7 +307,16 @@ internal fun ToolDetailContent(
         ToolTabBar(selectedTab, onSelectTab)
         when (selectedTab) {
             ToolDetailTab.OVERVIEW -> OverviewTab(tool)
-            ToolDetailTab.COMMENTS -> CommentsSection(comments, newComment, isPostingComment, onCommentChange, onPostComment)
+            ToolDetailTab.COMMENTS -> CommentsSection(
+                comments = comments,
+                newComment = newComment,
+                isPosting = isPostingComment,
+                onCommentChange = onCommentChange,
+                onPost = onPostComment,
+                pendingIds = pendingCommentIds,
+                commentError = commentError,
+                onDismissError = onDismissCommentError,
+            )
             ToolDetailTab.LIBRARIES -> LibrariesTab()
             ToolDetailTab.COLLABORATORS -> CollaboratorsTab(tool, isOwner, versions, publicCollaborators, collaborationStatus, onCollaborate)
         }
@@ -301,6 +327,12 @@ internal fun ToolDetailContent(
     }
 }
 
+/**
+ * 'Related Tools & Models' — tools sharing this tool's category (web section).
+ *
+ * Laid out with FlowRow, NOT LazyVerticalGrid: the parent Column already has a
+ * verticalScroll, and nesting a lazy grid inside it crashes on infinite height.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RelatedToolsSection(
@@ -333,6 +365,7 @@ private fun RelatedToolsSection(
                     AIToolCard(tool = rt, onOpen = { onOpenRelated(rt.id) })
                 }
             }
+            // Keep a lone trailing card at half width instead of stretching it.
             if (tools.size % 2 == 1) Spacer(Modifier.weight(1f))
         }
         Box(Modifier.padding(top = 4.dp)) {
@@ -387,6 +420,10 @@ private fun OverviewTab(tool: Tool) {
     }
 }
 
+/**
+ * Backend tools don't carry code-library metadata (web-only field), so this
+ * mirrors the web's empty state rather than inventing libraries.
+ */
 @Composable
 private fun LibrariesTab() {
     TabEmptyState(
@@ -401,11 +438,13 @@ private fun CollaboratorsTab(
     tool: Tool,
     isOwner: Boolean,
     versions: List<ToolVersion>,
+    /** Accepted collaborators — the same source Manage Projects reads. */
     collaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic>,
     collaborationStatus: String,
     onCollaborate: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // A request that's pending or already accepted can't be sent again.
     val requestSent = collaborationStatus == "pending" || collaborationStatus == "accepted"
     Column(
         modifier = Modifier.padding(top = 12.dp),
@@ -518,6 +557,7 @@ private fun TabEmptyState(icon: ImageVector, title: String, message: String) {
     }
 }
 
+/** Banner on the left, title + tagline on the right (web header layout). */
 @Composable
 private fun HeaderSection(tool: Tool) {
     val colors = LokipsTheme.colors
@@ -563,11 +603,14 @@ private fun Banner(tool: Tool) {
     }
 }
 
+/** Read-only engagement counts — comments · likes · share. The like/save ACTIONS
+ *  live once in [ActionSection]; this row is display-only and carries no save count. */
 @Composable
 private fun StatsRow(tool: Tool, onShare: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Stat(Icons.AutoMirrored.Outlined.Chat, tool.comments, colors.muted)
+        // Real, server-counted views (migration 024).
         Stat(Icons.Outlined.Visibility, tool.views, colors.muted)
         Stat(
             if (tool.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
@@ -586,6 +629,7 @@ private fun Stat(icon: ImageVector, count: Int, tint: Color, modifier: Modifier 
     }
 }
 
+/** Category + tags + #hashtags (web's badge row). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagsRow(tool: Tool) {
@@ -614,6 +658,7 @@ private fun TagsRow(tool: Tool) {
     }
 }
 
+/** Pricing card — price + a full-width Download/Purchase button (web pricing card). */
 @Composable
 private fun PricingCard(tool: Tool, onPurchase: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -634,6 +679,13 @@ private fun PricingCard(tool: Tool, onPurchase: () -> Unit) {
     }
 }
 
+/**
+ * Publisher card — avatar, name, @handle, Tools-Published count, message.
+ *
+ * The Tools-Published count is fetched from ToolRepository (the publisher's public
+ * tool list). BACKEND-GAP: the follower count needs the follows/users service
+ * (out of scope for the tools feature), so that column is omitted.
+ */
 @Composable
 private fun PublisherCard(
     tool: Tool,
@@ -686,6 +738,7 @@ private fun PublisherCard(
     }
 }
 
+/** Statistics card — published date, version, category. */
 @Composable
 private fun StatisticsCard(tool: Tool) {
     Card("Statistics") {
@@ -709,6 +762,7 @@ private fun StatRow(label: String, value: String) {
     }
 }
 
+/** Card container with a title — matches the web sidebar cards. */
 @Composable
 private fun Card(title: String, content: @Composable () -> Unit) {
     val colors = LokipsTheme.colors
@@ -727,6 +781,7 @@ private fun Card(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** Try Now (website) + Like/Save + Collaborate — uniform 46pt capsule buttons. */
 @Composable
 private fun ActionSection(
     tool: Tool,
@@ -776,6 +831,7 @@ private fun ActionButton(
     onClick: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // Disabled: mute both the fill and the label so it reads as "already done".
     val fg = when {
         !enabled -> colors.muted
         filled -> Color.White
@@ -809,8 +865,13 @@ private fun CommentsSection(
     isPosting: Boolean,
     onCommentChange: (String) -> Unit,
     onPost: () -> Unit,
+    pendingIds: Set<String> = emptySet(),
+    commentError: String? = null,
+    onDismissError: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
+    // The send button no longer waits on the network: the comment is already in
+    // the list by then, so blocking a second one would be the odd behaviour.
     val canPost = newComment.trim().isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -850,19 +911,50 @@ private fun CommentsSection(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(if (canPost && !isPosting) colors.blue else colors.muted.copy(alpha = 0.4f))
-                    .clickable(enabled = canPost && !isPosting) { onPost() },
+                    .background(if (canPost) colors.blue else colors.muted.copy(alpha = 0.4f))
+                    .clickable(enabled = canPost) { onPost() },
                 contentAlignment = Alignment.Center,
             ) {
-                if (isPosting) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Post", tint = Color.White, modifier = Modifier.size(16.dp))
-                }
+                Icon(Icons.AutoMirrored.Filled.Send, "Post", tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        // A rejected comment says so where it was written, in plain words.
+        if (commentError != null) {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.error.copy(alpha = 0.1f))
+                    .clickable { onDismissError() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(commentError, style = LokipsType.sans(13), color = colors.error, modifier = Modifier.weight(1f))
+                Text("Dismiss", style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.error)
+            }
+        }
+
+        if (comments.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("No comments yet", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                Text(
+                    "Be the first to tell people what you make of this tool.",
+                    style = LokipsType.sans(13),
+                    color = colors.muted,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
 
         comments.forEach { comment ->
+            val pending = comment.id in pendingIds
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Top,
@@ -874,9 +966,17 @@ private fun CommentsSection(
                         Text(comment.author.name, style = LokipsType.sans(13, FontWeight.SemiBold), color = colors.ink)
                         Text("@${comment.author.username}", fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
                         Text("·", color = colors.muted)
-                        Text(RelativeTime.short(comment.createdAt), fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted)
+                        Text(
+                            // No server timestamp until it lands, and "Posting…"
+                            // is the honest label for that moment anyway.
+                            if (pending) "Posting…" else RelativeTime.short(comment.createdAt),
+                            fontSize = 12.sp, fontFamily = InterFamily, color = colors.muted,
+                        )
                     }
                     Text(comment.content, style = LokipsType.sans(14), color = colors.ink)
+                }
+                if (pending) {
+                    CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -898,14 +998,20 @@ class ToolDetailViewModel @Inject constructor(
         val tool: Tool? = null,
         val comments: List<ToolComment> = emptyList(),
         val collaborators: List<ToolCollaborator> = emptyList(),
+        /** Accepted collaborators from GET /tools/:id/collaborators (public). */
         val publicCollaborators: List<com.lokips.android.data.model.ToolCollaboratorPublic> = emptyList(),
         val versions: List<ToolVersion> = emptyList(),
         val relatedTools: List<Tool> = emptyList(),
         val publisherToolCount: Int = 0,
+        /** Viewer's own request state: "none" | "pending" | "accepted" | "rejected". */
         val collaborationStatus: String = "none",
         val isOwner: Boolean = false,
         val isLoading: Boolean = false,
         val isPostingComment: Boolean = false,
+        /** Optimistic comments still in flight — shown with a "Posting…" stamp. */
+        val pendingCommentIds: Set<String> = emptySet(),
+        /** Client-facing copy for a rejected comment; null when nothing failed. */
+        val commentError: String? = null,
         val error: String? = null,
     )
 
@@ -937,12 +1043,16 @@ class ToolDetailViewModel @Inject constructor(
                     error = if (tool == null) "Couldn't load tool" else null,
                 )
             }
+            // Count this visit (server dedups per viewer per hour, and skips
+            // the owner). Views used to be zero everywhere because nothing
+            // ever recorded them.
             if (tool != null) {
                 launch {
                     runCatching { toolRepository.recordView(tool.id) }
                         .onSuccess { fresh -> _ui.update { st -> st.copy(tool = st.tool?.copy(views = fresh)) } }
                 }
             }
+            // Related tools (same category) + publisher's published-tool count.
             if (tool != null) {
                 val related = runCatching {
                     toolRepository.list(category = tool.category, limit = 10)
@@ -955,6 +1065,8 @@ class ToolDetailViewModel @Inject constructor(
         }
     }
 
+    /** Flip to "pending" the moment the request sheet reports success, so the
+     *  button locks without waiting for a refetch. */
     fun markRequestSent() = _ui.update { it.copy(collaborationStatus = "pending") }
 
     fun toggleLike() {
@@ -977,28 +1089,72 @@ class ToolDetailViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Post a comment OPTIMISTICALLY: the row and the counter move on tap, and
+     * the round trip (plus the refetch that gives the comment its real id)
+     * happens behind them. Waiting on the server first left the composer looking
+     * inert for a second or two after "Post" (client 2026-08-16).
+     */
     fun postComment(text: String, onPosted: () -> Unit) {
         val trimmed = text.trim()
         val toolId = _ui.value.tool?.id ?: return
         if (trimmed.isEmpty()) return
+        val me = sessionManager.user
+        val tempId = "temp-${System.currentTimeMillis()}"
+        val optimistic = ToolComment(
+            id = tempId,
+            content = trimmed,
+            createdAt = System.currentTimeMillis(),
+            author = UserStub(
+                id = me?.id ?: "",
+                name = me?.name ?: "You",
+                username = me?.username ?: "you",
+                avatar = me?.avatar,
+            ),
+        )
+        // Clear the field now — the comment is already on screen.
+        onPosted()
+        _ui.update {
+            it.copy(
+                comments = it.comments + optimistic,
+                pendingCommentIds = it.pendingCommentIds + tempId,
+                isPostingComment = true,
+                tool = it.tool?.copy(comments = it.tool.comments + 1),
+                commentError = null,
+            )
+        }
         viewModelScope.launch {
-            _ui.update { it.copy(isPostingComment = true) }
-            val ok = runCatching { toolRepository.postComment(toolId, trimmed) }.isSuccess
-            if (ok) {
-                onPosted()
+            val result = runCatching { toolRepository.postComment(toolId, trimmed) }
+            if (result.isSuccess) {
                 val refreshed = runCatching { toolRepository.comments(toolId) }.getOrNull()
-                _ui.update {
-                    it.copy(
+                _ui.update { st ->
+                    st.copy(
                         isPostingComment = false,
-                        comments = refreshed ?: it.comments,
-                        tool = it.tool?.copy(comments = refreshed?.size ?: (it.tool.comments + 1)),
+                        pendingCommentIds = st.pendingCommentIds - tempId,
+                        // Swap in the server's list once it's back; until then
+                        // the optimistic row is the only copy we have.
+                        comments = refreshed ?: st.comments.map { if (it.id == tempId) it.copy(id = "sent-$tempId") else it },
+                        tool = st.tool?.copy(comments = refreshed?.size ?: st.tool.comments),
                     )
                 }
             } else {
-                _ui.update { it.copy(isPostingComment = false) }
+                // Take the row and the count back off, and say why in a sentence.
+                _ui.update { st ->
+                    st.copy(
+                        isPostingComment = false,
+                        pendingCommentIds = st.pendingCommentIds - tempId,
+                        comments = st.comments.filterNot { it.id == tempId },
+                        tool = st.tool?.copy(comments = maxOf(0, (st.tool.comments) - 1)),
+                        commentError = result.exceptionOrNull()
+                            .userMessage("Your comment didn't go through. Please try again."),
+                    )
+                }
             }
         }
     }
+
+    /** Dismiss the inline comment error after the screen has shown it. */
+    fun clearCommentError() = _ui.update { it.copy(commentError = null) }
 
     fun report(reason: String, onDone: () -> Unit) {
         val toolId = _ui.value.tool?.id ?: return

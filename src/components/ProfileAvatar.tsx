@@ -9,7 +9,13 @@ interface ProfileAvatarProps {
   className?: string;
 }
 
-export function ProfileAvatar({ src, alt, fallback, className }: ProfileAvatarProps) {
+/** Profile avatar for Lokips social surfaces. Deliberately has NO status ring. */
+export function ProfileAvatar({ 
+  src, 
+  alt, 
+  fallback, 
+  className,
+}: ProfileAvatarProps) {
   return (
     <Avatar className={cn(className)}>
       {src ? (

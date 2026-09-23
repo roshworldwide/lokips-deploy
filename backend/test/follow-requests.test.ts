@@ -12,6 +12,7 @@ describe('private accounts + follow requests', () => {
   it('following a private account creates a pending request, not a follow', async () => {
     const owner = await signup(app);
     const fan = await signup(app);
+    // owner goes private
     await app.inject({ method: 'PATCH', url: `${BASE}/users/me`, headers: owner.auth, payload: { isPrivate: true } });
 
     const follow = await app.inject({ method: 'POST', url: `${BASE}/follows/${owner.user.id}`, headers: fan.auth });
@@ -19,9 +20,11 @@ describe('private accounts + follow requests', () => {
     expect(follow.json().pending).toBe(true);
     expect(follow.json().isFollowing).toBe(false);
 
+    // owner is NOT yet followed (counts unaffected)
     const me = await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: owner.auth });
     expect(me.json().user.followers).toBe(0);
 
+    // owner sees the pending request
     const reqs = await app.inject({ method: 'GET', url: `${BASE}/follows/requests`, headers: owner.auth });
     expect(reqs.json().requests.some((r: { id: string }) => r.id === fan.user.id)).toBe(true);
   });
@@ -34,15 +37,17 @@ describe('private accounts + follow requests', () => {
     await app.inject({ method: 'POST', url: `${BASE}/follows/${owner.user.id}`, headers: a.auth });
     await app.inject({ method: 'POST', url: `${BASE}/follows/${owner.user.id}`, headers: b.auth });
 
+    // accept A
     const acc = await app.inject({ method: 'POST', url: `${BASE}/follows/${a.user.id}/accept`, headers: owner.auth });
     expect(acc.statusCode).toBe(200);
+    // decline B
     await app.inject({ method: 'POST', url: `${BASE}/follows/${b.user.id}/decline`, headers: owner.auth });
 
     const me = await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: owner.auth });
-    expect(me.json().user.followers).toBe(1);
+    expect(me.json().user.followers).toBe(1); // only A
 
     const reqs = await app.inject({ method: 'GET', url: `${BASE}/follows/requests`, headers: owner.auth });
-    expect(reqs.json().requests.length).toBe(0);
+    expect(reqs.json().requests.length).toBe(0); // both resolved
   });
 
   it('public accounts still follow instantly', async () => {

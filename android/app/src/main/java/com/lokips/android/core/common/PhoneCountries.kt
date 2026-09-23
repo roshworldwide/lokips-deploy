@@ -1,5 +1,12 @@
 package com.lokips.android.core.common
 
+/**
+ * Phone country for the dial-code picker — port of iOS `PhoneCountry`.
+ *
+ * NOTE (Phase 1, phone-verify): this is a STARTER set of common countries. The
+ * full ~200-country list in `ios/.../Utilities/PhoneCountries.swift` is ported
+ * when the PhoneVerify screen lands. Tracked in ANDROID_PROGRESS.md.
+ */
 data class PhoneCountry(
     val id: String,
     val name: String,

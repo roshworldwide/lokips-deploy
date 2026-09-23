@@ -10,13 +10,23 @@ import { m023 } from './023_profile_social_fixes.js';
 import { m024 } from './024_tool_views.js';
 import { m025 } from './025_job_application_details.js';
 import { m026 } from './026_apple_subscriptions.js';
-import { m027 } from './027_post_polls.js';
-import { m028 } from './028_account_status.js';
-import { m029 } from './029_auth_throttle.js';
-import { m035 } from './035_user_professional_resume_columns.js';
-import { m036 } from './036_analytics_events.js';
-import { m037 } from './037_tools_audit.js';
-import { m038 } from './038_cv_published.js';
+import { m027 } from './027_resume_client_side.js';
+import { m028 } from './028_club_moderation.js';
+import { m029 } from './029_tool_collaboration_invites.js';
+import { m030 } from './030_payment_settlement.js';
+import { m031 } from './031_account_lifecycle.js';
+import { m032 } from './032_auth_throttle.js';
+import { m033 } from './033_post_polls.js';
+import { m034 } from './034_account_status_index.js';
+import { m035 } from './035_analytics_events.js';
+import { m036 } from './036_campaign_notifications.js';
+import { m037 } from './037_campaign_actions.js';
+import { m038 } from './038_web_network_media.js';
+import { m039 } from './039_media_tool_catalogue.js';
+import { m040 } from './040_notification_copy_deck_v2.js';
+import { m041 } from './041_professional_share_token.js';
+import { m042 } from './042_resume_file_storage.js';
+import { m043 } from './043_resume_parse_cache.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -41,10 +51,20 @@ const ALL: Migration[] = [
   m027,
   m028,
   m029,
+  m030,
+  m031,
+  m032,
+  m033,
+  m034,
   m035,
   m036,
   m037,
   m038,
+  m039,
+  m040,
+  m041,
+  m042,
+  m043,
 ];
 ALL.sort((a, b) => a.version - b.version);
 
@@ -57,15 +77,6 @@ export async function runMigrations(db: Db): Promise<void> {
     .prepare('SELECT MAX(version) AS v FROM schema_version')
     .get<{ v: number | null }>();
   const cur = row?.v ?? 0;
-  const pending = ALL.filter((m) => m.version > cur);
-  // Silence here has twice hidden a migration that never ran — once taking
-  // sign-in down, once leaving user_professional without its resume columns.
-  // Say what was applied so a deploy can be checked from the logs alone.
-  console.log(
-    pending.length === 0
-      ? `[migrations] schema at version ${cur}; nothing to apply`
-      : `[migrations] schema at version ${cur}; applying ${pending.map((m) => m.version).join(', ')}`,
-  );
   for (const m of ALL) {
     if (m.version <= cur) continue;
     await db.transaction(async () => {
@@ -77,6 +88,5 @@ export async function runMigrations(db: Db): Promise<void> {
         )
         .run(m.version, Date.now());
     })();
-    console.log(`[migrations] applied ${m.version} (${m.name})`);
   }
 }

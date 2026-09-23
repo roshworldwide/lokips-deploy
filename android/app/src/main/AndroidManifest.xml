@@ -43,6 +43,38 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!--
+              Android App Links for shared lokips.com URLs (see ShareLinks +
+              core/navigation/LokipsDeepLink). Without this the app declared no
+              interest in the domain at all, so a shared post/tool/profile link
+              always opened the browser even with Lokips installed.
+
+              autoVerify makes the system fetch
+              https://lokips.com/.well-known/assetlinks.json at install time; on
+              a match these URLs open the app directly with NO disambiguation
+              dialog. Until that file is live the filter still works, but Android
+              treats it as unverified — the link keeps going to the browser
+              unless the user opts in via Settings › Open by default. Hosting it
+              is the remaining step (see deploy/ASSETLINKS.md).
+
+              Only the three shapes we can actually render are claimed. Matching
+              the whole host would capture marketing/help/settings pages too and
+              strand users in an app with no screen for them.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="https" android:host="lokips.com" />
+                <data android:scheme="https" android:host="www.lokips.com" />
+
+                <data android:pathPrefix="/post/" />
+                <data android:pathPrefix="/tool/" />
+                <!-- Profiles are /@{username}; pathPrefix "/@" covers them all. -->
+                <data android:pathPrefix="/@" />
+            </intent-filter>
         </activity>
 
         <!-- FCM service. Inert unless google-services.json is configured by the

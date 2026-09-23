@@ -10,18 +10,19 @@ interface UserAvatarProps {
   onClick?: () => void;
 }
 
+// Get consistent color based on first letter of name
 function getAvatarColor(name: string): string {
   const colors = [
-    '#3B82F6',
-    '#2563EB',
-    '#1D4ED8',
-    '#60A5FA',
-    '#1E40AF',
-    '#3730A3',
-    '#4F46E5',
-    '#6366F1',
-    '#818CF8',
-    '#1E3A5F',
+    '#3B82F6',  // Blue
+    '#2563EB',  // Darker blue
+    '#1D4ED8',  // Deep blue
+    '#60A5FA',  // Light blue
+    '#1E40AF',  // Royal blue
+    '#3730A3',  // Indigo blue
+    '#4F46E5',  // Blue-violet
+    '#6366F1',  // Soft indigo
+    '#818CF8',  // Lavender blue
+    '#1E3A5F',  // Navy
   ];
   
   const firstChar = name.trim().charAt(0).toUpperCase();
@@ -29,10 +30,12 @@ function getAvatarColor(name: string): string {
   return colors[index];
 }
 
+// Get first letter of name for fallback
 function getInitial(name: string): string {
   return name.trim().charAt(0).toUpperCase();
 }
 
+// Size mappings
 const sizeClasses = {
   xs: 'h-8 w-8 text-xs',
   sm: 'h-10 w-10 text-sm',
@@ -41,6 +44,10 @@ const sizeClasses = {
   xl: 'h-20 w-20 text-2xl',
 };
 
+/**
+ * Avatar for Lokips social surfaces - feed, post headers, replies, People
+ * search, notifications, chat, club members. Deliberately has NO status ring.
+ */
 export function UserAvatar({ 
   name, 
   imageUrl, 
@@ -50,7 +57,7 @@ export function UserAvatar({
 }: UserAvatarProps) {
   const initial = getInitial(name);
   const bgColor = getAvatarColor(name);
-
+  
   return (
     <Avatar 
       className={cn(sizeClasses[size], className, onClick && 'cursor-pointer')}

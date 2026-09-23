@@ -47,6 +47,10 @@ import com.lokips.android.ui.components.LokipsTextField
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * New support ticket — port of iOS `FileTicketView`. Category picker + subject +
+ * message; "Send" enabled once subject ≥ 3 and message ≥ 10 chars. PUSHED → back.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileTicketScreen(
@@ -188,6 +192,10 @@ private fun TypePicker(selected: SupportTicketType, onSelect: (SupportTicketType
     }
 }
 
+/**
+ * The five selectable request types, matching web `ticketOptions`
+ * (ContactSupport.tsx:27-33). SUPPORT is intentionally excluded.
+ */
 private val TICKET_OPTIONS: List<SupportTicketType> = listOf(
     SupportTicketType.GENERAL,
     SupportTicketType.BUG,
@@ -196,6 +204,7 @@ private val TICKET_OPTIONS: List<SupportTicketType> = listOf(
     SupportTicketType.BUSINESS,
 )
 
+/** Web `ticketOptions` labels (ContactSupport.tsx:27-33). */
 private fun SupportTicketType.label(): String = when (this) {
     SupportTicketType.GENERAL -> "General Support"
     SupportTicketType.BUG -> "Report a Bug"
@@ -205,5 +214,6 @@ private fun SupportTicketType.label(): String = when (this) {
     SupportTicketType.SUPPORT -> "General Support"
 }
 
+/** Destination inbox — business@ for a Business Enquiry, otherwise support@. */
 private fun SupportTicketType.destinationEmail(): String =
     if (this == SupportTicketType.BUSINESS) "business@lokips.com" else "support@lokips.com"

@@ -28,7 +28,7 @@ interface ReplySettingsModalProps {
   onClose: () => void;
   currentSettings: ReplySettings;
   onSave: (newSettings: ReplySettings) => void;
-  isCreating?: boolean;
+  isCreating?: boolean; // true when creating post, false when editing
 }
 
 export function ReplySettingsModal({ 
@@ -162,6 +162,7 @@ export function ReplySettingsModal({
             })}
           </RadioGroup>
 
+          {/* Warning for restrictive settings */}
           {selectedPermission !== 'everyone' && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
@@ -208,6 +209,7 @@ export function ReplySettingsModal({
   );
 }
 
+// Reply Permission Indicator Component
 interface ReplyPermissionIndicatorProps {
   permission: ReplyPermission;
   onClick?: () => void;

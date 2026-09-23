@@ -1,0 +1,3 @@
+# Internal documentation. Everything else in this folder is served publicly at
+# downloads.lokips.com, so the notes stay out of the upload.
+*.md

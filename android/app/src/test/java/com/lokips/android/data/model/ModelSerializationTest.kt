@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Decodes realistic backend JSON into the ported models (1:1 with iOS Codable). */
 class ModelSerializationTest {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -42,9 +43,9 @@ class ModelSerializationTest {
     @Test fun tool_decodes_renamed_snake_keys() {
         val raw = """{"id":"t1","sellerId":"u9","name":"Widget","slug":"widget","tagline":"t","description":"d","priceInr":4999,"isPublished":true,"createdAt":1,"imageUrl":"http://i/x.png","likesCount":7,"savesCount":3,"commentsCount":2}"""
         val tool = json.decodeFromString<Tool>(raw)
-        assertEquals("u9", tool.ownerId)
-        assertEquals("http://i/x.png", tool.image)
-        assertEquals(7, tool.likes)
+        assertEquals("u9", tool.ownerId)            // sellerId -> ownerId
+        assertEquals("http://i/x.png", tool.image)  // imageUrl -> image
+        assertEquals(7, tool.likes)                 // likesCount -> likes
         assertEquals(3, tool.saves)
         assertEquals(2, tool.comments)
     }
@@ -55,13 +56,10 @@ class ModelSerializationTest {
         assertEquals(NotificationType.UNKNOWN, n.type)
     }
 
-
-
-
     @Test fun user_decodes_and_phone_gate_within_grace() {
         val raw = """{"id":"u1","name":"A","username":"a","email":"a@b.c","bio":"","type":"individual","joinedDate":"2026-01-01","createdAt":${System.currentTimeMillis()},"subscriptionTier":"free","followers":0,"following":0,"interests":[],"followingList":[]}"""
         val user = json.decodeFromString<User>(raw)
         assertEquals(UserType.INDIVIDUAL, user.type)
-        assertFalse(user.mustVerifyPhone)
+        assertFalse(user.mustVerifyPhone) // just signed up → inside the 24h grace window
     }
 }

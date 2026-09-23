@@ -16,6 +16,7 @@ import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.AuthPhase
 import com.lokips.android.store.FeedStore
+import com.lokips.android.store.ProfileCache
 import com.lokips.android.store.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,7 @@ import javax.inject.Inject
 
 enum class ProfileTab { POSTS, PROJECTS, REPOSTS, CLUBS, ABOUT }
 
+/** User profile — port of iOS `ProfileView` (header + Posts/Projects/Reposts/Clubs). */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     val feedStore: FeedStore,
@@ -42,12 +44,14 @@ class ProfileViewModel @Inject constructor(
     private val messageRepository: MessageRepository,
     private val blockRepository: BlockRepository,
     private val sessionManager: SessionManager,
+    private val profileCache: ProfileCache,
 ) : ViewModel() {
 
     data class UiState(
         val user: User? = null,
         val isLoadingProfile: Boolean = true,
         val notFound: Boolean = false,
+        /** Non-null when the profile fetch FAILED (network/server) rather than 404-ing. */
         val loadError: String? = null,
         val postIds: List<String> = emptyList(),
         val postsCursor: String? = null,
@@ -62,7 +66,6 @@ class ProfileViewModel @Inject constructor(
         val isFollowing: Boolean = false,
         val followersCount: Int = 0,
         val followPending: Boolean = false,
-        val isVerifying: Boolean = false,
         val tab: ProfileTab = ProfileTab.POSTS,
     )
 
@@ -71,6 +74,10 @@ class ProfileViewModel @Inject constructor(
 
     val currentUserId: String? get() = sessionManager.user?.id
 
+    // distinct() is load-bearing, not defensive tidying: these lists key a
+    // LazyColumn, and a repeated id makes Compose throw
+    // "Key ... was already used" mid-composition, which kills the recomposer
+    // and leaves the app on a blank white window until it's force-restarted.
     val posts: StateFlow<List<Post>> =
         combine(feedStore.postsById, _ui) { byId, ui -> ui.postIds.distinct().mapNotNull { byId[it] } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -81,11 +88,18 @@ class ProfileViewModel @Inject constructor(
 
     private var loadedUsername: String? = null
 
+    /** In-flight profile fetch; cancelled + replaced when the screen is re-entered. */
     private var loadJob: kotlinx.coroutines.Job? = null
 
+    /** In-flight posts page fetch — at most one, so pages can't be appended twice. */
     private var postsJob: kotlinx.coroutines.Job? = null
 
     init {
+        // Keep the OWN profile in lock-step with the live signed-in user. When
+        // Edit Profile saves, SessionManager emits a fresh user; if that user is
+        // the one on screen, swap it in instantly so edits update immediately
+        // (issues #4 and #5)
+        // instead of showing the stale network-fetched copy.
         viewModelScope.launch {
             sessionManager.phase.collect { phase ->
                 val me = (phase as? AuthPhase.SignedIn)?.user ?: return@collect
@@ -96,23 +110,61 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Load (or reload) the profile. Re-entering the screen while a previous load
+     * is still in flight CANCELS it and starts a fresh one — two overlapping
+     * loads used to race on `postIds`, which is how the same page could be
+     * appended twice (duplicate LazyColumn keys → blank screen).
+     *
+     * Read-through cache first: a profile already seen (or matched by search)
+     * paints from [ProfileCache] in the same frame and only revalidates in the
+     * background, instead of holding a spinner for the round trip every single
+     * visit (client 2026-08-16, issue 6).
+     */
     fun load(username: String) {
         if (loadedUsername == username && _ui.value.user != null) return
         loadedUsername = username
         loadJob?.cancel()
         postsJob?.cancel()
+
+        val cached = profileCache.user(username)
+        val cachedPosts = cached?.let { profileCache.posts(it.id) }
+        // One synchronous reset, so a half-finished previous load can never leave
+        // its ids — or its tab sections — behind for the profile now on screen.
+        _ui.update {
+            it.copy(
+                user = cached,
+                isLoadingProfile = cached == null,
+                notFound = false, loadError = null,
+                followersCount = cached?.followers ?: 0,
+                isFollowing = cached != null && sessionManager.user?.followingList?.contains(cached.id) == true,
+                postIds = cachedPosts?.ids.orEmpty(),
+                postsCursor = cachedPosts?.cursor,
+                postsHasMore = cachedPosts?.hasMore ?: true,
+                isLoadingPosts = false,
+                repostIds = emptyList(), loadedReposts = false,
+                projects = emptyList(), loadedProjects = false,
+                clubs = emptyList(), loadedClubs = false,
+            )
+        }
+        // Fresh hit with its posts: the screen is already complete, stay off the network.
+        if (cached != null && cachedPosts != null && profileCache.isFresh(username)) return
+
         loadJob = viewModelScope.launch {
-            _ui.update {
-                it.copy(
-                    isLoadingProfile = true, notFound = false, loadError = null,
-                    postIds = emptyList(), postsCursor = null, postsHasMore = true, isLoadingPosts = false,
-                )
-            }
             val user = try {
                 userRepository.byUsername(username)
             } catch (e: CancellationException) {
-                throw e
+                throw e // a replaced load must NOT write state
             } catch (e: Exception) {
+                // A real 404 is "no such user"; anything else is a failure the
+                // screen shows with a retry instead of lying about the account.
+                // With a cached copy already on screen there is nothing to
+                // report — a failed background revalidation isn't the user's
+                // problem.
+                if (_ui.value.user != null) {
+                    _ui.update { it.copy(isLoadingProfile = false) }
+                    return@launch
+                }
                 val missing = e is ApiError.NotFound
                 _ui.update {
                     it.copy(
@@ -123,6 +175,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 return@launch
             }
+            profileCache.put(user)
             _ui.update {
                 it.copy(
                     user = user, isLoadingProfile = false, notFound = false, loadError = null,
@@ -130,14 +183,17 @@ class ProfileViewModel @Inject constructor(
                     isFollowing = sessionManager.user?.followingList?.contains(user.id) == true,
                 )
             }
+            // A withheld profile (they blocked us) has no content to fetch.
             if (user.hasBlockedYou) return@launch
             loadPosts(user.id, reset = true)
         }
     }
 
+    /** Retry after [loadError] — forces a fresh fetch of the current username. */
     fun retry() {
         val username = loadedUsername ?: return
         loadedUsername = null
+        profileCache.invalidate(username)
         load(username)
     }
 
@@ -152,17 +208,29 @@ class ProfileViewModel @Inject constructor(
             _ui.update { it.copy(isLoadingPosts = false) }
             return
         }
-        val filtered = page.items.filter { it.threadId == null || it.isThreadHead }
+        // Web parity: only standalone posts + thread heads appear on a profile.
+        val filtered = page.items.filterNot { it.isThreadContinuation }
         feedStore.cache(filtered)
         _ui.update {
             val incoming = filtered.map { p -> p.id }
             val ids = if (reset) {
                 incoming.distinct()
             } else {
+                // Drop ids we already hold — an overlapping/duplicated page must
+                // never produce a repeated key in the posts LazyColumn.
                 val existing = it.postIds.toSet()
                 it.postIds + incoming.filter { id -> id !in existing }.distinct()
             }
             it.copy(postIds = ids, postsCursor = page.nextCursor, postsHasMore = page.nextCursor != null, isLoadingPosts = false)
+        }
+        // Cache what's on screen (ids only — the posts themselves are already in
+        // FeedStore), so coming back to this profile renders the list at once.
+        // Skipped if the screen has already moved to another profile, which would
+        // otherwise file that profile's (empty) list under this user's id.
+        _ui.value.let { st ->
+            if (st.user?.id == userId) {
+                profileCache.putPosts(userId, st.postIds, st.postsCursor, st.postsHasMore)
+            }
         }
     }
 
@@ -170,6 +238,8 @@ class ProfileViewModel @Inject constructor(
         val s = _ui.value
         val userId = s.user?.id ?: return
         if (!s.postsHasMore || s.postsCursor == null || s.isLoadingPosts) return
+        // Single in-flight page fetch. The isLoadingPosts flag alone isn't enough:
+        // a concurrent reset could clear it between the check and the append.
         if (postsJob?.isActive == true) return
         postsJob = viewModelScope.launch { loadPosts(userId, reset = false) }
     }
@@ -184,7 +254,6 @@ class ProfileViewModel @Inject constructor(
             ProfileTab.POSTS, ProfileTab.ABOUT -> Unit
         }
     }
-
 
     private fun loadProjects(userId: String) {
         if (_ui.value.loadedProjects) return
@@ -226,6 +295,12 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Find-or-create the DM thread with this profile. The backend rejects with
+     * 403 + exact user-facing copy when the recipient's privacy rules don't
+     * allow it (blocked / followers-only / following-only) — hand that straight
+     * to [onError] so the screen can surface it instead of failing silently.
+     */
     suspend fun openConversation(onError: (String) -> Unit = {}): String? {
         val user = _ui.value.user ?: return null
         return try {
@@ -239,24 +314,13 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun verify(onResult: (String) -> Unit) {
-        _ui.update { it.copy(isVerifying = true) }
-        viewModelScope.launch {
-            runCatching { userRepository.selfVerify() }
-                .onSuccess { updated ->
-                    _ui.update { it.copy(user = updated, isVerifying = false) }
-                    sessionManager.refreshMe(silently = true)
-                    onResult("You're verified!")
-                }
-                .onFailure {
-                    _ui.update { it.copy(isVerifying = false) }
-                    onResult((it as? ApiError)?.message ?: "The verified badge requires a paid plan.")
-                }
-        }
-    }
-
+    /**
+     * Block the profile's owner. Blocking is mutual for visibility: neither
+     * account sees the other's content, and messaging is refused.
+     */
     fun blockUser(onResult: (String) -> Unit) {
         val target = _ui.value.user ?: return
+        // Optimistic: the profile flips to its blocked state INSTANTLY.
         _ui.update { st -> st.copy(user = st.user?.copy(blockedByMe = true)) }
         viewModelScope.launch {
             runCatching { blockRepository.block(target.id) }
@@ -268,6 +332,7 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    /** Undo a block — same instant optimistic flip, reverted on failure. */
     fun unblockUser(onResult: (String) -> Unit) {
         val target = _ui.value.user ?: return
         _ui.update { st -> st.copy(user = st.user?.copy(blockedByMe = false)) }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bookmark, Heart, MessageSquare, Repeat2, Share2 } from 'lucide-react';
+import { Heart, MessageSquare, Repeat2, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Reply } from '@/contexts/ReplyContext';
 import { useAuth } from '@/hooks/useAuth';
@@ -28,22 +28,19 @@ export function ReplyActions({
   const {
     toggleReplyLike,
     toggleReplyRepost,
-    toggleReplySave,
     isReplyLiked,
     isReplyReposted,
-    isReplySaved,
-    getReplyCounts,
     addReply,
   } = useReplies();
-  const counts = getReplyCounts(reply);
 
   const [showReplyModal, setShowReplyModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
 
+  // Size configurations
   const iconSizes = {
-    sm: 'w-[18px] h-[18px]',
-    md: 'w-5 h-5',
-    lg: 'w-6 h-6'
+    sm: 'w-3 h-3',
+    md: 'w-4 h-4',
+    lg: 'w-5 h-5'
   };
 
   const textSizes = {
@@ -52,8 +49,9 @@ export function ReplyActions({
     lg: 'text-base'
   };
 
-  const buttonClass = 'h-10 px-3 hover:bg-muted/50 text-muted-foreground hover:text-foreground';
+  const buttonClass = 'h-7 px-2 hover:bg-muted/50 text-muted-foreground hover:text-foreground';
 
+  // Handle reply to this specific reply
   const handleReplyClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     
@@ -66,6 +64,7 @@ export function ReplyActions({
     setShowReplyModal(true);
   };
 
+  // Handle like
   const handleLikeClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     
@@ -78,6 +77,7 @@ export function ReplyActions({
     toggleReplyLike(postId, reply.id);
   };
 
+  // Handle repost
   const handleRepostClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     
@@ -90,12 +90,14 @@ export function ReplyActions({
     toggleReplyRepost(postId, reply.id);
   };
 
+  // Handle share
   const handleShareClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     console.log('📤 Sharing reply:', reply.id);
     setShowShareModal(true);
   };
 
+  // Create a mock post object for the reply modal
   const replyAsPost = {
     id: reply.id,
     userId: reply.userId,
@@ -116,92 +118,91 @@ export function ReplyActions({
 
   return (
     <>
-      <div className={cn('flex items-center justify-between w-full gap-1', className)}>
+      <div className={cn('flex items-center gap-4 text-muted-foreground', className)}>
+        {/* Reply Button - Opens modal for quick reply */}
         <Button
           variant="ghost"
           size="sm"
-          className={cn(buttonClass, 'justify-start gap-1 px-0 hover:text-blue-500')}
+          className={cn(buttonClass, 'hover:text-blue-500 hover:bg-blue-500/10')}
           onClick={handleReplyClick}
         >
-          <MessageSquare className={cn(iconSizes[size], 'stroke-2 flex-shrink-0')} />
-          <span className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}>
-            {formatCompactNumber(reply.repliesCount ?? 0)}
-          </span>
+          <MessageSquare className={iconSizes[size]} />
+          {reply.replies && reply.replies.length > 0 && (
+            <span className={textSizes[size]}>
+              {formatCompactNumber(reply.replies.length)}
+            </span>
+          )}
         </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(buttonClass, 'justify-start gap-1 px-0 hover:text-green-600')}
-          style={{ color: isReplyReposted(reply.id) ? '#00BA7C' : undefined }}
+        {/* Repost Button */}
+        <Button 
+          variant="ghost" 
+          size="sm" 
+          className={cn(
+            buttonClass,
+            'hover:text-pink-500 hover:bg-pink-500/10',
+            isReplyReposted(reply.id) ? 'text-pink-500' : ''
+          )}
           onClick={handleRepostClick}
         >
-          <Repeat2 className={cn(iconSizes[size], 'flex-shrink-0')} />
-          <span className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}>
-            {formatCompactNumber(counts.reposts)}
-          </span>
+          <Repeat2 className={cn(
+            iconSizes[size], 
+            isReplyReposted(reply.id) ? 'text-pink-500' : ''
+          )} />
+          {reply.reposts && reply.reposts > 0 && (
+            <span className={cn(textSizes[size], isReplyReposted(reply.id) ? 'text-pink-500' : '')}>
+              {formatCompactNumber(reply.reposts)}
+            </span>
+          )}
         </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(buttonClass, 'justify-start gap-1 px-0')}
-          style={{ color: isReplyLiked(reply.id) ? '#F91880' : undefined }}
+        {/* Like Button */}
+        <Button 
+          variant="ghost" 
+          size="sm" 
+          className={cn(
+            buttonClass,
+            'hover:text-red-500 hover:bg-red-500/10',
+            isReplyLiked(reply.id) ? 'text-red-500' : ''
+          )}
           onClick={handleLikeClick}
         >
-          <Heart
-            className={cn(iconSizes[size], 'flex-shrink-0')}
-            style={{
-              color: isReplyLiked(reply.id) ? '#F91880' : undefined,
-              fill: isReplyLiked(reply.id) ? '#F91880' : 'none',
-            }}
-          />
-          <span
-            className={cn(textSizes[size], 'min-w-[2ch] inline-block text-center')}
-            style={{ color: isReplyLiked(reply.id) ? '#F91880' : undefined }}
-          >
-            {formatCompactNumber(counts.likes)}
-          </span>
+          <Heart className={cn(
+            iconSizes[size], 
+            isReplyLiked(reply.id) ? 'text-red-500 fill-current' : ''
+          )} />
+          {reply.likes > 0 && (
+            <span className={cn(textSizes[size], isReplyLiked(reply.id) ? 'text-red-500' : '')}>
+              {formatCompactNumber(reply.likes)}
+            </span>
+          )}
         </Button>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(buttonClass, 'justify-start gap-1 px-0 hover:text-blue-500')}
+        {/* Share Button */}
+        <Button 
+          variant="ghost" 
+          size="sm" 
+          className={cn(buttonClass, 'hover:text-blue-500 hover:bg-blue-500/10')}
           onClick={handleShareClick}
         >
-          <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
-        </Button>
-
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(buttonClass, 'justify-start gap-1 px-0')}
-          style={{ color: isReplySaved(reply.id) ? '#1D9BF0' : undefined }}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (!user) return;
-            void toggleReplySave(reply.id);
-          }}
-          aria-label={isReplySaved(reply.id) ? 'Unsave reply' : 'Save reply'}
-        >
-          <Bookmark
-            className={cn(iconSizes[size], 'flex-shrink-0')}
-            style={{
-              color: isReplySaved(reply.id) ? '#1D9BF0' : undefined,
-              fill: isReplySaved(reply.id) ? '#1D9BF0' : 'none',
-            }}
-          />
+          <Share2 className={iconSizes[size]} />
+          {reply.shares && reply.shares > 0 && (
+            <span className={textSizes[size]}>
+              {formatCompactNumber(reply.shares)}
+            </span>
+          )}
         </Button>
       </div>
 
+      {/* Reply Modal - X.com style for replying to this specific reply */}
       <XReplyModal
         isOpen={showReplyModal}
         onClose={() => setShowReplyModal(false)}
         post={replyAsPost}
         onReplySubmit={(content, _media, _gif, _poll, _scheduledFor, _location, threadParts?: ReplyThreadPart[]) => {
-          if (onReplySubmit) onReplySubmit(content, reply.id);
-          else if (content.trim()) void addReply(postId, content, reply.id);
+          onReplySubmit?.(content, reply.id);
+          // Extra parts of a threaded reply are chained onto the first one, so
+          // nothing the user typed is silently dropped.
           if (threadParts && threadParts.length > 0) {
             void (async () => {
               let parentId: string | undefined = reply.id;
@@ -216,6 +217,7 @@ export function ReplyActions({
         }}
       />
 
+      {/* Share Modal */}
       {showShareModal && (
         <ShareModal 
           isOpen={showShareModal}

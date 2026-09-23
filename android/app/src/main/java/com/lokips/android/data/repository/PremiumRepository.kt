@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** `/premium/` — port of iOS `PremiumService`. */
 @Singleton
 class PremiumRepository @Inject constructor(
     private val api: LokipsApi,
@@ -18,6 +19,10 @@ class PremiumRepository @Inject constructor(
     suspend fun status(): PremiumStatus =
         apiCall(json) { api.premiumStatus() }
 
+    /**
+     * Creates the subscription order. In dev it returns already `paid`; in prod
+     * the caller drives the returned order through [PaymentsRepository].
+     */
     suspend fun subscribe(
         tier: SubscriptionTier,
         plan: String? = null,

@@ -14,8 +14,11 @@ export interface UseClubsResult {
   isRefreshing: boolean;
   error: ApiError | null;
   refresh: () => Promise<void>;
+  /** Optimistically update a single club in the list. */
   patchClub: (id: string, updates: Partial<ApiClub>) => void;
+  /** Prepend a newly created club to the list. */
   prependClub: (club: ApiClub) => void;
+  /** Toggle join/leave with optimistic update and server sync. */
   toggleJoin: (id: string) => Promise<void>;
 }
 
@@ -71,13 +74,16 @@ export function useClubs(query: ClubListQuery = {}): UseClubsResult {
       if (!club) return;
 
       if (club.isJoined) {
+        // Optimistic: leave
         patchClub(id, { isJoined: false, memberCount: Math.max(0, club.memberCount - 1), memberStatus: null });
         try {
           await apiLeaveClub(id);
         } catch {
+          // Rollback
           patchClub(id, { isJoined: true, memberCount: club.memberCount, memberStatus: club.memberStatus });
         }
       } else {
+        // Optimistic: join (pending if requiresApproval, else active)
         const optimisticStatus = club.requiresApproval ? 'pending' : 'active';
         const optimisticJoined = !club.requiresApproval;
         patchClub(id, {
@@ -93,6 +99,7 @@ export function useClubs(query: ClubListQuery = {}): UseClubsResult {
             memberCount: result.status === 'active' ? club.memberCount + 1 : club.memberCount,
           });
         } catch {
+          // Rollback
           patchClub(id, { isJoined: false, memberStatus: null, memberCount: club.memberCount });
         }
       }

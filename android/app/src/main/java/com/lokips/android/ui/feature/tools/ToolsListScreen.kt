@@ -1,14 +1,14 @@
 package com.lokips.android.ui.feature.tools
 
-import android.Manifest
 import android.content.Intent
-import android.os.Bundle
-import android.speech.RecognitionListener
+import android.net.Uri
 import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -55,8 +57,10 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -87,9 +91,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,12 +101,16 @@ import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
+import com.lokips.android.data.model.MediaAnalysisResult
+import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.model.Tool
+import com.lokips.android.data.repository.MediaAnalysisRepository
 import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
+import com.lokips.android.ui.components.shimmer
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -115,6 +123,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Tools / Services marketplace — port of the web `Marketplace` page ("Web
+ * Network" tab). Search capsule (with autocomplete + voice) · category filter ·
+ * grid heading + count · AI-insight/NLP search states · a 2-up `AIToolCard` grid.
+ * Embedded in the home's "Web Network" tab, so its top bar is a SECTION header.
+ */
 @Composable
 fun ToolsListScreen(
     onOpenTool: (String) -> Unit,
@@ -125,7 +139,38 @@ fun ToolsListScreen(
 ) {
     val context = LocalContext.current
     val ui by viewModel.ui.collectAsStateWithLifecycle()
-    var showVoice by remember { mutableStateOf(false) }
+    val toast = LocalToastController.current
+    // Voice search goes through the system recognizer activity (same as
+    // SearchScreen): no RECORD_AUDIO permission needed — the manifest declares
+    // none on purpose, so an in-process SpeechRecognizer was denied instantly.
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.takeIf { it.isNotBlank() }
+                ?.let { viewModel.setQueryAndSubmit(it) }
+        }
+    }
+
+    // ── Web Network media analysis: "+" → sheet → (consent) → system picker ──
+    var showUploadSheet by remember { mutableStateOf(false) }
+    var pendingConsentKind by remember { mutableStateOf<PostMediaType?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { viewModel.onMediaPicked(it, PostMediaType.IMAGE) { msg -> toast.show(msg) } }
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { viewModel.onMediaPicked(it, PostMediaType.VIDEO) { msg -> toast.show(msg) } }
+    }
+    fun openMediaPicker(kind: PostMediaType) {
+        if (kind == PostMediaType.VIDEO) {
+            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        } else {
+            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+    }
+    fun pickMedia(kind: PostMediaType) {
+        showUploadSheet = false
+        if (viewModel.hasMediaConsent()) openMediaPicker(kind) else pendingConsentKind = kind
+    }
 
     Box(Modifier.fillMaxSize()) {
         ToolsListContent(
@@ -141,19 +186,43 @@ fun ToolsListScreen(
             onOpenDrawer = onOpenDrawer,
             onPublish = onPublish,
             onOpenManage = onOpenManage,
-            onVoice = { showVoice = true },
+            onVoice = {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Web Network")
+                runCatching { voiceLauncher.launch(intent) }
+                    .onFailure { toast.show("Voice search isn't available on this device") }
+            },
             onLoadMore = viewModel::loadMore,
+            onAddMedia = { showUploadSheet = true },
+            onRemoveMedia = viewModel::clearMedia,
+            onRetryMedia = viewModel::runMediaAnalysis,
         )
 
-        if (showVoice) {
-            VoiceSearchOverlay(
-                onResult = { transcript -> viewModel.setQueryAndSubmit(transcript) },
-                onDismiss = { showVoice = false },
+        if (showUploadSheet) {
+            UploadMediaSheet(
+                videoHint = "Max 60 sec, 25MB · MP4 or MOV",
+                imageHint = "Max 5MB · JPG, PNG or WebP",
+                onPickVideo = { pickMedia(PostMediaType.VIDEO) },
+                onPickImage = { pickMedia(PostMediaType.IMAGE) },
+                onDismiss = { showUploadSheet = false },
+            )
+        }
+
+        pendingConsentKind?.let { kind ->
+            MediaConsentDialog(
+                onAgree = { viewModel.recordMediaConsent(); pendingConsentKind = null; openMediaPicker(kind) },
+                onCancel = { pendingConsentKind = null },
             )
         }
     }
 }
 
+/**
+ * STATELESS marketplace body — top bar, search capsule, category chips and the
+ * browse/search/empty content. All data + events arrive as params (no VM /
+ * context / voice access), so the screenshot test renders it directly.
+ */
 @Composable
 internal fun ToolsListContent(
     ui: ToolsListViewModel.UiState,
@@ -170,6 +239,9 @@ internal fun ToolsListContent(
     onOpenManage: () -> Unit = {},
     onVoice: () -> Unit = {},
     onLoadMore: () -> Unit = {},
+    onAddMedia: () -> Unit = {},
+    onRemoveMedia: () -> Unit = {},
+    onRetryMedia: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxSize().background(colors.background)) {
@@ -188,7 +260,14 @@ internal fun ToolsListContent(
                 onCategorySelect = onCategorySelect,
                 onOpenManage = onOpenManage,
                 onVoice = onVoice,
+                onAddMedia = onAddMedia,
             )
+            // Attached media — stays visible after the answer so the file can be
+            // swapped or removed without leaving the results (web parity).
+            if (ui.media != null && !ui.mediaBusy) {
+                MediaChip(kind = ui.media.kind, name = ui.media.name, sizeBytes = ui.media.sizeBytes, onRemove = onRemoveMedia)
+                Spacer(Modifier.height(6.dp))
+            }
             CategoryChips(
                 categories = categories,
                 category = ui.category,
@@ -198,12 +277,28 @@ internal fun ToolsListContent(
 
             val searching = ui.query.isNotBlank() && ui.searchSubmitted
             when {
-                ui.isLoading && ui.tools.isEmpty() && !ui.isNLP -> Box(
+                ui.mediaActive -> MediaAnalysisSection(
+                    kind = ui.media?.kind ?: PostMediaType.IMAGE,
+                    busy = ui.mediaBusy,
+                    uploadPct = ui.uploadPct,
+                    error = ui.mediaError,
+                    limitHit = ui.mediaLimitHit,
+                    result = ui.mediaResult,
+                    onOpenTool = onOpenTool,
+                    onToggleLike = onToggleLike,
+                    onShare = onShare,
+                    onRetry = onRetryMedia,
+                )
+
+                // A submitted search ALWAYS renders through SearchContent so it
+                // gets the search loading animation — the generic browse spinner
+                // used to win whenever the catalogue hadn't loaded yet.
+                searching -> SearchContent(ui = ui, onOpenTool = onOpenTool, onToggleLike = onToggleLike, onShare = onShare)
+
+                ui.isLoading && ui.tools.isEmpty() -> Box(
                     Modifier.fillMaxWidth().padding(40.dp),
                     Alignment.Center,
                 ) { CircularProgressIndicator(color = colors.blue) }
-
-                searching -> SearchContent(ui = ui, onOpenTool = onOpenTool, onToggleLike = onToggleLike, onShare = onShare)
 
                 ui.tools.isEmpty() -> EmptyStateView(
                     icon = Icons.Outlined.Search,
@@ -239,6 +334,7 @@ private fun shareTool(context: android.content.Context, vm: ToolsListViewModel, 
     context.startActivity(Intent.createChooser(send, null))
 }
 
+/** Search-submitted body: NLP coming-soon OR count + AI insight + results grid. */
 @Composable
 private fun SearchContent(
     ui: ToolsListViewModel.UiState,
@@ -251,15 +347,13 @@ private fun SearchContent(
         NlpComingSoon(ui.query)
         return
     }
+    // Loading — held until the AI insight + guidance are generated, so tools
+    // never pop in before the text (matches iOS).
+    // The copy + animation here are the client's (2026-08-16, issue 10): a bare
+    // spinner over "Generating AI insight and guidance" read as though the tools
+    // weren't part of the wait, when the whole surface lands at once.
     if (ui.isLoading) {
-        Column(
-            Modifier.fillMaxWidth().padding(40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CircularProgressIndicator(color = colors.blue)
-            Text("Generating AI insight and guidance\u2026", style = LokipsType.sans(14), color = colors.muted)
-        }
+        SearchLoadingState()
         return
     }
 
@@ -280,6 +374,10 @@ private fun SearchContent(
         return
     }
 
+    // One scrollable grid: full-span header items (count + insight cards),
+    // then either category-grouped sections (AI-planned workflow) or a flat
+    // grid. iOS order: AI Insight, then Guidance, then Recommended tools,
+    // then the tool cards from the Lokips database.
     val structured = ui.aiInsight
     val byId = remember(ui.tools) { ui.tools.associateBy { it.id } }
     LazyVerticalGrid(
@@ -364,6 +462,124 @@ private fun SearchContent(
     }
 }
 
+/**
+ * Web Network search loading — the client's copy ("Loading best Tools &
+ * generating Guidance for you") over a purpose-built animation instead of a
+ * bare spinner (client 2026-08-16, issue 10).
+ *
+ * Three layers, all driven by one infinite transition so they stay in step:
+ * a breathing AI mark with an expanding halo, a shimmering progress rail, and
+ * shimmer placeholders shaped exactly like what is about to land — the AI
+ * Insight card, the Guidance card, and the first row of the 2-up tool grid. The
+ * skeleton is what makes the wait read as "the tools are coming too".
+ */
+@Composable
+private fun SearchLoadingState() {
+    val colors = LokipsTheme.colors
+    val transition = rememberInfiniteTransition(label = "tools-search-loading")
+    val pulse by transition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    val halo by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 1.45f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "halo",
+    )
+    val skeleton = colors.muted.copy(alpha = 0.14f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Breathing AI mark: a halo ring expands out of it and fades, the way a
+        // radar sweep does, so the wait feels like work in progress.
+        Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .scale(halo)
+                    .clip(CircleShape)
+                    .background(colors.blue.copy(alpha = (0.22f * (1.45f - halo) / 0.55f).coerceIn(0f, 0.22f))),
+            )
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .scale(pulse)
+                    .clip(CircleShape)
+                    .background(colors.blue.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.AutoAwesome, null, tint = colors.blue, modifier = Modifier.size(26.dp))
+            }
+        }
+
+        Text(
+            "Loading best Tools & generating Guidance for you",
+            style = LokipsType.sans(16, FontWeight.SemiBold),
+            color = colors.ink,
+            textAlign = TextAlign.Center,
+        )
+
+        // Three dots, one phase apart — the "still thinking" tell.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(3) { index ->
+                val dot by transition.animateFloat(
+                    initialValue = 0.3f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        tween(560, easing = FastOutSlowInEasing),
+                        RepeatMode.Reverse,
+                        initialStartOffset = StartOffset(index * 180),
+                    ),
+                    label = "dot$index",
+                )
+                Box(Modifier.size(6.dp).clip(CircleShape).background(colors.blue.copy(alpha = dot)))
+            }
+        }
+
+        // Indeterminate rail — the shimmer sweep doubles as the progress cue.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(colors.blue.copy(alpha = 0.18f))
+                .shimmer(),
+        )
+
+        Spacer(Modifier.size(2.dp))
+
+        // Skeletons in the exact order the real answer arrives in.
+        SkeletonCard(height = 92.dp, base = skeleton)
+        SkeletonCard(height = 68.dp, base = skeleton)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SkeletonCard(height = 148.dp, base = skeleton, modifier = Modifier.weight(1f))
+            SkeletonCard(height = 148.dp, base = skeleton, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** One shimmering placeholder block used by [SearchLoadingState]. */
+@Composable
+private fun SkeletonCard(height: Dp, base: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(14.dp))
+            .background(base)
+            .shimmer(),
+    )
+}
+
 @Composable
 private fun NlpComingSoon(query: String) {
     val colors = LokipsTheme.colors
@@ -391,10 +607,16 @@ private fun NlpComingSoon(query: String) {
     }
 }
 
+/**
+ * Structured AI answer for a search — iOS-parity layout: "AI Insight" card,
+ * "Guidance" card with numbered steps, then "Recommended tools" chips. The
+ * category-grouped tool cards render below in the results grid.
+ */
 @Composable
 private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsightMeta) {
     val colors = LokipsTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // AI Insight
         Column(
             Modifier
                 .fillMaxWidth()
@@ -411,6 +633,7 @@ private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsi
             Text(insight.insight, style = LokipsType.sans(14), color = colors.ink)
         }
 
+        // Guidance
         if (insight.guidance.isNotEmpty()) {
             Column(
                 Modifier
@@ -440,6 +663,7 @@ private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsi
             }
         }
 
+        // Recommended tools
         if (insight.recommendedTools.isNotEmpty()) {
             Column(
                 Modifier
@@ -468,6 +692,8 @@ private fun StructuredInsightBlock(insight: com.lokips.android.data.model.AiInsi
     }
 }
 
+/** Google-AI-Overview-style expandable insight card (web `AIInsightCard`). */
+/** Collapsed length of the AI-insight guidance text before "show more". */
 private const val GUIDANCE_PREVIEW_CHARS = 50
 
 @Composable
@@ -490,6 +716,7 @@ private fun AiInsightCard(title: String, content: String) {
             Spacer(Modifier.weight(1f))
         }
         Text(title, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+        // Collapsed guidance shows only a short preview; the arrow expands it.
         val hasMore = content.length > GUIDANCE_PREVIEW_CHARS
         Text(
             if (expanded || !hasMore) content else content.take(GUIDANCE_PREVIEW_CHARS) + "…",
@@ -537,6 +764,11 @@ private fun ToolsGrid(
 ) {
     val gridState = rememberLazyGridState()
 
+    // Trigger the next page when the user scrolls within ~6 items of the end.
+    // remember MUST be keyed on tools.size/hasMore: an un-keyed remember froze the
+    // first page's values inside the lambda, and the edge-triggered LaunchedEffect
+    // never re-fired once shouldLoadMore stayed true — so the grid loaded one page
+    // and stuck at 50 tools. Keying both re-arms the trigger after every page.
     val shouldLoadMore by remember(tools.size, hasMore) {
         derivedStateOf {
             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
@@ -561,6 +793,7 @@ private fun ToolsGrid(
                 onShare = { onShare(tool) },
             )
         }
+        // Full-width loading footer spanning both columns while the next page loads.
         if (isLoadingMore) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) {
@@ -605,6 +838,7 @@ private fun SearchRow(
     onCategorySelect: (String) -> Unit,
     onOpenManage: () -> Unit,
     onVoice: () -> Unit,
+    onAddMedia: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     var showFilterMenu by remember { mutableStateOf(false) }
@@ -648,6 +882,8 @@ private fun SearchRow(
                     BasicTextField(
                         value = query,
                         onValueChange = onQueryChange,
+                        // While typing the field wraps so the whole query stays visible;
+                        // once submitted it collapses back to a single line.
                         singleLine = submitted,
                         maxLines = if (submitted) 1 else 4,
                         textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
@@ -664,6 +900,10 @@ private fun SearchRow(
                     )
                 }
                 Icon(
+                    Icons.Filled.Add, "Add media to search", tint = colors.ink,
+                    modifier = Modifier.size(18.dp).clickable { onAddMedia() },
+                )
+                Icon(
                     Icons.Filled.Mic, "Voice search", tint = colors.ink,
                     modifier = Modifier.size(18.dp).clickable { onVoice() },
                 )
@@ -675,6 +915,7 @@ private fun SearchRow(
                     modifier = Modifier.size(40.dp).clickable { showFilterMenu = true }.padding(9.dp),
                 )
                 DropdownMenu(expanded = showFilterMenu, onDismissRequest = { showFilterMenu = false }) {
+                    // Non-clickable "Categories" header (web filter popup header).
                     Text(
                         "CATEGORIES",
                         style = LokipsType.sans(11, FontWeight.SemiBold), color = colors.muted,
@@ -699,6 +940,7 @@ private fun SearchRow(
             }
         }
 
+        // Autocomplete suggestions dropdown (web `showSuggestions`).
         if (suggestions.isNotEmpty() && query.isNotEmpty()) {
             Column(
                 modifier = Modifier
@@ -727,6 +969,7 @@ private fun SearchRow(
     }
 }
 
+/** Bold the matched substring of [suggestion] against [query] (web autocomplete). */
 private fun boldMatch(suggestion: String, query: String, inkColor: Color): AnnotatedString {
     val idx = suggestion.lowercase().indexOf(query.lowercase())
     if (idx < 0) return AnnotatedString(suggestion)
@@ -763,6 +1006,7 @@ private fun CategoryChips(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(if (selected) colors.blue else colors.hover)
+                    // Store the exact leaf value so tool.category equality holds.
                     .clickable { onSelect(if (c == "All") "" else c) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
@@ -770,97 +1014,13 @@ private fun CategoryChips(
     }
 }
 
-@Composable
-private fun VoiceSearchOverlay(onResult: (String) -> Unit, onDismiss: () -> Unit) {
-    val colors = LokipsTheme.colors
-    val context = LocalContext.current
-    var transcript by remember { mutableStateOf("") }
-    var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasPermission = granted
-        if (!granted) onDismiss()
-    }
-    LaunchedEffect(Unit) { if (!hasPermission) permLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-
-    DisposableEffect(hasPermission) {
-        if (!hasPermission || !SpeechRecognizer.isRecognitionAvailable(context)) {
-            return@DisposableEffect onDispose { }
-        }
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onError(error: Int) { onDismiss() }
-            override fun onPartialResults(partialResults: Bundle?) {
-                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { transcript = it }
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onResults(results: Bundle?) {
-                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (text.isNotBlank()) onResult(text)
-                onDismiss()
-            }
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        }
-        recognizer.startListening(intent)
-        onDispose { recognizer.stopListening(); recognizer.destroy() }
-    }
-
-    val pulse = rememberInfiniteTransition(label = "mic")
-    val scale by pulse.animateFloat(
-        initialValue = 1f, targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "micScale",
-    )
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { onDismiss() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(24.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.background)
-                .padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Box(
-                modifier = Modifier.size(96.dp).scale(scale).clip(CircleShape).background(Color(0xFFEF4444)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Mic, null, tint = Color.White, modifier = Modifier.size(48.dp)) }
-            Text("Listening...", style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
-            Text(
-                if (transcript.isNotEmpty()) "\"$transcript\"" else "Try saying \"image generation\" or \"text to speech\"",
-                style = LokipsType.sans(15),
-                color = if (transcript.isNotEmpty()) colors.ink else colors.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.heightIn(min = 48.dp),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.hover)
-                    .clickable { onDismiss() }
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Cancel", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink) }
-        }
-    }
-}
-
+/**
+ * Web `AIToolCard` — seller header → aspect-video hero → name → 2-line tagline →
+ * comment/like/impression bar. Elevated card, 2-up grid.
+ *
+ * Shared with Related Tools (tool detail) and Saved → Tools, which render the
+ * card read-only and leave the like/share actions as no-ops.
+ */
 @Composable
 internal fun AIToolCard(
     tool: Tool,
@@ -943,6 +1103,8 @@ internal fun AIToolCard(
                 Modifier.clickable { onToggleLike() },
             )
             Spacer(Modifier.weight(1f))
+            // Views — real server counts. The card used to show saves here,
+            // and views read zero everywhere because nothing recorded them.
             FooterStat(Icons.Outlined.Visibility, tool.views, colors.muted, Modifier)
             Spacer(Modifier.weight(1f))
             Icon(
@@ -971,6 +1133,9 @@ internal fun HeroImage(tool: Tool, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 8.dp),
         )
         if (!tool.image.isNullOrEmpty()) {
+            // Curated tools carry a square favicon-service logo (the PDF's original
+            // og-image URLs were all dead) — Fit + padding centres it; user-uploaded
+            // banners are real 16:9 images and keep Crop.
             val isLogo = tool.image!!.contains("s2/favicons")
             AsyncImage(
                 model = tool.image,
@@ -1000,6 +1165,7 @@ internal fun FooterStat(
     }
 }
 
+/** Typewriter effect: type a phrase, hold, delete, advance — like the web. */
 @Composable
 private fun rememberTypewriter(phrases: List<String>, active: Boolean): String {
     var text by remember { mutableStateOf("") }
@@ -1037,9 +1203,14 @@ private fun rememberTypewriter(phrases: List<String>, active: Boolean): String {
 @HiltViewModel
 class ToolsListViewModel @Inject constructor(
     private val toolRepository: ToolRepository,
+    private val mediaRepository: MediaAnalysisRepository,
 ) : ViewModel() {
 
+    /** Filter list: 'All' + TAAFT flat taxonomy + 'Other' (web `AI_CATEGORIES`). */
     val categories: List<String> = AI_CATEGORIES
+
+    /** A file picked via the "+" upload sheet, not yet (or already) analyzed. */
+    data class PickedMedia(val uri: Uri, val kind: PostMediaType, val name: String, val sizeBytes: Long)
 
     data class UiState(
         val tools: List<Tool> = emptyList(),
@@ -1051,12 +1222,24 @@ class ToolsListViewModel @Inject constructor(
         val isNLP: Boolean = false,
         val insightTitle: String? = null,
         val insightContent: String? = null,
+        /** Structured category-aware insight (Insight → Guidance → Recommended → groups). */
         val aiInsight: com.lokips.android.data.model.AiInsightMeta? = null,
         val suggestions: List<String> = emptyList(),
         val allSuggestions: List<String> = emptyList(),
+        /** Cursor for the next page; null once the full catalogue is loaded. */
         val nextCursor: String? = null,
+        // ── Web Network media analysis (dev guide: video/image → Grok + insight) ──
+        val media: PickedMedia? = null,
+        val mediaBusy: Boolean = false,
+        /** 0-100 while the file is uploading, null once analysis has started. */
+        val uploadPct: Int? = null,
+        val mediaResult: MediaAnalysisResult? = null,
+        val mediaError: String? = null,
+        val mediaLimitHit: Boolean = false,
     ) {
         val hasMore: Boolean get() = nextCursor != null
+        /** True while the results area belongs to a media query, not a text one. */
+        val mediaActive: Boolean get() = mediaBusy || mediaResult != null || mediaError != null
     }
 
     private val _ui = MutableStateFlow(UiState())
@@ -1069,11 +1252,14 @@ class ToolsListViewModel @Inject constructor(
     init { load() }
 
     fun onQueryChange(rawValue: String) {
+        // 100-word input limit — same contract as desktop; extra words are
+        // dropped as typed/pasted. The backend truncates defensively too.
         val value = capWords(rawValue)
         _ui.update {
             it.copy(
                 query = value,
                 suggestions = autocomplete(value, it.allSuggestions),
+                // Typing invalidates a submitted search; back to browse until re-submitted.
                 searchSubmitted = if (value.isBlank()) false else it.searchSubmitted && it.query == value,
                 isNLP = if (value.isBlank()) false else it.isNLP,
             )
@@ -1084,11 +1270,69 @@ class ToolsListViewModel @Inject constructor(
         }
     }
 
+    /** Enter / search-icon: a media query when a file is attached, text otherwise. */
     fun submitSearch() {
+        if (_ui.value.media != null) {
+            runMediaAnalysis()
+            return
+        }
         val q = _ui.value.query.trim()
         if (q.isEmpty()) return
+        // Natural-language queries now go to the server like any other search —
+        // the backend's relevance ranking (weighted FTS + websearch parser +
+        // OR-recall fallback) handles them, so the old "coming soon" dead-end
+        // is gone (isNLP stays false).
         _ui.update { it.copy(searchSubmitted = true, isNLP = false, suggestions = emptyList(), insightTitle = null, insightContent = null, aiInsight = null) }
         load()
+    }
+
+    // ── Web Network media analysis (dev guide §3, §5, §7-9) ────────────────────
+
+    fun hasMediaConsent(): Boolean = mediaRepository.hasConsent()
+    fun recordMediaConsent() = mediaRepository.recordConsent()
+
+    /**
+     * A file was picked via the upload sheet. Client-side validation first — an
+     * oversized or wrong-format file never leaves the device. [onRejected] shows
+     * the toast; kept out of state so the message doesn't linger after dismissal.
+     */
+    fun onMediaPicked(uri: Uri, kind: PostMediaType, onRejected: (String) -> Unit) {
+        val problem = mediaRepository.validate(uri, kind)
+        if (problem != null) {
+            onRejected(problem)
+            return
+        }
+        val media = PickedMedia(uri, kind, mediaRepository.displayName(uri), mediaRepository.fileSize(uri))
+        _ui.update { it.copy(media = media, mediaResult = null, mediaError = null, mediaLimitHit = false) }
+    }
+
+    /** Attached media stays visible after the answer so it can be swapped or removed without leaving the results. */
+    fun clearMedia() {
+        _ui.update { it.copy(media = null, mediaBusy = false, uploadPct = null, mediaResult = null, mediaError = null, mediaLimitHit = false) }
+    }
+
+    fun runMediaAnalysis() {
+        val media = _ui.value.media ?: return
+        if (_ui.value.mediaBusy) return
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    mediaBusy = true, uploadPct = 0, mediaResult = null, mediaError = null, mediaLimitHit = false,
+                    searchSubmitted = true,
+                )
+            }
+            try {
+                val uploaded = mediaRepository.uploadMedia(media.uri, media.kind) { pct -> _ui.update { s -> s.copy(uploadPct = pct) } }
+                _ui.update { it.copy(uploadPct = null) }
+                val result = mediaRepository.analyzeMedia(uploaded.mediaUrl, media.kind, _ui.value.query.trim())
+                _ui.update { it.copy(mediaResult = result) }
+            } catch (e: Throwable) {
+                _ui.update { it.copy(mediaError = mediaRepository.mediaErrorMessage(e), mediaLimitHit = mediaRepository.isUsageLimitError(e)) }
+            } finally {
+                _ui.update { it.copy(mediaBusy = false, uploadPct = null) }
+            }
+        }
     }
 
     fun selectSuggestion(s: String) {
@@ -1121,9 +1365,15 @@ class ToolsListViewModel @Inject constructor(
     }
 
     fun load() {
+        // A fresh load resets pagination — cancel any in-flight page fetch too.
         searchJob?.cancel()
         loadMoreJob?.cancel()
         searchJob = viewModelScope.launch {
+            // A SUBMITTED SEARCH always shows the loading state, even when the
+            // browse list is already populated. Otherwise the previous tools
+            // stayed on screen while the AI insight took its 2-3 s — reading as
+            // "tools appear early, insight later" (client 2026-07-29). Now the
+            // whole surface waits and lands at once, like desktop.
             _ui.update { it.copy(isLoading = it.searchSubmitted || it.tools.isEmpty(), isLoadingMore = false) }
             val s = _ui.value
             val queryParam = if (s.searchSubmitted) s.query.takeIf { it.isNotBlank() } else null
@@ -1137,6 +1387,8 @@ class ToolsListViewModel @Inject constructor(
             _ui.update {
                 val tools = result?.tools ?: it.tools
                 val insight = if (s.searchSubmitted && result != null) {
+                    // Prefer the server's LLM-written answer when the backend
+                    // has the LLM layer enabled; else the rich local template.
                     result.answer?.let { a ->
                         (a.title ?: "Best matches for “${s.query.trim()}”") to a.content
                     } ?: buildSearchInsight(s.query.trim(), tools, result.correctedQuery)
@@ -1154,6 +1406,7 @@ class ToolsListViewModel @Inject constructor(
         }
     }
 
+    /** Fetch and append the next page. No-op while a load is in flight or at the end. */
     fun loadMore() {
         val s = _ui.value
         if (s.isLoading || s.isLoadingMore || s.nextCursor == null || s.searchSubmitted) return
@@ -1172,6 +1425,7 @@ class ToolsListViewModel @Inject constructor(
             }.getOrNull()
             _ui.update { st ->
                 if (result == null) return@update st.copy(isLoadingMore = false)
+                // Dedupe by id in case a tool shifted pages between requests.
                 val existing = st.tools.mapTo(HashSet()) { it.id }
                 val merged = st.tools + result.tools.filter { it.id !in existing }
                 st.copy(
@@ -1209,9 +1463,13 @@ class ToolsListViewModel @Inject constructor(
         }
     }
 
-    fun shareText(tool: Tool): String =
-        "Check out ${tool.name} on Lokips\n${ShareLinks.tool(tool.id)}"
+    // Fixed template + Lokips tool page link, not the tool's external website
+    // (client spec 2026-08-14).
+    fun shareText(tool: Tool): String = ShareLinks.toolMessage(tool.name, tool.tagline, tool.id)
 
+    // ── search helpers (ported from web) ──────────────────────────────────────
+
+    /** Web `isNaturalLanguageQuery` — heuristics for NLP-style prompts. */
     private fun isNaturalLanguageQuery(query: String): Boolean {
         val q = query.trim()
         val patterns = listOf(
@@ -1224,6 +1482,7 @@ class ToolsListViewModel @Inject constructor(
         return patterns.any { it.containsMatchIn(q) }
     }
 
+    /** Web `buildSuggestionsList` — tool names/categories/tags + common searches. */
     private fun buildSuggestions(tools: List<Tool>): List<String> {
         val set = linkedSetOf<String>()
         tools.forEach { t ->
@@ -1235,6 +1494,7 @@ class ToolsListViewModel @Inject constructor(
         return set.toList()
     }
 
+    /** Web `getAutocompleteSuggestions` — startsWith first, then contains, max 8. */
     private fun autocomplete(query: String, all: List<String>): List<String> {
         val lower = query.lowercase().trim()
         if (lower.isEmpty()) return emptyList()
@@ -1243,6 +1503,13 @@ class ToolsListViewModel @Inject constructor(
         return (startsWith + contains).take(8)
     }
 
+    /**
+     * The search "answer" shown above results — built from the actual result
+     * data like an expert reply (web parity with `buildSearchInsight` in
+     * src/lib/aiInsights.ts): top pick + why, comparisons, pricing, refine tip.
+     * The server's LLM-written `searchMeta.answer` supersedes it when the
+     * backend has the LLM layer enabled.
+     */
     private fun shortTagline(tagline: String?, max: Int = 70): String {
         val t = (tagline ?: "").trim().trimEnd('.', ' ')
         if (t.isEmpty() || t.length <= max) return t
@@ -1251,6 +1518,7 @@ class ToolsListViewModel @Inject constructor(
         return (if (lastSpace > 40) cut.take(lastSpace) else cut) + "\u2026"
     }
 
+    /** Lowercase the first char for mid-sentence mentions — but leave acronyms ("AI …") alone. */
     private fun lcFirst(s: String): String =
         if (s.length >= 2 && s[0].isUpperCase() && s[1].isLowerCase()) s[0].lowercaseChar() + s.substring(1) else s
 
@@ -1264,6 +1532,7 @@ class ToolsListViewModel @Inject constructor(
             lines.add("Showing results for \u201c$correctedQuery\u201d (corrected from \u201c$q\u201d).")
         }
 
+        // Empty state: be genuinely helpful, not a dead end.
         if (tools.isEmpty()) {
             lines.add(
                 "I couldn't find a match for \u201c$q\u201d in the Lokips catalogue. That usually means the " +
@@ -1289,6 +1558,7 @@ class ToolsListViewModel @Inject constructor(
         val topCats = tools.mapNotNull { it.category?.trim()?.takeIf(String::isNotEmpty) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
 
+        // Single result: a direct, complete answer.
         if (tools.size == 1) {
             val tag = shortTagline(top.tagline, 120)
             val likesPart =
@@ -1306,6 +1576,7 @@ class ToolsListViewModel @Inject constructor(
             return "Best match for \u201c$q\u201d" to lines.joinToString("\n\n")
         }
 
+        // Multiple results: opener, top pick + why, comparisons, pricing, refine tip.
         val catPhrase = when {
             topCats.size >= 2 -> ", mostly across ${topCats.joinToString(", ") { "${it.key} (${it.value})" }}"
             topCats.size == 1 -> " in ${topCats.first().key}"

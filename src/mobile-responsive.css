@@ -1,4 +1,10 @@
+/* ========================================
+   COMPLETE MOBILE RESPONSIVE FIX
+   ALL PAGES, ALL SECTIONS, ALL BUTTONS
+   ======================================== */
+
 @media (max-width: 768px) {
+  /* === GLOBAL RESETS === */
   html, body, #root, .app-container, [class*="layout"], [class*="wrapper"], [class*="container"], [class*="page"] {
     overflow-x: hidden !important;
     max-width: 100vw !important;
@@ -8,14 +14,17 @@
     box-sizing: border-box !important;
   }
   
+  /* === HIDE DESKTOP SIDEBAR === */
   .sidebar, [class*="sidebar"], [class*="left-nav"], [class*="leftNav"], nav[class*="desktop"] {
     display: none !important;
   }
   
+  /* === HIDE DESKTOP-ONLY RIGHT SIDEBAR === */
   .right-sidebar, [class*="right-sidebar"], [class*="rightSidebar"], [class*="trending"], [class*="who-to-follow"] {
     display: none !important;
   }
   
+  /* === FIXED TOP HEADER === */
   .mobile-header, [class*="topBar"], [class*="top-nav"], header[class*="fixed"] {
     position: fixed !important;
     top: 0 !important;
@@ -27,6 +36,7 @@
     border-bottom: 1px solid #EFF3F4 !important;
   }
   
+  /* === FIXED BOTTOM TAB BAR === */
   .bottom-nav, [class*="bottomNav"], [class*="bottom-tab"], [class*="tabBar"] {
     position: fixed !important;
     bottom: 0 !important;
@@ -42,6 +52,7 @@
     padding: 8px 0 !important;
   }
   
+  /* === MAIN CONTENT AREA === */
   .main-content, [class*="mainContent"], [class*="page-content"], [class*="pageContent"], main {
     padding-top: 64px !important;
     padding-bottom: 72px !important;
@@ -51,6 +62,7 @@
     margin-left: 0 !important;
   }
   
+  /* === PAGE TITLES === */
   h1, h2, [class*="pageTitle"], [class*="page-title"] {
     padding-top: 8px !important;
     font-size: 20px !important;
@@ -59,6 +71,8 @@
     padding-right: 16px !important;
   }
   
+  /* === POST CARD FIX (Social Feed) === */
+  /* Remove outer wrapping container */
   .post-card, [class*="postCard"], [class*="PostCard"], article[class*="post"] {
     width: 100% !important;
     max-width: 100% !important;
@@ -69,6 +83,7 @@
     padding: 12px 16px !important;
   }
   
+  /* Fix avatar-to-name spacing */
   .post-card .avatar, [class*="postCard"] [class*="avatar"], [class*="PostCard"] [class*="avatar"] {
     width: 40px !important;
     height: 40px !important;
@@ -76,6 +91,7 @@
     flex-shrink: 0 !important;
   }
   
+  /* Post card header row */
   .post-header, [class*="postHeader"], [class*="post-header"] {
     display: flex !important;
     flex-direction: row !important;
@@ -83,6 +99,7 @@
     gap: 8px !important;
   }
   
+  /* Remove outer box/border wrapping post cards */
   .feed-container, [class*="feed"], [class*="Feed"] {
     padding: 0 !important;
     margin: 0 !important;
@@ -90,6 +107,7 @@
     width: 100% !important;
   }
   
+  /* === TAB SWITCHERS === */
   [class*="tab-bar"], [class*="tabBar"], [class*="tabs"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -103,6 +121,7 @@
     display: none !important;
   }
   
+  /* === FILTER PILLS === */
   [class*="filter"], [class*="pills"], [class*="chip"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -116,17 +135,20 @@
     display: none !important;
   }
   
+  /* === SEARCH BARS === */
   input[type="search"], input[type="text"][class*="search"], [class*="searchBar"], [class*="search-bar"] {
     width: 100% !important;
     max-width: calc(100% - 24px) !important;
     margin: 0 12px !important;
   }
   
+  /* === WEB NETWORK TOOL CARDS === */
   [class*="tool-card"], [class*="toolCard"], [class*="ToolCard"] {
     min-width: 260px !important;
     max-width: 100% !important;
   }
   
+  /* === MESSAGES PAGE === */
   [class*="message-detail"], [class*="messageDetail"], [class*="chat-panel"][class*="empty"] {
     display: none !important;
   }
@@ -135,6 +157,7 @@
     width: 100% !important;
   }
   
+  /* === SETTINGS PAGE === */
   [class*="settings-sidebar"], [class*="settingsSidebar"], [class*="settings-nav"] {
     width: 100% !important;
     flex-direction: column !important;
@@ -145,23 +168,28 @@
     padding: 12px !important;
   }
   
+  /* === BUTTONS === */
   button, [role="button"], a[class*="btn"], [class*="button"] {
     min-height: 44px !important;
     min-width: 44px !important;
   }
   
+  /* === FLOATING ACTION BUTTONS === */
   [class*="fab"], [class*="floating"], .floating-button {
     bottom: 80px !important;
     right: 16px !important;
     z-index: 999 !important;
   }
   
+  /* === SOCIAL FEED SPECIFIC === */
+  /* Post creation section */
   [class*="post-creator"], [class*="postCreator"], [class*="compose"] {
     margin-top: 8px !important;
     padding: 12px 16px !important;
     width: 100% !important;
   }
   
+  /* Tab switcher (Social/Web Network) */
   .social-tabs, [class*="socialTabs"], [class*="social-tabs"] {
     position: sticky !important;
     top: 56px !important;
@@ -170,11 +198,14 @@
     border-bottom: 1px solid #EFF3F4 !important;
   }
   
+  /* === WEB NETWORK SPECIFIC === */
+  /* Search bar positioning */
   .web-network-search, [class*="webNetworkSearch"], [class*="marketplace-search"] {
     margin-top: 8px !important;
     padding: 0 12px !important;
   }
   
+  /* Featured tools horizontal scroll */
   [class*="featured-tools"], [class*="featuredTools"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -187,12 +218,15 @@
     display: none !important;
   }
   
+  /* === PROFILE PAGE SPECIFIC === */
+  /* Cover photo */
   [class*="cover-photo"], [class*="coverPhoto"], [class*="banner"] {
     width: 100% !important;
     height: 150px !important;
     object-fit: cover !important;
   }
   
+  /* Profile avatar */
   [class*="profile-avatar"], [class*="profileAvatar"] {
     width: 80px !important;
     height: 80px !important;
@@ -200,6 +234,7 @@
     margin-left: 16px !important;
   }
   
+  /* Profile tabs */
   [class*="profile-tabs"], [class*="profileTabs"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -211,6 +246,8 @@
     display: none !important;
   }
   
+  /* === NOTIFICATIONS PAGE SPECIFIC === */
+  /* Notification filter tabs */
   [class*="notification-filters"], [class*="notificationFilters"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -223,65 +260,84 @@
     display: none !important;
   }
   
+  /* Notification items */
   [class*="notification-item"], [class*="notificationItem"] {
     width: 100% !important;
     padding: 12px 16px !important;
     min-height: 56px !important;
   }
   
+  /* === WORK PAGE SPECIFIC === */
+  /* Job listing cards */
   [class*="job-card"], [class*="jobCard"], [class*="work-card"] {
     width: 100% !important;
     padding: 12px 16px !important;
     margin: 0 !important;
   }
   
+  /* Skill tags */
   [class*="skill-tags"], [class*="skillTags"], [class*="tags"] {
     display: flex !important;
     flex-wrap: wrap !important;
     gap: 6px !important;
   }
   
+  /* === SETTINGS & PRIVACY SPECIFIC === */
+  /* Settings field rows */
   [class*="setting-field"], [class*="settingField"], [class*="settings-row"] {
     width: 100% !important;
     padding: 14px 16px !important;
     border-bottom: 1px solid #EFF3F4 !important;
   }
   
+  /* === DASHBOARD SPECIFIC === */
+  /* Stat cards */
   [class*="stat-card"], [class*="statCard"], [class*="metric-card"] {
     width: 100% !important;
     margin-bottom: 12px !important;
   }
   
+  /* Charts */
   [class*="chart"], [class*="graph"] {
     width: 100% !important;
     overflow-x: auto !important;
   }
   
+  /* === EXECUTIVE ROOM / FINANCE OFFICE SPECIFIC === */
+  /* Earnings cards */
   [class*="earnings-card"], [class*="earningsCard"], [class*="revenue-card"] {
     width: 100% !important;
     margin-bottom: 12px !important;
   }
   
+  /* === HELP CENTRE SPECIFIC === */
+  /* FAQ items */
   [class*="faq-item"], [class*="faqItem"] {
     width: 100% !important;
     padding: 12px 16px !important;
   }
   
+  /* === VIDEOS PAGE SPECIFIC === */
+  /* Video cards */
   [class*="video-card"], [class*="videoCard"] {
     width: 100% !important;
     margin-bottom: 12px !important;
   }
   
+  /* Video player */
   [class*="video-player"], [class*="videoPlayer"] {
     width: 100% !important;
     aspect-ratio: 16 / 9 !important;
   }
   
+  /* === SAVED PAGE SPECIFIC === */
+  /* Saved items */
   [class*="saved-item"], [class*="savedItem"] {
     width: 100% !important;
     padding: 12px 16px !important;
   }
   
+  /* === GENERIC CARD FIXES === */
   .card, [class*="Card"], [class*="card"] {
     width: 100% !important;
     max-width: 100% !important;
@@ -289,29 +345,34 @@
     margin-right: 0 !important;
   }
   
+  /* === FORM ELEMENTS === */
   input, textarea, select {
     width: 100% !important;
     max-width: 100% !important;
-    font-size: 16px !important;
+    font-size: 16px !important; /* Prevents zoom on iOS */
   }
   
+  /* === MODALS === */
   [role="dialog"], [class*="modal"], [class*="Modal"] {
     width: 100% !important;
     max-width: calc(100vw - 32px) !important;
     margin: 16px !important;
   }
   
+  /* === IMAGES === */
   img {
     max-width: 100% !important;
     height: auto !important;
   }
   
+  /* === TABLES === */
   table {
     width: 100% !important;
     overflow-x: auto !important;
     display: block !important;
   }
   
+  /* === TEXT SIZING === */
   body {
     font-size: 14px !important;
   }
@@ -328,15 +389,18 @@
     font-size: 16px !important;
   }
   
+  /* === SPACING === */
   .container, [class*="container"] {
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
   
+  /* === GRID LAYOUTS === */
   [class*="grid"], [class*="Grid"] {
     grid-template-columns: 1fr !important;
   }
   
+  /* === FLEX LAYOUTS === */
   [class*="flex-row"] {
     flex-direction: column !important;
   }

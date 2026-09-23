@@ -4,10 +4,17 @@ import { API_BASE_URL, getAuthToken } from '@/lib/apiClient';
 
 export interface ProfileResponse {
   user: ApiUser;
+  /** The profile owner has blocked the viewer — `user` is an id/name stub. */
   hasBlockedYou: boolean;
+  /** Private account the viewer doesn't follow — `user` is a small stub. */
   isLocked: boolean;
 }
 
+/**
+ * Fields the profile UI reads unconditionally. The blocked / locked responses
+ * are deliberately thin stubs, so fill them in rather than letting `undefined`
+ * reach the renderer.
+ */
 const STUB_DEFAULTS = {
   isPrivate: false,
   avatar: null as string | null,
@@ -21,6 +28,7 @@ const STUB_DEFAULTS = {
   followingList: [] as string[],
 };
 
+/** GET /users/:username — public profile (auth optional). */
 export async function fetchUserProfile(username: string): Promise<ProfileResponse> {
   const r = await apiGet<{ user: ApiUser; hasBlockedYou?: boolean; isLocked?: boolean }>(
     `/users/${encodeURIComponent(username)}`,
@@ -32,35 +40,23 @@ export async function fetchUserProfile(username: string): Promise<ProfileRespons
   };
 }
 
+/** GET /users/:username — just the user, for callers that ignore block/lock state. */
 export async function fetchUserByUsername(username: string): Promise<ApiUser> {
   const { user } = await fetchUserProfile(username);
   return user;
 }
 
+/** GET /users/search?q=&limit= */
 export async function searchUsers(q: string, limit = 20): Promise<ApiUser[]> {
   const params = new URLSearchParams({ q, limit: String(limit) });
   const r = await apiGet<{ users: ApiUser[] }>(`/users/search?${params}`);
   return r.users.map((u) => ({ isPrivate: false, ...u } as ApiUser));
 }
 
-export type SuggestedUser = ApiUser & {
-  suggestionReason?: 'internal' | 'interest' | 'random';
-};
-
-export async function fetchSuggestedUsers(opts: {
-  limit?: number;
-  interests?: string[];
-  context?: 'signup' | 'general';
-} = {}): Promise<SuggestedUser[]> {
-  const params = new URLSearchParams();
-  if (opts.limit) params.set('limit', String(opts.limit));
-  if (opts.interests?.length) params.set('interests', opts.interests.join(','));
-  if (opts.context) params.set('context', opts.context);
-  const qs = params.toString();
-  const r = await apiGet<{ users: SuggestedUser[] }>(`/users/suggested${qs ? `?${qs}` : ''}`);
-  return r.users.map((u) => ({ isPrivate: false, ...u }));
-}
-
+/**
+ * POST /uploads (multipart/form-data) — uploads one file and returns its URL.
+ * Used for avatar/banner image uploads from EditProfile.
+ */
 export async function uploadFile(file: File): Promise<string> {
   const token = getAuthToken();
   const fd = new FormData();

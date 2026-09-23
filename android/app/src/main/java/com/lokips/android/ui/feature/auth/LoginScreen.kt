@@ -40,7 +40,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.store.AuthPhase
-import com.lokips.android.store.MultiAccountStore
 import com.lokips.android.store.SessionManager
 import com.lokips.android.data.repository.AuthRepository
 import com.lokips.android.ui.components.LokipsFloatingField
@@ -55,29 +54,52 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** State the Login VM owns: the in-flight flag and the last server error message. */
 data class LoginUiState(
     val isLoading: Boolean = false,
     val serverError: String? = null,
     val signedIn: Boolean = false,
+    /** True while the identifier pre-check runs (step 1 → 2). */
     val isCheckingIdentifier: Boolean = false,
+    /**
+     * The identifier belongs to the account that is LIVE on this device right
+     * now (its token was just re-verified against /auth/me). The user picks
+     * "Continue this session" or "Sign in again" instead of hitting a wall.
+     */
+    val activeSessionConflict: Boolean = false,
 )
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val authRepository: AuthRepository,
-    private val multiAccountStore: MultiAccountStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LoginUiState())
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
+    /** Drop any error from a previous attempt (or a previous account's attempt)
+     *  so stale "password incorrect" / "session expired" text never re-appears
+     *  when the login sheet is reopened or the user edits the password. */
     fun clearError() {
         if (_state.value.serverError != null) {
             _state.value = _state.value.copy(serverError = null)
         }
     }
 
+    /**
+     * Validate the identifier BEFORE asking for a password:
+     *   1. is it a registered account at all?
+     *   2. is that exact account the one ACTIVELY signed in right now?
+     * [onProceed] runs only when both checks pass.
+     *
+     * Only a LIVE session blocks — NOT mere membership in [multiAccountStore],
+     * and not a cached SignedIn phase either. The active token is re-probed
+     * against /auth/me first: if it has expired or been revoked (the ~12–14 day
+     * silent logout), the probe 401s, [SessionManager] force-signs-out exactly
+     * like a manual logout, and the user simply signs in again. Only when the
+     * probe confirms the session is alive do we raise [LoginUiState.activeSessionConflict].
+     */
     fun checkIdentifier(identifier: String, onProceed: () -> Unit) {
         val ident = identifier.trim().removePrefix("@")
         if (ident.isEmpty()) {
@@ -88,29 +110,42 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { authRepository.exists(ident) }
                 .onSuccess { (exists, userId) ->
-                    val activeId = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id
-                    val err = when {
-                        !exists ->
-                            "This username/email is not registered. Please check and try again."
-                        multiAccountStore.hasLiveSession(userId) ->
-                            "This account is already logged in on this device. Please switch to it or log out first."
-                        userId != null && userId == activeId &&
-                            multiAccountStore.isSessionLive(sessionManager.activeToken()) ->
-                            "This account is already logged in on this device. Please switch to it or log out first."
-                        else -> null
+                    if (!exists) {
+                        _state.value = _state.value.copy(
+                            isCheckingIdentifier = false,
+                            serverError = "This username/email is not registered. Please check and try again.",
+                        )
+                        return@onSuccess
                     }
-                    _state.value = _state.value.copy(isCheckingIdentifier = false, serverError = err)
-                    if (err == null) onProceed()
+                    if (userId != null && userId == sessionManager.user?.id) {
+                        sessionManager.refreshMe(silently = true)
+                        if (sessionManager.user?.id == userId) {
+                            _state.value = _state.value.copy(isCheckingIdentifier = false, activeSessionConflict = true)
+                            return@onSuccess
+                        }
+                    }
+                    _state.value = _state.value.copy(isCheckingIdentifier = false)
+                    onProceed()
                 }
                 .onFailure {
+                    // Never strand the user on a network hiccup — let them try
+                    // the password; login itself will report the real problem.
                     _state.value = _state.value.copy(isCheckingIdentifier = false)
                     onProceed()
                 }
         }
     }
 
+    /** "Sign in again" from the conflict dialog: a fresh login replaces the live session. */
+    fun dismissConflict() {
+        _state.value = _state.value.copy(activeSessionConflict = false)
+    }
+
     fun login(identifier: String, password: String) {
         _state.value = _state.value.copy(isLoading = true, serverError = null)
+        // Judge success by the active account changing, not "is anyone signed in":
+        // when adding an account while signed in as A, a failed sign-in leaves the
+        // phase at SignedIn(A), which the old check misread as success.
         val priorId = (sessionManager.phase.value as? AuthPhase.SignedIn)?.user?.id
         viewModelScope.launch {
             sessionManager.signIn(identifier, password)
@@ -126,6 +161,11 @@ class LoginViewModel @Inject constructor(
     }
 }
 
+/**
+ * Sign-in screen — port of iOS `LoginView`. Two steps: identifier → "Next", then
+ * password → "Log in", with a back arrow on step 2 and an X (close) on step 1.
+ * Google/Apple buttons surface a "coming soon" message.
+ */
 @Composable
 fun LoginScreen(
     onClose: () -> Unit,
@@ -143,11 +183,15 @@ fun LoginScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     var socialProvider by remember { mutableStateOf<String?>(null) }
 
+    // The gate (RootView parallel) routes away on sign-in; close the sheet too.
     LaunchedEffect(state.signedIn) { if (state.signedIn) onClose() }
 
+    // Fresh sheet, fresh slate — never show a previous attempt's error.
     LaunchedEffect(Unit) { viewModel.clearError() }
 
     val identifierTrimmed = identifier.trim()
+    // The identifier pre-check reports on step 1, so surface serverError there
+    // as well — previously only step 2 rendered it.
     val displayError = localError ?: state.serverError
 
     fun back() {
@@ -174,6 +218,8 @@ fun LoginScreen(
                 localError = "Enter email or username"
             } else {
                 localError = null
+                // Verify the account exists AND isn't already on this device
+                // before asking for a password.
                 viewModel.checkIdentifier(identifierTrimmed) { step = 2 }
             }
         },
@@ -189,6 +235,33 @@ fun LoginScreen(
         onSignUp = onSignUp,
         onSocial = { socialProvider = it },
     )
+
+    if (state.activeSessionConflict) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissConflict() },
+            title = { Text("Already signed in", style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink) },
+            text = {
+                Text(
+                    "This account is already signed in on this device.",
+                    style = LokipsType.sans(15),
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.dismissConflict()
+                    onClose()
+                }) { Text("Continue this session", color = colors.blue) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.dismissConflict()
+                    step = 2
+                }) { Text("Sign in again", color = colors.muted) }
+            },
+            containerColor = colors.surface,
+        )
+    }
 
     socialProvider?.let { provider ->
         AlertDialog(
@@ -215,6 +288,11 @@ fun LoginScreen(
     }
 }
 
+/**
+ * Stateless body of [LoginScreen] — the two-step identifier → password form.
+ * Extracted for headless rendering; social buttons invoke [onSocial] with the
+ * provider name.
+ */
 @Composable
 internal fun LoginContent(
     step: Int,

@@ -18,7 +18,7 @@ interface UniversalPostActionsProps {
   variant?: 'default' | 'minimal';
   className?: string;
   showRepost?: boolean;
-  impressionsCount?: number;
+  impressionsCount?: number; // NEW: Impressions count
 }
 
 export function UniversalPostActions({ 
@@ -43,28 +43,35 @@ export function UniversalPostActions({
     isPostSaved
   } = useUniversalPostActions();
 
+  // Prime the counts map with the post's API-supplied counts on mount so the
+  // first paint shows real numbers instead of zeros. The context dedupes by id.
   useEffect(() => {
     hydratePost(post);
   }, [post, hydratePost]);
   const { getReplyCount, addReply } = useReplies();
 
+  // Get current interaction state - use state to force re-renders
   const [interaction, setInteraction] = useState(() => getPostInteraction(post.id));
   const [showShareDropdown, setShowShareDropdown] = useState(false);
   const [showReplyModal, setShowReplyModal] = useState(false);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
 
+  // Update interaction state when context changes
   useEffect(() => {
     const updateInteraction = () => {
       setInteraction(getPostInteraction(post.id));
     };
 
+    // Update immediately
     updateInteraction();
 
+    // Listen for interaction changes
     window.addEventListener('userInteractionsChanged', updateInteraction);
     return () => {
       window.removeEventListener('userInteractionsChanged', updateInteraction);
     };
   }, [post.id, getPostInteraction]);
+  // Size configurations
   const iconSizes = {
     sm: 'w-[18px] h-[18px]',
     md: 'w-5 h-5',
@@ -81,6 +88,7 @@ export function UniversalPostActions({
     ? 'h-8 px-2 hover:bg-muted/50' 
     : 'h-10 px-3 hover:bg-muted/50';
 
+  // Handle like - support both mouse and touch events
   const handleLike = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -96,9 +104,10 @@ export function UniversalPostActions({
       currentCount: interaction.likesCount 
     });
     
-    toggleLike(post.id, interaction.likesCount, post);
+    toggleLike(post.id, interaction.likesCount, post); // Pass post data
   };
 
+  // Handle repost - support both mouse and touch events
   const handleRepost = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -117,6 +126,7 @@ export function UniversalPostActions({
     toggleRepost(post.id, interaction.repostsCount);
   };
 
+  // Handle save - support both mouse and touch events
   const handleSave = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -129,23 +139,26 @@ export function UniversalPostActions({
     console.log('🔄 handleSave → about to call toggleSave for:', post.id);
     console.log('🔄 Post data:', { id: post.id, authorName: post.authorName, content: post.content?.substring(0, 50) });
     
-    toggleSave(post.id, post);
+    toggleSave(post.id, post); // Pass complete post data
     
     console.log('🔄 handleSave → toggleSave called');
   };
 
+  // Handle share - support both mouse and touch events
   const handleShare = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
     setShowShareDropdown(prev => !prev);
   };
 
+  // Handle comment/reply - support both mouse and touch events
   const handleComment = (e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation();
     e.preventDefault();
     setShowReplyModal(true);
   };
 
+  // Handle reply submission - use useCallback to prevent stale closures
   const handleReplySubmit = useCallback((
     content: string,
     media?: File[],
@@ -156,9 +169,13 @@ export function UniversalPostActions({
     threadParts?: ReplyThreadPart[]
   ) => {
     try {
+      // addReply is async (POST /posts/:id/replies); the ReplyContext drives
+      // the optimistic insert / revert + toasts and the counter bump.
       onComment?.(content);
       void (async () => {
         const first = await addReply(post.id, content);
+        // A threaded reply is posted as a chain: each subsequent part is a
+        // reply to the previous one, so the tree renders as a thread.
         let parentId = first?.id;
         for (const part of threadParts ?? []) {
           if (!parentId) break;
@@ -170,6 +187,7 @@ export function UniversalPostActions({
       console.error('Error in handleReplySubmit:', error);
     }
 
+    // Always close modal even if there's an error
     setShowReplyModal(false);
   }, [post.id, addReply, onComment]);
 
@@ -179,6 +197,7 @@ export function UniversalPostActions({
         'flex items-center justify-between w-full gap-1',
         className
       )}>
+        {/* Comment/Reply Button */}
         <Button
           variant="ghost"
           size="sm"
@@ -194,6 +213,7 @@ export function UniversalPostActions({
           )}
         </Button>
 
+        {/* Repost Button - Only show if showRepost is true */}
         {showRepost && (
           <Button 
             variant="ghost" 
@@ -223,6 +243,9 @@ export function UniversalPostActions({
           </Button>
         )}
 
+        {/* Like Button */}
+
+        {/* Like Button */}
         <Button 
           variant="ghost" 
           size="sm" 
@@ -253,6 +276,7 @@ export function UniversalPostActions({
           )}
         </Button>
 
+        {/* Share Button */}
         <div className="relative">
           <Button 
             ref={shareButtonRef}
@@ -265,6 +289,7 @@ export function UniversalPostActions({
             <Share2 className={cn(iconSizes[size], 'flex-shrink-0')} />
           </Button>
           
+          {/* Share Dropdown */}
           <ShareDropdown
             isOpen={showShareDropdown}
             onClose={() => setShowShareDropdown(false)}
@@ -273,6 +298,7 @@ export function UniversalPostActions({
           />
         </div>
 
+        {/* Impressions - Inline */}
         {impressionsCount !== undefined && (
           <div className="flex items-center gap-1 text-muted-foreground text-xs flex-shrink-0">
             <BarChart3 className="w-3.5 h-3.5" />
@@ -280,6 +306,7 @@ export function UniversalPostActions({
           </div>
         )}
 
+        {/* Save Button */}
         {variant === 'default' && (
           <Button 
             variant="ghost" 
@@ -301,6 +328,7 @@ export function UniversalPostActions({
         )}
       </div>
     
+      {/* Reply Modal */}
       <XReplyModal
         isOpen={showReplyModal}
         onClose={() => setShowReplyModal(false)}

@@ -24,6 +24,9 @@ export function CollaborationRequestModal({
   mode,
   onSendRequest,
 }: CollaborationRequestModalProps) {
+  // All hooks must run on every render — declaring useState after the `!show`
+  // early return changed the hook count between renders, which made React throw
+  // "Rendered more hooks than during the previous render" when the modal opened.
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +40,7 @@ export function CollaborationRequestModal({
       }
       setBusy(true);
       try {
+        // Backend records the request + notifies the owner (idempotency aside).
         await requestCollaboration(projectId, message || undefined);
       } catch (e) {
         setBusy(false);
@@ -46,6 +50,7 @@ export function CollaborationRequestModal({
       setBusy(false);
       onSendRequest('', message);
     } else {
+      // 'invite' mode has no backend endpoint yet — just surface to the parent.
       onSendRequest('', message);
     }
 
@@ -56,6 +61,7 @@ export function CollaborationRequestModal({
   return (
     <div className="fixed inset-0 z-[10000] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-background border border-border rounded-2xl w-full max-w-md shadow-2xl">
+        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div>
             <h2 className="text-xl font-bold flex items-center gap-2">
@@ -71,6 +77,7 @@ export function CollaborationRequestModal({
           </Button>
         </div>
 
+        {/* Body */}
         <div className="p-6 space-y-4">
           <div>
             <label className="text-sm font-medium block mb-2">

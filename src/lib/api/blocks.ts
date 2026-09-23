@@ -1,6 +1,10 @@
-import { track } from '@/lib/analytics/analytics';
 import { apiDelete, apiGet, apiPost } from '@/lib/apiClient';
 
+/**
+ * Blocks and mutes. A block is symmetric for visibility and also severs
+ * messaging (the backend then answers `GET /users/:username` with a
+ * `hasBlockedYou` stub); a mute only silences that user's notifications.
+ */
 export interface BlockedUser {
   id: string;
   name: string;
@@ -11,7 +15,6 @@ export interface BlockedUser {
 
 export async function blockUserApi(userId: string): Promise<void> {
   await apiPost<{ ok: true; isBlocked: true }>(`/blocks/${encodeURIComponent(userId)}`);
-  track('user_blocked', { target_user_id: userId });
 }
 
 export async function unblockUserApi(userId: string): Promise<void> {

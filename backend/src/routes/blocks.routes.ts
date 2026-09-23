@@ -7,7 +7,12 @@ import { parseParams } from '../lib/validate.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
+/**
+ * Block / mute. A block is symmetric for visibility (see lib/blocks.ts) and also
+ * severs messaging; a mute only silences notifications from that user.
+ */
 const routes: FastifyPluginAsync = async (app) => {
+  // ── Blocks ────────────────────────────────────────────────────────────────
   app.get('/blocks', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const rows = (await getDb()
@@ -41,6 +46,8 @@ const routes: FastifyPluginAsync = async (app) => {
          ON CONFLICT (blocker_id, blocked_id) DO NOTHING`,
       )
       .run(me, userId, Date.now());
+    // A block implies unfollow in both directions — a blocked user must not keep
+    // receiving the blocker's posts through the follow graph.
     await db.prepare('DELETE FROM follows WHERE (follower_id = ? AND followed_id = ?) OR (follower_id = ? AND followed_id = ?)')
       .run(me, userId, userId, me);
     reply.code(201);
@@ -54,6 +61,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true, isBlocked: false };
   });
 
+  // ── Mutes ─────────────────────────────────────────────────────────────────
   app.get('/mutes', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const rows = (await getDb()

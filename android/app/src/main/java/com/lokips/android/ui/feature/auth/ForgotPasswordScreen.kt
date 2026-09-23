@@ -46,9 +46,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import com.lokips.android.core.auth.PasswordPolicy
 
+/** Reset flow steps — port of iOS `ForgotPasswordView.Step`. */
 enum class ResetStep { FIND, CODE, NEWPASS, DONE }
+
+/**
+ * Who is running the reset, which decides both the copy and where the flow ends.
+ *
+ * The endpoint is the same either way, and it revokes every session for the
+ * account (`revokeAllSessions` in the backend's `/auth/password-reset/confirm-code`),
+ * so a signed-in user who changes their password is holding a dead token the
+ * moment it succeeds — [CHANGE] therefore has to end in a sign-out, not a
+ * dismissed sheet.
+ */
+enum class ResetMode {
+    /** Signed out, reached from Login. Ends back on Login. */
+    FORGOT,
+
+    /** Signed in, reached from Settings › Account. Ends signed out, on Login. */
+    CHANGE,
+}
 
 data class ForgotPasswordUiState(
     val step: ResetStep = ResetStep.FIND,
@@ -76,6 +93,7 @@ class ForgotPasswordViewModel @Inject constructor(
         }
     }
 
+    /** Step 2 is purely local validation in iOS — advance once 6 digits are present. */
     fun submitCode(code: String) {
         if (code.length != 6) {
             _state.value = _state.value.copy(error = "Enter the 6-digit code.")
@@ -86,8 +104,8 @@ class ForgotPasswordViewModel @Inject constructor(
 
     fun reset(identifier: String, code: String, newPassword: String, confirmPassword: String) {
         when {
-            PasswordPolicy.validate(newPassword) != null -> {
-                _state.value = _state.value.copy(error = PasswordPolicy.validate(newPassword)); return
+            newPassword.length < 8 -> {
+                _state.value = _state.value.copy(error = "Password must be at least 8 characters"); return
             }
             newPassword != confirmPassword -> {
                 _state.value = _state.value.copy(error = "Passwords do not match"); return
@@ -109,27 +127,45 @@ class ForgotPasswordViewModel @Inject constructor(
     }
 }
 
+/**
+ * Password reset — port of iOS `ForgotPasswordView`. Four centred steps: find →
+ * code → new password → done, with emoji headers, six code boxes, and the web's
+ * black primary button. Shown as a sheet over Login; [onClose] dismisses.
+ */
 @Composable
 fun ForgotPasswordScreen(
     onClose: () -> Unit,
+    /**
+     * Where the flow lands once the password has actually changed, as opposed to
+     * [onClose], which is "the user backed out". They differ for [ResetMode.CHANGE]:
+     * backing out leaves you in Settings, finishing signs you out to Login.
+     */
+    onCompleted: () -> Unit = onClose,
+    mode: ResetMode = ResetMode.FORGOT,
+    /** Pre-fills the account field — the signed-in user's own email, from Settings. */
+    prefillIdentifier: String? = null,
     viewModel: ForgotPasswordViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var identifier by remember { mutableStateOf("") }
+    var identifier by remember { mutableStateOf(prefillIdentifier.orEmpty()) }
     var code by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
 
+    // The confirmation is held for 2s (the iOS .task sleep) and then the flow
+    // hands off: back to Login when signed out, out of the session entirely when
+    // the password was changed from Settings.
     LaunchedEffect(state.step) {
         if (state.step == ResetStep.DONE) {
             kotlinx.coroutines.delay(2000)
-            onClose()
+            onCompleted()
         }
     }
 
     ForgotPasswordContent(
         state = state,
+        mode = mode,
         identifier = identifier,
         code = code,
         newPassword = newPassword,
@@ -145,9 +181,14 @@ fun ForgotPasswordScreen(
     )
 }
 
+/**
+ * Stateless body of [ForgotPasswordScreen] — the four-step reset flow (find →
+ * code → new password → done). Extracted for headless rendering.
+ */
 @Composable
 internal fun ForgotPasswordContent(
     state: ForgotPasswordUiState,
+    mode: ResetMode = ResetMode.FORGOT,
     identifier: String,
     code: String,
     newPassword: String,
@@ -168,6 +209,7 @@ internal fun ForgotPasswordContent(
             .fillMaxSize()
             .background(colors.background),
     ) {
+        // Toolbar: a leading "Cancel".
         Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp)) {
             TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
                 Text("Cancel", style = LokipsType.sans(15), color = colors.blue)
@@ -186,10 +228,16 @@ internal fun ForgotPasswordContent(
 
             when (state.step) {
                 ResetStep.FIND -> {
+                    val changing = mode == ResetMode.CHANGE
                     EmojiCircle(emoji = "🔑")
                     Spacer(Modifier.height(16.dp))
-                    Heading("Find your account")
-                    Subtitle("Enter your email or phone number")
+                    // Signed-in users aren't "finding" anything — the account is
+                    // already known and pre-filled; they're confirming it's them.
+                    Heading(if (changing) "Confirm it's you" else "Find your account")
+                    Subtitle(
+                        if (changing) "We'll send a reset code to your registered email and phone"
+                        else "Enter your email or phone number",
+                    )
                     LokipsTextField(
                         value = identifier,
                         onValueChange = onIdentifierChange,
@@ -198,13 +246,13 @@ internal fun ForgotPasswordContent(
                     Spacer(Modifier.height(8.dp))
                     ErrorText(state.error)
                     BlackButton(
-                        label = "Find Account",
+                        label = if (changing) "Send Reset Code" else "Find Account",
                         enabled = identifier.trim().isNotEmpty(),
                         isLoading = state.isLoading,
                     ) { onFind() }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "← Back to login",
+                        if (changing) "← Back to settings" else "← Back to login",
                         style = LokipsType.sans(14),
                         color = colors.muted,
                         modifier = Modifier.clickable { onClose() },
@@ -228,7 +276,7 @@ internal fun ForgotPasswordContent(
                     EmojiCircle(emoji = "🔒")
                     Spacer(Modifier.height(16.dp))
                     Heading("Create new password")
-                    Subtitle("Must be at least 6 characters")
+                    Subtitle("Must be at least 8 characters")
                     LokipsTextField(
                         value = newPassword,
                         onValueChange = onNewPasswordChange,
@@ -252,8 +300,13 @@ internal fun ForgotPasswordContent(
                 ResetStep.DONE -> {
                     EmojiCircle(emoji = "✅")
                     Spacer(Modifier.height(16.dp))
-                    Heading("Password Reset!")
-                    Subtitle("Redirecting to login...")
+                    // Changing the password revoked every session for the account,
+                    // this device's included — so both modes genuinely end on Login.
+                    Heading(if (mode == ResetMode.CHANGE) "Password Changed!" else "Password Reset!")
+                    Subtitle(
+                        if (mode == ResetMode.CHANGE) "Signing you out — sign in again with your new password"
+                        else "Redirecting to login...",
+                    )
                 }
             }
         }
@@ -293,6 +346,11 @@ private fun ErrorText(error: String?) {
     }
 }
 
+/**
+ * Web ForgotPassword's black primary button (#0F1419 enabled / #CFD9DE disabled),
+ * rendered adaptively via ink/border so it stays legible in dark mode — port of
+ * iOS `blackButton`.
+ */
 @Composable
 private fun BlackButton(
     label: String,

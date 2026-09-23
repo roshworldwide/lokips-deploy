@@ -1,15 +1,44 @@
+/* Inter + JetBrains Mono are self-hosted via @fontsource (imported in
+   main.tsx), so the app makes no external font request. */
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./mobile-responsive-fix.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+==========================================================================
+【AI HANDOVER NOTE】
+1. DESIGN PHILOSOPHY:
+   - Atmosphere: 'Minus Pace' adopts a 'Hyper-Professional Marketplace' aesthetic. It balances the high-velocity engagement of X.com with the trust-based networking of LinkedIn and the transactional clarity of Amazon.
+   - Visual Style: Neo-minimalism with 'Bento Grid' surfaces. We use subtle depth through 'Physicality' (rim-lights on cards) to make AI models feel like tangible assets rather than abstract code.
+   - Rationale: AI tools require a high-trust environment. The clean, geometric layout reduces cognitive load when evaluating complex technical specifications while maintaining social energy.
+
+2. TYPOGRAPHY:
+   - Sans: Plus Jakarta Sans was chosen for its modern, geometric curves that feel approachable yet precise, suitable for both social feeds and commercial listings.
+   - Mono: JetBrains Mono is utilized for technical metadata, model parameters, and code snippets, providing maximum legibility for developers and researchers.
+
+3. COLOR SYSTEM:
+   - Brand Color: A sophisticated Deep Indigo (Hue 260). Indigo sits between the 'Social Blue' of X/LinkedIn and the 'Tech Purple' of AI, signaling intelligence and stability.
+   - Mapping: --primary uses the core brand indigo. --accent uses a higher chroma variant for interactive triggers. --ring uses a translucent version for focus states.
+   - Semantic Logic: Destructive (Red-Orange, H 25) for high-risk actions; Success (Emerald, H 150) for verified sellers and successful transactions; Warning (Amber, H 70) for beta-status AI models.
+
+4. USAGE GUIDE:
+   - Layout: Hybrid layout. A fixed-width 'Feed' column (600px-700px) for social interactions, flanked by Bento-style cards for 'Trending Models' and 'Seller Insights'.
+   - Effects: Use `backdrop-blur` for navigation bars and `rim-light` (1px top-border with high-alpha white) on marketplace cards to create a premium, elevated feel.
+   - Rule: All AI Model cards must use a muted background with a distinct border to separate commercial content from social posts.
+==========================================================================
+*/
+
 :root {
+  /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   
+  /* Radius */
   --radius: 0.75rem;
 
+  /* Core UI Tokens */
   --background: oklch(0.99 0.005 260);
   --foreground: oklch(0.15 0.02 260);
   --card: oklch(1 0 0);
@@ -30,12 +59,14 @@
   --input: oklch(0.91 0.01 260);
   --ring: oklch(0.55 0.18 260);
   
+  /* Chart Tokens */
   --chart-1: oklch(0.6 0.16 260);
   --chart-2: oklch(0.7 0.12 180);
   --chart-3: oklch(0.5 0.14 30);
   --chart-4: oklch(0.75 0.15 290);
   --chart-5: oklch(0.65 0.18 10);
   
+  /* Sidebar Tokens */
   --sidebar: oklch(0.98 0.005 260);
   --sidebar-foreground: oklch(0.25 0.02 260);
   --sidebar-primary: oklch(0.55 0.18 260);
@@ -67,12 +98,14 @@
   --input: oklch(0.26 0.02 260);
   --ring: oklch(0.65 0.22 260);
   
+  /* Chart Tokens */
   --chart-1: oklch(0.65 0.2 260);
   --chart-2: oklch(0.75 0.15 180);
   --chart-3: oklch(0.6 0.18 30);
   --chart-4: oklch(0.8 0.18 290);
   --chart-5: oklch(0.7 0.2 10);
   
+  /* Sidebar Tokens */
   --sidebar: oklch(0.12 0.02 260);
   --sidebar-foreground: oklch(0.9 0.02 260);
   --sidebar-primary: oklch(0.65 0.22 260);
@@ -84,6 +117,7 @@
 }
 
 @theme inline {
+  /* Shadcn Core Mapping */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -104,12 +138,14 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
 
+  /* Charts Mapping */
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
+  /* Sidebar Mapping */
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -119,9 +155,11 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
+  /* Typography */
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
 
+  /* Radius */
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
@@ -135,12 +173,14 @@
 
   html {
     @apply scroll-smooth antialiased;
+    /* FIX: Prevent accidental pull-to-refresh on mobile */
     overscroll-behavior-y: contain !important;
   }
 
   body {
     @apply bg-background text-foreground font-sans min-h-screen;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    /* FIX: Prevent accidental pull-to-refresh on mobile */
     overscroll-behavior-y: contain !important;
   }
 
@@ -167,6 +207,7 @@
     @apply bg-muted-foreground/20 rounded-full hover:bg-muted-foreground/40;
   }
 
+  /* Hide scrollbar utility */
   .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -175,36 +216,43 @@
     display: none;
   }
 
+  /* Mobile-specific utilities */
   .safe-area-pb {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
+  /* Prevent horizontal scroll on mobile */
   @media (max-width: 1024px) {
     body {
       overflow-x: hidden;
     }
   }
 
+  /* Mobile viewport fixes */
   @media (max-width: 768px) {
     .mobile-full-width {
       width: 100vw;
       margin-left: calc(-50vw + 50%);
     }
     
+    /* Prevent mobile UI breaking */
     * {
       max-width: 100vw;
       box-sizing: border-box;
     }
     
+    /* Fix mobile navigation overlapping */
     .mobile-safe-bottom {
       padding-bottom: calc(env(safe-area-inset-bottom) + 80px);
     }
     
+    /* Prevent horizontal overflow */
     html, body {
       overflow-x: hidden;
       width: 100%;
     }
     
+    /* Fix mobile modal positioning */
     .mobile-modal {
       position: fixed;
       top: 0;
@@ -217,6 +265,7 @@
 }
 
 @layer components {
+  /* LinkedIn-style Typography System */
   .linkedin-heading-xl {
     @apply text-2xl font-semibold leading-tight tracking-tight;
   }
@@ -257,6 +306,7 @@
     @apply text-sm font-medium leading-none;
   }
   
+  /* LinkedIn-style spacing and layout */
   .linkedin-card {
     @apply bg-card border border-border rounded-lg p-4 shadow-sm;
   }
@@ -270,6 +320,7 @@
   }
 }
 
+  /* Schedule Post Picker Styles */
   .schedule-calendar {
     @apply bg-card border border-border rounded-2xl p-5 shadow-2xl;
     width: 320px;
@@ -337,6 +388,7 @@
     @apply border-primary outline-none;
   }
 
+  /* Location Picker Styles */
   .location-popup {
     @apply bg-card border border-border rounded-2xl p-4 shadow-2xl overflow-y-auto;
     width: 320px;
@@ -368,6 +420,7 @@
     @apply text-primary font-medium;
   }
 
+  /* Composer Meta Labels */
   .composer-meta-label {
     @apply inline-flex items-center gap-1.5 text-xs text-primary py-1;
   }
@@ -376,6 +429,7 @@
     @apply text-muted-foreground cursor-pointer text-sm ml-1 hover:text-foreground transition-colors;
   }
 
+  /* Thread Composer Styles */
   .thread-connector {
     width: 2px;
     background-color: var(--border-color, #2F3336);
@@ -420,6 +474,10 @@
   }
 
 
+/* ========================================================================
+   RESPONSIVE & MOBILE STYLES
+   ======================================================================== */
+
 /* Global Responsive Rules */
 html, body {
   overflow-x: hidden;
@@ -435,14 +493,16 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* Better touch targets — all clickable elements minimum 44px */
 button, a, .clickable {
   min-height: 44px;
   min-width: 44px;
 }
 
+/* Mobile Bottom Navigation Bar */
 .mobile-bottom-nav {
-  display: none;
-  border-top: 1px solid var(--border);
+  display: none; /* Hidden on desktop */
+  border-top: 1px solid var(--border); /* Ensure border is always present */
 }
 
 .mobile-hamburger {
@@ -457,7 +517,11 @@ button, a, .clickable {
   display: none;
 }
 
+/* ========================================================================
+   TABLET: 641px — 1024px
+   ======================================================================== */
 @media (max-width: 1024px) and (min-width: 641px) {
+  /* Left sidebar: Icon-only mode */
   .left-sidebar {
     width: 70px;
     min-width: 70px;
@@ -472,18 +536,24 @@ button, a, .clickable {
     padding: 12px;
   }
   
+  /* Right sidebar: Slightly narrower */
   .right-sidebar {
     width: 280px;
     min-width: 280px;
   }
   
+  /* Feed: Takes remaining space */
   .feed-container {
     flex: 1;
     max-width: none;
   }
 }
 
+/* ========================================================================
+   MOBILE: 640px and below
+   ======================================================================== */
 @media (max-width: 640px) {
+  /* Hide desktop sidebars */
   .left-sidebar {
     display: none !important;
   }
@@ -492,6 +562,7 @@ button, a, .clickable {
     display: none !important;
   }
   
+  /* Show mobile hamburger menu */
   .mobile-hamburger {
     display: flex;
     align-items: center;
@@ -510,6 +581,7 @@ button, a, .clickable {
     border: 1px solid var(--border);
   }
   
+  /* Mobile drawer */
   .mobile-drawer {
     display: block;
     position: fixed;
@@ -544,6 +616,7 @@ button, a, .clickable {
     display: block;
   }
   
+  /* Show mobile bottom navigation */
   .mobile-bottom-nav {
     display: flex;
     position: fixed;
@@ -580,6 +653,7 @@ button, a, .clickable {
     font-size: 22px;
   }
   
+  /* The ➕ (Post) button in the center — make it prominent */
   .mobile-bottom-nav .nav-item.post-btn {
     background: var(--primary);
     color: var(--primary-foreground);
@@ -593,14 +667,16 @@ button, a, .clickable {
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
   }
   
+  /* Feed takes full width */
   .feed-container {
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
-    padding-bottom: 70px !important;
+    padding-bottom: 70px !important; /* Space for bottom nav */
   }
   
+  /* Post cards — full width, no horizontal margin */
   .post-card {
     border-radius: 0 !important;
     border-left: none !important;
@@ -609,6 +685,7 @@ button, a, .clickable {
     padding: 12px 16px !important;
   }
   
+  /* Mobile header — sticky at top */
   .mobile-header {
     display: flex;
     align-items: center;
@@ -621,6 +698,7 @@ button, a, .clickable {
     border-bottom: 1px solid var(--border);
   }
   
+  /* Social / Web Network tabs — full width */
   .top-tabs {
     display: flex;
     width: 100%;
@@ -632,6 +710,7 @@ button, a, .clickable {
     padding: 14px 0;
   }
   
+  /* Mobile compose modal */
   .mobile-compose-modal {
     position: fixed;
     top: 0;
@@ -666,6 +745,7 @@ button, a, .clickable {
     border-top: 1px solid var(--border);
   }
   
+  /* Web Network Page — Tool cards in single column */
   .tools-grid {
     grid-template-columns: 1fr !important;
     gap: 12px !important;
@@ -676,11 +756,13 @@ button, a, .clickable {
     width: 100% !important;
   }
   
+  /* Search Results Page */
   .search-bar {
     width: 100% !important;
     padding: 8px 16px !important;
   }
   
+  /* Tabs — horizontally scrollable if they don't fit */
   .search-tabs {
     display: flex !important;
     overflow-x: auto !important;
@@ -698,14 +780,17 @@ button, a, .clickable {
     padding: 12px 16px !important;
   }
   
+  /* Filter pills */
   .filter-pills-container {
     padding: 8px 16px !important;
   }
   
+  /* AI Tools in search — single column on mobile */
   .search-tools-grid {
     grid-template-columns: 1fr !important;
   }
   
+  /* Profile Page */
   .profile-header {
     padding: 16px !important;
   }
@@ -720,6 +805,7 @@ button, a, .clickable {
     gap: 12px !important;
   }
   
+  /* Profile tabs — horizontally scrollable */
   .profile-tabs {
     display: flex !important;
     overflow-x: auto !important;
@@ -737,6 +823,7 @@ button, a, .clickable {
     padding: 12px 16px !important;
   }
   
+  /* Post Detail / Comment View */
   .post-detail-container {
     width: 100% !important;
     padding: 0 !important;
@@ -748,6 +835,7 @@ button, a, .clickable {
     border-right: none !important;
   }
   
+  /* Reply composer at bottom — fixed */
   .reply-composer {
     position: fixed !important;
     bottom: 0 !important;
@@ -760,18 +848,22 @@ button, a, .clickable {
     padding-bottom: env(safe-area-inset-bottom) !important;
   }
   
+  /* Add padding so reply composer doesn't cover last comment */
   .comments-list {
     padding-bottom: 80px !important;
   }
   
+  /* Main layout adjustments */
   .main-layout {
     flex-direction: column !important;
   }
   
+  /* Card adjustments */
   .card {
     border-radius: 0 !important;
   }
   
+  /* Modal adjustments */
   .modal-content {
     width: 100% !important;
     max-width: 100% !important;
@@ -779,6 +871,7 @@ button, a, .clickable {
     border-radius: 0 !important;
   }
   
+  /* Text size adjustments for readability */
   body {
     font-size: 15px !important;
   }
@@ -795,22 +888,29 @@ button, a, .clickable {
     font-size: 18px !important;
   }
   
+  /* Padding adjustments */
   .container {
     padding-left: 12px !important;
     padding-right: 12px !important;
   }
   
+  /* Button adjustments */
   button {
     min-height: 44px !important;
     padding: 10px 16px !important;
   }
   
+  /* Input adjustments */
   input, textarea {
-    font-size: 16px !important;
+    font-size: 16px !important; /* Prevents zoom on iOS */
   }
 }
 
+/* ========================================================================
+   SMALL MOBILE: 480px and below
+   ======================================================================== */
 @media (max-width: 480px) {
+  /* Even more compact spacing */
   .post-card {
     padding: 10px 12px !important;
   }
@@ -833,6 +933,7 @@ button, a, .clickable {
     height: 44px !important;
   }
   
+  /* Smaller text */
   body {
     font-size: 14px !important;
   }
@@ -850,6 +951,9 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   MESSAGES PAGE - MOBILE
+   ======================================================================== */
 @media (max-width: 640px) {
   .messages-list {
     width: 100% !important;
@@ -889,6 +993,9 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   NOTIFICATIONS PAGE - MOBILE
+   ======================================================================== */
 @media (max-width: 640px) {
   .notifications-container {
     width: 100% !important;
@@ -903,7 +1010,11 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   MODALS, POPUPS, AND PICKERS - MOBILE BOTTOM SHEET PATTERN
+   ======================================================================== */
 @media (max-width: 640px) {
+  /* Emoji Picker */
   .emoji-picker,
   .emoji-picker-container,
   [class*="emoji-picker"],
@@ -921,6 +1032,7 @@ button, a, .clickable {
     top: auto !important;
   }
   
+  /* Schedule Picker */
   .schedule-popup,
   .schedule-picker,
   .schedule-picker-container,
@@ -940,6 +1052,7 @@ button, a, .clickable {
     top: auto !important;
   }
   
+  /* Location Picker */
   .location-popup,
   .location-picker,
   .location-picker-container,
@@ -959,6 +1072,7 @@ button, a, .clickable {
     top: auto !important;
   }
   
+  /* Generic Modal/Dialog - Bottom Sheet Pattern */
   .modal-content,
   .dialog-content,
   [role="dialog"],
@@ -978,6 +1092,7 @@ button, a, .clickable {
     top: auto !important;
   }
   
+  /* Exception: Full-screen modals (like post composer) */
   .mobile-compose-modal,
   .full-screen-modal,
   [class*="full-screen"] {
@@ -986,6 +1101,7 @@ button, a, .clickable {
     height: 100vh !important;
   }
   
+  /* Modal overlay */
   .modal-overlay,
   .dialog-overlay,
   [class*="overlay"] {
@@ -998,6 +1114,7 @@ button, a, .clickable {
     z-index: 2999 !important;
   }
   
+  /* Bottom sheet handle (drag indicator) */
   .bottom-sheet-handle {
     width: 40px !important;
     height: 4px !important;
@@ -1008,7 +1125,11 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   TYPOGRAPHY SCALING - MOBILE
+   ======================================================================== */
 @media (max-width: 640px) {
+  /* Post content */
   .post-content {
     font-size: 15px !important;
     line-height: 1.4 !important;
@@ -1029,18 +1150,22 @@ button, a, .clickable {
     font-size: 13px !important;
   }
   
+  /* Button text */
   button {
     font-size: 14px !important;
   }
   
+  /* Navigation text */
   .nav-item span {
     font-size: 10px !important;
   }
   
+  /* Card titles */
   .card-title {
     font-size: 16px !important;
   }
   
+  /* Tool card text */
   .tool-card-title {
     font-size: 16px !important;
   }
@@ -1049,6 +1174,7 @@ button, a, .clickable {
     font-size: 14px !important;
   }
   
+  /* Trending topics */
   .trending-topic-name {
     font-size: 14px !important;
   }
@@ -1057,6 +1183,7 @@ button, a, .clickable {
     font-size: 12px !important;
   }
   
+  /* User suggestions */
   .user-suggestion-name {
     font-size: 14px !important;
   }
@@ -1066,6 +1193,11 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   TOUCH INTERACTIONS - REMOVE HOVER ON TOUCH DEVICES
+   ======================================================================== */
+
+/* Remove hover effects on touch devices — they cause "sticky hover" bugs */
 @media (hover: none) {
   .post-card:hover,
   .toolbar-icon:hover,
@@ -1085,6 +1217,7 @@ button, a, .clickable {
   }
 }
 
+/* Active state for touch feedback */
 @media (hover: none) {
   .post-card:active {
     background: rgba(255, 255, 255, 0.03) !important;
@@ -1114,7 +1247,11 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   ADDITIONAL MOBILE OPTIMIZATIONS
+   ======================================================================== */
 @media (max-width: 640px) {
+  /* Prevent text selection on double-tap (improves UX) */
   .nav-item,
   .toolbar-icon,
   .mobile-bottom-nav,
@@ -1124,10 +1261,12 @@ button, a, .clickable {
     -webkit-tap-highlight-color: transparent !important;
   }
   
+  /* Smooth scrolling */
   * {
     -webkit-overflow-scrolling: touch !important;
   }
   
+  /* Better input focus on mobile */
   input:focus,
   textarea:focus {
     outline: none !important;
@@ -1135,6 +1274,7 @@ button, a, .clickable {
     box-shadow: 0 0 0 2px rgba(var(--primary), 0.1) !important;
   }
   
+  /* Prevent zoom on input focus (iOS) */
   input[type="text"],
   input[type="email"],
   input[type="password"],
@@ -1143,15 +1283,18 @@ button, a, .clickable {
     font-size: 16px !important;
   }
   
+  /* Better button spacing on mobile */
   .button-group {
     gap: 8px !important;
   }
   
+  /* Compact stats display */
   .stats-row {
     flex-wrap: wrap !important;
     gap: 12px !important;
   }
   
+  /* Image gallery on mobile */
   .image-gallery {
     grid-template-columns: 1fr !important;
   }
@@ -1160,41 +1303,49 @@ button, a, .clickable {
     grid-template-columns: 1fr 1fr !important;
   }
   
+  /* Video player on mobile */
   .video-player {
     width: 100% !important;
     height: auto !important;
     aspect-ratio: 16/9 !important;
   }
   
+  /* Poll on mobile */
   .poll-option {
     padding: 12px 16px !important;
     font-size: 14px !important;
   }
   
+  /* Hashtag and mention styling */
   .hashtag,
   .mention {
     font-size: 15px !important;
   }
   
+  /* Thread connector on mobile */
   .thread-connector {
     margin-left: 20px !important;
   }
   
+  /* Reply indicator */
   .reply-indicator {
     font-size: 13px !important;
     padding: 6px 12px !important;
   }
   
+  /* Verified badge */
   .verified-badge {
     width: 16px !important;
     height: 16px !important;
   }
   
+  /* Loading spinner */
   .loading-spinner {
     width: 32px !important;
     height: 32px !important;
   }
   
+  /* Empty state */
   .empty-state {
     padding: 32px 16px !important;
   }
@@ -1207,21 +1358,24 @@ button, a, .clickable {
     font-size: 14px !important;
   }
   
+  /* Error message */
   .error-message {
     padding: 12px 16px !important;
     font-size: 14px !important;
     border-radius: 8px !important;
   }
   
+  /* Success toast */
   .toast,
   .notification-toast {
-    bottom: 70px !important;
+    bottom: 70px !important; /* Above bottom nav */
     left: 16px !important;
     right: 16px !important;
     width: auto !important;
     max-width: none !important;
   }
   
+  /* Dropdown menu on mobile */
   .dropdown-menu {
     position: fixed !important;
     bottom: 0 !important;
@@ -1233,6 +1387,7 @@ button, a, .clickable {
     overflow-y: auto !important;
   }
   
+  /* Context menu (three dots menu) */
   .context-menu,
   .post-options-menu {
     position: fixed !important;
@@ -1243,6 +1398,7 @@ button, a, .clickable {
     border-radius: 16px 16px 0 0 !important;
   }
   
+  /* Share sheet */
   .share-sheet {
     position: fixed !important;
     bottom: 0 !important;
@@ -1253,16 +1409,19 @@ button, a, .clickable {
     max-height: 70vh !important;
   }
   
+  /* Filter chips */
   .filter-chip {
     padding: 6px 12px !important;
     font-size: 13px !important;
   }
   
+  /* Badge */
   .badge {
     padding: 2px 6px !important;
     font-size: 11px !important;
   }
   
+  /* Avatar sizes */
   .avatar-sm {
     width: 32px !important;
     height: 32px !important;
@@ -1278,49 +1437,64 @@ button, a, .clickable {
     height: 64px !important;
   }
   
+  /* Skeleton loader */
   .skeleton {
     border-radius: 4px !important;
   }
   
+  /* Divider */
   .divider {
     margin: 12px 0 !important;
   }
   
+  /* Section header */
   .section-header {
     padding: 12px 16px !important;
     font-size: 16px !important;
   }
   
+  /* List item */
   .list-item {
     padding: 12px 16px !important;
   }
   
+  /* Chip group */
   .chip-group {
     gap: 8px !important;
     padding: 8px 16px !important;
   }
 }
 
+/* ========================================================================
+   LANDSCAPE MODE ON MOBILE
+   ======================================================================== */
 @media (max-width: 640px) and (orientation: landscape) {
+  /* Reduce header height in landscape */
   .mobile-header {
     padding: 4px 16px !important;
   }
   
+  /* Reduce bottom nav height in landscape */
   .mobile-bottom-nav {
     height: 48px !important;
   }
   
+  /* Adjust modal max-height in landscape */
   .emoji-picker,
   .schedule-popup,
   .location-popup {
     max-height: 80vh !important;
   }
   
+  /* Compact post cards in landscape */
   .post-card {
     padding: 8px 16px !important;
   }
 }
 
+/* ========================================================================
+   CLUB POST TAG (Profile Page)
+   ======================================================================== */
 .club-post-tag {
   display: inline-flex;
   align-items: center;
@@ -1350,6 +1524,9 @@ button, a, .clickable {
   }
 }
 
+/* ========================================================================
+   CREATE CLUB PAGE
+   ======================================================================== */
 .create-club-page {
   max-width: 680px;
   margin: 0 auto;
@@ -1388,6 +1565,7 @@ button, a, .clickable {
   margin-bottom: 32px;
 }
 
+/* Each step section */
 .create-club-section {
   background: var(--card);
   border-radius: 16px;
@@ -1405,6 +1583,7 @@ button, a, .clickable {
   letter-spacing: 0.5px;
 }
 
+/* Input fields */
 .form-label {
   display: block;
   font-size: 14px;
@@ -1452,6 +1631,7 @@ button, a, .clickable {
   margin-top: 4px;
 }
 
+/* Avatar upload */
 .avatar-upload {
   width: 100px;
   height: 100px;
@@ -1471,6 +1651,7 @@ button, a, .clickable {
   border-color: var(--primary);
 }
 
+/* Banner upload */
 .banner-upload {
   width: 100%;
   height: 160px;
@@ -1493,6 +1674,7 @@ button, a, .clickable {
   border-color: var(--primary);
 }
 
+/* Radio option cards */
 .radio-option {
   display: flex;
   align-items: flex-start;
@@ -1552,6 +1734,7 @@ button, a, .clickable {
   margin-top: 2px;
 }
 
+/* Bottom action bar */
 .create-club-footer {
   display: flex;
   justify-content: space-between;
@@ -1606,6 +1789,7 @@ button, a, .clickable {
   cursor: not-allowed;
 }
 
+/* Mobile responsive */
 @media (max-width: 640px) {
   .create-club-page {
     padding: 16px 12px 80px 12px;
@@ -1639,17 +1823,25 @@ button, a, .clickable {
     text-align: center;
   }
 
+/* ========================================================================== */
+/* CRITICAL FIX: PULL-TO-REFRESH BUG */
+/* ========================================================================== */
 html, body {
   overscroll-behavior-y: contain;
 }
 
+/* ========================================================================== */
+/* MOBILE RESPONSIVENESS - GLOBAL STYLES */
+/* ========================================================================== */
 @media (max-width: 768px) {
+  /* Full width content area */
   .main-content {
     width: 100% !important;
     max-width: 100% !important;
     padding-bottom: 70px !important;
   }
 
+  /* All scrollable tab bars */
   .scrollable-tabs,
   .profile-tabs,
   .club-tabs,
@@ -1662,6 +1854,7 @@ html, body {
     scrollbar-width: none !important;
   }
 
+  /* Hide scrollbars on tab bars */
   .scrollable-tabs::-webkit-scrollbar,
   .profile-tabs::-webkit-scrollbar,
   .club-tabs::-webkit-scrollbar,
@@ -1671,6 +1864,7 @@ html, body {
     display: none;
   }
 
+  /* Full screen modals */
   .modal-content {
     width: 100% !important;
     max-width: 100% !important;
@@ -1678,24 +1872,29 @@ html, body {
     border-radius: 0 !important;
   }
 
+  /* Touch-friendly buttons */
   button, a, [role="button"] {
     min-height: 44px;
   }
 
+  /* Prevent iOS zoom on input focus */
   input, textarea, select {
     font-size: 16px !important;
   }
 
+  /* No horizontal overflow anywhere */
   body {
     overflow-x: hidden;
   }
 
+  /* Social Feed - Full width posts */
   .post-card {
     border-left: none !important;
     border-right: none !important;
     border-radius: 0 !important;
   }
 
+  /* Profile Page - Shorter banner */
   .profile-banner {
     height: 120px !important;
   }
@@ -1705,6 +1904,7 @@ html, body {
     height: 72px !important;
   }
 
+  /* Clubs - Single column */
   .clubs-grid {
     grid-template-columns: 1fr !important;
   }
@@ -1713,6 +1913,7 @@ html, body {
     width: 100% !important;
   }
 
+  /* Web Network - Single column */
   .tools-grid {
     grid-template-columns: 1fr !important;
   }
@@ -1721,6 +1922,7 @@ html, body {
     width: 100% !important;
   }
 
+  /* Tool Detail - Stack vertically */
   .tool-detail-layout {
     flex-direction: column !important;
   }
@@ -1730,6 +1932,7 @@ html, body {
     order: 2 !important;
   }
 
+  /* Messages - Full screen chat */
   .chat-view {
     position: fixed !important;
     top: 0 !important;
@@ -1739,6 +1942,7 @@ html, body {
     z-index: 50 !important;
   }
 
+  /* Auth modals - Full screen */
   .auth-modal {
     width: 100% !important;
     max-width: 100% !important;
@@ -1751,6 +1955,7 @@ html, body {
     font-size: 28px !important;
   }
 
+  /* Category filter dropdown - Bottom sheet */
   .category-dropdown-mobile {
     position: fixed !important;
     bottom: 0 !important;
@@ -1761,17 +1966,22 @@ html, body {
     z-index: 9999 !important;
   }
 
+  /* Manage Club dropdown - Full width */
   .manage-club-dropdown {
     left: 16px !important;
     right: 16px !important;
     width: auto !important;
   }
 
+  /* Bottom padding for all pages */
   .page-container {
     padding-bottom: 80px !important;
   }
 }
 
+/* ========================================================================== */
+/* CRITICAL: DISABLE BROWSER'S NATIVE PULL-TO-REFRESH                        */
+/* ========================================================================== */
 html {
   overscroll-behavior-y: contain !important;
   overscroll-behavior: contain !important;
@@ -1783,31 +1993,42 @@ body {
   overflow-x: hidden !important;
 }
 
+/* Apply to any scrollable container */
 .main-content, .feed-container, .social-feed, 
 [class*="scroll"], [class*="content"], [class*="feed"], [class*="layout"] {
   overscroll-behavior-y: contain !important;
   overscroll-behavior: contain !important;
 }
 
+/* ========================================================================== */
+/* COMPREHENSIVE MOBILE FIXES (BELOW 768px)                                  */
+/* ========================================================================== */
+
 @media (max-width: 768px) {
+  /* ===== GLOBAL MOBILE RULES ===== */
   
+  /* No horizontal overflow ANYWHERE */
   * {
     max-width: 100vw;
   }
   
+  /* Touch-friendly buttons */
   button, a, [role="button"] {
     min-height: 44px;
   }
   
+  /* Prevent iOS zoom on input focus */
   input, textarea, select {
     font-size: 16px !important;
   }
   
+  /* All modals full screen */
   [class*="modal"], [class*="Modal"] {
     width: 100% !important;
     max-width: 100% !important;
   }
   
+  /* All scrollable tab bars */
   [class*="tabs"] {
     overflow-x: auto !important;
     white-space: nowrap !important;
@@ -1824,10 +2045,12 @@ body {
     flex-shrink: 0 !important;
   }
   
+  /* All dropdowns on mobile — full width */
   [class*="dropdown"] {
     max-width: calc(100vw - 32px) !important;
   }
   
+  /* Comment popup on mobile — full screen */
   [class*="comment-popup"], 
   [class*="CommentPopup"], 
   [class*="post-modal"] {
@@ -1842,6 +2065,9 @@ body {
     z-index: 2000 !important;
   }
   
+  /* ===== 1. SOCIAL FEED ===== */
+  
+  /* Feed takes full width */
   .feed-container, .social-feed, [class*="feed"] {
     max-width: 100% !important;
     width: 100% !important;
@@ -1850,6 +2076,7 @@ body {
     margin: 0 !important;
   }
   
+  /* Posts full width, no rounded corners */
   .post-card, [class*="post-card"], [class*="PostCard"] {
     border-radius: 0 !important;
     border-left: none !important;
@@ -1858,6 +2085,7 @@ body {
     margin-right: 0 !important;
   }
   
+  /* Hide right sidebar (trending, who to follow) */
   .right-sidebar, 
   [class*="right-sidebar"], 
   [class*="RightSidebar"], 
@@ -1866,6 +2094,7 @@ body {
     display: none !important;
   }
   
+  /* Hide left sidebar */
   .left-sidebar, 
   [class*="left-sidebar"], 
   [class*="LeftSidebar"], 
@@ -1874,6 +2103,7 @@ body {
     display: none !important;
   }
   
+  /* Main content full width with bottom padding for nav */
   .main-content, 
   [class*="main-content"], 
   [class*="MainContent"], 
@@ -1885,25 +2115,31 @@ body {
     padding-bottom: 70px !important;
   }
   
+  /* Post composer — full width */
   .post-composer, [class*="composer"] {
     border-radius: 0 !important;
     margin: 0 !important;
   }
   
+  /* ===== 2. PROFILE PAGE ===== */
+  
   .profile-page, [class*="profile"] {
     padding: 0 !important;
   }
   
+  /* Shorter banner */
   .profile-banner, [class*="banner"], [class*="cover"] {
     height: 120px !important;
     min-height: 120px !important;
   }
   
+  /* Smaller avatar */
   .profile-avatar, [class*="avatar-large"], [class*="profile-pic"] {
     width: 72px !important;
     height: 72px !important;
   }
   
+  /* Tabs scroll horizontally */
   .profile-tabs, [class*="profile-tabs"], [class*="ProfileTabs"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -1918,6 +2154,9 @@ body {
     flex-shrink: 0 !important;
   }
   
+  /* ===== 3. CLUBS PAGE ===== */
+  
+  /* Category pills scroll horizontally */
   .club-categories, [class*="category-filter"], [class*="categories"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -1931,16 +2170,19 @@ body {
     display: none !important; 
   }
   
+  /* Club cards single column */
   .clubs-grid, [class*="clubs-grid"], [class*="club-list"] {
     grid-template-columns: 1fr !important;
     display: flex !important;
     flex-direction: column !important;
   }
   
+  /* Club detail banner shorter */
   .club-banner { 
     height: 150px !important; 
   }
   
+  /* Club tabs scrollable */
   .club-tabs, [class*="club-tabs"] {
     overflow-x: auto !important;
     white-space: nowrap !important;
@@ -1950,12 +2192,14 @@ body {
     display: none !important; 
   }
   
+  /* Admin dashboard tabs */
   .admin-tabs {
     overflow-x: auto !important;
     white-space: nowrap !important;
     flex-wrap: nowrap !important;
   }
   
+  /* Manage Club dropdown full width */
   .manage-dropdown, [class*="manage-dropdown"] {
     position: fixed !important;
     left: 16px !important;
@@ -1963,12 +2207,16 @@ body {
     width: auto !important;
   }
   
+  /* ===== 4. WEB NETWORK ===== */
+  
+  /* Tool cards single column */
   .tools-grid, [class*="tools-grid"], [class*="tool-list"] {
     grid-template-columns: 1fr !important;
     display: flex !important;
     flex-direction: column !important;
   }
   
+  /* Featured tools horizontal scroll */
   .featured-tools, [class*="featured"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -1981,6 +2229,7 @@ body {
     flex-shrink: 0 !important;
   }
   
+  /* Category dropdown as bottom sheet */
   .category-dropdown, 
   [class*="category-dropdown"], 
   [class*="filter-dropdown"] {
@@ -1994,26 +2243,33 @@ body {
     overflow-y: auto !important;
   }
   
+  /* Search bar full width */
   .search-bar, [class*="search-bar"], [class*="search-input"] {
     width: 100% !important;
   }
   
+  /* ===== 5. TOOL DETAIL PAGE ===== */
+  
+  /* Stack layout vertically */
   .tool-detail-layout, [class*="tool-detail"], [class*="tool-layout"] {
     flex-direction: column !important;
     display: flex !important;
   }
   
+  /* Pricing sidebar full width below content */
   .tool-pricing-sidebar, [class*="pricing"], [class*="tool-sidebar"] {
     width: 100% !important;
     max-width: 100% !important;
     order: 2 !important;
   }
   
+  /* Tool info full width */
   .tool-info, [class*="tool-info"], [class*="tool-main"] {
     width: 100% !important;
     max-width: 100% !important;
   }
   
+  /* Tabs scrollable */
   .tool-tabs, [class*="tool-tabs"] {
     overflow-x: auto !important;
     white-space: nowrap !important;
@@ -2021,6 +2277,8 @@ body {
   .tool-tabs::-webkit-scrollbar { 
     display: none !important; 
   }
+  
+  /* ===== 6. MESSAGES PAGE ===== */
   
   .messages-container, [class*="messages"] {
     flex-direction: column !important;
@@ -2030,6 +2288,7 @@ body {
     width: 100% !important;
   }
   
+  /* Chat view full screen overlay */
   .chat-view, [class*="chat-view"], [class*="chat-detail"] {
     position: fixed !important;
     top: 0 !important;
@@ -2040,10 +2299,13 @@ body {
     background: #FFFFFF !important;
   }
   
+  /* ===== 7. AUTH PAGE ===== */
+  
   .auth-page, [class*="auth-page"], [class*="AuthPage"] {
     padding: 20px 16px !important;
   }
   
+  /* Modals full screen */
   .auth-modal, 
   [class*="auth-modal"], 
   [class*="modal-content"], 
@@ -2056,6 +2318,8 @@ body {
     margin: 0 !important;
     padding: 20px 16px !important;
   }
+  
+  /* ===== 8. SEARCH RESULTS ===== */
   
   .search-tabs, [class*="search-tabs"] {
     overflow-x: auto !important;
@@ -2070,10 +2334,13 @@ body {
     padding: 0 !important;
   }
   
+  /* ===== 9. POST DETAIL / COMMENT VIEW ===== */
+  
   .post-detail, [class*="post-detail"] {
     padding: 0 !important;
   }
   
+  /* Reply section sticky above bottom nav */
   .reply-section, 
   [class*="reply-section"], 
   [class*="reply-input"] {
@@ -2084,14 +2351,19 @@ body {
     border-top: 1px solid #EFF3F4 !important;
   }
   
+  /* ===== 10. SAVED PAGE ===== */
+  
   .saved-page, [class*="saved"] {
     padding: 0 12px !important;
   }
+  
+  /* ===== 11. PUBLISH PAGE ===== */
   
   .publish-page, [class*="publish"] {
     padding: 0 12px !important;
   }
   
+  /* Form inputs full width */
   .publish-page input, 
   .publish-page textarea, 
   .publish-page select,
@@ -2101,15 +2373,19 @@ body {
     max-width: 100% !important;
   }
   
+  /* Two-column fields stack vertically */
   .form-row, [class*="form-row"], [class*="input-group"] {
     flex-direction: column !important;
   }
+  
+  /* ===== 12. NOTIFICATIONS PAGE ===== */
   
   .notifications-page, [class*="notification"] {
     padding: 0 !important;
   }
 }
 
+/* ===== VOICE SEARCH PULSE ANIMATION ===== */
 @keyframes pulse {
   0% { 
     box-shadow: 0 0 0 0 rgba(255, 68, 68, 0.5); 
@@ -2126,6 +2402,7 @@ body {
   animation: pulse 1.5s infinite;
 }
 
+/* ===== GLOBAL MOBILE FIX ===== */
 @media (max-width: 768px) {
   html, body {
     overscroll-behavior-y: contain !important;
@@ -2195,6 +2472,9 @@ body {
   }
 }
 
+/* ===== COMPLETE MOBILE REBUILD - ALL BUGS FIXED ===== */
+
+/* BUG 1: ONBOARDING TOPIC SELECTION - Force Blue Fill */
 @media (max-width: 768px) {
   [class*="topic"][class*="selected"],
   [class*="interest"][class*="selected"],
@@ -2206,12 +2486,15 @@ body {
   }
 }
 
+/* BUG 2: FIX WHITE FLASH ON ALL BUTTONS */
 @media (max-width: 768px) {
+  /* Remove default tap highlight */
   *, *::before, *::after {
     -webkit-tap-highlight-color: transparent !important;
     -webkit-touch-callout: none !important;
   }
   
+  /* Fix ALL button active/focus states */
   button:active, button:focus,
   a:active, a:focus,
   [role="button"]:active, [role="button"]:focus {
@@ -2219,6 +2502,7 @@ body {
     outline: none !important;
   }
   
+  /* Navigation buttons — must keep their color on tap */
   [class*="nav"] button:active,
   [class*="Nav"] button:active,
   [class*="sidebar"] button:active,
@@ -2229,6 +2513,7 @@ body {
     background-color: inherit !important;
   }
   
+  /* Bottom nav buttons */
   [class*="bottom-nav"] button,
   [class*="BottomNav"] button {
     -webkit-tap-highlight-color: transparent !important;
@@ -2239,6 +2524,7 @@ body {
     background: rgba(29, 155, 240, 0.1) !important;
   }
   
+  /* Active/selected nav item — always blue text */
   [class*="nav"][class*="active"],
   [class*="Nav"][class*="active"],
   [class*="selected"],
@@ -2246,6 +2532,7 @@ body {
     color: #1D9BF0 !important;
   }
   
+  /* Pill/chip/tab buttons — prevent white flash */
   [class*="pill"], [class*="chip"], [class*="tab"],
   [class*="Pill"], [class*="Chip"], [class*="Tab"],
   [class*="filter"], [class*="Filter"],
@@ -2259,6 +2546,7 @@ body {
   }
 }
 
+/* BUG 3: PROFILE PAGE - Full Screen Not Popup */
 @media (max-width: 768px) {
   .profile-page, [class*="profile-page"], [class*="ProfilePage"],
   [class*="profile-container"], [class*="ProfileContainer"] {
@@ -2300,6 +2588,7 @@ body {
   }
 }
 
+/* BUG 4: POST CARD - Profile Pic, Name, Username Spacing */
 @media (max-width: 768px) {
   .post-header, [class*="post-header"], [class*="PostHeader"] {
     display: flex !important;
@@ -2364,6 +2653,7 @@ body {
   }
 }
 
+/* BUG 5: POST COMPOSER - Post Button Position */
 @media (max-width: 768px) {
   .post-composer, [class*="composer"], [class*="Composer"],
   [class*="create-post"], [class*="CreatePost"] {
@@ -2417,6 +2707,7 @@ body {
   }
 }
 
+/* BUG 6: HELP CENTRE - Make Clickable */
 @media (max-width: 768px) {
   [class*="help"], [class*="Help"],
   a[href*="help"], button[class*="help"] {
@@ -2428,6 +2719,9 @@ body {
   }
 }
 
+/* BUG 7: ALL OTHER PAGES - Complete Rebuild */
+
+/* Clubs Page */
 @media (max-width: 768px) {
   .clubs-grid, [class*="clubs-grid"], [class*="club-list"] {
     display: flex !important;
@@ -2445,6 +2739,7 @@ body {
   .club-categories::-webkit-scrollbar { display: none !important; }
 }
 
+/* Web Network */
 @media (max-width: 768px) {
   .tools-grid, [class*="tools-grid"], [class*="tool-list"] {
     display: flex !important;
@@ -2494,6 +2789,7 @@ body {
   }
 }
 
+/* Messages */
 @media (max-width: 768px) {
   .messages-container, [class*="messages-container"] {
     flex-direction: column !important;
@@ -2512,6 +2808,7 @@ body {
   }
 }
 
+/* Publish */
 @media (max-width: 768px) {
   [class*="publish"] input, [class*="publish"] textarea,
   [class*="Publish"] input, [class*="Publish"] textarea {
@@ -2523,6 +2820,7 @@ body {
   }
 }
 
+/* Auth */
 @media (max-width: 768px) {
   .auth-modal, [class*="auth-modal"], [class*="signup-modal"], [class*="login-modal"],
   [class*="AuthModal"], [class*="SignupModal"], [class*="LoginModal"] {
@@ -2534,6 +2832,7 @@ body {
   }
 }
 
+/* Saved / Notifications / Dashboard / Settings / Finance */
 @media (max-width: 768px) {
   [class*="saved-page"], [class*="notifications"],
   [class*="dashboard"], [class*="settings"],
@@ -2546,6 +2845,7 @@ body {
   }
 }
 
+/* Search Results */
 @media (max-width: 768px) {
   .search-tabs, [class*="search-tabs"] {
     display: flex !important;
@@ -2557,6 +2857,7 @@ body {
   .search-tabs > * { flex-shrink: 0 !important; }
 }
 
+/* Tool Detail */
 @media (max-width: 768px) {
   [class*="tool-detail-layout"], [class*="ToolDetailLayout"] {
     flex-direction: column !important;
@@ -2574,12 +2875,14 @@ body {
 
 /* Global Mobile Fixes */
 @media (max-width: 768px) {
+  /* Hide sidebars */
   .left-sidebar, .right-sidebar,
   [class*="left-sidebar"], [class*="right-sidebar"],
   [class*="LeftSidebar"], [class*="RightSidebar"] {
     display: none !important;
   }
   
+  /* Main content full width */
   .main-content, [class*="main-content"], [class*="MainContent"], main {
     width: 100% !important;
     max-width: 100% !important;
@@ -2587,16 +2890,20 @@ body {
     padding-bottom: 70px !important;
   }
   
+  /* Pull-to-refresh prevention */
   html, body {
     overscroll-behavior-y: contain !important;
     overflow-x: hidden !important;
   }
   
+  /* No horizontal scroll */
   body { max-width: 100vw !important; }
   
+  /* iOS input zoom prevention */
   input, textarea, select { font-size: 16px !important; }
 }
 
+/* ===== FIX 2: SHARE POPUP - Smaller Size ===== */
 .share-popup, .share-modal, [class*="share-popup"], [class*="SharePopup"], 
 [class*="share-modal"], [class*="ShareModal"], 
 [class*="share-menu"], [class*="ShareMenu"] {
@@ -2613,6 +2920,7 @@ body {
   }
 }
 
+/* ===== FIX 3: COMMENT POPUP - Medium Size ===== */
 .comment-popup, .comment-modal, [class*="comment-popup"], [class*="CommentPopup"], 
 [class*="comment-modal"], [class*="CommentModal"], 
 [class*="reply-popup"], [class*="ReplyPopup"] {
@@ -2650,6 +2958,9 @@ body {
   background: rgba(0, 0, 0, 0.4) !important;
 }
 
+/* ===== FIX 5: MOBILE LAYOUT ENHANCEMENTS ===== */
+
+/* 5A: Onboarding topic buttons - force fill on select */
 @media (max-width: 768px) {
   [class*="topic"][class*="selected"],
   [class*="interest"][class*="selected"],
@@ -2668,6 +2979,7 @@ body {
   }
 }
 
+/* 5D: Post card header - reduce spacing (DESKTOP + MOBILE) */
 .post-header, [class*="post-header"], [class*="PostHeader"] {
   gap: 8px !important;
 }
@@ -2681,6 +2993,11 @@ body {
   padding-left: 0 !important;
 }
 
+/* ========================================================================== */
+/* MOBILE REBUILD - COMPLETE PHONE VERSION */
+/* ========================================================================== */
+
+/* PRIORITY 3: KILL PULL-TO-REFRESH COMPLETELY */
 html, body, *, *::before, *::after {
   overscroll-behavior: none !important;
   overscroll-behavior-y: none !important;
@@ -2688,7 +3005,11 @@ html, body, *, *::before, *::after {
 }
 
 @media (max-width: 768px) {
+  /* ========================================================================== */
+  /* BUG 6: GLOBAL MOBILE FIXES */
+  /* ========================================================================== */
   
+  /* Prevent pull-to-refresh */
   html, body {
     overscroll-behavior: none !important;
     overscroll-behavior-y: none !important;
@@ -2696,20 +3017,24 @@ html, body, *, *::before, *::after {
     max-width: 100vw !important;
   }
   
+  /* Remove tap highlight */
   * {
     -webkit-tap-highlight-color: transparent !important;
   }
   
+  /* Prevent iOS input zoom */
   input, textarea, select {
     font-size: 16px !important;
   }
   
+  /* Hide desktop sidebars */
   .left-sidebar, .right-sidebar,
   [class*="left-sidebar"], [class*="right-sidebar"],
   [class*="LeftSidebar"], [class*="RightSidebar"] {
     display: none !important;
   }
   
+  /* Main content area */
   .main-content, [class*="main-content"], [class*="MainContent"], main {
     width: 100% !important;
     max-width: 100% !important;
@@ -2721,6 +3046,7 @@ html, body, *, *::before, *::after {
     transform: translateZ(0);
   }
   
+  /* CRITICAL: Fix header z-index and visibility */
   header, [class*="header"], [class*="Header"], [class*="mobile-header"] {
     position: fixed !important;
     top: 0 !important;
@@ -2732,6 +3058,7 @@ html, body, *, *::before, *::after {
     -webkit-backdrop-filter: blur(12px) !important;
   }
   
+  /* CRITICAL: Posting section / composer must not be hidden under header */
   [class*="composer"], [class*="Composer"],
   [class*="post-creator"], [class*="PostCreator"],
   [class*="inline-post"], [class*="InlinePost"] {
@@ -2740,6 +3067,7 @@ html, body, *, *::before, *::after {
     z-index: 1 !important;
   }
   
+  /* All modals — full width at bottom */
   [class*="modal"]:not([class*="comment"]):not([class*="share"]):not([class*="Comment"]):not([class*="Share"]),
   [class*="Modal"]:not([class*="Comment"]):not([class*="Share"]) {
     width: 100% !important;
@@ -2752,6 +3080,7 @@ html, body, *, *::before, *::after {
     top: auto !important;
   }
   
+  /* All tab bars — horizontal scroll */
   [class*="tabs"], [class*="Tabs"] {
     display: flex !important;
     overflow-x: auto !important;
@@ -2762,6 +3091,7 @@ html, body, *, *::before, *::after {
   [class*="tabs"]::-webkit-scrollbar { display: none !important; }
   [class*="tabs"] > * { flex-shrink: 0 !important; }
   
+  /* Fix tab indicator (underline) width - should match button content, not full width */
   [data-state="active"] {
     position: relative !important;
   }
@@ -2777,10 +3107,16 @@ html, body, *, *::before, *::after {
     background: currentColor !important;
   }
   
+  /* Buttons — touch friendly */
   button, a, [role="button"] {
     min-height: 40px;
   }
 
+  /* ========================================================================== */
+  /* BUG 5: POST CARD — FIX AVATAR/NAME/HANDLE SPACING */
+  /* ========================================================================== */
+  
+  /* Post card container */
   .post-card, [class*="post-card"], [class*="PostCard"] {
     padding: 12px !important;
     border-radius: 0 !important;
@@ -2791,6 +3127,7 @@ html, body, *, *::before, *::after {
     will-change: auto;
   }
   
+  /* Post header — THE MOST IMPORTANT FIX */
   .post-header, [class*="post-header"], [class*="PostHeader"] {
     display: flex !important;
     flex-direction: row !important;
@@ -2800,6 +3137,7 @@ html, body, *, *::before, *::after {
     padding: 0 !important;
   }
   
+  /* Avatar — 36px, no extra margin */
   .post-header img,
   .post-header [class*="avatar"],
   [class*="post-header"] img,
@@ -2816,6 +3154,7 @@ html, body, *, *::before, *::after {
     flex-shrink: 0 !important;
   }
   
+  /* Author info wrapper — MUST be row, not column */
   .post-header > div,
   [class*="post-header"] > div:not([class*="avatar"]),
   [class*="PostHeader"] > div:not([class*="avatar"]),
@@ -2836,6 +3175,7 @@ html, body, *, *::before, *::after {
     flex: 1 !important;
   }
   
+  /* Display name — bold, 14px, black, NO margin */
   [class*="author-name"],
   [class*="display-name"],
   [class*="AuthorName"],
@@ -2856,6 +3196,7 @@ html, body, *, *::before, *::after {
     max-width: 140px !important;
   }
   
+  /* @username — normal weight, 13px, gray, NO margin */
   [class*="author-handle"],
   [class*="username"],
   [class*="AuthorHandle"],
@@ -2873,6 +3214,7 @@ html, body, *, *::before, *::after {
     text-overflow: ellipsis !important;
   }
   
+  /* Timestamp */
   [class*="post-time"],
   [class*="timestamp"],
   [class*="time-ago"],
@@ -2886,6 +3228,7 @@ html, body, *, *::before, *::after {
     flex-shrink: 0 !important;
   }
   
+  /* Post content text */
   [class*="post-content"],
   [class*="PostContent"],
   [class*="post-text"],
@@ -2896,6 +3239,7 @@ html, body, *, *::before, *::after {
     margin: 0 !important;
   }
   
+  /* Post image */
   [class*="post-image"],
   [class*="PostImage"],
   .post-card img:not([class*="avatar"]) {
@@ -2904,6 +3248,7 @@ html, body, *, *::before, *::after {
     max-width: calc(100% - 44px) !important;
   }
   
+  /* Engagement buttons row */
   [class*="post-action"],
   [class*="PostActions"],
   [class*="engagement"],
@@ -2914,6 +3259,10 @@ html, body, *, *::before, *::after {
     max-width: calc(100% - 20px) !important;
   }
 
+  /* ========================================================================== */
+  /* BUG 1: SHARE BUTTON POPUP — Small Bottom Sheet */
+  /* ========================================================================== */
+  
   .share-popup, .share-modal, [class*="share-popup"], [class*="SharePopup"],
   [class*="share-modal"], [class*="ShareModal"], [class*="share-menu"], [class*="ShareMenu"] {
     position: fixed !important;
@@ -2931,11 +3280,16 @@ html, body, *, *::before, *::after {
     animation: slideUp 0.3s ease !important;
   }
   
+  /* The overlay behind share popup */
   .share-popup + div, .share-modal + div,
   [class*="share-overlay"], [class*="ShareOverlay"] {
     background: rgba(0,0,0,0.3) !important;
   }
 
+  /* ========================================================================== */
+  /* BUG 2: COMMENT POPUP — Proper Bottom Sheet */
+  /* ========================================================================== */
+  
   .comment-popup, .comment-modal, [class*="comment-popup"], [class*="CommentPopup"],
   [class*="comment-modal"], [class*="CommentModal"],
   [class*="reply-popup"], [class*="ReplyPopup"],
@@ -2957,6 +3311,7 @@ html, body, *, *::before, *::after {
     animation: slideUp 0.3s ease !important;
   }
   
+  /* Comment input inside popup — sticky at bottom */
   .comment-popup [class*="input"], [class*="CommentPopup"] [class*="input"],
   .comment-popup textarea, [class*="CommentPopup"] textarea {
     position: sticky !important;
@@ -2964,11 +3319,17 @@ html, body, *, *::before, *::after {
     font-size: 16px !important;
   }
   
+  /* Overlay */
   .comment-popup ~ [class*="overlay"], [class*="CommentPopup"] ~ [class*="overlay"],
   .comment-overlay, [class*="comment-overlay"], [class*="CommentOverlay"] {
     background: rgba(0,0,0,0.3) !important;
   }
 
+  /* ========================================================================== */
+  /* BUG 3: SIDEBAR — Fix Settings & Privacy Alignment + Remove Logout */
+  /* ========================================================================== */
+  
+  /* ALL sidebar items — SAME layout, no exceptions */
   [class*="sidebar"] li, [class*="sidebar"] a, [class*="sidebar"] button,
   [class*="drawer"] li, [class*="drawer"] a, [class*="drawer"] button,
   [class*="menu-item"], [class*="MenuItem"], [class*="nav-item"] {
@@ -2985,6 +3346,7 @@ html, body, *, *::before, *::after {
     position: static !important;
   }
   
+  /* CRITICAL: Force Help Centre and Settings & Privacy to left align */
   [class*="sidebar"] *:has(> svg) + *,
   [class*="drawer"] *:has(> svg) + * {
     text-align: left !important;
@@ -2992,6 +3354,7 @@ html, body, *, *::before, *::after {
     margin-right: auto !important;
   }
   
+  /* Remove any logout button in sidebar */
   [class*="sidebar"] [class*="logout"],
   [class*="drawer"] [class*="logout"],
   [class*="sidebar"] [class*="Logout"],
@@ -3001,6 +3364,11 @@ html, body, *, *::before, *::after {
     display: none !important;
   }
 
+  /* ========================================================================== */
+  /* BUG 7: ALL OTHER PAGES — Quick Fixes */
+  /* ========================================================================== */
+  
+  /* Profile */
   [class*="profile-page"], [class*="ProfilePage"] {
     width: 100% !important;
     background: #FFFFFF !important;
@@ -3012,6 +3380,7 @@ html, body, *, *::before, *::after {
   }
   [class*="profile-tabs"]::-webkit-scrollbar { display: none !important; }
   
+  /* Clubs */
   .clubs-grid, [class*="clubs-grid"] {
     display: flex !important;
     flex-direction: column !important;
@@ -3024,6 +3393,7 @@ html, body, *, *::before, *::after {
   }
   .club-categories::-webkit-scrollbar { display: none !important; }
   
+  /* Web Network */
   .tools-grid, [class*="tools-grid"] {
     display: flex !important;
     flex-direction: column !important;
@@ -3043,6 +3413,7 @@ html, body, *, *::before, *::after {
   .featured-tools::-webkit-scrollbar { display: none !important; }
   .featured-tools > * { min-width: 260px !important; flex-shrink: 0 !important; }
   
+  /* Messages */
   .chat-view, [class*="chat-view"] {
     position: fixed !important;
     top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
@@ -3051,24 +3422,29 @@ html, body, *, *::before, *::after {
   }
   [class*="conversation-list"] { width: 100% !important; }
   
+  /* Chat input — prevent iOS zoom */
   .chat-input textarea, [class*="chat-input"] textarea,
   [class*="message-input"] textarea {
     font-size: 16px !important;
   }
   
+  /* Auth */
   [class*="auth-modal"], [class*="signup-modal"], [class*="login-modal"] {
     min-height: 100vh !important;
     border-radius: 0 !important;
   }
   
+  /* Publish */
   [class*="publish"] input, [class*="publish"] textarea { width: 100% !important; }
   .form-row, [class*="form-row"] { flex-direction: column !important; }
   
+  /* Tool detail */
   [class*="tool-detail-layout"] { flex-direction: column !important; }
   [class*="pricing-sidebar"] { width: 100% !important; order: 2 !important; }
   [class*="tool-tabs"] { overflow-x: auto !important; scrollbar-width: none !important; }
   [class*="tool-tabs"]::-webkit-scrollbar { display: none !important; }
   
+  /* Category dropdown */
   [class*="category-dropdown"], [class*="filter-dropdown"] {
     position: fixed !important;
     left: 0 !important; right: 0 !important;
@@ -3078,12 +3454,14 @@ html, body, *, *::before, *::after {
     z-index: 1500 !important;
   }
   
+  /* Search results */
   [class*="search-tabs"] {
     overflow-x: auto !important;
     scrollbar-width: none !important;
   }
   [class*="search-tabs"]::-webkit-scrollbar { display: none !important; }
   
+  /* Notification, Dashboard, Settings, etc */
   [class*="notifications"], [class*="dashboard"],
   [class*="settings"], [class*="finance"],
   [class*="saved"], [class*="help"] {
@@ -3091,6 +3469,7 @@ html, body, *, *::before, *::after {
     width: 100% !important;
   }
   
+  /* Composer */
   [class*="composer"], [class*="Composer"] {
     padding: 10px 12px !important;
     border-radius: 0 !important;
@@ -3110,6 +3489,7 @@ html, body, *, *::before, *::after {
     font-weight: 700 !important;
   }
   
+  /* PRIORITY 2: MOBILE HEADER — Hide on Scroll Down, Show on Scroll Up */
   .mobile-header {
     position: fixed !important;
     top: 0 !important;
@@ -3136,6 +3516,7 @@ html, body, *, *::before, *::after {
     transform: translateY(0) !important;
   }
   
+  /* PRIORITY 5: BOTTOM NAVIGATION — Clean and Working */
   .bottom-nav, [class*="bottom-nav"], [class*="BottomNav"] {
     position: fixed !important;
     bottom: 0 !important;
@@ -3172,6 +3553,7 @@ html, body, *, *::before, *::after {
     color: #1D9BF0 !important;
   }
   
+  /* Help Centre — Mobile Responsive */
   .help-category-pills, [class*="help-category"] {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -3182,6 +3564,7 @@ html, body, *, *::before, *::after {
     grid-template-columns: 1fr !important;
   }
   
+  /* Settings page mobile */
   .settings-layout, [class*="settings-layout"] {
     flex-direction: column !important;
   }
@@ -3207,16 +3590,23 @@ html, body, *, *::before, *::after {
   }
 }
 
+/* Slide up animation for bottom sheets */
 @keyframes slideUp {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
 }
 
+  /* ========================================================================== */
+  /* WEB NETWORK PAGE - MOBILE LAYOUT REDESIGN */
+  /* ========================================================================== */
+  
+  /* Web Network page container */
   [class*="marketplace"] main, [class*="Marketplace"] main {
     padding-top: 100px !important;
   }
   
   
+  /* Category dropdown - bottom sheet style */
   .category-dropdown {
     position: fixed !important;
     bottom: 0 !important;
@@ -3230,14 +3620,19 @@ html, body, *, *::before, *::after {
   }
 
 }
+/* ========================================================================== */
+/* COMPREHENSIVE MOBILE-FIRST OPTIMIZATIONS */
+/* ========================================================================== */
 
 @media (max-width: 768px) {
+  /* CRITICAL: Prevent horizontal scroll on all mobile devices */
   html, body {
     overflow-x: hidden !important;
     max-width: 100vw !important;
     position: relative !important;
   }
   
+  /* All interactive elements - minimum 44px touch target */
   button:not([class*="icon-only"]), 
   a:not([class*="icon-only"]), 
   input, 
@@ -3248,6 +3643,7 @@ html, body, *, *::before, *::after {
     min-height: 44px !important;
   }
   
+  /* Post cards - full width, proper spacing */
   [class*="post-card"], [class*="PostCard"], article[class*="post"] {
     width: 100% !important;
     max-width: 100% !important;
@@ -3255,11 +3651,13 @@ html, body, *, *::before, *::after {
     margin-right: 0 !important;
   }
   
+  /* Images - responsive */
   img {
     max-width: 100% !important;
     height: auto !important;
   }
   
+  /* Code blocks - horizontal scroll with proper styling */
   pre, code, [class*="code-block"], [class*="CodeBlock"] {
     max-width: calc(100vw - 32px) !important;
     overflow-x: auto !important;
@@ -3273,6 +3671,7 @@ html, body, *, *::before, *::after {
     border-radius: 8px !important;
   }
   
+  /* Tables - horizontal scroll */
   table {
     display: block !important;
     max-width: 100% !important;
@@ -3280,6 +3679,7 @@ html, body, *, *::before, *::after {
     -webkit-overflow-scrolling: touch !important;
   }
   
+  /* Forms - full width inputs */
   input[type="text"],
   input[type="email"],
   input[type="password"],
@@ -3288,17 +3688,20 @@ html, body, *, *::before, *::after {
   textarea {
     width: 100% !important;
     max-width: 100% !important;
-    font-size: 16px !important;
+    font-size: 16px !important; /* Prevent iOS zoom */
   }
   
+  /* Grid layouts - single column on mobile */
   .grid, [class*="grid-cols-2"], [class*="grid-cols-3"], [class*="grid-cols-4"] {
     grid-template-columns: 1fr !important;
   }
   
+  /* Text - readable sizes */
   h1 { font-size: clamp(24px, 5vw, 32px) !important; }
   h2 { font-size: clamp(20px, 4vw, 28px) !important; }
   h3 { font-size: clamp(18px, 3.5vw, 24px) !important; }
   
+  /* Safe area insets for notched devices */
   @supports (padding: max(0px)) {
     body {
       padding-bottom: max(56px, env(safe-area-inset-bottom)) !important;
@@ -3309,6 +3712,7 @@ html, body, *, *::before, *::after {
     }
   }
   
+  /* Landscape mode adjustments */
   @media (orientation: landscape) and (max-height: 500px) {
     header, [class*="header"], [class*="Header"] {
       height: 48px !important;
@@ -3320,6 +3724,7 @@ html, body, *, *::before, *::after {
     }
   }
   
+  /* Very small screens (iPhone SE, etc.) */
   @media (max-width: 375px) {
     h1 { font-size: 22px !important; }
     h2 { font-size: 18px !important; }
@@ -3332,20 +3737,30 @@ html, body, *, *::before, *::after {
   }
 }
 
+/* ========================================================================== */
+/* MOBILE REPLY/THREAD SYSTEM OPTIMIZATIONS */
+/* ========================================================================== */
+
 @media (max-width: 768px) {
+  /* Reply thread indentation — less on mobile */
   [class*="reply-item"], [class*="ReplyItem"], [class*="reply"] > div {
     padding: 8px 12px !important;
   }
   
+  /* Nested reply indent. NOTE: use the exact `.ml-6` class, not
+     [class*="ml-6"] — the substring match also caught `lg:ml-64` on the main
+     content wrapper, shoving the whole app ~26px to the right on phones. */
   [class*="sub-reply"], [class*="nested-reply"], .ml-6 {
     margin-left: 16px !important;
     padding-left: 10px !important;
   }
   
+  /* Thread connector line */
   [class*="thread-line"], [class*="connector-line"] {
     left: 18px !important;
   }
   
+  /* Reply input */
   [class*="reply-input"] textarea,
   [class*="reply-modal"] textarea,
   [class*="ReplyComposer"] textarea {
@@ -3354,12 +3769,14 @@ html, body, *, *::before, *::after {
     padding: 12px !important;
   }
   
+  /* Expand button touch friendly */
   [class*="expand"], [class*="show-replies"], button[class*="toggle"] {
     min-height: 40px !important;
     padding: 8px 0 !important;
     touch-action: manipulation !important;
   }
   
+  /* Reply actions - larger touch targets */
   [class*="reply-actions"] button,
   [class*="ReplyActions"] button {
     min-height: 44px !important;
@@ -3367,30 +3784,35 @@ html, body, *, *::before, *::after {
     padding: 8px 12px !important;
   }
   
+  /* Reply avatar sizing */
   [class*="reply"] [class*="avatar"],
   [class*="reply"] [class*="Avatar"] {
     width: 36px !important;
     height: 36px !important;
   }
   
+  /* Nested reply avatars - smaller */
   [class*="nested-reply"] [class*="avatar"],
   [class*="sub-reply"] [class*="avatar"] {
     width: 32px !important;
     height: 32px !important;
   }
   
+  /* Reply content text */
   [class*="reply"] p,
   [class*="reply-content"] {
     font-size: 15px !important;
     line-height: 1.5 !important;
   }
   
+  /* Reply metadata (timestamp, etc.) */
   [class*="reply"] [class*="metadata"],
   [class*="reply"] [class*="time"],
   [class*="reply"] small {
     font-size: 13px !important;
   }
   
+  /* Reply modal - full screen on mobile */
   [class*="reply-modal"], [class*="ReplyModal"] {
     position: fixed !important;
     top: 0 !important;
@@ -3405,6 +3827,7 @@ html, body, *, *::before, *::after {
     border-radius: 0 !important;
   }
   
+  /* Reply list scrolling */
   [class*="reply-list"], [class*="ReplyList"] {
     max-height: calc(100vh - 200px) !important;
     overflow-y: auto !important;
@@ -3412,7 +3835,12 @@ html, body, *, *::before, *::after {
   }
 }
 
+/* ========================================================================== */
+/* MOBILE FIXES - Issue-specific (Social, Web Network, Post Cards) */
+/* ========================================================================== */
+
 @media (max-width: 767px) {
+  /* === ISSUE 1: Mobile Header - Compact with tabs === */
   .mobile-header {
     height: 52px !important;
     padding: 8px 12px !important;
@@ -3421,6 +3849,7 @@ html, body, *, *::before, *::after {
     justify-content: space-between !important;
   }
   
+  /* === ISSUE 2: Post Composer - Single line icons, hide emoji === */
   [class*="InlinePostCreator"] button[title*="emoji"],
   [class*="post-creator"] button[title*="emoji"] {
     display: none !important;
@@ -3438,12 +3867,15 @@ html, body, *, *::before, *::after {
     display: none !important;
   }
   
+  /* Post composer not overlapped by header */
   [class*="InlinePostCreator"],
   [class*="post-creator"] {
     margin-top: 0 !important;
     padding-top: 12px !important;
   }
   
+  /* === ISSUE 3: Web Network - Search bar fixes === */
+  /* Manage and Filter icons - smaller and above search */
   [class*="marketplace"] button[title*="Manage"],
   [class*="marketplace"] button[title*="Filter"],
   [class*="web-network"] button[title*="Manage"],
@@ -3459,12 +3891,14 @@ html, body, *, *::before, *::after {
     height: 18px !important;
   }
   
+  /* Search bar full width */
   [class*="marketplace"] [class*="search"],
   [class*="web-network"] [class*="search"] {
     width: 100% !important;
     max-width: 100% !important;
   }
   
+  /* Tool cards - 2 per row, properly sized */
   [class*="featured-tools"] > div,
   [class*="tools-grid"] {
     display: grid !important;
@@ -3495,6 +3929,7 @@ html, body, *, *::before, *::after {
     line-height: 1.4 !important;
   }
   
+  /* === ISSUE 4: Post Card - Fix username/userid/avatar layout === */
   article[class*="post"] > div:first-child,
   [class*="PostCard"] > div:first-child,
   [data-component="PostCard"] > div:first-child {
@@ -3503,6 +3938,7 @@ html, body, *, *::before, *::after {
     gap: 12px !important;
   }
   
+  /* Avatar */
   article[class*="post"] [class*="avatar"],
   [class*="PostCard"] [class*="avatar"] {
     flex-shrink: 0 !important;
@@ -3510,6 +3946,7 @@ html, body, *, *::before, *::after {
     height: 40px !important;
   }
   
+  /* Username and handle container */
   article[class*="post"] > div:first-child > div:last-child,
   [class*="PostCard"] > div:first-child > div:last-child {
     flex: 1 !important;
@@ -3519,6 +3956,7 @@ html, body, *, *::before, *::after {
     gap: 2px !important;
   }
   
+  /* Username */
   article[class*="post"] [class*="username"],
   article[class*="post"] [class*="name"]:not([class*="handle"]),
   [class*="PostCard"] [class*="username"] {
@@ -3530,6 +3968,7 @@ html, body, *, *::before, *::after {
     white-space: nowrap !important;
   }
   
+  /* Handle/userid */
   article[class*="post"] [class*="handle"],
   article[class*="post"] [class*="userid"],
   [class*="PostCard"] [class*="handle"] {
@@ -3541,6 +3980,7 @@ html, body, *, *::before, *::after {
     white-space: nowrap !important;
   }
   
+  /* Timestamp */
   article[class*="post"] [class*="timestamp"],
   article[class*="post"] time,
   [class*="PostCard"] time {
@@ -3551,6 +3991,7 @@ html, body, *, *::before, *::after {
 
 @import "./mobile-fixes.css";
 
+/* Mobile Tool Card Adjustments for 2-column layout */
 @media (max-width: 640px) {
   .mobile-tool-card {
     font-size: 0.875rem;
@@ -3611,6 +4052,16 @@ html, body, *, *::before, *::after {
 }
 
 
+/* ============================================================
+   MOBILE CLEAN-UP: Remove all old accumulated junk above this line.
+   The following rules replace everything that was removed.
+   mobile-responsive-fix.css is imported at the TOP of this file (line 4).
+   mobile-fixes.css is imported at line ~3989.
+   Both handle the detailed mobile fixes.
+   Only truly unique rules go here:
+   ============================================================ */
+
+/* Reels/Videos Page Styles */
 .videos-page-wrapper {
   width: 100% !important;
   height: 100vh !important;
@@ -3630,6 +4081,7 @@ html, body, *, *::before, *::after {
   height: 100vh !important;
 }
 
+/* Finance Office & Work Section - Mobile Filter Button */
 @media (max-width: 768px) {
   .mobile-filter-btn {
     display: flex !important;
@@ -3653,35 +4105,57 @@ html, body, *, *::before, *::after {
   }
 }
 
+/* ── Code Snippet Mobile Responsiveness ── */
 @media (max-width: 768px) {
+  /* Code block text smaller on mobile */
   .code-block-pre {
     font-size: 12px !important;
   }
 
+  /* Code block line numbers smaller */
   .code-line-number {
     padding: 0 8px 0 10px !important;
     font-size: 10px !important;
   }
 
+  /* Code snippet in post — full width on mobile */
   .code-snippet-wrapper {
     margin-left: 0 !important;
   }
 }
+/* ── Video Showcase Mobile Responsiveness ── */
 @media (max-width: 768px) {
+  /* Video showcase cards — slightly smaller gap */
   .video-showcase-grid {
     gap: 6px !important;
   }
 
+  /* Video showcase cards border radius */
   .video-showcase-card {
     border-radius: 10px !important;
   }
 
+  /* Back button bigger touch target on mobile */
   .video-back-btn {
     width: 44px !important;
     height: 44px !important;
   }
 }
 
+/* ── Tier insignia (Bureaucrat / Portfolio badge) — rim sweep highlight ── */
+@keyframes tierInsigniaSweep {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -100; }
+}
+.tier-insignia .sweep-tail,
+.tier-insignia .sweep-head {
+  animation: tierInsigniaSweep 3.4s linear infinite;
+}
+.tier-insignia .sweep-head {
+  animation-delay: -0.476s;
+}
+
+/* ── Feed "You're all caught up" — Mobile Responsiveness ── */
 @media (max-width: 768px) {
   .caught-up-section {
     padding: 30px 16px !important;
@@ -3690,13 +4164,4 @@ html, body, *, *::before, *::after {
     width: 100% !important;
     justify-content: center !important;
   }
-}
-
-@keyframes lokips-tier-tail { from { stroke-dashoffset: 0; }   to { stroke-dashoffset: -100; } }
-@keyframes lokips-tier-head { from { stroke-dashoffset: -14; } to { stroke-dashoffset: -114; } }
-.lokips-tier-sweep-tail { animation: lokips-tier-tail 3.4s linear infinite; }
-.lokips-tier-sweep-head { animation: lokips-tier-head 3.4s linear infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .lokips-tier-sweep-tail,
-  .lokips-tier-sweep-head { animation: none; opacity: 0; }
 }

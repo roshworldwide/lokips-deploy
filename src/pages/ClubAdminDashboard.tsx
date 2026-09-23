@@ -36,7 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SEO } from '@/components/SEO';
-import { ROUTE_PATHS, formatJoinedDate } from '@/lib/index';
+import { ROUTE_PATHS } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { getClubById, type ClubDetails, type ClubMember } from '@/data/clubsData';
@@ -53,6 +53,7 @@ export default function ClubAdminDashboard() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
+  // Form states for Settings tab
   const [clubName, setClubName] = useState('');
   const [clubDescription, setClubDescription] = useState('');
   const [clubCategory, setClubCategory] = useState('');
@@ -60,15 +61,19 @@ export default function ClubAdminDashboard() {
   const [clubPrivacy, setClubPrivacy] = useState<'public' | 'private'>('public');
   const [clubRules, setClubRules] = useState('');
   
+  // Members tab states
   const [memberSearch, setMemberSearch] = useState('');
   const [memberFilter, setMemberFilter] = useState<'all' | 'recent' | 'active'>('all');
   const [showMemberMenu, setShowMemberMenu] = useState<string | null>(null);
   
+  // Join Requests tab states
   const [requestFilter, setRequestFilter] = useState<'pending' | 'approved' | 'denied'>('pending');
   const [joinRequests, setJoinRequests] = useState<any[]>([]);
   
+  // Reported Posts tab states
   const [reportedPosts, setReportedPosts] = useState<any[]>([]);
   
+  // Get posts from context
   const { posts: allPosts, deletePost } = usePostDistribution();
 
   useEffect(() => {
@@ -89,6 +94,7 @@ export default function ClubAdminDashboard() {
       return;
     }
 
+    // Check if current user is the admin (creator)
     const isAdmin = clubData.admins.some(
       admin => admin.role === 'admin' && (admin.id === user?.id || admin.username === user?.username)
     );
@@ -99,6 +105,7 @@ export default function ClubAdminDashboard() {
 
     if (!isAdmin) {
       console.log('❌ User is not admin, redirecting to club page');
+      // Redirect non-admins back to club page
       navigate(`/club/${id}`);
       return;
     }
@@ -107,6 +114,7 @@ export default function ClubAdminDashboard() {
 
     setClub(clubData);
     
+    // Initialize form states
     setClubName(clubData.name);
     setClubDescription(clubData.description);
     setClubCategory(clubData.category);
@@ -114,6 +122,7 @@ export default function ClubAdminDashboard() {
     setClubPrivacy(clubData.isPrivate ? 'private' : 'public');
     setClubRules(clubData.rules.map(r => `${r.title}\n${r.description}`).join('\n\n'));
     
+    // Load join requests from localStorage
     const storedRequests = localStorage.getItem(`club_join_requests_${id}`);
     if (storedRequests) {
       try {
@@ -124,6 +133,7 @@ export default function ClubAdminDashboard() {
       }
     }
 
+    // Check for tab query parameter
     const tab = adminSearchParams.get('tab');
     if (tab && ['overview', 'members', 'requests', 'settings', 'posts', 'analytics'].includes(tab)) {
       setActiveTab(tab);
@@ -147,6 +157,7 @@ export default function ClubAdminDashboard() {
   };
 
   const handleSaveClubInfo = () => {
+    // Save club info to localStorage or backend
     console.log('Saving club info:', { clubName, clubDescription, clubCategory, clubTags });
     alert('Club information saved!');
   };
@@ -184,6 +195,7 @@ export default function ClubAdminDashboard() {
       />
 
       <div className="admin-dashboard max-w-[900px] mx-auto px-4 py-6">
+        {/* Header */}
         <div className="mb-6">
           <Button
             variant="ghost"
@@ -225,6 +237,7 @@ export default function ClubAdminDashboard() {
           </div>
         </div>
 
+        {/* Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="w-full justify-start rounded-none border-b border-border bg-transparent h-auto p-0 mb-6">
             <TabsTrigger 
@@ -261,8 +274,10 @@ export default function ClubAdminDashboard() {
             </TabsTrigger>
           </TabsList>
 
+          {/* TAB 1: OVERVIEW */}
           <TabsContent value="overview" className="mt-0">
             <div className="space-y-6">
+              {/* Club Statistics */}
               <div>
                 <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <TrendingUp className="w-5 h-5" />
@@ -288,6 +303,7 @@ export default function ClubAdminDashboard() {
                 </div>
               </div>
 
+              {/* Activity This Week */}
               <div>
                 <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <Calendar className="w-5 h-5" />
@@ -313,6 +329,7 @@ export default function ClubAdminDashboard() {
                 </div>
               </div>
 
+              {/* Quick Actions */}
               <div>
                 <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <Settings className="w-5 h-5" />
@@ -356,6 +373,7 @@ export default function ClubAdminDashboard() {
             </div>
           </TabsContent>
 
+          {/* TAB 2: MEMBERS */}
           <TabsContent value="members" className="mt-0">
             <div className="space-y-6">
               <div className="flex items-center justify-between">
@@ -365,6 +383,7 @@ export default function ClubAdminDashboard() {
                 </h2>
               </div>
 
+              {/* Search and Filter */}
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="relative flex-1">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -400,6 +419,7 @@ export default function ClubAdminDashboard() {
                 </div>
               </div>
 
+              {/* Members List */}
               <div className="space-y-0 border border-border rounded-lg overflow-hidden">
                 {club?.admins.map((admin) => (
                   <div
@@ -422,7 +442,7 @@ export default function ClubAdminDashboard() {
                       </div>
                       <p className="text-sm text-muted-foreground">@{admin.username}</p>
                       <p className="text-xs text-muted-foreground">
-                        Joined {formatJoinedDate(admin.joinedDate)} · 0 posts
+                        Joined {new Date(admin.joinedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · 0 posts
                       </p>
                     </div>
                   </div>
@@ -449,7 +469,7 @@ export default function ClubAdminDashboard() {
                       </div>
                       <p className="text-sm text-muted-foreground">@{member.username}</p>
                       <p className="text-xs text-muted-foreground">
-                        Joined {formatJoinedDate(member.joinedDate)} · 0 posts
+                        Joined {new Date(member.joinedDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · 0 posts
                       </p>
                     </div>
                     <div className="relative">
@@ -525,6 +545,7 @@ export default function ClubAdminDashboard() {
             </div>
           </TabsContent>
 
+          {/* TAB 3: JOIN REQUESTS (Only for Private Clubs) */}
           {club?.isPrivate && (
             <TabsContent value="requests" className="mt-0">
               <div className="space-y-6">
@@ -535,6 +556,7 @@ export default function ClubAdminDashboard() {
                   </h2>
                 </div>
 
+                {/* Filter Tabs */}
                 <div className="flex gap-2">
                   <Button
                     variant={requestFilter === 'pending' ? 'default' : 'outline'}
@@ -559,6 +581,7 @@ export default function ClubAdminDashboard() {
                   </Button>
                 </div>
 
+                {/* Join Requests List */}
                 <div className="space-y-4">
                   {joinRequests.length === 0 ? (
                     <div className="text-center py-12 bg-card border border-border rounded-lg">
@@ -626,6 +649,7 @@ export default function ClubAdminDashboard() {
             </TabsContent>
           )}
 
+          {/* TAB 4: REPORTED POSTS */}
           <TabsContent value="reported" className="mt-0">
             <div className="space-y-6">
               <div className="flex items-center justify-between">
@@ -635,6 +659,7 @@ export default function ClubAdminDashboard() {
                 </h2>
               </div>
 
+              {/* Reported Posts List */}
               <div className="space-y-4">
                 {reportedPosts.length === 0 ? (
                   <div className="text-center py-12 bg-card border border-border rounded-lg">
@@ -661,6 +686,7 @@ export default function ClubAdminDashboard() {
                         </div>
                       </div>
 
+                      {/* Post Preview */}
                       <div className="border border-border rounded-lg p-4 bg-background">
                         <div className="flex items-center gap-3 mb-3">
                           <Avatar className="w-10 h-10">
@@ -675,6 +701,7 @@ export default function ClubAdminDashboard() {
                         <p className="text-sm">{report.post.content}</p>
                       </div>
 
+                      {/* Actions */}
                       <div className="flex gap-2">
                         <Button
                           size="sm"
@@ -721,8 +748,10 @@ export default function ClubAdminDashboard() {
             </div>
           </TabsContent>
 
+          {/* TAB 5: SETTINGS */}
           <TabsContent value="settings" className="mt-0">
             <div className="space-y-8">
+              {/* Club Information */}
               <div>
                 <h2 className="text-lg font-semibold mb-4">Club Information</h2>
                 <div className="space-y-4">
@@ -804,6 +833,7 @@ export default function ClubAdminDashboard() {
                 </div>
               </div>
 
+              {/* Club Rules */}
               <div>
                 <h2 className="text-lg font-semibold mb-4">Club Rules</h2>
                 <Textarea
@@ -819,6 +849,7 @@ export default function ClubAdminDashboard() {
                 </Button>
               </div>
 
+              {/* Privacy */}
               <div>
                 <h2 className="text-lg font-semibold mb-4">Privacy</h2>
                 <div className="space-y-3 mb-4">
@@ -857,6 +888,7 @@ export default function ClubAdminDashboard() {
                 </Button>
               </div>
 
+              {/* Club Appearance */}
               <div>
                 <h2 className="text-lg font-semibold mb-4">Club Appearance</h2>
                 <div className="space-y-3">
@@ -877,12 +909,14 @@ export default function ClubAdminDashboard() {
                 </div>
               </div>
 
+              {/* Danger Zone */}
               <div className="danger-zone border-2 border-destructive rounded-xl p-6 space-y-6">
                 <h2 className="text-lg font-semibold text-destructive flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5" />
                   Danger Zone
                 </h2>
 
+                {/* Transfer Admin */}
                 <div className="space-y-2">
                   <h3 className="font-medium flex items-center gap-2">
                     <UserCog className="w-4 h-4" />
@@ -900,6 +934,7 @@ export default function ClubAdminDashboard() {
                   </Button>
                 </div>
 
+                {/* Delete Club */}
                 <div className="space-y-2">
                   <h3 className="font-medium flex items-center gap-2">
                     <Trash2 className="w-4 h-4" />

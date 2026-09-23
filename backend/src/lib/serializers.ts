@@ -1,7 +1,10 @@
+/**
+ * Convert SQLite rows to the JSON shapes the frontend already expects.
+ * The frontend types live in src/lib/index.ts and src/hooks/useAuth.ts;
+ * keep these in sync if you rename anything there.
+ */
+
 export type UserRow = {
-  status?: string | null;
-  deactivated_at?: number | null;
-  deletion_scheduled_at?: number | null;
   id: string;
   name: string;
   username: string;
@@ -34,8 +37,13 @@ export type UserRow = {
   location: string | null;
   subscription_tier: 'free' | 'portfolio' | 'bureaucrat';
   subscription_started_at: number | null;
+  // migration 031 — account lifecycle (deactivate / delete-with-grace-period).
+  status?: 'active' | 'deactivated' | 'pending_deletion';
+  deactivated_at?: number | null;
+  deletion_scheduled_at?: number | null;
 };
 
+/** Parse a JSON string column into a string[], never throwing on bad data. */
 function safeJsonArray(json: string | null | undefined): string[] {
   if (!json) return [];
   try {
@@ -46,14 +54,27 @@ function safeJsonArray(json: string | null | undefined): string[] {
   }
 }
 
-export function publicUser(
-  row: UserRow,
-  extra: { followers?: number; following?: number; interests?: string[]; followingList?: string[] } = {},
-): Record<string, unknown> {
+export type UserExtras = {
+  /** True once the user has published a Corporate View (see lib/cvPublished.ts). */
+  cvPublished?: boolean;
+  followers?: number;
+  following?: number;
+  interests?: string[];
+  followingList?: string[];
+};
+
+/**
+ * The user shape safe to hand to ANYONE - profiles, search, follower lists.
+ *
+ * Contact details (email, phone, postal address) and verification state are
+ * deliberately absent: the security audit (checklist 2.3, Excessive Data
+ * Exposure) found `GET /users/:username` returning every account's email
+ * address to unauthenticated callers, which turns the public directory into a
+ * scrapeable mailing list. Use `selfUser()` on endpoints that serve a user
+ * their OWN record.
+ */
+export function publicUser(row: UserRow, extra: UserExtras = {}): Record<string, unknown> {
   return {
-    status: row.status ?? 'active',
-    deactivatedAt: row.deactivated_at ?? null,
-    deletionScheduledAt: row.deletion_scheduled_at ?? null,
     id: row.id,
     name: row.name,
     username: row.username,
@@ -78,7 +99,7 @@ export function publicUser(
     companyLink: row.company_link,
     website: row.website,
     location: row.location,
-    cvPublished: !!(row as { cv_published?: number }).cv_published,
+    // migration 023 — pinned post + individual-profile fields.
     pinnedPostId: (row as { pinned_post_id?: string | null }).pinned_post_id ?? null,
     birthday: (row as { birthday?: string | null }).birthday ?? null,
     skills: safeJsonArray((row as { skills_json?: string }).skills_json),
@@ -86,6 +107,10 @@ export function publicUser(
     whoCanMessage: (row as { who_can_message?: string }).who_can_message ?? 'everyone',
     subscriptionTier: row.subscription_tier,
     subscriptionStartedAt: row.subscription_started_at,
+    accountStatus: row.status ?? 'active',
+    deactivatedAt: row.deactivated_at ?? null,
+    deletionScheduledAt: row.deletion_scheduled_at ?? null,
+    cvPublished: extra.cvPublished ?? false,
     followers: extra.followers ?? 0,
     following: extra.following ?? 0,
     interests: extra.interests ?? [],
@@ -93,10 +118,12 @@ export function publicUser(
   };
 }
 
-export function selfUser(
-  row: UserRow,
-  extra: { followers?: number; following?: number; interests?: string[]; followingList?: string[] } = {},
-): Record<string, unknown> {
+/**
+ * The user's own record - `publicUser` plus the contact/verification fields
+ * they are entitled to see about themselves. Only for endpoints already gated
+ * to the account holder (`/auth/me`, login, the verification flows, settings).
+ */
+export function selfUser(row: UserRow, extra: UserExtras = {}): Record<string, unknown> {
   return {
     ...publicUser(row, extra),
     email: row.email,
@@ -105,6 +132,10 @@ export function selfUser(
     phone: row.phone,
     phoneVerified: !!row.phone_verified,
     address: row.address,
+    // Private preference — the owner's own record only, never publicUser().
+    // Defaults on: existing accounts predate the column and have never been
+    // asked, and the column itself defaults to 1.
+    campaignNotifications: (row as { campaign_push?: number }).campaign_push !== 0,
   };
 }
 
@@ -121,8 +152,21 @@ export type PostRow = {
   is_thread_head: number;
   reply_permission: 'everyone' | 'following' | 'mentioned' | 'verified';
   created_at: number;
+  /** Epoch millis (UTC) the post becomes visible. NULL = already published. */
   scheduled_at?: number | null;
+  /** JSON array of 2-4 option labels (migration 033). NULL = no poll. */
   poll_json?: string | null;
+};
+
+/**
+ * A poll as the clients render it: option labels with a parallel tally, plus
+ * the viewer's own choice so they can show results instead of buttons.
+ */
+export type PollShape = {
+  options: string[];
+  votes: number[];
+  totalVotes: number;
+  myVote: number | null;
 };
 
 export function publicPost(
@@ -134,7 +178,7 @@ export function publicPost(
     isReposted: false,
     isSaved: false,
   },
-  poll?: { options: string[]; votes: number[]; totalVotes: number; myVote: number | null } | null,
+  poll?: PollShape | null,
 ): Record<string, unknown> {
   return {
     id: row.id,
@@ -154,6 +198,9 @@ export function publicPost(
     replySettings: { permission: row.reply_permission, canChange: true },
     timestamp: new Date(row.created_at).toISOString(),
     createdAt: row.created_at,
+    // Scheduled publishing: absolute UTC instant in epoch millis, null once the
+    // post is live (or if it was never scheduled). `isScheduled` is the derived
+    // convenience flag clients render the "Scheduled" chip from.
     scheduledAt: row.scheduled_at ?? null,
     isScheduled: !!row.scheduled_at && row.scheduled_at > Date.now(),
     likes: counts.likes,
@@ -164,11 +211,17 @@ export function publicPost(
     isLiked: state.isLiked,
     isReposted: state.isReposted,
     isSaved: state.isSaved,
+    // Null (not an empty object) on posts that carry no poll, so `poll == null`
+    // is the single check every client makes.
     poll: poll ?? pollFromRow(row),
   };
 }
 
-function pollFromRow(row: PostRow): Record<string, unknown> | null {
+/**
+ * Poll with a zeroed tally, for call sites that have not counted votes — the
+ * options still render, and the counts fill in once a tally is supplied.
+ */
+function pollFromRow(row: PostRow): PollShape | null {
   const options = safeParse<string[]>(row.poll_json ?? null);
   if (!options || options.length < 2) return null;
   return { options, votes: options.map(() => 0), totalVotes: 0, myVote: null };

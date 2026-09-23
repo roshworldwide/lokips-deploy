@@ -35,6 +35,7 @@ const locations = [
   'Oceania'
 ];
 
+// Validation functions
 const validateClubName = (name: string) => {
   const trimmed = name.trim();
   
@@ -42,11 +43,13 @@ const validateClubName = (name: string) => {
     return { valid: false, message: 'Club name must be 3-50 characters.' };
   }
   
+  // Block disallowed special characters
   const disallowed = /[@#$%^*!?\/\\|{}\[\]()=+~`<>:;"]/;
   if (disallowed.test(trimmed)) {
     return { valid: false, message: 'Club name contains invalid characters. Special characters like @, #, $, etc. are not allowed.' };
   }
   
+  // Cannot be only numbers
   if (/^\d+$/.test(trimmed)) {
     return { valid: false, message: 'Club name cannot be only numbers.' };
   }
@@ -92,6 +95,7 @@ export default function CreateClub() {
   const { user } = useAuth();
   const navigate = useNavigate();
   
+  // Form state
   const [clubName, setClubName] = useState('');
   const [clubId, setClubId] = useState('');
   const [clubIdTouched, setClubIdTouched] = useState(false);
@@ -113,6 +117,7 @@ export default function CreateClub() {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [createdClubId, setCreatedClubId] = useState<string>('');
 
+  // Auto-generate club ID from club name
   useEffect(() => {
     if (clubName && !clubIdTouched) {
       const generated = generateClubId(clubName);
@@ -122,6 +127,7 @@ export default function CreateClub() {
     }
   }, [clubName, clubIdTouched]);
 
+  // Check club ID availability (debounced)
   useEffect(() => {
     if (!clubId || !validateClubId(clubId).valid) {
       setClubIdAvailable(null);
@@ -136,6 +142,7 @@ export default function CreateClub() {
     return () => clearTimeout(timer);
   }, [clubId]);
 
+  // Auto-redirect after success modal is shown
   useEffect(() => {
     if (showSuccessModal && createdClubId) {
       const redirectTimer = setTimeout(() => {
@@ -148,6 +155,7 @@ export default function CreateClub() {
 
 
   const checkClubIdAvailability = async (id: string) => {
+    // Simulate API call - check localStorage for existing clubs
     const existingClubs = JSON.parse(localStorage.getItem('lokips_clubs') || '[]');
     const exists = existingClubs.some((club: any) => club.id === id);
     
@@ -166,8 +174,10 @@ export default function CreateClub() {
     }
   };
 
+  // Check if form has data
   const hasFormData = clubName || description || category || tags.length > 0 || avatar || banner || rules || website;
 
+  // Validate form
   const clubNameValid = validateClubName(clubName).valid;
   const clubIdValid = validateClubId(clubId).valid;
   const descriptionValid = description.trim().length >= 1 && description.trim().length <= 500;
@@ -216,8 +226,10 @@ export default function CreateClub() {
       
       if (!tag) return;
       
+      // Auto-add # if missing
       if (!tag.startsWith('#')) tag = '#' + tag;
       
+      // Remove special chars from tag (only alphanumeric + underscore allowed after #)
       tag = '#' + tag.substring(1).replace(/[^a-zA-Z0-9_]/g, '');
       
       if (tag.length < 3) {
@@ -331,6 +343,7 @@ export default function CreateClub() {
 
       <div className="min-h-screen bg-background">
         <div className="create-club-page">
+          {/* Back button */}
           <button
             onClick={() => navigate(ROUTE_PATHS.CLUBS)}
             className="create-club-back"
@@ -339,11 +352,13 @@ export default function CreateClub() {
             <span>Back to Clubs</span>
           </button>
 
+          {/* Header */}
           <div className="mb-8">
             <h1 className="create-club-title">Create Your Club</h1>
             <p className="create-club-subtitle">Build a community around your passion</p>
           </div>
 
+          {/* STEP 1: Basic Information */}
           <div className="create-club-section">
             <h2 className="section-title">STEP 1: Basic Information</h2>
 
@@ -496,6 +511,7 @@ export default function CreateClub() {
             </div>
           </div>
 
+          {/* STEP 2: Club Appearance */}
           <div className="create-club-section">
             <h2 className="section-title">STEP 2: Club Appearance</h2>
 
@@ -546,6 +562,7 @@ export default function CreateClub() {
             </div>
           </div>
 
+          {/* STEP 3: Privacy & Access */}
           <div className="create-club-section">
             <h2 className="section-title">STEP 3: Privacy & Access</h2>
 
@@ -594,6 +611,7 @@ export default function CreateClub() {
             </div>
           </div>
 
+          {/* STEP 4: Rules & Guidelines */}
           <div className="create-club-section">
             <h2 className="section-title">STEP 4: Rules & Guidelines (Required)</h2>
 
@@ -649,6 +667,7 @@ export default function CreateClub() {
             </div>
           </div>
 
+          {/* Footer */}
           <div className="border-t border-border pt-6">
             <div className="create-club-footer">
               <p className="guidelines-text">
@@ -679,6 +698,7 @@ export default function CreateClub() {
         </div>
       </div>
 
+      {/* Discard Dialog */}
       {showDiscardDialog && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60">
           <div className="bg-background border border-border rounded-2xl p-6 max-w-sm mx-4">
@@ -706,6 +726,7 @@ export default function CreateClub() {
         </div>
       )}
 
+      {/* Toast Notification */}
       {showToast && (
         <div className="fixed bottom-20 left-1/2 transform -translate-x-1/2 z-[4000] animate-in fade-in slide-in-from-bottom-4">
           <div className="bg-background border border-border px-6 py-3 rounded-lg shadow-lg">
@@ -714,19 +735,23 @@ export default function CreateClub() {
         </div>
       )}
 
+      {/* Success Modal */}
       {showSuccessModal && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 animate-in fade-in">
           <div className="bg-background border border-border rounded-2xl p-8 max-w-md mx-4 animate-in zoom-in-95 slide-in-from-bottom-4">
             <div className="text-center">
+              {/* Success Icon */}
               <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mb-4">
                 <Check className="w-8 h-8 text-primary" />
               </div>
               
+              {/* Success Message */}
               <h3 className="text-2xl font-bold mb-2">Club Created Successfully! 🎉</h3>
               <p className="text-muted-foreground mb-6">
                 Your club <span className="font-semibold text-foreground">{clubName}</span> has been created and is now live.
               </p>
               
+              {/* Action Button */}
               <Button
                 onClick={() => {
                   setShowSuccessModal(false);

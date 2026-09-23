@@ -92,6 +92,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Manage Projects — owner dashboard for tools + collaboration, port of the web
+ * `ManageProjects` page. Five tabs mirroring web: Web Network (live) · Offline ·
+ * Requests · Updates · My Collabs — each with a live count. Live/Offline tool
+ * cards carry Edit / View / Make Private‑or‑Publish / Delete actions plus a
+ * Collaborators section (per‑collaborator Remove). Pushed screen → back arrow.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManageProjectsScreen(
@@ -109,6 +116,7 @@ fun ManageProjectsScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
     var uploadFor by remember { mutableStateOf<Tool?>(null) }
     var deleteTarget by remember { mutableStateOf<Tool?>(null) }
+    // Publish/make‑offline confirm dialog: the tool + intended new "live" state.
     var moveTarget by remember { mutableStateOf<Pair<Tool, Boolean>?>(null) }
 
     ManageProjectsContent(
@@ -198,6 +206,12 @@ fun ManageProjectsScreen(
     }
 }
 
+/**
+ * STATELESS Manage-Projects body — top bar, tab strip and the tabbed list.
+ * Confirmation dialogs + the upload sheet stay in the screen (driven by its own
+ * state); this raises [onMove]/[onDelete]/[onUpload] etc. as callbacks, so the
+ * screenshot test renders it directly with a mock [ManageProjectsViewModel.UiState].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ManageProjectsContent(
@@ -228,6 +242,7 @@ internal fun ManageProjectsContent(
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
             },
             actions = {
+                // Web renders a labelled "New Project" button; mirror the wording.
                 Row(
                     modifier = Modifier.clickable { onPublish() }.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -282,6 +297,8 @@ internal fun ManageProjectsContent(
         }
     }
 }
+
+// MARK: - Tabs (LazyListScope extensions)
 
 private fun androidx.compose.foundation.lazy.LazyListScope.ownedToolsTab(
     tools: List<Tool>,
@@ -419,6 +436,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.collabTab(
     }
 }
 
+// MARK: - Rows / pieces
+
 @Composable
 private fun SegmentedTabs(
     selected: ManageTab,
@@ -461,6 +480,11 @@ private fun SegmentedTabs(
     }
 }
 
+/**
+ * A tool the viewer owns — name + status badge, description, likes/comments,
+ * Edit/View/Make‑Private‑or‑Publish/Delete actions, and a Collaborators section
+ * (web ManageProjects live/offline cards).
+ */
 @Composable
 private fun OwnedToolCard(
     tool: Tool,
@@ -495,6 +519,7 @@ private fun OwnedToolCard(
             Text("${tool.likes} likes • ${tool.comments} comments", style = LokipsType.sans(12), color = colors.muted)
         }
 
+        // Action buttons — Edit / View / Make Private‑or‑Publish / Delete.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CardActionButton("Edit", Icons.Filled.Edit, onEdit, Modifier.weight(1f))
             CardActionButton("View", Icons.Filled.Visibility, onOpenTool, Modifier.weight(1f))
@@ -506,6 +531,7 @@ private fun OwnedToolCard(
             IconActionButton(Icons.Filled.Delete, "Delete", onDelete, tint = colors.error)
         }
 
+        // Collaborators section.
         if (collaborators.isNotEmpty()) {
             HorizontalDivider(color = colors.border)
             Row(
@@ -589,6 +615,7 @@ private fun RequestRow(req: IncomingCollabRequest, onOpenProject: () -> Unit, on
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(req.requester.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                    // Request date badge.
                     Row(
                         modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.border, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -619,6 +646,7 @@ private fun RequestRow(req: IncomingCollabRequest, onOpenProject: () -> Unit, on
     }
 }
 
+/** Last path segment of an upload URL, percent-decoded — mirrors the web. */
 private fun fileNameFromUrl(url: String): String = runCatching {
     java.net.URLDecoder.decode(url.substringAfterLast('/'), "UTF-8").ifBlank { "attachment" }
 }.getOrDefault("attachment")
@@ -641,6 +669,10 @@ private fun VersionRow(v: ToolVersion, showActions: Boolean, onApprove: () -> Un
         if (!v.notes.isNullOrEmpty()) {
             Text(v.notes!!, style = LokipsType.sans(13), color = colors.muted)
         }
+        // You cannot judge an update you cannot open. The submitted file was
+        // shown as a bare name with nothing behind it, so the owner had to
+        // approve blind (client 2026-08-10). Tapping opens it in the browser,
+        // which previews images/PDFs/text and downloads anything else.
         val fileUrl = v.fileUrl
         if (!fileUrl.isNullOrBlank()) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -771,6 +803,7 @@ private fun SectionHeader(text: String) {
     )
 }
 
+/** A collaborator submits a new version of a tool — port of iOS `UploadVersionView`. */
 @Composable
 private fun UploadVersionSheet(
     tool: Tool,
@@ -907,12 +940,14 @@ class ManageProjectsViewModel @Inject constructor(
             val tools = runCatching { toolRepository.list(ownerId = meId) }.getOrNull() ?: emptyList()
             val collab = runCatching { toolRepository.myCollaborations() }.getOrNull()
 
+            // Aggregate version queues across owned tools.
             val ownedVersions = runCatching {
                 tools.map { t -> async { runCatching { toolRepository.versions(t.id) }.getOrNull() ?: emptyList() } }.awaitAll()
             }.getOrNull()?.flatten() ?: emptyList()
             val pending = ownedVersions.filter { it.status == "pending" }.sortedByDescending { it.createdAt }
             val history = ownedVersions.filter { it.status != "pending" }.sortedByDescending { it.respondedAt ?: 0 }
 
+            // My uploads on tools I collaborate on.
             val collaborating = collab?.collaborating ?: emptyList()
             val uploads = runCatching {
                 collaborating.map { t -> async { t.id to (runCatching { toolRepository.versions(t.id) }.getOrNull() ?: emptyList()) } }.awaitAll()

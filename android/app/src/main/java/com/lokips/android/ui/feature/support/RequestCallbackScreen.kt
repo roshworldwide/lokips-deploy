@@ -38,6 +38,11 @@ import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Brief callback-request form — port of iOS `RequestCallbackView`. Prefills name
+ * + phone from the session; "Send" enabled once name ≥ 2 and phone ≥ 4 chars.
+ * PUSHED → back arrow.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RequestCallbackScreen(
@@ -88,6 +93,7 @@ internal fun RequestCallbackContent(
             },
             actions = {
                 if (!eligible) {
+                    // No Send action for ineligible users.
                 } else if (isSubmitting) {
                     CircularProgressIndicator(color = colors.blue, strokeWidth = 2.dp, modifier = Modifier.size(20.dp).padding(end = 4.dp))
                 } else {
@@ -115,6 +121,7 @@ internal fun RequestCallbackContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (!eligible) {
+                // Locked state — mirrors web ContactSupport.tsx:244-262.
                 Column(
                     modifier = Modifier.fillMaxWidth().lokipsCard(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

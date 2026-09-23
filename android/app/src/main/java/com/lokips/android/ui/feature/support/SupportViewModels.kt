@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Support hub VM — loads the viewer's tickets. Port of iOS `SupportView`. */
 @HiltViewModel
 class SupportViewModel @Inject constructor(
     private val supportRepository: SupportRepository,
@@ -43,6 +44,7 @@ class SupportViewModel @Inject constructor(
     }
 }
 
+/** File-a-ticket VM — port of iOS `FileTicketView`. */
 @HiltViewModel
 class FileTicketViewModel @Inject constructor(
     private val supportRepository: SupportRepository,
@@ -57,8 +59,10 @@ class FileTicketViewModel @Inject constructor(
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
+    /** Prefill the "Your email address" field from the signed-in user. */
     val prefillEmail: String get() = sessionManager.user?.email ?: ""
 
+    /** Files a ticket; [onCreated] fires on success (server doesn't echo the row). */
     fun submit(type: SupportTicketType, subject: String, message: String, onCreated: () -> Unit) {
         if (_ui.value.isSubmitting) return
         viewModelScope.launch {
@@ -82,6 +86,7 @@ class FileTicketViewModel @Inject constructor(
     }
 }
 
+/** Request-a-callback VM — port of iOS `RequestCallbackView`. Prefills from session. */
 @HiltViewModel
 class RequestCallbackViewModel @Inject constructor(
     private val supportRepository: SupportRepository,
@@ -96,9 +101,15 @@ class RequestCallbackViewModel @Inject constructor(
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
+    /** Best-effort prefill — name + phone from the signed-in user. */
     val prefillName: String get() = sessionManager.user?.name ?: ""
     val prefillPhone: String get() = sessionManager.user?.phone ?: ""
 
+    /**
+     * Phone support gate — mirrors web `isPhoneEligible`
+     * (company / premium / portfolio / bureaucrate). On Android any paid tier
+     * (portfolio/bureaucrat) counts as premium.
+     */
     val isPhoneEligible: Boolean
         get() {
             val u = sessionManager.user ?: return false

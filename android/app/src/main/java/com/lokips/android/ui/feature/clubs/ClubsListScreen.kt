@@ -75,6 +75,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Browse + search clubs — mirrors the web `Clubs` page. Search capsule +
+ * category chips at the top, a "Discover Clubs" heading, then the clubs list.
+ * Each row has a per-club Join/Joined/Pending/Request-to-Join button; owners and
+ * admins get a "Manage Club" dropdown in the top bar. Tap a row → ClubDetail.
+ */
 @Composable
 fun ClubsListScreen(
     onOpenClub: (String) -> Unit,
@@ -98,6 +104,10 @@ fun ClubsListScreen(
     )
 }
 
+/**
+ * Stateless clubs-browse body. Takes the [ClubsListViewModel.UiState] plus event
+ * lambdas — zero VM/repo access — so it can be Roborazzi-rendered with a mock list.
+ */
 @Composable
 internal fun ClubsListContent(
     ui: ClubsListViewModel.UiState,
@@ -461,12 +471,17 @@ private fun JoinButton(club: Club, onToggleJoin: () -> Unit) {
     val colors = LokipsTheme.colors
     val isPending = club.memberStatus == ClubMemberStatus.PENDING
     val isJoined = club.isMember == true && !isPending
+    // memberStatus is checked FIRST: a pending request must read "Requested /
+    // Pending" (never "Joined"/"Request to Join") and persists across navigation
+    // because it comes from the fetched club data. A DECLINED status renders the
+    // plain "Request to Join" here — the decline note is detail-page only.
     val label = when {
         isPending -> "Requested"
         isJoined -> "Joined"
         club.requiresApproval -> "Request to Join"
         else -> "Join"
     }
+    // Filled for the "Join" affordance, outline once joined (matches web variant toggle).
     val outline = isJoined
     val shape = RoundedCornerShape(50)
     val base = Modifier
@@ -505,6 +520,9 @@ class ClubsListViewModel @Inject constructor(
 
     private val currentUserId: String? = sessionManager.user?.id
 
+    /**
+     * Category filter list — mirrors the web `Clubs` page category pills.
+     */
     val categories: List<String> = listOf(
         "All", "Technology", "Business", "Art", "Gaming",
         "Sports", "Finance", "Entertainment", "Education", "Science",
@@ -518,6 +536,7 @@ class ClubsListViewModel @Inject constructor(
         val error: String? = null,
         val currentUserId: String? = null,
     ) {
+        /** Clubs the current user owns or administers — powers the Manage Club menu. */
         val ownedClubs: List<Club> = currentUserId?.let { uid ->
             clubs.filter { it.ownerId == uid || it.adminIds.contains(uid) }
         } ?: emptyList()
@@ -567,9 +586,11 @@ class ClubsListViewModel @Inject constructor(
         }
     }
 
+    /** Optimistically join/leave a club, then reconcile against the server. */
     fun toggleJoin(clubId: String) {
         val club = _ui.value.clubs.firstOrNull { it.id == clubId } ?: return
         val wasJoined = club.isMember == true
+        // Optimistic update.
         _ui.update { state ->
             state.copy(
                 clubs = state.clubs.map {

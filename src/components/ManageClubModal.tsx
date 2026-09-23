@@ -50,6 +50,7 @@ interface ManageClubModalProps {
   clubs: Club[];
 }
 
+// Mock data for pending requests and reported posts
 const mockPendingUsers = [
   { id: 'u5', name: 'John Doe', username: 'johndoe', avatar: '/api/placeholder/40/40', requestDate: '2026-02-15' },
   { id: 'u6', name: 'Jane Smith', username: 'janesmith', avatar: '/api/placeholder/40/40', requestDate: '2026-02-14' },
@@ -83,32 +84,39 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
 
   const handleApproveRequest = (userId: string) => {
     console.log('Approving join request for user:', userId);
+    // In real app, this would be an API call
     alert(`Approved join request for user ${userId}`);
   };
 
   const handleRejectRequest = (userId: string) => {
     console.log('Rejecting join request for user:', userId);
+    // In real app, this would be an API call
     alert(`Rejected join request for user ${userId}`);
   };
 
   const handleRemovePost = (postId: string) => {
     console.log('Removing reported post:', postId);
+    // In real app, this would be an API call
     alert(`Removed post ${postId} from club`);
   };
 
   const handleDismissReport = (postId: string) => {
     console.log('Dismissing report for post:', postId);
+    // In real app, this would be an API call
     alert(`Dismissed report for post ${postId}`);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
+      {/* Backdrop */}
       <div 
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
       
+      {/* Modal */}
       <div className="relative bg-background rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden">
+        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center gap-3">
             <Settings className="w-6 h-6 text-primary" />
@@ -125,6 +133,7 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
         </div>
 
         <div className="flex h-[calc(90vh-120px)]">
+          {/* Club Selection Sidebar */}
           <div className="w-80 border-r border-border p-4 overflow-y-auto">
             <h3 className="font-semibold mb-4 flex items-center gap-2">
               <Crown className="w-4 h-4 text-primary" />
@@ -168,9 +177,11 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
             </div>
           </div>
 
+          {/* Main Content */}
           <div className="flex-1 overflow-y-auto">
             {selectedClub ? (
               <div className="p-6">
+                {/* Club Header */}
                 <div className="flex items-center gap-4 mb-6">
                   <Avatar className="w-16 h-16">
                     <AvatarImage src={selectedClub.avatar} />
@@ -185,6 +196,7 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
                   </div>
                 </div>
 
+                {/* Management Tabs */}
                 <Tabs value={activeTab} onValueChange={setActiveTab}>
                   <TabsList className="grid w-full grid-cols-3">
                     <TabsTrigger value="requests" className="flex items-center gap-2">
@@ -211,6 +223,7 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
                     </TabsTrigger>
                   </TabsList>
 
+                  {/* Join Requests Tab */}
                   <TabsContent value="requests" className="mt-6">
                     <Card>
                       <CardHeader>
@@ -265,6 +278,7 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
                     </Card>
                   </TabsContent>
 
+                  {/* Reported Posts Tab */}
                   <TabsContent value="reports" className="mt-6">
                     <Card>
                       <CardHeader>
@@ -328,6 +342,7 @@ export function ManageClubModal({ isOpen, onClose, clubs }: ManageClubModalProps
                     </Card>
                   </TabsContent>
 
+                  {/* Settings Tab */}
                   <TabsContent value="settings" className="mt-6">
                     <Card>
                       <CardHeader>

@@ -37,7 +37,7 @@ export function Layout({ children }: LayoutProps) {
   const [showPublishOptions, setShowPublishOptions] = useState(false);
   const [showCreatePost, setShowCreatePost] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
-  const [headerHeight, setHeaderHeight] = useState(80);
+  const [headerHeight, setHeaderHeight] = useState(80); // h-20 = 80px — matches actual header height
 
   useEffect(() => {
     const updateHeight = () => {
@@ -67,12 +67,14 @@ export function Layout({ children }: LayoutProps) {
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans">
+      {/* Navigation Header */}
       <header
         ref={headerRef}
         className="fixed top-0 w-full z-50 border-b border-border bg-background/80 backdrop-blur-md transition-all duration-300"
       >
         <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-20">
+            {/* Logo Section */}
             <div className="flex items-center gap-8">
               <Link to={ROUTE_PATHS.HOME} className="flex items-center gap-2 group">
                 <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-primary-foreground shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
@@ -83,6 +85,7 @@ export function Layout({ children }: LayoutProps) {
                 </span>
               </Link>
 
+              {/* Desktop Search Bar */}
               <div className="hidden md:flex relative group">
                 <div className={`flex items-center bg-muted rounded-full px-4 py-2 transition-all duration-200 border ${isSearchFocused ? 'ring-2 ring-primary/20 border-primary w-80' : 'border-transparent w-64'}`}>
                   <Search className="text-muted-foreground mr-2" size={18} />
@@ -97,6 +100,7 @@ export function Layout({ children }: LayoutProps) {
               </div>
             </div>
 
+            {/* Desktop Navigation */}
             <nav className="hidden md:flex items-center gap-1">
               {navItems.map((item) => (
                 <NavLink
@@ -116,6 +120,7 @@ export function Layout({ children }: LayoutProps) {
               ))}
             </nav>
 
+            {/* User Actions */}
             <div className="flex items-center gap-4">
               <button
                 onClick={() => setShowPublishOptions(true)}
@@ -166,6 +171,7 @@ export function Layout({ children }: LayoutProps) {
                 </Link>
               )}
 
+              {/* Mobile Menu Toggle */}
               <button
                 className="md:hidden p-2 text-muted-foreground"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
@@ -176,6 +182,7 @@ export function Layout({ children }: LayoutProps) {
           </div>
         </div>
 
+        {/* Mobile Menu Overlay */}
         {isMobileMenuOpen && (
           <div className="md:hidden border-t border-border bg-background animate-in slide-in-from-top duration-300">
             <div className="px-4 pt-2 pb-6 space-y-1">
@@ -205,6 +212,7 @@ export function Layout({ children }: LayoutProps) {
         )}
       </header>
 
+      {/* Main Layout - Proper Desktop Grid */}
       <main
         style={{ paddingTop: `${headerHeight}px` }}
         className="min-h-screen bg-background pb-0 md:pb-0"
@@ -214,6 +222,7 @@ export function Layout({ children }: LayoutProps) {
         </div>
       </main>
 
+      {/* Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur-lg border-t border-border flex justify-around items-center h-16 z-50 px-2">
         {navItems.map((item) => (
           <NavLink
@@ -247,9 +256,11 @@ export function Layout({ children }: LayoutProps) {
         )}
       </nav>
       
+      {/* Publish Options Modal */}
       {showPublishOptions && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/30 backdrop-blur-[2px]">
           <div className="bg-card border border-border rounded-2xl w-full max-w-lg mx-4 shadow-2xl animate-in zoom-in-95 duration-200">
+            {/* Modal Header */}
             <div className="flex items-center justify-between p-6 border-b border-border">
               <h2 className="text-xl font-bold">What would you like to publish?</h2>
               <button 
@@ -260,6 +271,7 @@ export function Layout({ children }: LayoutProps) {
               </button>
             </div>
             
+            {/* Modal Content */}
             <div className="p-6 space-y-4">
               <button 
                 onClick={() => {
@@ -297,9 +309,11 @@ export function Layout({ children }: LayoutProps) {
         </div>
       )}
       
+      {/* X.com Style Create Post Modal */}
       {showCreatePost && (
         <div className="fixed inset-0 z-[9999] flex items-start justify-center pt-12 bg-black/30 backdrop-blur-[2px]">
           <div className="bg-card border border-border rounded-2xl w-full max-w-2xl mx-4 shadow-2xl animate-in slide-in-from-top-4 duration-300">
+            {/* Modal Header */}
             <div className="flex items-center justify-between p-6 border-b border-border">
               <h2 className="text-xl font-bold">Create Post</h2>
               <button 
@@ -310,12 +324,15 @@ export function Layout({ children }: LayoutProps) {
               </button>
             </div>
             
+            {/* Modal Content */}
             <div className="p-6">
               <div className="flex gap-4">
+                {/* User Avatar */}
                 <div className="w-12 h-12 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold text-lg">
                   {user?.name?.charAt(0) || 'U'}
                 </div>
                 
+                {/* Post Content */}
                 <div className="flex-1 space-y-6">
                   <textarea
                     placeholder="What's Going on?"
@@ -323,6 +340,7 @@ export function Layout({ children }: LayoutProps) {
                     maxLength={280}
                   />
                   
+                  {/* Post Options */}
                   <div className="flex items-center justify-between pt-4 border-t border-border">
                     <div className="flex items-center gap-6">
                       <button className="text-primary hover:bg-primary/10 p-3 rounded-full transition-colors text-lg">
@@ -341,6 +359,7 @@ export function Layout({ children }: LayoutProps) {
                       <button 
                         className="rounded-full px-8 py-3 bg-primary text-primary-foreground font-bold hover:bg-primary/90 transition-colors disabled:opacity-50 text-lg"
                         onClick={() => {
+                          // Add post logic here
                           setShowCreatePost(false);
                         }}
                       >
@@ -355,6 +374,7 @@ export function Layout({ children }: LayoutProps) {
         </div>
       )}
 
+      {/* Mobile Hamburger Menu Button */}
       <button
         className="mobile-hamburger"
         onClick={() => setIsMobileMenuOpen(true)}
@@ -363,11 +383,13 @@ export function Layout({ children }: LayoutProps) {
         <Menu size={24} />
       </button>
 
+      {/* Mobile Drawer Overlay */}
       <div
         className={`mobile-drawer-overlay ${isMobileMenuOpen ? 'open' : ''}`}
         onClick={() => setIsMobileMenuOpen(false)}
       />
 
+      {/* Mobile Drawer */}
       <div className={`mobile-drawer ${isMobileMenuOpen ? 'open' : ''}`}>
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-2">
@@ -384,6 +406,7 @@ export function Layout({ children }: LayoutProps) {
           </button>
         </div>
 
+        {/* User Profile in Drawer */}
         {user && (
           <Link
             to={ROUTE_PATHS.PROFILE.replace(':username', user.username)}
@@ -402,6 +425,7 @@ export function Layout({ children }: LayoutProps) {
           </Link>
         )}
 
+        {/* Navigation Items in Drawer */}
         <nav className="space-y-1">
           <NavLink
             to={ROUTE_PATHS.HOME}
@@ -466,6 +490,7 @@ export function Layout({ children }: LayoutProps) {
           <button
             onClick={() => {
               setIsMobileMenuOpen(false);
+              // Navigate to notifications
             }}
             className="flex items-center gap-3 px-4 py-3 rounded-lg transition-colors text-foreground hover:bg-accent w-full text-left"
           >
@@ -498,6 +523,7 @@ export function Layout({ children }: LayoutProps) {
         </nav>
       </div>
 
+      {/* Mobile Bottom Navigation */}
       <nav className="mobile-bottom-nav">
         <NavLink
           to={ROUTE_PATHS.HOME}
@@ -530,6 +556,7 @@ export function Layout({ children }: LayoutProps) {
         <button
           className="nav-item"
           onClick={() => {
+            // Navigate to notifications
           }}
         >
           <Bell className="icon" />

@@ -14,6 +14,7 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 abstract class BindingsModule {
 
+    /** Keeps the EncryptedSharedPreferences impl behind the [TokenStore] interface. */
     @Binds
     @Singleton
     abstract fun bindTokenStore(impl: EncryptedTokenStore): TokenStore

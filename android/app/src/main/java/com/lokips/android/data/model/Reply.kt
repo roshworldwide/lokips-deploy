@@ -2,6 +2,10 @@ package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
 
+/**
+ * Mirrors the reply object returned by `GET /posts/:id/replies` and
+ * `POST /posts/:id/replies` in the backend.
+ */
 @Serializable
 data class Reply(
     val id: String,
@@ -18,11 +22,12 @@ data class Reply(
     val isHidden: Boolean = false,
     val hiddenBy: String? = null,
 
-    val timestamp: String,
-    val createdAt: Long,
+    val timestamp: String,   // ISO8601
+    val createdAt: Long,     // Unix ms
 
     val likes: Int,
     val reposts: Int,
+    /** DIRECT children only — X.com model: a reply is a full post of its own. */
     val repliesCount: Int = 0,
     val saves: Int = 0,
     val isLiked: Boolean = false,

@@ -75,11 +75,14 @@ import com.lokips.android.ui.theme.LokipsType
 import java.text.DateFormat
 import java.util.Date
 
+// Shared with the reply composers in PostDetailScreen (same package).
 internal val COMMON_EMOJIS = listOf("😀","😂","🥰","😎","🤔","👍","🙏","🔥","🎉","❤️","💯","🚀","✨","👀","😅","🤯","💪","🙌","👏","😍")
 
+/** "MMM d, yyyy, h:mm a" in the device locale/zone — used by chip + toast. */
 internal fun formatScheduledAt(millis: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
 
+/** Compose a post — port of iOS `ComposePostView`. Presented full-screen. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComposePostScreen(
@@ -130,6 +133,7 @@ fun ComposePostScreen(
     )
 }
 
+/** Stateless body of [ComposePostScreen] — composer, toolbar, reply-audience + dialogs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ComposePostContent(
@@ -223,6 +227,7 @@ internal fun ComposePostContent(
                 }
             }
 
+            // Thread posts — chained "add another post" rows.
             ui.threadPosts.forEachIndexed { index, tp ->
                 HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -283,6 +288,7 @@ internal fun ComposePostContent(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(12.dp)),
                     )
+                    // Play glyph marks it as a video (the frame above is a still preview).
                     Box(Modifier.fillMaxWidth().heightIn(max = 240.dp), Alignment.Center) {
                         if (ui.uploading) {
                             Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).background(Color.Black.copy(alpha = 0.4f)), Alignment.Center) {
@@ -310,6 +316,7 @@ internal fun ComposePostContent(
 
             HorizontalDivider(color = colors.border)
 
+            // Toolbar
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ToolbarIcon(Icons.Outlined.Image) { onPickImage() }
                 ToolbarIcon(if (ui.uploadedVideoUrl != null) Icons.Filled.Videocam else Icons.Outlined.Videocam) {
@@ -338,6 +345,7 @@ internal fun ComposePostContent(
                 ToolbarIcon(Icons.Outlined.Code) { showCode = true }
             }
 
+            // Scheduled / location chips
             if (ui.scheduledAt != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.CalendarMonth, null, tint = colors.blue, modifier = Modifier.size(14.dp))

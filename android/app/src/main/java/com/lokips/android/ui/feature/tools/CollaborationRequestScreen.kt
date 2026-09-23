@@ -47,6 +47,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Sheet to send a collaboration request to a tool owner — port of iOS
+ * `CollaborationRequestView` (a Form sheet with Cancel / Send). Presented from
+ * [ToolDetailScreen]; a full-screen [Dialog] mirrors the iOS sheet.
+ */
 @Composable
 fun CollaborationRequestScreen(
     tool: Tool,
@@ -80,6 +85,10 @@ fun CollaborationRequestScreen(
     }
 }
 
+/**
+ * STATELESS collaboration-request sheet body (the [Dialog] wrapper stays in the
+ * screen). All inputs arrive as params so the screenshot test renders it directly.
+ */
 @Composable
 internal fun CollaborationRequestContent(
     tool: Tool,
@@ -105,6 +114,7 @@ internal fun CollaborationRequestContent(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Tool summary
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface)
                     .border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(14.dp),
@@ -130,6 +140,7 @@ internal fun CollaborationRequestContent(
     }
 }
 
+/** Predefined report reasons — mirrors web `reportReasons` (ToolDetail.tsx:71-78). */
 private val REPORT_REASONS = listOf(
     "Spam or misleading",
     "Inappropriate content",

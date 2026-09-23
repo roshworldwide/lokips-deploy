@@ -1,8 +1,12 @@
+-- Lokips backend schema. All statements are idempotent.
+-- Foreign keys are enforced at runtime via PRAGMA foreign_keys=ON in db.ts.
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version INTEGER PRIMARY KEY,
   applied_at INTEGER NOT NULL
 );
 
+-- ─── USERS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
   id                      TEXT PRIMARY KEY,
   name                    TEXT NOT NULL,
@@ -24,6 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
   joined_date             TEXT NOT NULL,
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL,
+  -- profile fields
   tagline                 TEXT,
   industry                TEXT,
   company_size            TEXT,
@@ -37,6 +42,7 @@ CREATE TABLE IF NOT EXISTS users (
   location                TEXT,
   open_to_work            INTEGER NOT NULL DEFAULT 0,
   is_hiring               INTEGER NOT NULL DEFAULT 0,
+  -- subscription
   subscription_tier       TEXT NOT NULL DEFAULT 'free' CHECK(subscription_tier IN ('free','portfolio','bureaucrat')),
   subscription_started_at INTEGER
 );
@@ -50,6 +56,7 @@ CREATE TABLE IF NOT EXISTS user_interests (
   PRIMARY KEY (user_id, interest)
 );
 
+-- ─── EMAIL / PASSWORD VERIFICATION ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS email_verifications (
   email      TEXT PRIMARY KEY COLLATE NOCASE,
   code       TEXT NOT NULL,
@@ -63,6 +70,7 @@ CREATE TABLE IF NOT EXISTS password_resets (
   used       INTEGER NOT NULL DEFAULT 0
 );
 
+-- ─── FOLLOWS ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS follows (
   follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   followed_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -72,6 +80,7 @@ CREATE TABLE IF NOT EXISTS follows (
 );
 CREATE INDEX IF NOT EXISTS idx_follows_followed ON follows(followed_id);
 
+-- ─── POSTS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS posts (
   id               TEXT PRIMARY KEY,
   user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -132,6 +141,7 @@ CREATE TABLE IF NOT EXISTS post_impressions (
 );
 CREATE INDEX IF NOT EXISTS idx_post_impressions_post ON post_impressions(post_id, ts);
 
+-- ─── REPLIES ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS replies (
   id                   TEXT PRIMARY KEY,
   post_id              TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -167,6 +177,7 @@ CREATE TABLE IF NOT EXISTS reply_saves (
   PRIMARY KEY (reply_id, user_id)
 );
 
+-- ─── CONVERSATIONS / MESSAGES ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS conversations (
   id              TEXT PRIMARY KEY,
   created_at      INTEGER NOT NULL,
@@ -195,6 +206,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
 
+-- ─── NOTIFICATIONS ───────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS notifications (
   id              TEXT PRIMARY KEY,
   user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -210,6 +222,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read, created_at DESC);
 
+-- ─── DEVICES (APNs / FCM tokens for push notifications) ─────────────────────
 CREATE TABLE IF NOT EXISTS devices (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -220,6 +233,7 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
 
+-- ─── CLUBS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS clubs (
   id                TEXT PRIMARY KEY,
   name              TEXT NOT NULL,
@@ -261,6 +275,7 @@ CREATE TABLE IF NOT EXISTS club_post_reports (
   created_at INTEGER NOT NULL
 );
 
+-- ─── TOOLS ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS tools (
   id           TEXT PRIMARY KEY,
   owner_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -324,6 +339,7 @@ CREATE TABLE IF NOT EXISTS tool_collaboration_requests (
   responded_at  INTEGER
 );
 
+-- ─── JOBS ────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS jobs (
   id           TEXT PRIMARY KEY,
   publisher_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -350,6 +366,7 @@ CREATE TABLE IF NOT EXISTS job_credits (
   updated_at           INTEGER NOT NULL
 );
 
+-- ─── JOB APPLICATIONS ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS job_applications (
   job_id       TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   applicant_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -362,6 +379,7 @@ CREATE TABLE IF NOT EXISTS job_applications (
 CREATE INDEX IF NOT EXISTS idx_job_apps_job       ON job_applications(job_id, applied_at DESC);
 CREATE INDEX IF NOT EXISTS idx_job_apps_applicant ON job_applications(applicant_id, applied_at DESC);
 
+-- ─── COMPANIES ───────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS companies (
   id          TEXT PRIMARY KEY,
   owner_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -380,6 +398,7 @@ CREATE TABLE IF NOT EXISTS companies (
   created_at  INTEGER NOT NULL
 );
 
+-- ─── ADS ─────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS ad_campaigns (
   id            TEXT PRIMARY KEY,
   owner_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -406,6 +425,7 @@ CREATE TABLE IF NOT EXISTS ad_events (
 );
 CREATE INDEX IF NOT EXISTS idx_ad_events_campaign ON ad_events(campaign_id, ts);
 
+-- ─── SUPPORT ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS support_tickets (
   id         TEXT PRIMARY KEY,
   user_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -425,6 +445,7 @@ CREATE TABLE IF NOT EXISTS support_callbacks (
   created_at INTEGER NOT NULL
 );
 
+-- ─── INNOVATION IDEAS ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS innovation_ideas (
   id         TEXT PRIMARY KEY,
   author_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -441,6 +462,7 @@ CREATE TABLE IF NOT EXISTS innovation_saves (
   PRIMARY KEY (idea_id, user_id)
 );
 
+-- ─── PROFILE VIEWS ───────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS profile_views (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
   viewer_id TEXT REFERENCES users(id) ON DELETE SET NULL,
@@ -449,6 +471,7 @@ CREATE TABLE IF NOT EXISTS profile_views (
 );
 CREATE INDEX IF NOT EXISTS idx_profile_views_viewed ON profile_views(viewed_id, ts DESC);
 
+-- ─── PAYOUTS / BANKING ───────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS payouts (
   id              TEXT PRIMARY KEY,
   user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

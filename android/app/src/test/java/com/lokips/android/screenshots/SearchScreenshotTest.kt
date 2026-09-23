@@ -41,6 +41,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Headless renders of the rebuilt Search section (desktop `SearchPage` parity:
+ * Trending | News | People tabs under the pill search bar). No emulator:
+ * Roborazzi renders [SearchContent] via Robolectric.
+ * Run: `./gradlew recordRoborazziDebug`.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

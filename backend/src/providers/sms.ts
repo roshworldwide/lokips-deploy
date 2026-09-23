@@ -1,3 +1,10 @@
+/**
+ * SMS provider abstraction. Dev impl logs; MSG91 impl sends real SMS.
+ * Selected by env: SMS_ENABLED + MSG91_AUTH_KEY → MSG91, else dev.
+ *
+ * MSG91 in production requires a DLT-approved template (see deploy/RUNBOOK.md).
+ * We send the OTP through the v5 flow endpoint with the template's variable.
+ */
 import { env } from '../env.js';
 
 export interface SmsProvider {
@@ -21,6 +28,7 @@ class Msg91SmsProvider implements SmsProvider {
   ) {}
 
   async sendOtp(toE164: string, code: string): Promise<void> {
+    // E.164 like +9198… → MSG91 expects digits with country code, no '+'.
     const mobile = toE164.replace(/[^\d]/g, '');
     if (this.templateId) {
       const res = await fetch('https://control.msg91.com/api/v5/flow/', {
@@ -39,6 +47,7 @@ class Msg91SmsProvider implements SmsProvider {
       }
       return;
     }
+    // Fallback: MSG91 OTP endpoint (generates its own message body).
     const url = new URL('https://control.msg91.com/api/v5/otp');
     url.searchParams.set('mobile', mobile);
     url.searchParams.set('otp', code);

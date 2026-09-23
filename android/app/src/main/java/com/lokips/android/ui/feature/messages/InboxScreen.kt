@@ -64,6 +64,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Conversation list — port of iOS `InboxView`. Each row shows the other
+ * participant's avatar/name, the last-message preview, the relative time, and an
+ * unread badge. Driven by the app-scoped [InboxStore] (which polls). Section →
+ * hamburger top bar + a compose action.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InboxScreen(
@@ -94,6 +100,11 @@ fun InboxScreen(
     )
 }
 
+/**
+ * Stateless body of [InboxScreen] — extracted so it can be rendered headlessly
+ * (Roborazzi) with mock conversations. Owns only transient UI state (the search
+ * text and the pull-to-refresh flag).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InboxContent(
@@ -233,6 +244,9 @@ private fun ConversationRow(
     val other = conv.other(viewerId)
     val hasUnread = conv.unreadCount > 0
 
+    // The ENTIRE row (avatar included) opens the conversation — nothing in an
+    // inbox row navigates to the profile (client report issue 4). The profile is
+    // reachable from the conversation's top bar instead.
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -245,6 +259,7 @@ private fun ConversationRow(
 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Display name only — no @username in inbox rows (issue 5).
                 Text(
                     other?.name ?: "Unknown",
                     style = LokipsType.sans(15, if (hasUnread) FontWeight.Bold else FontWeight.SemiBold),
@@ -302,6 +317,7 @@ class InboxViewModel @Inject constructor(
     val conversations: StateFlow<List<Conversation>> = inboxStore.conversations
     val isLoading: StateFlow<Boolean> = inboxStore.isLoading
 
+    /** iOS `.task { refresh }`. The store also polls while alive, so just kick one fetch. */
     fun onAppear() {
         viewModelScope.launch { inboxStore.refresh() }
     }

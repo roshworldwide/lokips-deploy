@@ -17,7 +17,7 @@ interface PostActionsProps {
   size?: 'sm' | 'md' | 'lg';
   variant?: 'default' | 'minimal';
   className?: string;
-  onPostUpdate?: (updatedPost: Post) => void;
+  onPostUpdate?: (updatedPost: Post) => void; // Callback to update parent state
 }
 
 export function PostActions({ 
@@ -43,6 +43,7 @@ export function PostActions({
   } = useUserInteractions();
   const { getReplyCount } = useReplies();
 
+  // Local state for immediate UI updates
   const [localLikes, setLocalLikes] = useState(post.likes);
   const [localReposts, setLocalReposts] = useState(post.reposts || 0);
   const [localShares, setLocalShares] = useState(post.shares || 0);
@@ -52,6 +53,7 @@ export function PostActions({
   const [showShareModal, setShowShareModal] = useState(false);
   const [showReplyModal, setShowReplyModal] = useState(false);
 
+  // Initialize states
   useEffect(() => {
     const liked = isPostLiked(post.id);
     const reposted = isPostReposted(post.id);
@@ -79,6 +81,7 @@ export function PostActions({
       const wasLiked = isLiked;
       console.log('handleLike clicked:', { postId: post.id, wasLiked, currentLikes: localLikes });
       
+      // Optimistic UI update
       setIsLiked(!wasLiked);
       setLocalLikes(prev => {
         const newCount = wasLiked ? Math.max(0, prev - 1) : prev + 1;
@@ -86,6 +89,7 @@ export function PostActions({
         return newCount;
       });
       
+      // Update backend
       if (wasLiked) {
         unlikePost(post.id);
         console.log('💔 Unliked post:', post.id);
@@ -94,6 +98,7 @@ export function PostActions({
         console.log('❤️ Liked post:', post.id);
       }
 
+      // Notify parent component of update
       if (onPostUpdate) {
         const updatedPost = {
           ...post,
@@ -103,6 +108,7 @@ export function PostActions({
       }
     } catch (error) {
       console.error('Error handling like:', error);
+      // Revert optimistic update on error
       setIsLiked(isPostLiked(post.id));
       setLocalLikes(post.likes);
     }
@@ -119,9 +125,11 @@ export function PostActions({
     try {
       const wasReposted = isReposted;
       
+      // Optimistic UI update
       setIsReposted(!wasReposted);
       setLocalReposts(prev => wasReposted ? Math.max(0, prev - 1) : prev + 1);
       
+      // Update backend
       if (wasReposted) {
         unrepostPost(post.id);
         console.log('🔄 Unreposted post:', post.id);
@@ -130,6 +138,7 @@ export function PostActions({
         console.log('🔄 Reposted post:', post.id);
       }
 
+      // Notify parent component of update
       if (onPostUpdate) {
         const updatedPost = {
           ...post,
@@ -139,6 +148,7 @@ export function PostActions({
       }
     } catch (error) {
       console.error('Error handling repost:', error);
+      // Revert optimistic update on error
       setIsReposted(isPostReposted(post.id));
       setLocalReposts(post.reposts || 0);
     }
@@ -155,8 +165,10 @@ export function PostActions({
     try {
       const wasSaved = isSaved;
       
+      // Optimistic UI update
       setIsSaved(!wasSaved);
       
+      // Update backend
       if (wasSaved) {
         unsavePost(post.id);
         console.log('🔖 Unsaved post:', post.id);
@@ -166,6 +178,7 @@ export function PostActions({
       }
     } catch (error) {
       console.error('Error handling save:', error);
+      // Revert optimistic update on error
       setIsSaved(isPostSaved(post.id));
     }
   };
@@ -177,8 +190,10 @@ export function PostActions({
   };
   
   const handleShareComplete = () => {
+    // Update share count when sharing is completed
     setLocalShares(prev => prev + 1);
     
+    // Notify parent component of update
     if (onPostUpdate) {
       const updatedPost = {
         ...post,
@@ -219,6 +234,7 @@ export function PostActions({
         'flex items-center',
         variant === 'default' ? 'justify-around' : 'gap-4'
       )}>
+      {/* Comment Button */}
       <Button
         variant="ghost"
         size="sm"
@@ -236,6 +252,7 @@ export function PostActions({
         )}
       </Button>
 
+      {/* Repost Button */}
       <Button
         variant="ghost"
         size="sm"
@@ -254,6 +271,7 @@ export function PostActions({
         )}
       </Button>
 
+      {/* Like Button */}
       <Button
         variant="ghost"
         size="sm"
@@ -275,6 +293,7 @@ export function PostActions({
         )}
       </Button>
 
+      {/* Share Button */}
       <Button
         variant="ghost"
         size="sm"
@@ -284,6 +303,7 @@ export function PostActions({
         <Share2 className={iconSizes[size]} />
       </Button>
 
+      {/* Save Button - Only show in detailed views */}
       {variant === 'default' && (
         <Button
           variant="ghost"
@@ -303,6 +323,7 @@ export function PostActions({
       )}
       </div>
     
+      {/* Universal Share Modal */}
       {showShareModal && (
         <UniversalShareModal 
           isOpen={showShareModal}
@@ -313,11 +334,13 @@ export function PostActions({
         />
       )}
       
+      {/* Reply Modal */}
       <XReplyModal
         isOpen={showReplyModal}
         onClose={() => setShowReplyModal(false)}
         post={post}
         onReplySubmit={(content) => {
+          // Handle reply submission
           console.log('Reply submitted:', content);
           onComment?.(content);
           setShowReplyModal(false);

@@ -1,9 +1,40 @@
+/**
+ * Bulk tool importer for the Lokips Web Network.
+ * ----------------------------------------------
+ * Reads a JSONL file (one tool per line, produced by `parse-tools.ts`) and
+ * upserts each row into the `tools` table. Web and Android both read the same
+ * `GET /tools` endpoint, so a successful import lands on both clients with no
+ * rebuild and no store release.
+ *
+ * Safety model:
+ *   - DRY RUN IS THE DEFAULT. Nothing is written without an explicit `--commit`.
+ *   - `slug` is the idempotency key. Re-running with the same input updates the
+ *     same rows instead of creating duplicates, so a partial/failed run is
+ *     always safe to repeat.
+ *   - Connects with a plain `pg` Pool rather than `src/db.ts` on purpose: that
+ *     module's `initDb()` applies schema + migrations, which must never be
+ *     triggered incidentally by an import against production.
+ *
+ * Usage:
+ *   cd backend
+ *   DATABASE_URL=... npx tsx scripts/import-tools.ts tools.jsonl                  # dry run
+ *   DATABASE_URL=... npx tsx scripts/import-tools.ts tools.jsonl --commit         # write
+ *
+ * Flags:
+ *   --commit              Actually write. Without it, the script only reports.
+ *   --curator <username>  Owner account for imported tools (default: lokips).
+ *   --draft               Import with is_published = 0 (default is published).
+ *   --rejects <path>      Where to write rows that failed validation
+ *                         (default: <input>.rejects.jsonl).
+ */
 import { createReadStream, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { TOOL_CATEGORIES_FLAT } from '../../src/lib/toolCategories.js';
+
+// ─── CLI args ────────────────────────────────────────────────────────────────
 
 const argv = process.argv.slice(2);
 const VALUE_FLAGS = new Set(['--curator', '--rejects']);
@@ -42,6 +73,10 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
+// ─── Row contract ────────────────────────────────────────────────────────────
+// Mirrors CreateToolBody in src/routes/tools.routes.ts so imported rows are
+// indistinguishable from ones created through the API.
+
 const ToolRow = z
   .object({
     name: z.string().trim().min(1).max(120),
@@ -57,6 +92,8 @@ const ToolRow = z
 
 type ToolRow = z.infer<typeof ToolRow>;
 
+// Same slug rule as the API, so a tool imported here and one published through
+// the app can never collide on different-but-equivalent slugs.
 const slugify = (s: string) =>
   s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 
@@ -64,6 +101,8 @@ const makeId = (prefix: string) =>
   `${prefix}_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
 
 const KNOWN_CATEGORIES = new Set<string>(TOOL_CATEGORIES_FLAT);
+
+// ─── Read + validate ─────────────────────────────────────────────────────────
 
 interface Reject {
   line: number;
@@ -105,6 +144,8 @@ async function readRows(path: string): Promise<{ rows: ToolRow[]; rejects: Rejec
       continue;
     }
 
+    // Duplicate names inside one file would silently overwrite each other via
+    // the upsert, so surface them instead of losing a row without a trace.
     const prev = seenSlugs.get(slug);
     if (prev !== undefined) {
       rejects.push({ line: lineNo, error: `duplicate slug "${slug}" (first seen on line ${prev})`, raw: text.slice(0, 200) });
@@ -117,6 +158,8 @@ async function readRows(path: string): Promise<{ rows: ToolRow[]; rejects: Rejec
   return { rows, rejects };
 }
 
+// ─── Curator account ─────────────────────────────────────────────────────────
+
 async function resolveCurator(pool: Pool, username: string): Promise<string> {
   const found = await pool.query('SELECT id FROM users WHERE username = $1', [username]);
   if (found.rows[0]) return found.rows[0].id as string;
@@ -125,6 +168,7 @@ async function resolveCurator(pool: Pool, username: string): Promise<string> {
 
   const now = Date.now();
   const id = makeId('usr');
+  // No one signs in as the curator; the hash exists only to satisfy NOT NULL.
   const hash = await bcrypt.hash(makeId('pw'), 10);
   await pool.query(
     `INSERT INTO users (id, name, username, email, password_hash, bio, type,
@@ -145,6 +189,8 @@ async function resolveCurator(pool: Pool, username: string): Promise<string> {
   console.log(`  created curator account @${username} (${id})`);
   return id;
 }
+
+// ─── Upsert ──────────────────────────────────────────────────────────────────
 
 async function main() {
   const { rows, rejects } = await readRows(inputPath!);
@@ -192,6 +238,7 @@ async function main() {
   try {
     const ownerId = await resolveCurator(pool, CURATOR);
 
+    // How many of these slugs already exist — i.e. updates vs inserts.
     const slugs = rows.map((r) => slugify(r.name));
     const existing = await pool.query('SELECT slug FROM tools WHERE slug = ANY($1::citext[])', [slugs]);
     const existingSlugs = new Set(existing.rows.map((r) => String(r.slug).toLowerCase()));
@@ -216,6 +263,8 @@ async function main() {
     let updated = 0;
     const now = Date.now();
 
+    // One transaction per chunk: a mid-import failure leaves whole chunks
+    // applied or not, and the slug upsert makes a retry a no-op for those.
     const CHUNK = 100;
     for (let i = 0; i < rows.length; i += CHUNK) {
       const chunk = rows.slice(i, i + CHUNK);

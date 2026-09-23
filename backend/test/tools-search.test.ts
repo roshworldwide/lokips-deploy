@@ -4,6 +4,10 @@ import { makeApp, signup } from './helpers.js';
 
 const BASE = '/api/v1';
 
+/**
+ * Relevance-ranked tools search: exact-name-first, typo tolerance (pg_trgm),
+ * tag matches, multi-word recall fallback, and category-filter composition.
+ */
 describe('tools: relevance search', () => {
   let app: FastifyInstance;
   let auth: Record<string, string>;
@@ -76,11 +80,16 @@ describe('tools: relevance search', () => {
   }
 
   it('ranks a name match above a description mention', async () => {
+    // Multi-word query: the precise AND pass matches only PixelForge; the
+    // recall merge may append CopyCrafter (it mentions "image") but it must
+    // NEVER outrank the tool whose tagline/tags genuinely match both words.
     const both = await search('image generation');
     expect(both[0]).toBe('PixelForge');
     const ccAt = both.indexOf('CopyCrafter');
     if (ccAt !== -1) expect(ccAt).toBeGreaterThan(0);
 
+    // Single-word query: both match, but the tagline/tag match outranks the
+    // passing description mention.
     const single = await search('image');
     expect(single[0]).toBe('PixelForge');
     expect(single.indexOf('CopyCrafter')).toBeGreaterThan(0);
@@ -102,6 +111,7 @@ describe('tools: relevance search', () => {
   });
 
   it('multi-word natural query falls back to OR recall instead of empty', async () => {
+    // "presentation" (singular, stemmed) + a word appearing nowhere.
     const names = await search('presentation zebra');
     expect(names).toContain('DeckWizard');
   });
@@ -118,6 +128,8 @@ describe('tools: relevance search', () => {
   });
 
   it('spell-corrects against catalogue vocabulary + strips qualifiers', async () => {
+    // "grammer" is not a tool name — trigram name-matching alone can't save it;
+    // vocabulary correction ("grammer" → tag "grammar") must.
     const names = await search('best free grammer tool');
     expect(names).toContain('Grammorly Clone');
   });
@@ -127,6 +139,7 @@ describe('tools: relevance search', () => {
     const body = res.json() as { searchMeta?: { correctedQuery: string | null } };
     expect(body.searchMeta?.correctedQuery).toContain('grammar');
 
+    // Clean queries report no correction.
     const clean = await app.inject({ method: 'GET', url: `${BASE}/tools?q=pixelforge` });
     expect((clean.json() as { searchMeta?: { correctedQuery: string | null } }).searchMeta?.correctedQuery ?? null).toBeNull();
   });

@@ -1,4 +1,3 @@
-import { track, trackOnce } from '@/lib/analytics/analytics';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -29,20 +28,20 @@ import {
   DollarSign,
   Lock,
 } from 'lucide-react';
-import { 
-  User, 
-  AITool, 
-  Post, 
-  formatCompactNumber, 
-  getRelativeTime,
-  ROUTE_PATHS, formatJoinedDate} from '@/lib/index';
+import {
+  User,
+  AITool,
+  Post,
+  formatCompactNumber,
+  formatJoinedDate,
+  ROUTE_PATHS
+} from '@/lib/index';
 import { demoUsers, demoAITools, demoPosts } from '@/data/index';
 import { fetchTools, adaptApiTool } from '@/lib/api/tools';
 import { AIToolCard, PostCard } from '@/components/Cards';
 import { UniversalShareModal } from '@/components/UniversalShareModal';
-import { VerifiedBadge, VerifySuccessAnimation, ShareProfileMenu, invalidateVerifiedCache, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
+import { VerifiedBadge, ShareProfileMenu, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
 import { trackProfileView } from '@/pages/EnhancedDashboard';
-import { ProfessionalDetailsDropdown } from '@/components/ProfessionalDetailsDropdown';
 import { useAuth } from '@/hooks/useAuth';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
 import { useBlocks } from '@/contexts/BlocksContext';
@@ -72,6 +71,7 @@ export default function Profile() {
     getSavedCount
   } = useUserInteractions();
 
+  // ── API-backed profile + posts + follow state ──────────────────────────────
   const {
     profileUser,
     profileLoading,
@@ -88,46 +88,30 @@ export default function Profile() {
     followPending,
   } = useProfileData(username, currentUser);
 
-  useEffect(() => {
-    if (!profileUser?.id) return;
-    trackOnce('profile_viewed', profileUser.id, {
-      self: profileUser.id === currentUser?.id,
-      viewed_user_id: profileUser.id,
-    });
-  }, [profileUser?.id, currentUser?.id]);
-
+  // Local state for real-time updates
   const [likedItems, setLikedItems] = useState(getAllLikedItems());
   const [savedItems, setSavedItems] = useState(getAllSavedItems());
   const [repostedItems, setRepostedItems] = useState(getAllRepostedItems());
   const { posts: contextPosts } = usePostDistribution();
+  // Edit profile navigates to page now — no modal state needed
   const [showProfileOptions, setShowProfileOptions] = useState(false);
+  // Shared block state: flips Block↔Unblock everywhere INSTANTLY and drives
+  // the "You have blocked @user" banner over the profile's content sections.
   const { isBlocked: isBlockedByMe, block: blockUser, unblock: unblockUser } = useBlocks();
   const [showShareModal, setShowShareModal] = useState(false);
-  const [showVerifySuccess, setShowVerifySuccess] = useState(false);
-  const [verifiedState, setVerifiedState] = useState(() => {
+  const verifiedState = useMemo(() => {
     try {
       const cu = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
       return cu.isVerified === true;
     } catch { return false; }
-  });
-  
-  
+  }, []);
+
+  // Handle verification — feature isn't live yet.
   const handleVerify = () => {
-    const cu = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
-    const updatedUser = { ...cu, isVerified: true, verifiedAt: Date.now() };
-    localStorage.setItem('lokips_current_user', JSON.stringify(updatedUser));
-    const users = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
-    const idx = users.findIndex((u: any) => u.id === cu.id);
-    if (idx >= 0) {
-      users[idx].isVerified = true;
-      users[idx].verifiedAt = Date.now();
-      localStorage.setItem('lokips_all_users', JSON.stringify(users));
-    }
-    invalidateVerifiedCache();
-    setVerifiedState(true);
-    setShowVerifySuccess(true);
+    toast({ title: 'Verification coming soon' });
   };
 
+  // Handle share profile functionality
   const handleShareProfile = async () => {
     const profileUrl = `${window.location.origin}/profile/${profileUser?.username}`;
     const shareData = {
@@ -139,11 +123,11 @@ export default function Profile() {
     if (navigator.share) {
       try {
         await navigator.share(shareData);
-        track('share_external', { dest: 'web_share_api' });
       } catch (error) {
         console.log('Share cancelled');
       }
     } else {
+      // Fallback: copy to clipboard
       try {
         await navigator.clipboard.writeText(profileUrl);
         alert('Profile link copied to clipboard!');
@@ -154,8 +138,10 @@ export default function Profile() {
     setShowProfileOptions(false);
   };
   
+  // Close dropdown when clicking outside
   const dropdownRef = useRef<HTMLDivElement>(null);
   
+  // Listen for real-time interaction updates
   useEffect(() => {
     const handleInteractionsChange = () => {
       console.log('🔄 Profile: Updating interactions due to change');
@@ -164,8 +150,10 @@ export default function Profile() {
       setRepostedItems(getAllRepostedItems());
     };
 
+    // Listen for custom event from UserInteractionsContext
     window.addEventListener('userInteractionsChanged', handleInteractionsChange);
     
+    // Initial load
     handleInteractionsChange();
 
     return () => {
@@ -173,6 +161,7 @@ export default function Profile() {
     };
   }, [getAllLikedItems, getAllSavedItems, getAllRepostedItems]);
   
+  // Force re-render when profile is updated
   const [, forceUpdate] = useState({});
   const [toolsKey, setToolsKey] = useState(0);
   useEffect(() => {
@@ -189,6 +178,7 @@ export default function Profile() {
     
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('lokips-posts-changed', handlePostsChange);
+    // Reload when a tool is deleted or updated from ManageProjects
     window.addEventListener('tool-deleted', handleStorageChange);
     window.addEventListener('tool-updated', handleStorageChange);
     return () => {
@@ -216,6 +206,8 @@ export default function Profile() {
   }, [showProfileOptions]);
   
 
+  // The profile user's tools come from the backend now (the owner sees their
+  // drafts too; visitors see only published ones — enforced server-side).
   const [apiUserTools, setApiUserTools] = useState<any[]>([]);
   useEffect(() => {
     if (!profileUser?.id) { setApiUserTools([]); return; }
@@ -231,6 +223,7 @@ export default function Profile() {
     return () => { cancelled = true; };
   }, [profileUser, toolsKey]);
 
+  // Live tools (Web Network): demo tools for this user + published API tools.
   const userLiveTools = useMemo(() => {
     const demo = demoAITools.filter(t =>
       (t.sellerId === profileUser?.id || t.publisherId === profileUser?.id) &&
@@ -239,10 +232,18 @@ export default function Profile() {
     return [...demo, ...apiUserTools.filter((t) => t.isPublished)];
   }, [profileUser, apiUserTools]);
 
+  // Offline (private) tools: unpublished API tools.
   const userOfflineTools = useMemo(() => apiUserTools.filter((t) => !t.isPublished), [apiUserTools]);
 
+  // Combined for backward compatibility
   const userTools = useMemo(() => [...userLiveTools, ...userOfflineTools], [userLiveTools, userOfflineTools]);
 
+  // Posts come from the API hook (cursor-paginated). Hide thread continuation
+  // posts so a thread shows up as a single entry (its head) on the profile,
+  // matching how the social feed renders threads.
+  // The profile's own posts, with the PINNED post (if any) lifted to the top
+  // and flagged so the card can show the 📌 marker. One pin per profile —
+  // `pinnedPostId` lives on the user row.
   const pinnedPostId = (profileUser as { pinnedPostId?: string | null } | null)?.pinnedPostId ?? null;
   const userPosts = (() => {
     const base = apiPosts.filter((p: any) => !p.threadId || p.isThreadHead);
@@ -253,9 +254,12 @@ export default function Profile() {
     return [pinned, ...base.slice(0, idx), ...base.slice(idx + 1)];
   })();
 
+
+  // Bug 3 fix: Track profile view in dedicated useEffect with 1-hour cooldown
   useEffect(() => {
     if (!profileUser?.id) return;
     const cu = (() => { try { return JSON.parse(localStorage.getItem('lokips_current_user') || '{}'); } catch { return {}; } })();
+    // Only track views of OTHER people's profiles
     if (!cu.id || cu.id === profileUser.id) return;
     trackProfileView(profileUser.id);
     console.log('👁️ Profile view tracked:', { viewer: cu.username, viewed: profileUser.username });
@@ -282,6 +286,8 @@ export default function Profile() {
     );
   }
 
+  // Blocked by this account: the API only sends an id/name/username stub, so
+  // show the notice and nothing else — no posts, tabs, stats or actions.
   if (hasBlockedYou) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
@@ -298,6 +304,7 @@ export default function Profile() {
 
   return (
     <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 lg:px-8">
+      {/* Back Button */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-sm border-b border-border/50 px-4 py-3 mb-4">
         <button
           onClick={() => navigate(-1)}
@@ -308,6 +315,7 @@ export default function Profile() {
         </button>
       </div>
       
+      {/* Cover Image */}
       <div className="relative h-32 sm:h-48 md:h-64 w-full bg-gradient-to-r from-primary/20 via-primary/10 to-accent/20 overflow-hidden profile-banner">
         {profileUser.banner ? (
           <img 
@@ -324,6 +332,7 @@ export default function Profile() {
         )}
       </div>
 
+      {/* Profile Header */}
       <div className="px-4 md:px-6 -mt-12 sm:-mt-16 relative z-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="relative">
@@ -376,6 +385,7 @@ export default function Profile() {
                 <MoreHorizontal className="w-4 h-4" />
               </Button>
               
+              {/* Profile Options Dropdown */}
               {showProfileOptions && (
                 <div className="absolute top-12 right-0 z-50 bg-background border border-border rounded-lg shadow-lg py-2 min-w-48">
                   <button
@@ -388,6 +398,8 @@ export default function Profile() {
                     <Share2 className="w-4 h-4" />
                     Share Profile
                   </button>
+                  {/* Block — only on someone else's profile. Blocking is
+                      immediate and mutual for visibility. */}
                   {!isMe && (
                     isBlockedByMe(profileUser.id) ? (
                       <button
@@ -431,12 +443,13 @@ export default function Profile() {
           </div>
         </div>
 
+        {/* Profile Info */}
         <div className="mt-4 space-y-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2 flex-wrap">
               <span style={{ whiteSpace: 'pre' }}>{profileUser.name}</span>
               {profileUser.type === 'company' && <Badge variant="secondary" className="text-[10px] uppercase tracking-wider">Organization</Badge>}
-              {(() => { const t = normalizeTier((profileUser as any).subscriptionTier) ?? getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={40} /> : null; })()}
+              {(() => { const t = normalizeTier((profileUser as any).subscriptionTier) ?? getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={24} /> : null; })()}
               {(profileUser.isVerified || verifiedState) && <VerifiedBadge size={22} userType={profileUser.type} />}
               {isMe && !(profileUser.isVerified || verifiedState) && (
                 <button
@@ -459,12 +472,14 @@ export default function Profile() {
             )}
           </div>
 
+          {/* Only show bio for non-company profiles */}
           {profileUser.type !== 'company' && (
             <p className="text-foreground/90 max-w-2xl leading-relaxed whitespace-pre-wrap">
               {profileUser.bio}
             </p>
           )}
 
+          {/* Company-specific information - Show at top like LinkedIn */}
           {profileUser.type === 'company' && (
             <div className="bg-muted/30 rounded-lg p-4 space-y-3 border border-border">
               <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Company Information</h3>
@@ -533,12 +548,19 @@ export default function Profile() {
                 <LinkIcon className="w-4 h-4" /> {((profileUser.website || (profileUser as any).website) || '').replace(/(https?:\/\/)/, '')}
               </a>
             )}
-            {(profileUser as any).contactEmail && profileUser.type === 'company' && (
-              <a 
-                href={`mailto:${(profileUser as any).contactEmail}`}
+            {/* A company's PUBLISHED contact address — the one entered on the
+                company record for the public to use. Reads `contactEmail`, not
+                `email`: public profiles no longer carry the account's login
+                email at all (backend security audit, checklist 2.3, which
+                found GET /users/:username handing every account's login
+                address to unauthenticated callers). `email` falls back only so
+                an older cached payload still renders. */}
+            {((profileUser as any).contactEmail || (profileUser as any).email) && profileUser.type === 'company' && (
+              <a
+                href={`mailto:${(profileUser as any).contactEmail || (profileUser as any).email}`}
                 className="flex items-center gap-1.5 text-primary hover:underline"
               >
-                <Mail className="w-4 h-4" /> {(profileUser as any).contactEmail}
+                <Mail className="w-4 h-4" /> {(profileUser as any).contactEmail || (profileUser as any).email}
               </a>
             )}
             <span className="flex items-center gap-1.5">
@@ -565,8 +587,7 @@ export default function Profile() {
         </div>
       </div>
 
-      {profileUser.type !== 'company' && <ProfessionalDetailsDropdown user={profileUser} />}
-
+      {/* Profile Content Tabs */}
       <div className="mt-2">
         <Tabs defaultValue={defaultTab} className="w-full">
           <TabsList className="w-full justify-start rounded-none border-b bg-transparent h-auto p-0 overflow-x-auto profile-tabs">
@@ -600,6 +621,7 @@ export default function Profile() {
               <span className="text-sm md:text-base">Clubs</span>
             </TabsTrigger>
 
+            {/* About Us tab - Only for company profiles */}
             {profileUser.type === 'company' && (
               <TabsTrigger
                 value="about"
@@ -612,6 +634,9 @@ export default function Profile() {
           </TabsList>
 
           <div className="py-6 px-4 md:px-0">
+            {/* Viewer has blocked this account: every content section collapses
+                to this banner. The red Unblock lands on Settings & Privacy →
+                Blocked accounts, where unblocking updates instantly. */}
             {!isMe && isBlockedByMe(profileUser.id) && (
               <div className="py-16 text-center border rounded-xl bg-muted/20 max-w-2xl">
                 <Ban className="w-12 h-12 mx-auto mb-4 text-red-500/60" />
@@ -630,6 +655,8 @@ export default function Profile() {
             {(isMe || !isBlockedByMe(profileUser.id)) && (<>
             <TabsContent value="posts" className="m-0">
               <div className="space-y-4 max-w-2xl">
+                {/* `isLocked` is the server's verdict (private + viewer doesn't
+                    follow); the local check covers the pre-fetch/self cases. */}
                 {(isLocked || ((profileUser as any).isPrivate && !isMe && !isFollowing)) ? (
                   <div className="py-16 text-center border rounded-xl bg-muted/20">
                     <Lock className="w-12 h-12 mx-auto mb-4 text-muted-foreground/40" />
@@ -647,7 +674,7 @@ export default function Profile() {
                     {userPosts.map(post => (
                       <PostCard key={post.id} post={post} onPostClick={() => {
                         sessionStorage.setItem('lokips_post_source', 'profile');
-                        sessionStorage.setItem('lokips_post_source_url', window.location.hash.replace(/^#/, '') || window.location.pathname);
+                        sessionStorage.setItem('lokips_post_source_url', window.location.pathname + window.location.search);
                         sessionStorage.setItem('lokips_scroll_before_post', (window.scrollY || document.documentElement.scrollTop || 0).toString());
                         navigate(`${ROUTE_PATHS.SOCIAL}?post=${post.id}`);
                       }} />
@@ -673,6 +700,8 @@ export default function Profile() {
                   <div className="py-12 text-center border rounded-xl bg-muted/20">
                     <MessageSquare className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
                     <p className="text-muted-foreground">No posts yet.</p>
+                    {/* Open the composer directly — navigating to the feed did
+                        nothing visible, which read as a dead button. */}
                     {isMe && <Button variant="link" onClick={() => navigate(ROUTE_PATHS.MOBILE_CREATE_POST)}>Create your first post</Button>}
                   </div>
                 )}
@@ -680,6 +709,7 @@ export default function Profile() {
             </TabsContent>
 
             <TabsContent value="tools" className="m-0">
+              {/* Manage Projects Button - Only for profile owner - Blue rounded style */}
               {isMe && (
                 <div className="mb-4 flex justify-end">
                   <Button 
@@ -692,6 +722,7 @@ export default function Profile() {
                 </div>
               )}
 
+              {/* Sub-tabs for Live/Offline */}
               <Tabs defaultValue="live" className="w-full">
                 <TabsList className="w-full grid grid-cols-2 mb-4 h-auto">
                   <TabsTrigger value="live" className="flex items-center gap-1 sm:gap-2 text-xs sm:text-sm py-2">
@@ -704,6 +735,7 @@ export default function Profile() {
                   </TabsTrigger>
                 </TabsList>
 
+                {/* Live Tools Tab */}
                 <TabsContent value="live" className="m-0">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {userLiveTools.length > 0 ? (
@@ -720,7 +752,9 @@ export default function Profile() {
                   </div>
                 </TabsContent>
 
+                {/* Offline Tools Tab */}
                 <TabsContent value="offline" className="m-0">
+                  {/* Privacy Check - Only followers or owner can see */}
                   {!isMe && !isFollowing ? (
                     <div className="py-12 text-center border rounded-xl bg-muted/20">
                       <Shield className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
@@ -775,7 +809,9 @@ export default function Profile() {
             
             <TabsContent value="clubs" className="m-0">
               <div className="space-y-4 max-w-2xl">
+                {/* Load user clubs from both default data and localStorage */}
                 {(() => {
+                  // Get default clubs from mock data
                   const defaultClubs = [
                     {
                       id: 'ai-innovators',
@@ -812,11 +848,14 @@ export default function Profile() {
                     }
                   ];
 
+                  // Get user-created clubs from localStorage
                   const storedClubs = localStorage.getItem('lokips_clubs');
                   const createdClubs = storedClubs ? JSON.parse(storedClubs) : [];
 
+                  // Combine both sources
                   const allClubs = [...createdClubs, ...defaultClubs];
 
+                  // Remove duplicates by ID
                   const uniqueClubs: any[] = [];
                   const seenIds = new Set();
                   for (const club of allClubs) {
@@ -826,27 +865,35 @@ export default function Profile() {
                     }
                   }
 
+                  // Get current user ID
                   const currentUserId = currentUser?.id || 'u1';
 
+                  // Get membership data from localStorage
                   const membershipData = JSON.parse(localStorage.getItem('lokips_club_memberships') || '{}');
 
+                  // Filter to only clubs the user is a member of OR owns
                   const userClubs = uniqueClubs.filter(club => {
+                    // User is the owner/creator
                     if (club.ownerId === currentUserId) return true;
                     if ((club as any).createdBy === currentUserId) return true;
                     
+                    // User is in the members list
                     if (club.members && club.members.includes(currentUserId)) return true;
                     
+                    // User is in adminIds
                     if (club.adminIds && club.adminIds.includes(currentUserId)) return true;
                     
+                    // Check localStorage membership data
                     if (membershipData[club.id] === true) return true;
                     if (membershipData[club.id] === 'joined') return true;
                     
                     return false;
                   });
 
+                  // Function to get club role
                   const getClubRole = (club: any) => {
                     if (club.ownerId === currentUserId || (club as any).createdBy === currentUserId) {
-                      return 'Admin';
+                      return 'Admin';  // Changed from 'Owner' to 'Admin'
                     }
                     if (club.adminIds && club.adminIds.includes(currentUserId)) {
                       return 'Admin';
@@ -866,6 +913,7 @@ export default function Profile() {
                         onClick={() => navigate(`/club/${club.id}`)}
                       >
                         <div className="flex items-start gap-4">
+                          {/* Club Avatar */}
                           <Avatar className="w-12 h-12 flex-shrink-0">
                             <AvatarImage src={club.avatar} />
                             <AvatarFallback className="text-sm font-bold">
@@ -873,6 +921,7 @@ export default function Profile() {
                             </AvatarFallback>
                           </Avatar>
 
+                          {/* Club Info */}
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1">
                               <h3 className="font-bold text-base truncate">{club.name}</h3>
@@ -914,6 +963,7 @@ export default function Profile() {
                   });
                 })()}
                 
+                {/* Empty state if no clubs */}
                 {false && (
                   <div className="py-12 text-center border rounded-xl bg-muted/20">
                     <Users className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
@@ -930,9 +980,11 @@ export default function Profile() {
               </div>
             </TabsContent>
 
+            {/* About Us Tab - Only for company profiles */}
             {profileUser.type === 'company' && (
               <TabsContent value="about" className="m-0">
                 <div className="max-w-3xl">
+                  {/* Company Description Only */}
                   <div className="bg-card rounded-lg p-6 border border-border">
                     <h3 className="text-xl font-semibold mb-4">About Us</h3>
                     <p className="text-foreground/90 leading-relaxed whitespace-pre-wrap">
@@ -948,6 +1000,9 @@ export default function Profile() {
       </div>
       
       
+      {/* Edit Profile is now a full page at /edit-profile */}
+      
+      {/* Share Profile Modal — replaced with ShareProfileMenu */}
       {showShareModal && (
         <ShareProfileMenu
           user={profileUser}
@@ -955,10 +1010,6 @@ export default function Profile() {
         />
       )}
 
-      {showVerifySuccess && (
-        <VerifySuccessAnimation onDone={() => setShowVerifySuccess(false)} />
-      )}
-      
     </div>
   );
 }

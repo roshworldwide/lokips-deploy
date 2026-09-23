@@ -1,12 +1,14 @@
 package com.lokips.android.ui.feature.feed
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,22 +16,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -38,36 +32,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Post
-import com.lokips.android.data.model.PostMediaType
-import com.lokips.android.data.model.ReplyPermission
-import com.lokips.android.ui.theme.InterFamily
-import kotlinx.coroutines.delay
+import com.lokips.android.data.model.PostPoll
 import com.lokips.android.store.BlockedAccount
 import com.lokips.android.ui.app.LocalAccountBlockStore
 import com.lokips.android.ui.app.LocalCurrentUser
@@ -78,7 +60,18 @@ import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+/**
+ * Single feed-row post — port of iOS `PostCardView`. The most-seen surface, so
+ * layout/spacing/colors mirror iOS exactly. The card receives a [Post] resolved
+ * from the SSOT [LocalFeedStore], so optimistic engagement anywhere reflects here.
+ *
+ * Tap opens the post; DOUBLE-tap likes it (client 2026-08-16), with a heart
+ * over the card confirming the gesture.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PostCardView(
     post: Post,
@@ -86,9 +79,16 @@ fun PostCardView(
     onOpenDetail: (Post) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
+    // Tapping a video's media area opens the reels player on that video.
     onOpenVideo: (Post) -> Unit = {},
+    // Feed autoplay: the feed's shared inline player, non-null only while this
+    // post is the active (predominantly visible) video. Default keeps previews,
+    // screenshot tests and non-feed hosts on the static poster.
     inlineVideoPlayer: androidx.media3.common.Player? = null,
+    // Profile-only: draws the "📌 Pinned" marker above the post header.
     showPinBadge: Boolean = false,
+    // Actions needing a repo (follow / reply-permission / reply-submit). Null under
+    // inspection/screenshot rendering so the card renders without a Hilt host.
     actionsVm: PostCardActionsViewModel? =
         if (androidx.compose.ui.platform.LocalInspectionMode.current) null
         else androidx.hilt.navigation.compose.hiltViewModel(),
@@ -97,15 +97,28 @@ fun PostCardView(
     val store = LocalFeedStore.current
     var showFullText by remember { mutableStateOf(false) }
     var showReplyComposer by remember { mutableStateOf(false) }
+    // Incremented per double-tap; `key()` on it restarts the heart animation so
+    // a second double-tap replays rather than being swallowed mid-flight.
+    var likeBurst by remember { mutableIntStateOf(0) }
 
     androidx.compose.runtime.LaunchedEffect(post.id) { store.recordImpression(post.id) }
 
+    Box(modifier.fillMaxWidth()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                onOpenDetail(post)
-            },
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onDoubleClick = {
+                    // Double-tap LIKES, and only ever likes. Toggling here would
+                    // mean a second double-tap silently undoes the first, which
+                    // is not what the gesture means anywhere it's used.
+                    if (!post.isLiked) store.toggleLike(post.id)
+                    likeBurst++
+                },
+                onClick = { onOpenDetail(post) },
+            ),
     ) {
         if (showPinBadge) {
             Text(
@@ -116,8 +129,10 @@ fun PostCardView(
             )
         }
 
+        // Web CardHeader mobile override: padding 10px 12px 0 12px.
         Header(post, onOpenProfile, actionsVm, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp))
 
+        // Web CardContent mobile override: padding 2px 12px 8px 12px (text hugs author row).
         BodyText(
             post = post,
             showFullText = showFullText,
@@ -127,6 +142,15 @@ fun PostCardView(
             onOpenProfile = onOpenProfile,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp),
         )
+
+        post.poll?.let { initial ->
+            PollBlock(
+                postId = post.id,
+                initial = initial,
+                actionsVm = actionsVm,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
+            )
+        }
 
         if (post.media.isNotEmpty()) {
             val isVideo = post.mediaType == com.lokips.android.data.model.PostMediaType.VIDEO
@@ -139,18 +163,161 @@ fun PostCardView(
             )
         }
 
+        // Web: CardContent pb (8) + CardFooter px-3 py-2 (top 8, bottom 8) → 16 above, 8 below.
         PostActionsBar(
             post = post,
             onReplyTap = { showReplyComposer = true },
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
         )
 
+        // Web card is border-b border-border/50.
         HorizontalDivider(thickness = 1.dp, color = colors.border.copy(alpha = 0.5f))
     }
 
-    if (showReplyComposer) {
-        ReplyComposerSheet(post = post, actionsVm = actionsVm, onDismiss = { showReplyComposer = false })
+        if (likeBurst > 0) {
+            key(likeBurst) { LikeBurst(Modifier.align(Alignment.Center)) }
+        }
     }
+
+    // A reply that fails after the modal has closed still gets reported — once,
+    // as a sentence (web parity: the modal closes immediately on submit).
+    val toast = LocalToastController.current
+    val replyError = actionsVm?.replyError?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(replyError) {
+        val message = replyError ?: return@LaunchedEffect
+        toast.show(message)
+        actionsVm?.clearReplyError()
+    }
+
+    if (showReplyComposer) {
+        // The X-style reply composer (web XReplyModal) — replies are READ on the
+        // post page; the card's reply button only writes.
+        XReplyModal(
+            post = post,
+            actionsVm = actionsVm,
+            onDismiss = { showReplyComposer = false },
+        )
+    }
+}
+
+/**
+ * A post's poll. Buttons until this account votes, then a result bar per
+ * option with the tally the server just returned — voting again moves the
+ * existing vote rather than adding one, so the buttons stay live afterwards.
+ *
+ * Posts carrying a poll rendered as bare text before this existed: the field
+ * was simply absent from the client's model, so a poll created on web looked
+ * like an empty post in the app.
+ */
+@Composable
+private fun PollBlock(
+    postId: String,
+    initial: PostPoll,
+    actionsVm: PostCardActionsViewModel?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LokipsTheme.colors
+    val scope = rememberCoroutineScope()
+    // Seeded from the post and replaced by whatever the vote call returns, so
+    // the tally on screen is the server's and never a local guess.
+    var poll by remember(postId, initial) { mutableStateOf(initial) }
+    var voting by remember(postId) { mutableStateOf(false) }
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        poll.options.forEachIndexed { index, label ->
+            val isMine = poll.myVote == index
+            val percent = poll.percentAt(index)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface)
+                    .border(
+                        1.dp,
+                        if (isMine) colors.blue else colors.border,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .clickable(enabled = !voting && actionsVm != null) {
+                        voting = true
+                        scope.launch {
+                            actionsVm?.votePoll(postId, index)?.let { poll = it }
+                            voting = false
+                        }
+                    },
+            ) {
+                // The filled portion sits behind the label rather than beside
+                // it, so a long option never squeezes the bar out of view.
+                if (poll.hasVoted) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .fillMaxWidth(percent / 100f)
+                            .background(colors.blue.copy(alpha = if (isMine) 0.22f else 0.10f)),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        style = LokipsType.sans(14, if (isMine) FontWeight.SemiBold else FontWeight.Normal),
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (poll.hasVoted) {
+                        Text(
+                            "$percent%",
+                            style = LokipsType.sans(13, FontWeight.SemiBold),
+                            color = if (isMine) colors.blue else colors.muted,
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            when (poll.totalVotes) {
+                0 -> "No votes yet"
+                1 -> "1 vote"
+                else -> "${poll.totalVotes} votes"
+            },
+            style = LokipsType.sans(12, FontWeight.Normal),
+            color = colors.muted,
+        )
+    }
+}
+
+/**
+ * The heart that pops over a post on double-tap. Purely feedback — the like
+ * itself is already optimistic in [com.lokips.android.store.FeedStore], so this
+ * only has to confirm the gesture registered.
+ *
+ * Rendered inside `key(burstCount)`, so each double-tap composes a fresh copy
+ * and replays from the start instead of joining an animation already running.
+ */
+@Composable
+private fun LikeBurst(modifier: Modifier = Modifier) {
+    val scale = remember { Animatable(0.4f) }
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch {
+            alpha.animateTo(1f, tween(90))
+            delay(280)
+            alpha.animateTo(0f, tween(240))
+        }
+        // Overshoot on the way in, then drift out as it fades.
+        scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
+        scale.animateTo(1.25f, tween(280))
+    }
+    Icon(
+        Icons.Filled.Favorite,
+        null,
+        tint = LokipsTheme.colors.like,
+        modifier = modifier
+            .size(92.dp)
+            .scale(scale.value)
+            .alpha(alpha.value),
+    )
 }
 
 @Composable
@@ -233,6 +400,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     text = { Text(if (pinned) "Unpin from profile" else "Pin to profile", color = colors.ink) },
                     onClick = {
                         open = false
+                        // Server-side pin (users.pinned_post_id) — the profile lifts it to the top.
                         actionsVm?.togglePin(post.id, pinned) { nowPinned ->
                             pinned = nowPinned
                             toast.show(if (nowPinned) "Pinned to your profile" else "Unpinned from profile")
@@ -323,6 +491,8 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
     }
 }
 
+/** "Post Impressions" dialog — port of MeatballMenu's impressions modal. */
+/** Web-parity report modal: same reason list, sent to `POST /posts/:id/report`. */
 @Composable
 private fun ReportPostDialog(onSelect: (reason: String, label: String) -> Unit, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -415,6 +585,7 @@ private fun StatLine(label: String, value: Int) {
     }
 }
 
+/** "Who can reply?" dialog — port of MeatballMenu's reply-settings modal. */
 @Composable
 private fun ReplySettingsDialog(
     current: com.lokips.android.data.model.ReplyPermission,
@@ -453,388 +624,6 @@ private fun ReplySettingsDialog(
         },
         containerColor = colors.surface,
     )
-}
-
-private const val REPLY_CHARACTER_LIMIT = 280
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun ReplyComposerSheet(post: Post, actionsVm: PostCardActionsViewModel?, onDismiss: () -> Unit) {
-    val colors = LokipsTheme.colors
-    val toast = LocalToastController.current
-    val store = LocalFeedStore.current
-    val currentUser = LocalCurrentUser.current
-
-    var text by remember { mutableStateOf("") }
-    var submitting by remember { mutableStateOf(false) }
-    val draft = remember { ReplyDraftAttachments() }
-    var replyPermission by remember { mutableStateOf(ReplyPermission.EVERYONE) }
-
-    val remainingChars = REPLY_CHARACTER_LIMIT - text.length
-    val isOverLimit = remainingChars < 0
-    val charFraction = text.length.toFloat() / REPLY_CHARACTER_LIMIT
-
-    val canReply = (text.trim().isNotEmpty() || draft.hasAny) &&
-        !isOverLimit && !submitting && !draft.uploading
-
-    var pendingImage by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
-    var pendingVideo by remember { mutableStateOf<Pair<() -> Unit, (String?, String?) -> Unit>?>(null) }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val cbs = pendingImage
-        pendingImage = null
-        if (uri != null && cbs != null) {
-            cbs.first()
-            actionsVm?.uploadReplyImage(uri) { url, err -> cbs.second(url, err) }
-                ?: cbs.second(null, "Upload unavailable")
-        }
-    }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val cbs = pendingVideo
-        pendingVideo = null
-        if (uri != null && cbs != null) {
-            cbs.first()
-            actionsVm?.uploadReplyVideo(uri) { url, err -> cbs.second(url, err) }
-                ?: cbs.second(null, "Upload unavailable")
-        }
-    }
-    val attach = remember {
-        ReplyAttachController(
-            onPickImage = { onPicked, onDone ->
-                pendingImage = onPicked to onDone
-                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
-            onPickVideo = { onPicked, onDone ->
-                pendingVideo = onPicked to onDone
-                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-            },
-        )
-    }
-
-    val focusRequester = remember { FocusRequester() }
-
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        dragHandle = null,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .imePadding(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close",
-                    tint = colors.ink,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(remember { MutableInteractionSource() }, null) { onDismiss() }
-                        .padding(7.dp),
-                )
-            }
-            HorizontalDivider(color = colors.border)
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 16.dp),
-            ) {
-                QuotedOriginalPost(post)
-                ReplySheetComposerRow(
-                    ownName = currentUser?.name ?: "You",
-                    ownAvatar = currentUser?.avatar,
-                    text = text,
-                    onTextChange = { text = it },
-                    focusRequester = focusRequester,
-                    draft = draft,
-                )
-            }
-
-            HorizontalDivider(color = colors.border)
-            Column(Modifier.fillMaxWidth().background(colors.background)) {
-                var showPermissionMenu by remember { mutableStateOf(false) }
-                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) {
-                            showPermissionMenu = true
-                        },
-                    ) {
-                        Icon(
-                            Icons.Filled.Public,
-                            contentDescription = null,
-                            tint = colors.blue,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            when (replyPermission) {
-                                ReplyPermission.EVERYONE -> "Everyone can reply"
-                                ReplyPermission.FOLLOWING -> "People you follow can reply"
-                                else -> "Only people you mention can reply"
-                            },
-                            style = LokipsType.sans(13, FontWeight.Medium),
-                            color = colors.blue,
-                        )
-                    }
-                    DropdownMenu(expanded = showPermissionMenu, onDismissRequest = { showPermissionMenu = false }) {
-                        listOf(
-                            ReplyPermission.EVERYONE to "Everyone",
-                            ReplyPermission.FOLLOWING to "People you follow",
-                            ReplyPermission.MENTIONED to "Only people you mention",
-                        ).forEach { (permission, label) ->
-                            DropdownMenuItem(
-                                text = { Text(label, color = colors.ink) },
-                                onClick = { replyPermission = permission; showPermissionMenu = false },
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    ReplyToolbar(draft = draft, attach = attach, onEmoji = { text += it })
-                    Box(Modifier.weight(1f))
-                    if (text.isNotEmpty()) {
-                        ReplyCharRing(
-                            fraction = charFraction,
-                            remaining = remainingChars,
-                        )
-                    }
-                    Text(
-                        when {
-                            submitting -> "Replying…"
-                            draft.uploading -> "Uploading…"
-                            else -> "Reply"
-                        },
-                        style = LokipsType.sans(15, FontWeight.Bold),
-                        color = colors.onBrand,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(if (canReply) colors.blue else colors.blueDisabled)
-                            .clickable(enabled = canReply) {
-                                val content = draft.buildContent(text.trim())
-                                if (content.isEmpty()) return@clickable
-                                submitting = true
-                                actionsVm?.submitReply(post.id, content) { ok ->
-                                    submitting = false
-                                    toast.show(if (ok) "Reply posted" else "Couldn't post reply")
-                                    if (ok) {
-                                        store.bumpComments(post.id, 1)
-                                        draft.clear()
-                                        onDismiss()
-                                    }
-                                } ?: run {
-                                    submitting = false
-                                    toast.show("Couldn't post reply")
-                                }
-                            }
-                            .padding(horizontal = 20.dp, vertical = 9.dp),
-                    )
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        delay(100)
-        runCatching { focusRequester.requestFocus() }
-    }
-}
-
-@Composable
-private fun QuotedOriginalPost(post: Post) {
-    val colors = LokipsTheme.colors
-    Box {
-        Box(
-            Modifier
-                .matchParentSize()
-                .padding(start = 19.dp, top = 44.dp, bottom = 4.dp),
-        ) {
-            Box(
-                Modifier
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(colors.border),
-            )
-        }
-
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            UserAvatar(name = post.authorName, imageUrl = post.authorAvatar, size = 40.dp)
-            Column(
-                modifier = Modifier.weight(1f).padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        post.authorName,
-                        style = LokipsType.sans(14, FontWeight.SemiBold),
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    SubscriptionBadge(post.authorSubscriptionTier, size = 14.dp)
-                    Text("@${post.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("·", style = LokipsType.sans(12), color = colors.muted)
-                    Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
-                }
-
-                if (post.content.isNotEmpty()) {
-                    Text(post.content, style = LokipsType.sans(15), color = colors.ink)
-                }
-
-                post.media.firstOrNull()?.let { first ->
-                    QuotedMediaPreview(
-                        url = first,
-                        isVideo = post.mediaType == PostMediaType.VIDEO,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-
-                Text(
-                    buildAnnotatedString {
-                        append("Replying to ")
-                        withStyle(SpanStyle(color = colors.blue)) {
-                            append("@${post.authorHandle}")
-                        }
-                    },
-                    style = LokipsType.sans(13),
-                    color = colors.muted,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuotedMediaPreview(url: String, isVideo: Boolean, modifier: Modifier = Modifier) {
-    val colors = LokipsTheme.colors
-    if (isVideo) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(140.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = "Post video",
-                tint = Color.White,
-                modifier = Modifier.size(28.dp),
-            )
-        }
-    } else {
-        AsyncImage(
-            model = url,
-            contentDescription = "Post media",
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(140.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.dp, colors.border, RoundedCornerShape(16.dp)),
-        )
-    }
-}
-
-@Composable
-private fun ReplySheetComposerRow(
-    ownName: String,
-    ownAvatar: String?,
-    text: String,
-    onTextChange: (String) -> Unit,
-    focusRequester: FocusRequester,
-    draft: ReplyDraftAttachments,
-) {
-    val colors = LokipsTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        UserAvatar(name = ownName, imageUrl = ownAvatar, size = 40.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
-                if (text.isEmpty()) {
-                    Text(
-                        "Post your reply",
-                        style = LokipsType.sans(15),
-                        color = colors.muted.copy(alpha = 0.6f),
-                    )
-                }
-                BasicTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    textStyle = TextStyle(fontFamily = InterFamily, fontSize = 15.sp, color = colors.ink),
-                    cursorBrush = SolidColor(colors.blue),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
-            }
-            ReplyDraftPreviews(draft)
-        }
-    }
-}
-
-@Composable
-private fun ReplyCharRing(fraction: Float, remaining: Int) {
-    val colors = LokipsTheme.colors
-    val warnRing = Color(0xFFEAB308)
-    val warnText = Color(0xFFCA8A04)
-    val ringColor = when {
-        fraction >= 1f -> colors.error
-        fraction >= 0.8f -> warnRing
-        else -> colors.blue
-    }
-    val trackColor = colors.muted.copy(alpha = 0.2f)
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(26.dp)) {
-        Canvas(Modifier.size(26.dp)) {
-            val stroke = 3.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawCircle(
-                color = trackColor,
-                radius = (size.minDimension - stroke) / 2,
-                style = Stroke(width = stroke),
-            )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = 360f * fraction.coerceIn(0f, 1f),
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-        }
-        if (fraction >= 0.8f) {
-            Text(
-                "$remaining",
-                style = LokipsType.sans(10, FontWeight.SemiBold),
-                color = if (remaining < 0) colors.error else warnText,
-            )
-        }
-    }
 }
 
 @Composable
@@ -901,6 +690,7 @@ private fun CodeBlock(segment: ContentSegment) {
 
 private data class ContentSegment(val text: String, val isCode: Boolean, val language: String)
 
+/** Splits ```fenced``` code blocks out of the body — port of iOS parseContentSegments. */
 private fun parseContentSegments(content: String): List<ContentSegment> {
     if (!content.contains("```")) return listOf(ContentSegment(content, false, ""))
     val segments = mutableListOf<ContentSegment>()

@@ -2,6 +2,10 @@ import type { FastifyRequest } from 'fastify';
 import { z, type ZodTypeAny } from 'zod';
 import { BadRequest } from './errors.js';
 
+/**
+ * Parse a request component (body / query / params) against a Zod schema.
+ * Throws AppError(400) with a flat list of {path,message} on failure.
+ */
 export function parse<T extends ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
   const r = schema.safeParse(value);
   if (!r.success) {
@@ -24,6 +28,7 @@ export function parseParams<T extends ZodTypeAny>(req: FastifyRequest, schema: T
   return parse(schema, req.params);
 }
 
+/** Common reusable schemas. */
 export const Cursor = z
   .object({
     cursor: z.string().optional(),

@@ -37,6 +37,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Headless render of the full post detail page — author header, body, engagement
+ * stats, the actions bar and a threaded reply list (with one nested reply) — for
+ * side-by-side review against iOS `PostDetailView`. Roborazzi renders
+ * [PostDetailContent] via Robolectric. Run: `./gradlew recordRoborazziDebug`.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

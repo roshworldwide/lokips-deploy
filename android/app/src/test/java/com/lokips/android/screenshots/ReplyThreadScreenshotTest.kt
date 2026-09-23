@@ -37,6 +37,18 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/**
+ * The X/Twitter conversation model on Android (client 2026-08-05): a reply IS a
+ * post, so opening one makes it the HERO of its own screen — its own body,
+ * stats and action bar — with the conversation that led there above it and its
+ * own replies below. These renders capture all three rungs of that ladder:
+ *
+ *   1. `post_view`   — the post as hero, only its DIRECT replies listed.
+ *   2. `reply_as_post` — reply B as hero, post above as context, C below.
+ *   3. `reply_deep`  — reply C as hero, post + B above, D below.
+ *
+ * Run: `./gradlew recordRoborazziDebug --tests '*ReplyThreadScreenshotTest'`.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -121,6 +133,7 @@ class ReplyThreadScreenshotTest {
         }
     }
 
+    /** 1. The post as hero — ONLY its direct replies; nothing nested leaks in. */
     @Test
     fun post_view() = captureRoboImage("screenshots/replies/1_post_view.png") {
         Frame(
@@ -130,6 +143,7 @@ class ReplyThreadScreenshotTest {
         )
     }
 
+    /** 2. Reply B opened AS A POST — post above as context, C listed below. */
     @Test
     fun reply_as_post() = captureRoboImage("screenshots/replies/2_reply_as_post.png") {
         Frame(
@@ -144,6 +158,7 @@ class ReplyThreadScreenshotTest {
         )
     }
 
+    /** 3. One level deeper: C as hero, post + B above it, D below. */
     @Test
     fun reply_deep() = captureRoboImage("screenshots/replies/3_reply_deep.png") {
         Frame(
@@ -158,6 +173,7 @@ class ReplyThreadScreenshotTest {
         )
     }
 
+    /** 4. Dark theme parity for the reply-as-post screen. */
     @Test
     fun reply_as_post_dark() = captureRoboImage("screenshots/replies/4_reply_as_post_dark.png") {
         Frame(

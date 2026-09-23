@@ -120,24 +120,3 @@ qa/
 android/build-archive/
 *.apk
 .env*
-
-# Local iOS archive/DerivedData output (not for VCS)
-ios/build-archive/
-ios/build/
-
-# Separate project checked out inside this folder — not part of the monorepo
-/About Lokips.com\ /
-
-# Parity-audit working files (generated)
-.parity/
-
-# Locally vendored Ruby gems (fastlane)
-ios/vendor/
-ios/.bundle/
-
-# ...but keep credential TEMPLATES (no secrets in them)
-!.env.testflight.example
-!*.env.example
-
-# App Store Connect private keys — NEVER commit
-*.p8

@@ -50,6 +50,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
     errorForPost,
     getRepliesForPost,
   } = useReplies();
+  // Reply tree from the API — derived rather than copied to avoid drift.
   const apiReplies = getRepliesForPost(post.id);
   const repliesLoading = isLoadingReplies(post.id);
   const repliesHaveMore = hasMoreReplies(post.id);
@@ -59,20 +60,24 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [replyTexts, setReplyTexts] = useState<Record<string, string>>({});
-  const [expandedComments, setExpandedComments] = useState<Set<string>>(new Set());
-  const [inlineReplyInputs, setInlineReplyInputs] = useState<Set<string>>(new Set());
+  const [expandedComments, setExpandedComments] = useState<Set<string>>(new Set()); // Comments with expanded replies
+  const [inlineReplyInputs, setInlineReplyInputs] = useState<Set<string>>(new Set()); // Comments with open reply inputs
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // Get post author from multiple sources
   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
   const author = demoUsers.find(u => u.id === post.userId) ||
                  allUsers.find((u: any) => u.id === post.userId) ||
                  (currentUser?.id === post.userId ? currentUser : null);
 
+  // Lazily load replies from the backend the first time we mount.
   useEffect(() => {
     void loadReplies(post.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post.id]);
 
+  // Translate API replies (Reply tree) to the local Comment shape this component renders.
+  // We keep the local Comment type because PostCard and other internals consume it.
   useEffect(() => {
     function toComment(r: ApiReplyType, level: number, parentCommentId?: string): Comment {
       return {
@@ -95,21 +100,26 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
     setComments(apiReplies.map((r) => toComment(r, 0)));
   }, [apiReplies, post.id]);
 
+  // Sort replies with author's replies first
   const sortReplies = (replies: Comment[], authorId: string): Comment[] => {
     return replies.sort((a, b) => {
+      // Author's replies always come first
       if (a.userId === authorId && b.userId !== authorId) return -1;
       if (b.userId === authorId && a.userId !== authorId) return 1;
+      // Then sort by timestamp
       return new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
     });
   };
 
+  // Handle new top-level comment submission via the ReplyContext (optimistic).
   const handleCommentSubmit = async () => {
     if (!newComment.trim() || !currentUser) return;
     const text = newComment;
-    setNewComment('');
+    setNewComment(''); // clear immediately; ReplyContext will keep an optimistic placeholder
     await addReply(post.id, text);
   };
 
+  // Handle nested reply submission — `parentCommentId` maps directly to backend `parentReplyId`.
   const handleReplySubmit = async (parentCommentId: string, replyContent?: string) => {
     const content = replyContent || replyText;
     if (!content.trim() || !currentUser) return;
@@ -118,6 +128,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
     await addReply(post.id, content, parentCommentId);
   };
 
+  // Toggle comment expansion
   const toggleCommentExpansion = (commentId: string) => {
     setExpandedComments(prev => {
       const newSet = new Set(prev);
@@ -130,11 +141,13 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
     });
   };
   
+  // Toggle inline reply input
   const toggleInlineReply = (commentId: string) => {
     setInlineReplyInputs(prev => {
       const newSet = new Set(prev);
       if (newSet.has(commentId)) {
         newSet.delete(commentId);
+        // Clear the reply text for this comment
         setReplyTexts(prevTexts => {
           const newTexts = { ...prevTexts };
           delete newTexts[commentId];
@@ -147,6 +160,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
     });
   };
   
+  // Update reply text for specific comment
   const updateReplyText = (commentId: string, text: string) => {
     setReplyTexts(prev => ({
       ...prev,
@@ -154,6 +168,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
     }));
   };
 
+  // Render a single comment with replies
   const renderComment = (comment: Comment, level: number = 0) => {
     const commentAuthor = demoUsers.find(u => u.id === comment.userId) ||
                           allUsers.find((u: any) => u.id === comment.userId) ||
@@ -194,6 +209,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
             <p 
               className="text-sm text-foreground mb-2 cursor-pointer hover:bg-muted/50 rounded p-1 -m-1 transition-colors"
               onClick={() => {
+                // TODO: Open thread view for this specific comment
                 console.log('Open thread view for comment:', comment.id);
               }}
               title="Click to view thread"
@@ -201,6 +217,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
               <ReplyBody content={comment.content} />
             </p>
             
+            {/* Comment Actions */}
             <div className="flex items-center gap-4 text-muted-foreground">
               <Button
                 variant="ghost"
@@ -245,6 +262,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
               )}
             </div>
             
+            {/* Reply Input */}
             {inlineReplyInputs.has(comment.id) && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
@@ -266,7 +284,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
                       const replyContent = replyTexts[comment.id] || '';
                       if (replyContent.trim()) {
                         handleReplySubmit(comment.id, replyContent);
-                        toggleInlineReply(comment.id);
+                        toggleInlineReply(comment.id); // Close the reply input
                       }
                     }}
                     disabled={!(replyTexts[comment.id] || '').trim()}
@@ -286,6 +304,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
           </div>
         </div>
         
+        {/* Nested Replies */}
         {hasReplies && isExpanded && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
@@ -306,6 +325,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
 
   return (
     <div className={`bg-background border rounded-lg ${containerClass}`}>
+      {/* Header */}
       <div className="sticky top-0 bg-background/95 backdrop-blur border-b p-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10">
@@ -326,6 +346,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
         )}
       </div>
 
+      {/* Original Post */}
       <div className="p-4 border-b">
         <div className="flex gap-3">
           <Avatar className="w-10 h-10">
@@ -352,6 +373,7 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
         </div>
       </div>
 
+      {/* New Comment Input */}
       <div className="p-4 border-b">
         <div className="flex gap-3">
           <Avatar className="w-8 h-8">
@@ -379,10 +401,12 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
         </div>
       </div>
 
+      {/* Comments List */}
       <div className="divide-y">
         {comments.map(comment => renderComment(comment))}
       </div>
 
+      {/* Pagination — only when the API reports more pages remain. */}
       {repliesHaveMore && comments.length > 0 && (
         <div className="p-4 text-center">
           <Button
@@ -396,10 +420,12 @@ export function ThreadedCommentSystem({ post, onClose, isModal = false }: Thread
         </div>
       )}
 
+      {/* Loading skeleton on first paint. */}
       {repliesLoading && comments.length === 0 && (
         <div className="p-6 text-center text-muted-foreground text-sm">Loading replies…</div>
       )}
 
+      {/* Network/5xx error — only when the list is empty. */}
       {repliesError && comments.length === 0 && !repliesLoading && (
         <div className="p-4">
           <div className="text-sm text-red-600 mb-2">{friendlyErrorMessage(repliesError, 'Failed to load replies.')}</div>

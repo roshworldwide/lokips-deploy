@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 
+/** Horizontal shimmer sweep — port of iOS `ShimmerModifier` / `.shimmer()`. */
 fun Modifier.shimmer(): Modifier = composed {
     val transition = rememberInfiniteTransition(label = "shimmer")
     val progress by transition.animateFloat(
@@ -52,6 +53,7 @@ fun Modifier.shimmer(): Modifier = composed {
     }
 }
 
+/** Skeleton row approximating a post card while the feed loads — port of `PostCardSkeleton`. */
 @Composable
 fun PostCardSkeleton(modifier: Modifier = Modifier) {
     val base = LokipsTheme.colors.muted.copy(alpha = 0.15f)

@@ -5,6 +5,7 @@ import okhttp3.Interceptor
 import okhttp3.Response
 import javax.inject.Inject
 
+/** Attaches `Authorization: Bearer <jwt>` + `Accept: application/json` (iOS HTTPClient.perform). */
 class AuthInterceptor @Inject constructor(
     private val tokenStore: TokenStore,
 ) : Interceptor {
@@ -16,12 +17,22 @@ class AuthInterceptor @Inject constructor(
     }
 }
 
+/**
+ * On any 401, clears the token and broadcasts so `SessionManager` can sign out
+ * globally — the side effect iOS does inside `HTTPClient.decode` before throwing
+ * `.unauthorized`. The typed [ApiError.Unauthorized] is still produced by
+ * [apiCall] for the immediate caller.
+ */
 class UnauthorizedInterceptor @Inject constructor(
     private val tokenStore: TokenStore,
     private val authEventBus: AuthEventBus,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
+        // A 401 from a credential endpoint means "wrong password / bad code",
+        // NOT "your session expired" — it must never clear the token of the
+        // account that's already signed in (wrong password while adding a
+        // second account was signing the first account out).
         if (response.code == 401 && !isCredentialPath(chain.request().url.encodedPath)) {
             tokenStore.clear()
             authEventBus.signalUnauthorized()
@@ -30,7 +41,30 @@ class UnauthorizedInterceptor @Inject constructor(
     }
 }
 
+/**
+ * On a 503 carrying `{"error":"MaintenanceMode"}` (the backend's global kill
+ * switch, see server.ts), broadcasts so [LokipsApp] can swap the whole UI for
+ * a maintenance screen instead of every call site rendering its own error.
+ */
+class MaintenanceInterceptor @Inject constructor(
+    private val authEventBus: AuthEventBus,
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val response = chain.proceed(chain.request())
+        if (response.code == 503 && response.peekBody(256).string().contains("MaintenanceMode")) {
+            authEventBus.signalMaintenance()
+        }
+        return response
+    }
+}
+
+/** Endpoints where a 401 speaks about the SUBMITTED credentials, not the session. */
 internal fun isCredentialPath(path: String): Boolean =
     CREDENTIAL_PATH.containsMatchIn(path)
 
-private val CREDENTIAL_PATH = Regex("/auth/(login|signup|email-verify|forgot|reset)")
+// users/me/(deactivate|schedule-deletion) re-verify the caller's password before
+// acting; a wrong password there is "that password is wrong", not "your session
+// expired" — same reasoning as the /auth/* paths below. Without this, entering
+// the wrong password while deactivating signed the user out of the whole app
+// instead of just showing an inline error on the dialog.
+private val CREDENTIAL_PATH = Regex("/auth/(login|signup|email-verify|forgot|reset)|/users/me/(deactivate|schedule-deletion)")

@@ -1,9 +1,8 @@
 # Lokips
 
 A creator-economy super-app — X-style social feed + clubs + an AI-tools
-marketplace + ads + premium/payouts — across three surfaces that all talk
-to one backend. (The Work / jobs section was retired on 12 Sep 2026; hiring
-status now lives on Corporate View only.)
+marketplace + jobs + ads + premium/payouts — across three surfaces that all talk
+to one backend.
 
 > **Architecture note:** Lokips runs on a self-hosted **Fastify + SQLite**
 > backend. An earlier Supabase migration was tried and reverted; any docs under

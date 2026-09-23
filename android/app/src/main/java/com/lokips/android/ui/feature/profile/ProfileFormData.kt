@@ -1,5 +1,11 @@
 package com.lokips.android.ui.feature.profile
 
+/**
+ * Static reference lists for the Edit Profile form — ported 1:1 from the web
+ * (`src/data/industries.ts`, `src/data/companies.ts`) so dropdown/autocomplete
+ * values match the web taxonomy exactly.
+ */
+
 val INDUSTRIES: List<String> = listOf(
     "Accounting",
     "Advertising & Marketing",

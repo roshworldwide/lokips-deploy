@@ -3,6 +3,10 @@ package com.lokips.android.core.common
 import java.util.Locale
 import kotlin.math.abs
 
+/**
+ * Compact engagement-count formatting — port of iOS `CompactNumber`.
+ * 12 → "12", 1230 → "1.2K", 1_500_000 → "1.5M" (drops a trailing ".0").
+ */
 object CompactNumber {
     fun format(n: Int): String {
         val magnitude = abs(n)

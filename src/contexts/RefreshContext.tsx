@@ -3,18 +3,25 @@ import { AITool } from '@/lib/index';
 import { fetchToolsPage, adaptApiTool } from '@/lib/api/tools';
 import { usePostDistribution } from './PostDistributionContext';
 
+/** Page size for the cursor-paginated Web-Network tools list. */
 const TOOLS_PAGE_SIZE = 50;
 
 interface RefreshContextType {
+  // AI tools state
   tools: AITool[];
   setTools: React.Dispatch<React.SetStateAction<AITool[]>>;
   refreshAITools: () => Promise<void>;
+  /** Fetch + append the next page of tools. No-op while loading or exhausted. */
   loadMoreAITools: () => Promise<void>;
+  /** Another page of tools is available from the server. */
   hasMoreAITools: boolean;
+  /** A `loadMoreAITools()` page fetch is in flight. */
   isLoadingMoreAITools: boolean;
 
+  // Social feed refresh (now integrated with PostDistributionContext)
   refreshSocialFeed: () => Promise<void>;
 
+  // Refresh states
   isSocialRefreshing: boolean;
   isAIRefreshing: boolean;
   postsVersion: number;
@@ -29,9 +36,12 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
   const [isLoadingMoreAITools, setIsLoadingMoreAITools] = useState(false);
   const [hasMoreAITools, setHasMoreAITools] = useState(false);
   const [postsVersion, setPostsVersion] = useState(0);
+  // Cursor + in-flight guard in refs so loadMore reads the latest without
+  // being recreated on every render.
   const toolsCursorRef = useRef<string | null>(null);
   const toolsLoadingRef = useRef(false);
 
+  // Load page 1 of tools from API on mount.
   useEffect(() => {
     let cancelled = false;
     toolsLoadingRef.current = true;
@@ -42,11 +52,12 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
         toolsCursorRef.current = nextCursor;
         setHasMoreAITools(nextCursor != null);
       })
-      .catch(() => {})
+      .catch(() => {/* leave tools empty on error */})
       .finally(() => { toolsLoadingRef.current = false; });
     return () => { cancelled = true; };
   }, []);
 
+  // Append the next cursor page, deduping by id.
   const loadMoreAITools = useCallback(async () => {
     if (toolsLoadingRef.current) return;
     const cursor = toolsCursorRef.current;
@@ -64,6 +75,7 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
       toolsCursorRef.current = nextCursor;
       setHasMoreAITools(nextCursor != null);
     } catch {
+      // keep existing tools on error
     } finally {
       toolsLoadingRef.current = false;
       setIsLoadingMoreAITools(false);
@@ -73,8 +85,10 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
   const refreshSocialFeed = useCallback(async () => {
     setIsSocialRefreshing(true);
     
+    // Simulate API call
     await new Promise(resolve => setTimeout(resolve, 1500));
     
+    // Create realistic new posts from our demo users
     const refreshPosts = [
       {
         id: `refresh-${Date.now()}-1`,
@@ -83,7 +97,7 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
         authorHandle: 'maya_ethics',
         authorAvatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=maya',
         content: `🔥 BREAKING: Just discovered a critical bias in GPT-4's medical recommendations. Our EthicsGuard AI caught it in real-time during a clinical trial.\\n\\nThis is exactly why we need continuous AI monitoring in healthcare. Lives depend on it. Thread below 🧵\\n\\n#AIEthics #HealthcareAI #Bias`,
-        likes: Math.floor(Math.random() * 1000) + 800,
+        likes: Math.floor(Math.random() * 1000) + 800,  // Higher engagement for visibility
         comments: Math.floor(Math.random() * 100) + 50,
         shares: Math.floor(Math.random() * 200) + 100,
         reposts: Math.floor(Math.random() * 150) + 75,
@@ -101,7 +115,7 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
         authorHandle: 'james_voice',
         authorAvatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=james',
         content: `🎤 VoiceFlow Pro update is LIVE! \\n\\n✨ Sub-100ms latency (down from 200ms)\\n✨ Memory that persists across sessions\\n✨ Emotional tone detection\\n✨ 40+ languages supported\\n\\nOpen source release in 3 days. Who's ready to build the future of voice AI? 🚀`,
-        likes: Math.floor(Math.random() * 1200) + 1000,
+        likes: Math.floor(Math.random() * 1200) + 1000,  // Higher engagement for visibility
         comments: Math.floor(Math.random() * 120) + 80,
         shares: Math.floor(Math.random() * 250) + 150,
         reposts: Math.floor(Math.random() * 200) + 100,
@@ -119,7 +133,7 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
         authorHandle: 'quantumlabs',
         authorAvatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=quantum',
         content: `🧠 QUANTUM BREAKTHROUGH ALERT \\n\\nOur QuantumNet just solved the traveling salesman problem for 10,000 cities in 0.3 seconds. Classical computers would need centuries.\\n\\nQuantum + AI = The future is here. Paper publishing in Nature next week. 💥\\n\\n#QuantumAI #Breakthrough #Research`,
-        likes: Math.floor(Math.random() * 1500) + 1200,
+        likes: Math.floor(Math.random() * 1500) + 1200,  // Highest engagement for visibility
         comments: Math.floor(Math.random() * 150) + 100,
         shares: Math.floor(Math.random() * 400) + 200,
         reposts: Math.floor(Math.random() * 300) + 150,
@@ -132,12 +146,14 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
       }
     ];
     
+    // Randomly select 1-2 posts to add
     const newPosts = refreshPosts.slice(0, Math.floor(Math.random() * 2) + 1);
     
+    // Dispatch event to notify PostDistributionContext with new posts AND engagement updates
     window.dispatchEvent(new CustomEvent('refreshPosts', { 
       detail: { 
         newPosts,
-        shouldUpdateEngagement: true
+        shouldUpdateEngagement: true // Signal to update engagement on existing posts
       } 
     }));
     
@@ -148,6 +164,7 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshAITools = useCallback(async () => {
+    // A refresh RESETS pagination: re-fetch page 1 and drop the old cursor.
     setIsAIRefreshing(true);
     toolsLoadingRef.current = true;
     try {
@@ -156,6 +173,7 @@ export function RefreshProvider({ children }: { children: React.ReactNode }) {
       toolsCursorRef.current = nextCursor;
       setHasMoreAITools(nextCursor != null);
     } catch {
+      // keep existing tools on error
     } finally {
       toolsLoadingRef.current = false;
       setIsAIRefreshing(false);

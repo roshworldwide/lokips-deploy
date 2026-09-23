@@ -3,6 +3,7 @@ package com.lokips.android.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** User type. Mirrors backend `users.type`. */
 @Serializable
 enum class UserType {
     @SerialName("individual") INDIVIDUAL,
@@ -10,6 +11,7 @@ enum class UserType {
     @SerialName("club") CLUB,
 }
 
+/** Premium subscription tier. Mirrors `users.subscription_tier`. */
 @Serializable
 enum class SubscriptionTier {
     @SerialName("free") FREE,
@@ -17,6 +19,7 @@ enum class SubscriptionTier {
     @SerialName("bureaucrat") BUREAUCRAT,
 }
 
+/** Reply permission on a post. Mirrors `posts.reply_permission`. */
 @Serializable
 enum class ReplyPermission {
     @SerialName("everyone") EVERYONE,
@@ -25,12 +28,21 @@ enum class ReplyPermission {
     @SerialName("verified") VERIFIED,
 }
 
+/** Post media type. Mirrors `posts.media_type`. */
 @Serializable
 enum class PostMediaType {
     @SerialName("image") IMAGE,
     @SerialName("video") VIDEO,
 }
 
+/**
+ * Notification kind. Backend writes one row per event in `notifications.type`.
+ *
+ * [UNKNOWN] catches any backend type the app doesn't model yet (e.g. `tool_version`).
+ * The app's Json is configured with `coerceInputValues = true`, so any field of
+ * type [NotificationType] must default to [UNKNOWN] — that makes unknown server
+ * values fall back here instead of throwing.
+ */
 @Serializable
 enum class NotificationType {
     @SerialName("follow") FOLLOW,
@@ -41,11 +53,11 @@ enum class NotificationType {
     @SerialName("reply") REPLY,
     @SerialName("message") MESSAGE,
     @SerialName("collaboration_request") COLLABORATION_REQUEST,
-    @SerialName("collaboration_accepted") COLLABORATION_ACCEPTED,
     @SerialName("tool_like") TOOL_LIKE,
     @SerialName("unknown") UNKNOWN,
 }
 
+/** Club member role. */
 @Serializable
 enum class ClubRole {
     @SerialName("member") MEMBER,
@@ -53,6 +65,11 @@ enum class ClubRole {
     @SerialName("owner") OWNER,
 }
 
+/**
+ * Club member status. Approval clubs use 'pending' before an admin decision;
+ * a denied request becomes 'declined' (the user may re-request, which moves it
+ * back to 'pending').
+ */
 @Serializable
 enum class ClubMemberStatus {
     @SerialName("active") ACTIVE,
@@ -61,6 +78,7 @@ enum class ClubMemberStatus {
     @SerialName("banned") BANNED,
 }
 
+/** Ad campaign type / placement. */
 @Serializable
 enum class AdCampaignType {
     @SerialName("social_feed") SOCIAL_FEED,
@@ -71,6 +89,7 @@ enum class AdCampaignType {
     @SerialName("profile") PROFILE,
 }
 
+/** Ad campaign goal (CTA). */
 @Serializable
 enum class AdGoal {
     @SerialName("profile_visit") PROFILE_VISIT,
@@ -78,6 +97,7 @@ enum class AdGoal {
     @SerialName("message") MESSAGE,
 }
 
+/** Ad campaign status. */
 @Serializable
 enum class AdStatus {
     @SerialName("active") ACTIVE,
@@ -85,6 +105,7 @@ enum class AdStatus {
     @SerialName("draft") DRAFT,
 }
 
+/** Support ticket type. */
 @Serializable
 enum class SupportTicketType {
     @SerialName("general") GENERAL,

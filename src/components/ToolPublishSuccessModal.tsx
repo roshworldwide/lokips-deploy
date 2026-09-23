@@ -7,6 +7,7 @@ import { ROUTE_PATHS } from '@/lib/index';
 interface ToolPublishSuccessModalProps {
   show: boolean;
   toolName?: string;
+  /** 'live' = Web Network, 'offline' = Private (Profile only). */
   listingType?: 'live' | 'offline';
   onClose: () => void;
 }
@@ -22,6 +23,7 @@ export function ToolPublishSuccessModal({
 
   useEffect(() => {
     if (show) {
+      // Auto-redirect after 2 seconds — Private projects go to the user's profile.
       const timer = setTimeout(() => {
         navigate(isPrivate ? ROUTE_PATHS.PROFILE : ROUTE_PATHS.AI_NETWORK);
       }, 2000);
@@ -39,6 +41,7 @@ export function ToolPublishSuccessModal({
       exit={{ opacity: 0 }}
       className="fixed inset-0 z-[10000] bg-primary/95 backdrop-blur-sm flex items-center justify-center"
     >
+      {/* Close Button */}
       <button
         onClick={() => navigate(isPrivate ? ROUTE_PATHS.PROFILE : ROUTE_PATHS.AI_NETWORK)}
         className="absolute top-6 right-6 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors"
@@ -46,7 +49,9 @@ export function ToolPublishSuccessModal({
         <X className="w-6 h-6 text-white" />
       </button>
 
+      {/* Content */}
       <div className="flex flex-col items-center justify-center text-center px-4">
+        {/* Animated Checkmark */}
         <motion.div
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
@@ -58,6 +63,7 @@ export function ToolPublishSuccessModal({
           }}
           className="relative mb-8"
         >
+          {/* Outer Ring Animation */}
           <motion.div
             className="absolute inset-0 rounded-full border-4 border-white/30"
             initial={{ scale: 0.8, opacity: 0 }}
@@ -70,6 +76,7 @@ export function ToolPublishSuccessModal({
             style={{ width: '120px', height: '120px', left: '-10px', top: '-10px' }}
           />
           
+          {/* Middle Ring Animation */}
           <motion.div
             className="absolute inset-0 rounded-full border-4 border-white/50"
             initial={{ scale: 0.8, opacity: 0 }}
@@ -83,6 +90,7 @@ export function ToolPublishSuccessModal({
             style={{ width: '120px', height: '120px', left: '-10px', top: '-10px' }}
           />
 
+          {/* Checkmark Circle */}
           <motion.div
             initial={{ scale: 0, rotate: -180 }}
             animate={{ scale: 1, rotate: 0 }}
@@ -104,6 +112,7 @@ export function ToolPublishSuccessModal({
           </motion.div>
         </motion.div>
 
+        {/* Success Text */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -119,6 +128,7 @@ export function ToolPublishSuccessModal({
           </p>
         </motion.div>
 
+        {/* Redirecting Text */}
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

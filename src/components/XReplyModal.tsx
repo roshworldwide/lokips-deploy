@@ -11,12 +11,24 @@ import { useComposerMedia } from '@/components/composer/useComposerMedia';
 import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
 import { buildReplyContent } from '@/lib/composer/attachments';
 
+/**
+ * The reply composer used everywhere a post's reply button is pressed.
+ *
+ * Parity with the post composer (InlinePostCreator) is provided by the shared
+ * `useComposerMedia` hook + `ComposerToolbar` / `ComposerAttachments`: images
+ * and video (uploaded to /uploads, sent as hosted URLs), code snippets, emoji,
+ * and multi-part threads. Attachments ride inside the reply's `content`
+ * because POST /posts/:id/replies takes a strict `{content,…}` body — see
+ * lib/composer/attachments.ts.
+ */
+
 interface PollData {
   options: string[];
-  duration: number;
+  duration: number; // in days
 }
 
 export interface ReplyThreadPart {
+  /** Fully-serialised content for this part of the reply thread. */
   content: string;
 }
 
@@ -24,6 +36,10 @@ interface XReplyModalProps {
   isOpen: boolean;
   onClose: () => void;
   post: Post;
+  /**
+   * `content` is the serialised first reply. `threadParts` holds any additional
+   * replies the user chained on, in order — the caller posts them as a chain.
+   */
   onReplySubmit: (
     content: string,
     media?: File[],
@@ -41,26 +57,33 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
   const [isSubmitting, setIsSubmitting] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // Shared media/code state — identical to the one the post composer uses.
   const media = useComposerMedia();
 
+  // Additional replies chained onto the first one ("thread").
   const [threadParts, setThreadParts] = useState<Array<{ id: string; content: string }>>([]);
 
+  // Poll state
   const [showPoll, setShowPoll] = useState(false);
   const [pollOptions, setPollOptions] = useState(['', '']);
   const [pollDuration, setPollDuration] = useState(1);
 
+  // Schedule state
   const [showSchedule, setShowSchedule] = useState(false);
   const [scheduledDate, setScheduledDate] = useState<Date | null>(null);
   const [scheduledTime, setScheduledTime] = useState('');
 
+  // Location state
   const [showLocation, setShowLocation] = useState(false);
   const [selectedLocation, setSelectedLocation] = useState('');
   const [locationQuery, setLocationQuery] = useState('');
   const [locationSuggestions, setLocationSuggestions] = useState<string[]>([]);
 
+  // Reply permission state
   const [replyPermission, setReplyPermission] = useState<'everyone' | 'following' | 'mentioned'>('everyone');
   const [showPermissionMenu, setShowPermissionMenu] = useState(false);
 
+  // Get author info with fallback chain
   const postAny = post as any;
   const authorName = post.authorName || postAny.author?.name || postAny.displayName ||
                      postAny.userName || postAny.user?.name || postAny.name || 'Unknown';
@@ -81,6 +104,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
   const isOverLimit = remainingChars < 0;
   const charPercentage = (replyContent.length / characterLimit) * 100;
 
+  // Auto-resize textarea
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -88,12 +112,15 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     }
   }, [replyContent]);
 
+  // Focus textarea when modal opens
   useEffect(() => {
     if (isOpen && textareaRef.current) {
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [isOpen]);
 
+  // Insert an emoji at the caret (rather than appending) so it lands where the
+  // user is typing.
   const handleEmojiSelect = (emoji: string) => {
     const textarea = textareaRef.current;
     if (!textarea) {
@@ -109,6 +136,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     }, 0);
   };
 
+  // ── Thread parts ───────────────────────────────────────────────────────────
   const addThreadPart = () => {
     if (threadParts.length === 0 && !replyContent.trim()) return;
     if (threadParts.length > 0 && !threadParts[threadParts.length - 1].content.trim()) return;
@@ -124,6 +152,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     setThreadParts((prev) => prev.filter((_, i) => i !== index));
   };
 
+  // Handle poll
   const addPollOption = () => {
     if (pollOptions.length < 4) {
       setPollOptions([...pollOptions, '']);
@@ -144,6 +173,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
 
   const togglePoll = () => setShowPoll((v) => !v);
 
+  // Handle location search (mock - replace with Google Places/Mapbox API)
   const searchLocations = (query: string) => {
     setLocationQuery(query);
     const mockLocations = [
@@ -182,6 +212,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
         ? { options: pollOptions.filter(opt => opt.trim()), duration: pollDuration }
         : undefined;
 
+      // Attachments are folded into the first reply's content as hosted URLs +
+      // fenced code blocks; never base64.
       const content = buildReplyContent(replyContent, {
         images: media.images,
         videos: media.videos,
@@ -222,6 +254,8 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
 
   if (!isOpen) return null;
 
+  // A reply is postable with attachments alone (a code snippet or an image is a
+  // complete reply), matching the post composer.
   const canSubmit =
     (replyContent.trim().length > 0 || media.hasAny) &&
     !isOverLimit &&
@@ -231,6 +265,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
   return (
     <AnimatePresence>
         <div className="fixed inset-0 z-50 flex items-start md:items-center justify-center md:p-4">
+        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -240,6 +275,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
           onClick={onClose}
         />
 
+        {/* Modal */}
         <motion.div
           initial={{ opacity: 0, y: 50 }}
           animate={{
@@ -262,6 +298,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
           className="relative w-full md:max-w-xl bg-background md:rounded-2xl shadow-2xl overflow-hidden max-h-screen md:max-h-[90vh] flex flex-col mt-0 md:mt-0"
           onKeyDown={handleKeyDown}
         >
+          {/* Header */}
           <div className="flex items-center px-4 py-3 border-b border-border flex-shrink-0">
             <Button
               variant="ghost"
@@ -274,9 +311,12 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
             </Button>
           </div>
 
+          {/* Scrollable Content */}
           <div className="overflow-y-auto flex-1">
+            {/* Original Post with Thread Connector */}
             <div className="px-4 pt-4">
               <div className="flex gap-3">
+                {/* Avatar with thread line */}
                 <div className="flex flex-col items-center">
                   <Avatar className="w-10 h-10 flex-shrink-0">
                     {author?.avatar ? (
@@ -286,9 +326,11 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                       {author?.name?.[0]?.toUpperCase() || 'U'}
                     </AvatarFallback>
                   </Avatar>
+                  {/* Thread connector line */}
                   <div className="w-0.5 bg-border flex-1 my-1" style={{ minHeight: '20px' }} />
                 </div>
 
+                {/* Post content */}
                 <div className="flex-1 min-w-0 pb-3">
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="font-semibold text-sm">{author?.name || 'User'}</span>
@@ -301,13 +343,18 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
 
                   <p className="text-[15px] leading-normal mb-2">{post.content}</p>
 
-                  {post.media && (
-                    <img
-                      src={Array.isArray(post.media) ? post.media[0] : post.media}
-                      alt="Post media"
-                      className="rounded-2xl max-w-full h-auto mb-2 border border-border"
-                    />
-                  )}
+                  {(() => {
+                    // Same URL/type resolution as PostCard — a video post was
+                    // being fed to <img>, which rendered as its broken alt text.
+                    const url = (Array.isArray(post.media) ? post.media[0] : post.media) || post.videos?.[0] || post.images?.[0];
+                    if (!url) return null;
+                    const isVideo = post.mediaType === 'video' || /\.(mp4|webm|ogg|mov)$/i.test(url) ||
+                      url.includes('video') || url.startsWith('data:video/');
+                    const cls = 'rounded-2xl max-w-full h-auto mb-2 border border-border';
+                    return isVideo
+                      ? <video src={url} muted playsInline preload="metadata" className={cls} />
+                      : <img src={url} alt="" className={cls} />;
+                  })()}
 
                   <div className="text-[13px] text-muted-foreground">
                     Replying to <span className="text-primary hover:underline cursor-pointer">@{author?.username || 'user'}</span>
@@ -316,6 +363,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
               </div>
             </div>
 
+            {/* Reply Input */}
             <div className="px-4 pb-4">
               <div className="flex gap-3">
                 <Avatar className="w-10 h-10 flex-shrink-0">
@@ -337,8 +385,10 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     style={{ fieldSizing: 'content' } as any}
                   />
 
+                  {/* Images / video / code previews (shared with the post composer) */}
                   <ComposerAttachments media={media} />
 
+                  {/* Poll */}
                   {showPoll && (
                     <div className="mt-3 p-3 border border-border rounded-xl space-y-2">
                       {pollOptions.map((option, index) => (
@@ -389,6 +439,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     </div>
                   )}
 
+                  {/* Scheduled Time */}
                   {scheduledDate && (
                     <div className="mt-3 px-3 py-2 bg-muted rounded-lg flex items-center justify-between">
                       <span className="text-sm">
@@ -406,6 +457,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                     </div>
                   )}
 
+                  {/* Location */}
                   {selectedLocation && (
                     <div className="mt-3 px-3 py-2 bg-muted rounded-lg flex items-center justify-between">
                       <span className="text-sm flex items-center gap-1.5">
@@ -424,6 +476,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
               </div>
             </div>
 
+            {/* Chained replies ("thread") — each becomes its own reply, posted in order */}
             {threadParts.map((part, index) => (
               <div key={part.id} className="px-4 pb-4">
                 <div className="flex gap-3">
@@ -455,7 +508,9 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
             ))}
           </div>
 
+          {/* Footer */}
           <div className="px-4 py-3 border-t border-border flex-shrink-0">
+            {/* Reply Permission */}
             <div className="relative mb-3">
               <button
                 onClick={() => setShowPermissionMenu(!showPermissionMenu)}
@@ -493,6 +548,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
             </div>
 
             <div className="flex items-center justify-between">
+              {/* Toolbar — media / emoji / code / thread are the shared controls */}
               <ComposerToolbar
                 media={media}
                 onEmoji={handleEmojiSelect}
@@ -502,6 +558,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                   threadParts.length >= 9 ? 'Maximum 10 replies per thread' : 'Add another reply to this thread'
                 }
               >
+                {/* Poll */}
                 <button
                   onClick={togglePoll}
                   className={cn(
@@ -514,6 +571,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                   <BarChart3 className="w-5 h-5 text-primary" />
                 </button>
 
+                {/* Schedule */}
                 <button
                   onClick={() => setShowSchedule(!showSchedule)}
                   className="p-2 rounded-full hover:bg-primary/10 transition-colors"
@@ -523,6 +581,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                   <Calendar className="w-5 h-5 text-primary" />
                 </button>
 
+                {/* Location */}
                 <button
                   onClick={() => setShowLocation(!showLocation)}
                   className="p-2 rounded-full hover:bg-primary/10 transition-colors"
@@ -533,6 +592,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                 </button>
               </ComposerToolbar>
 
+              {/* Character Count and Reply Button */}
               <div className="flex items-center gap-3">
                 {replyContent.length > 0 && (
                   <div className="relative w-8 h-8">
@@ -600,6 +660,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
             </div>
           </div>
 
+          {/* Location Picker Popup */}
           {showLocation && (
             <div className="absolute bottom-16 left-4 right-4 bg-background border border-border rounded-xl shadow-2xl p-4">
               <div className="flex items-center justify-between mb-3">
@@ -629,6 +690,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
             </div>
           )}
 
+          {/* Schedule Picker Popup */}
           {showSchedule && (
             <div className="absolute bottom-16 left-4 right-4 bg-background border border-border rounded-xl shadow-2xl p-4">
               <div className="flex items-center justify-between mb-3">

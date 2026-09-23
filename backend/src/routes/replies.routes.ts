@@ -7,7 +7,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
-import { pushTo } from '../lib/pushNotify.js';
+import { notifyEngagement } from '../lib/engagementPush.js';
 
 const CreateReplyBody = z
   .object({
@@ -19,6 +19,7 @@ const CreateReplyBody = z
 
 const ReplyIdParam = z.object({ id: z.string().min(1).max(128) }).strict();
 
+// Cursor + optional parent reply — Cursor itself is .strict(), so extend here.
 const RepliesQuery = z
   .object({
     cursor: z.string().optional(),
@@ -40,32 +41,33 @@ type ReplyRow = {
 };
 
 async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
+  // Comments from blocked/blocking users disappear everywhere too.
   const hiddenAuthors = await hiddenUserIds(viewerId);
   if (hiddenAuthors.size > 0) rows = rows.filter((r) => !hiddenAuthors.has(r.user_id));
   const ids = rows.map((r) => r.id);
   const userIds = [...new Set(rows.map((r) => r.user_id))];
   const db = getDb();
 
+  // Comments by a deactivated / pending-deletion author STAY VISIBLE but are
+  // anonymised: removing them would leave holes mid-thread and silently rewrite
+  // conversations other people are part of. The name must not leak and must not
+  // link anywhere, so `isAuthorUnavailable` tells clients to render it plain.
   const authors = new Map<
     string,
-    { name: string; username: string; avatar: string | null; unavailable: boolean; subscriptionTier: string | null }
+    { name: string; username: string; avatar: string | null; unavailable: boolean }
   >();
   if (userIds.length) {
     const ph = userIds.map(() => '?').join(',');
     for (const a of (await db
-      .prepare(`SELECT id, name, username, avatar_url, status, subscription_tier FROM users WHERE id IN (${ph})`)
+      .prepare(`SELECT id, name, username, avatar_url, status FROM users WHERE id IN (${ph})`)
       .all(...userIds)) as
-      | {
-          id: string; name: string; username: string; avatar_url: string | null;
-          status: string | null; subscription_tier: string | null;
-        }[]) {
+      | { id: string; name: string; username: string; avatar_url: string | null; status: string | null }[]) {
       const hidden = isHiddenStatus(a.status);
       authors.set(a.id, {
         name: hidden ? 'Deactivated User' : a.name,
         username: hidden ? '' : a.username,
         avatar: hidden ? null : a.avatar_url,
         unavailable: hidden,
-        subscriptionTier: hidden ? null : a.subscription_tier,
       });
     }
   }
@@ -85,6 +87,11 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       | { reply_id: string; c: number }[]) repostCounts.set(r.reply_id, r.c);
     for (const r of (await db.prepare(`SELECT reply_id, COUNT(*) AS c FROM reply_saves WHERE reply_id IN (${ph}) GROUP BY reply_id`).all(...ids)) as
       | { reply_id: string; c: number }[]) saveCounts.set(r.reply_id, r.c);
+    // repliesCount is the WHOLE subtree under each reply, not just direct
+    // children (client 2026-08-16): when D replies to C, which replied to B,
+    // D's reply must count at B as well — "all reply posts under user B's
+    // reply mark at user B's reply post count", exactly like the post-level
+    // counter that already counts every reply on the post.
     for (const r of (await db
       .prepare(
         `WITH RECURSIVE sub AS (
@@ -118,8 +125,9 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       authorName: author?.name ?? 'Unknown',
       authorHandle: author?.username ?? 'unknown',
       authorAvatar: author?.avatar ?? null,
+      // Deactivated / pending-deletion author: the comment stays, the identity
+      // does not. Clients render the name unlinked when this is true.
       isAuthorUnavailable: author?.unavailable ?? false,
-      authorSubscriptionTier: author?.subscriptionTier ?? null,
       content: r.content,
       mentionedUsers: JSON.parse(r.mentioned_users_json) as string[],
       isHidden: !!r.is_hidden,
@@ -138,7 +146,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
 }
 
 const routes: FastifyPluginAsync = async (app) => {
-  app.post('/posts/:id/replies', { preHandler: requireUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/posts/:id/replies', { preHandler: requireUser }, async (req, reply) => {
     const userId = currentUserId(req);
     const { id: postId } = parseParams(req, IdParam);
     const body = parseBody(req, CreateReplyBody);
@@ -149,6 +157,7 @@ const routes: FastifyPluginAsync = async (app) => {
       | undefined;
     if (!post) throw NotFound('post not found');
 
+    // permission check
     if (post.reply_permission === 'following') {
       if (post.user_id !== userId) {
         const ok = await db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?').get(post.user_id, userId);
@@ -180,23 +189,23 @@ const routes: FastifyPluginAsync = async (app) => {
       const me = (await db.prepare('SELECT name, username, avatar_url FROM users WHERE id = ?').get(userId)) as
         | { name: string; username: string; avatar_url: string | null }
         | undefined;
+      const notificationId = makeId('ntf');
       await db.prepare(
         `INSERT INTO notifications (id, user_id, actor_id, type, post_id, payload_json, created_at)
          VALUES (?, ?, ?, 'reply', ?, ?, ?)`,
       ).run(
-        makeId('ntf'),
+        notificationId,
         post.user_id,
         userId,
         postId,
         JSON.stringify({ userName: me?.name, userHandle: me?.username, userAvatar: me?.avatar_url, commentText: body.content.slice(0, 240) }),
         now,
       );
-      void pushTo(post.user_id, {
-        title: me?.name ?? 'Someone',
-        body: `replied: ${body.content.slice(0, 140)}`,
-        type: 'reply',
-        postId,
+      void notifyEngagement(post.user_id, 'reply', postId, {
+        title: `${me?.name ?? 'Someone'} replied to you`,
+        body: 'Baat aage badhi hai. Jawab de.',
         actorId: userId,
+        notificationId,
       });
     }
 
@@ -205,10 +214,18 @@ const routes: FastifyPluginAsync = async (app) => {
     return { reply: (await decorateReplies([row], userId))[0] };
   });
 
+  /**
+   * ONE level of the conversation, X.com style. Without `parent`: the post's
+   * direct replies (parent_reply_id IS NULL). With `?parent=<replyId>`: that
+   * reply's direct children. Nested replies are NEVER bundled into the parent
+   * page — the client opens a reply as its own post to go deeper.
+   */
   app.get('/posts/:id/replies', { preHandler: optionalUser }, async (req) => {
     const { id: postId } = parseParams(req, IdParam);
     const q = parseQuery(req, RepliesQuery);
     const cur = decodeCursor(q.cursor);
+    // The thread of a blocked author's post is as invisible as the post
+    // itself (mirrors GET /posts/:id — client 2026-08-16, issue 13).
     const postOwner = (await getDb()
       .prepare('SELECT user_id FROM posts WHERE id = ? AND deleted_at IS NULL')
       .get(postId)) as { user_id: string } | undefined;
@@ -235,6 +252,7 @@ const routes: FastifyPluginAsync = async (app) => {
     return { replies: await decorateReplies(rows, tryCurrentUserId(req)), nextCursor };
   });
 
+  /** A single reply, decorated — lets the client open any reply as a full post. */
   app.get('/replies/:id', { preHandler: optionalUser }, async (req) => {
     const { id } = parseParams(req, ReplyIdParam);
     const row = (await getDb().prepare('SELECT * FROM replies WHERE id = ? AND is_hidden = 0').get(id)) as ReplyRow | undefined;
@@ -301,6 +319,8 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  // Hard-delete a reply. Allowed for the reply's author OR the post's author.
+  // Cascading FK deletes drop nested children.
   app.delete('/replies/:id', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const { id } = parseParams(req, ReplyIdParam);

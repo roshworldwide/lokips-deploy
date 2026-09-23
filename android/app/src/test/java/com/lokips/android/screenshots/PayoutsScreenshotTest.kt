@@ -19,6 +19,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/**
+ * Headless render of the payout history + withdrawal screen for side-by-side
+ * review against the web `RevenueAnalytics` payout surface. Renders the
+ * populated state: verified banking, an available withdrawal, and a mix of
+ * completed/processing/rejected payout rows.
+ */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

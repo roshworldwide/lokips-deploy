@@ -12,3 +12,19 @@ Allow: /
 
 User-agent: *
 Allow: /
+# Signed-in-only surfaces: no public content to index, and crawling them just
+# burns crawl budget on redirects to /auth.
+Disallow: /settings
+Disallow: /messages
+Disallow: /notifications
+Disallow: /saved
+Disallow: /search
+Disallow: /mobile/create-post
+Disallow: /edit-profile
+Disallow: /edit-tool/
+Disallow: /manage-projects
+Disallow: /dashboard
+Disallow: /analytics
+Disallow: /revenue-analytics
+
+Sitemap: https://lokips.com/sitemap.xml

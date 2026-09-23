@@ -43,6 +43,8 @@ export function PhoneVerifyModal({ onClose }: PhoneVerifyModalProps) {
 
   const e164 = `${country.dialCode}${local}`;
 
+  // If the modal opens straight to the OTP step (the user already has a phone on
+  // file), send a real code once on mount.
   const autoSentRef = useRef(false);
   useEffect(() => {
     if (step === 'otp' && !autoSentRef.current && existingPhone) {

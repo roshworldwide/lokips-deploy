@@ -5,6 +5,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Client-side muted-words filter — port of iOS `MutedWords` (web parity:
+ * `lokips_muted_words`). Used to hide posts whose content contains a muted term.
+ * Empty by default; Settings → Muted words manages the list (Phase 4).
+ */
 @Singleton
 class MutedWords @Inject constructor(
     @ApplicationContext private val context: Context,

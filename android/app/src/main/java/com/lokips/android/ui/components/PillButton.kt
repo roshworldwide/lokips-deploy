@@ -24,8 +24,14 @@ import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/** Mirrors iOS `LokipsPillButtonStyle.Kind`. */
 enum class PillKind { FILLED, OUTLINE, OUTLINE_BRAND }
 
+/**
+ * Web "rounded-full" pill button — port of `LokipsPillButtonStyle`. Built on a
+ * plain Box (not Material Button) so no default elevation/ripple chrome fights
+ * the design. Pressed state dims to 0.85 opacity like the iOS style.
+ */
 @Composable
 fun LokipsPillButton(
     text: String,

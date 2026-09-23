@@ -21,6 +21,7 @@ import { ROUTE_PATHS } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { useToast } from '@/hooks/use-toast';
+import { SEO } from '@/components/SEO';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -54,6 +55,7 @@ export default function Login() {
       }
     }
 
+    // Phone login is not yet supported by the backend; the API accepts email or username.
     if (loginMethod === 'phone' && !formData.phone) {
       setErrorMsg('Please enter your phone number');
       return;
@@ -82,8 +84,14 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20 flex items-center justify-center p-4">
+      <SEO
+        title="Log In"
+        description="Log in to Lokips to connect with innovators, discover cutting-edge AI tools, and collaborate on the Web Network."
+        keywords="lokips login, sign in, ai tools social network"
+      />
       <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
-        
+
+        {/* Left Side - Branding */}
         <motion.div
           initial={{ opacity: 0, x: -50 }}
           animate={{ opacity: 1, x: 0 }}
@@ -143,6 +151,7 @@ export default function Login() {
           </div>
         </motion.div>
 
+        {/* Right Side - Login Form */}
         <motion.div
           initial={{ opacity: 0, x: 50 }}
           animate={{ opacity: 1, x: 0 }}
@@ -168,6 +177,7 @@ export default function Login() {
                 Welcome back! Please sign in to your account.
               </p>
 
+              {/* Login Method Toggle */}
               <div className="flex bg-muted rounded-lg p-1">
                 <Button
                   variant={loginMethod === 'email' ? 'default' : 'ghost'}
@@ -197,6 +207,7 @@ export default function Login() {
                     {errorMsg}
                   </div>
                 )}
+                {/* Email/Phone Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">
                     {loginMethod === 'email' ? 'Email Address' : 'Phone Number'}
@@ -218,6 +229,7 @@ export default function Login() {
                   </div>
                 </div>
 
+                {/* Password Input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Password</label>
                   <div className="relative">
@@ -246,6 +258,7 @@ export default function Login() {
                   </div>
                 </div>
 
+                {/* Remember Me & Forgot Password */}
                 <div className="flex items-center justify-between">
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" className="rounded" />
@@ -256,6 +269,7 @@ export default function Login() {
                   </Button>
                 </div>
 
+                {/* Login Button */}
                 <Button
                   type="submit"
                   className="w-full h-12 text-base font-semibold"
@@ -282,6 +296,7 @@ export default function Login() {
                   </div>
                 </div>
 
+                {/* Social Login Options */}
                 <div className="grid grid-cols-2 gap-3">
                   <Button type="button" variant="outline" className="h-12 gap-2" onClick={() => notifyComingSoon('Google')}>
                     <svg className="w-4 h-4" viewBox="0 0 24 24">
@@ -301,6 +316,7 @@ export default function Login() {
                 </div>
               </div>
 
+              {/* Sign Up Link */}
               <div className="text-center">
                 <p className="text-sm text-muted-foreground">
                   Don't have an account?{' '}
@@ -315,6 +331,7 @@ export default function Login() {
             </CardContent>
           </Card>
 
+          {/* Mobile Branding */}
           <div className="lg:hidden mt-8 text-center">
             <div className="flex items-center justify-center gap-2 mb-4">
               <div style={{width:32,height:32,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>

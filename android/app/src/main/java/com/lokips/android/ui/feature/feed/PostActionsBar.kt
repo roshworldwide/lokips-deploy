@@ -1,6 +1,5 @@
 package com.lokips.android.ui.feature.feed
 
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +30,11 @@ import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Engagement row under every post — port of iOS `PostActionsBar` (web's
+ * UniversalPostActions): a justify-between row of reply · repost · like · share ·
+ * views · save. State + mutations go through the SSOT [LocalFeedStore].
+ */
 @Composable
 fun PostActionsBar(
     post: Post,
@@ -50,6 +54,8 @@ fun PostActionsBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        // Label is "Reply" (a response to a post is a reply here); the underlying
+        // `post.comments` wire field keeps its API name.
         Action(Icons.AutoMirrored.Outlined.Comment, post.comments, colors.muted, iconSize, countSize, "Reply", onReplyTap)
 
         Action(
@@ -69,13 +75,9 @@ fun PostActionsBar(
         ) { store.toggleLike(post.id) }
 
         Action(Icons.Outlined.Share, null, colors.muted, iconSize, countSize, "Share") {
-            val text = post.content.ifEmpty { "Check out this post on Lokips" }
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Post by @${post.authorHandle} on Lokips")
-                putExtra(Intent.EXTRA_TEXT, "$text\n${ShareLinks.post(post.id)}")
-            }
-            context.startActivity(Intent.createChooser(send, null))
+            // Plain link only — the Lokips logo/preview comes from the link's
+            // Open Graph unfurl, not extra app-side text (client spec 2026-08-14).
+            ShareLinks.send(context, ShareLinks.post(post.id))
         }
 
         if (showImpressions) {
@@ -92,6 +94,10 @@ fun PostActionsBar(
     }
 }
 
+/**
+ * One action atom. Shared with the REPLY action bar so a reply's row is
+ * visually identical to a post's — a reply IS a post (client 2026-08-05).
+ */
 @Composable
 internal fun Action(
     icon: ImageVector,

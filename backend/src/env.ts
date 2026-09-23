@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+/** Parse "1"/"true"/"yes"/"on" → true; anything else (incl. undefined) → default. */
 const boolEnv = (def = false) =>
   z.preprocess((v) => {
     if (v === undefined || v === null || v === '') return def;
@@ -10,12 +11,20 @@ const boolEnv = (def = false) =>
 const EnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
+    // Global kill switch: every route except /health returns 503. Flip with
+    // `fly secrets set MAINTENANCE_MODE=true` (restarts the app, no redeploy)
+    // — see `app.addHook('onRequest', ...)` in server.ts.
+    MAINTENANCE_MODE: boolEnv(false),
     PORT: z.coerce.number().int().positive().default(4000),
     HOST: z.string().default('0.0.0.0'),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     CORS_ORIGIN: z.string().default('http://localhost:8080,http://127.0.0.1:8080'),
 
+    // ─── Database: Postgres / Supabase. REQUIRED. ───────────────────────────────
+    // e.g. postgresql://postgres:<pw>@db.<ref>.supabase.co:5432/postgres  (direct)
+    // or the Supabase transaction pooler on :6543 for serverless/managed hosts.
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required (Postgres connection string)'),
+    // SSL is auto-enabled for non-localhost hosts; set PGSSL=false to force it off.
     PGSSL: z.preprocess((v) => {
       if (v === undefined || v === null || v === '') return undefined;
       if (typeof v === 'string') return ['1', 'true', 'yes', 'on'].includes(v.toLowerCase());
@@ -25,41 +34,105 @@ const EnvSchema = z
 
     UPLOAD_DIR: z.string().default('./uploads'),
 
+    // ─── Object storage: AWS S3 (preferred), else Supabase Storage, else local
+    // disk (UPLOAD_DIR + /uploads static) — checked in that order, so dev needs
+    // no cloud account. S3 is used for PUBLIC objects only (putObject); private
+    // objects (putPrivateObject, below) stay on Supabase/local disk until an S3
+    // equivalent is needed. ─────────────────────────────────────────────────────
+    S3_BUCKET: z.string().optional(),
+    S3_REGION: z.string().default('ap-south-1'),
+    // Credentials are optional: the AWS SDK also reads the standard
+    // AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY/AWS_SESSION_TOKEN env vars, an
+    // EC2/ECS/Lambda instance role, etc. Set these only when a role isn't
+    // available (e.g. Fly, where nothing assumes an AWS role for you).
+    S3_ACCESS_KEY_ID: z.string().optional(),
+    S3_SECRET_ACCESS_KEY: z.string().optional(),
+    // Serve objects from a CDN/custom domain instead of the raw S3 URL. Must
+    // already point at S3_BUCKET (e.g. a CloudFront distribution or an S3
+    // website endpoint behind it).
+    S3_PUBLIC_BASE_URL: z.string().optional(),
+
     SUPABASE_URL: z.string().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
     SUPABASE_STORAGE_BUCKET: z.string().default('media'),
+    // Bucket for files that must NOT be world-readable — project libraries
+    // (checklist 4.4). Create it in Supabase with "Public bucket" OFF; objects
+    // are only ever handed out as short-lived signed URLs. Locally these land
+    // in UPLOAD_DIR/private, which the /uploads static mount does not serve.
+    SUPABASE_STORAGE_PRIVATE_BUCKET: z.string().default('private'),
 
+    // ─── Banking PII encryption (AES-256-GCM). REQUIRED in production. ───────────
     BANKING_ENC_KEY: z
       .string()
       .min(32, 'BANKING_ENC_KEY must be at least 32 characters')
       .optional(),
 
+    // ─── Work / jobs (removed from Lokips social, 2026-09-12). Off hides every
+    // /jobs route, the search bucket and job-credit orders; rows stay in the DB
+    // so a hard delete can wait for product sign-off. ────────────────────────────
+    WORK_ENABLED: boolEnv(false),
+
+    // ─── Payments: Razorpay (Phase 3). Required only when PAYMENTS_ENABLED. ──────
     PAYMENTS_ENABLED: boolEnv(false),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
 
+    // ─── SMS: MSG91 (Phase 3). Required only when SMS_ENABLED. ───────────────────
     SMS_ENABLED: boolEnv(false),
     MSG91_AUTH_KEY: z.string().optional(),
     MSG91_SENDER_ID: z.string().optional(),
     MSG91_DLT_TEMPLATE_ID: z.string().optional(),
 
+    // ─── Email: Resend (Phase 3). Required only when EMAIL_ENABLED. ──────────────
     EMAIL_ENABLED: boolEnv(false),
     RESEND_API_KEY: z.string().optional(),
     EMAIL_FROM: z.string().optional(),
 
+    // Public web base URL — used to build links inside emails (password reset etc.)
     APP_BASE_URL: z.string().default('https://lokips.com'),
 
+    // ─── AI search answers: OpenAI API. Optional — when OPENAI_API_KEY is
+    // unset, Web Network search falls back to the deterministic client-side
+    // message and no network call is made. ───────────────────────────────────────
     OPENAI_API_KEY: z.string().optional(),
     SEARCH_ANSWER_MODEL: z.string().default('gpt-5-mini'),
+    // Reasoning effort for gpt-5/o-series models. Stress-tested 2026-07-26:
+    // 'minimal' answers in ~3-4s vs ~6-8s at 'low' with no visible quality
+    // loss on catalogue-grounded search blurbs — so it's the default.
     SEARCH_ANSWER_EFFORT: z.enum(['minimal', 'low', 'medium', 'high']).default('minimal'),
 
+    // ─── Web Network media analysis: xAI Grok (video/image) + OpenAI insight.
+    // Optional — when GROK_API_KEY is unset the /web-network/analyze-media route
+    // returns 400 ("can't analyze") and no upstream call is made. The insight
+    // step reuses OPENAI_API_KEY; if that's unset the route still answers with
+    // Grok's analysis alone (dev guide §8 fallback). ─────────────────────────────
+    GROK_API_KEY: z.string().optional(),
+    GROK_API_BASE_URL: z.string().default('https://api.x.ai/v1'),
+    // Dev guide §5 writes this "grok-4-3" (dash) — that id 400s on xAI
+    // ("Model not found"). The real id is dotted: verified live against
+    // POST /v1/responses.
+    GROK_MEDIA_MODEL: z.string().default('grok-4.3'),
+    MEDIA_INSIGHT_MODEL: z.string().default('gpt-4o-mini'),
+
+    // ─── Push: APNs (Phase 6). Optional; push is a no-op when unset. ─────────────
     APNS_KEY_ID: z.string().optional(),
     APNS_TEAM_ID: z.string().optional(),
     APNS_BUNDLE_ID: z.string().optional(),
-    APNS_KEY_PATH: z.string().optional(),
+    // APNS_KEY is the .p8 contents inline; APNS_KEY_PATH points at the file.
+    // Hosts like Fly hold a secret's value, not a file, so deployments set
+    // APNS_KEY. Either satisfies node-apn (see lib/pushNotify.ts).
     APNS_KEY: z.string().optional(),
+    APNS_KEY_PATH: z.string().optional(),
     APNS_PRODUCTION: boolEnv(false),
+
+    // ─── Push: FCM HTTP v1 (Android). Optional; push is a no-op when unset.
+    // FCM_PRIVATE_KEY_B64 is the service-account JSON's `private_key` field,
+    // base64-encoded (a Fly/hosting secret holds a value, not a file — see
+    // DEPLOY_FLY.md, which documents the same constraint for APNS_KEY_PATH). ────
+    FCM_PROJECT_ID: z.string().optional(),
+    FCM_CLIENT_EMAIL: z.string().optional(),
+    FCM_PRIVATE_KEY_B64: z.string().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.NODE_ENV !== 'production') return;

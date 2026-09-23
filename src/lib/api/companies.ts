@@ -41,11 +41,6 @@ export async function createCompany(payload: CreateCompanyPayload): Promise<ApiC
   return r.company;
 }
 
-export async function fetchMyCompanies(): Promise<ApiCompany[]> {
-  const r = await apiGet<{ companies: ApiCompany[] }>('/companies/mine');
-  return r.companies;
-}
-
 export async function fetchCompany(id: string): Promise<ApiCompany> {
   const r = await apiGet<{ company: ApiCompany }>(`/companies/${encodeURIComponent(id)}`);
   return r.company;

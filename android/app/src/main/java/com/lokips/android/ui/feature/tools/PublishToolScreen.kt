@@ -89,6 +89,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+/**
+ * Publish Your AI Innovation — full in-app create form.
+ *
+ * Mirrors the web `src/pages/Publish.tsx` + `PublishToolForm`
+ * (`src/components/Forms.tsx`): a "Listing on" selector (Web Network Live vs
+ * Profile Offline), core fields (name/category/custom category/tagline/
+ * description), banner upload, technical info (website URL, libraries, tech
+ * stacks), contact info (live only), pricing (live only) and keywords (live
+ * only), plus a "Publish to Lokips" submit backed by [PublishToolViewModel.create].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PublishToolScreen(
@@ -98,6 +108,7 @@ fun PublishToolScreen(
     val colors = LokipsTheme.colors
     val ui by vm.ui.collectAsStateWithLifecycle()
 
+    // Authentication Required — mirrors Publish.tsx:212-227.
     if (!vm.isSignedIn) {
         Column(Modifier.fillMaxSize().background(colors.background)) {
             TopAppBar(
@@ -120,6 +131,7 @@ fun PublishToolScreen(
         return
     }
 
+    // Success state — mirrors ToolPublishSuccessModal (Publish.tsx:232-237).
     ui.publishedToolName?.let { name ->
         PublishSuccessState(
             toolName = name,
@@ -147,6 +159,12 @@ fun PublishToolScreen(
     )
 }
 
+/**
+ * STATELESS Publish-tool form body. The banner picker launcher stays in the
+ * screen (passed as [onPickBanner]); every other form field is local view state.
+ * VM-derived flags ([isCompany]/[error]/[isSubmitting]) and the [onCreate] submit
+ * hook are params, so the screenshot test renders it directly without a Hilt host.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PublishToolContent(
@@ -162,6 +180,7 @@ internal fun PublishToolContent(
 ) {
     val colors = LokipsTheme.colors
 
+    // Form state
     var listingLive by remember { mutableStateOf(true) }
     var name by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(DEFAULT_TOOL_CATEGORY) }
@@ -209,6 +228,7 @@ internal fun PublishToolContent(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // Header
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     "Publish Your AI Innovation ✨",
@@ -225,6 +245,7 @@ internal fun PublishToolContent(
                 )
             }
 
+            // Duplicate / error banner — Publish.tsx:240-268.
             error?.let { message ->
                 Row(
                     modifier = Modifier
@@ -248,6 +269,7 @@ internal fun PublishToolContent(
                 }
             }
 
+            // Listing on: selector (prominent)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -299,6 +321,7 @@ internal fun PublishToolContent(
                 )
             }
 
+            // Tool Banner
             FormSection("Tool Banner") {
                 FieldLabel("Tool Banner *")
                 Box(
@@ -329,6 +352,7 @@ internal fun PublishToolContent(
                 )
             }
 
+            // Technical Information
             FormSection("Technical Information") {
                 FieldLabel(if (listingLive) "Website or Tool URL *" else "Website or Tool URL (Optional)")
                 FormField(websiteUrl, { websiteUrl = it }, "https://yourtool.com", capitalize = false)
@@ -357,6 +381,7 @@ internal fun PublishToolContent(
                 )
             }
 
+            // Contact Information — live only
             if (listingLive) {
                 FormSection("Contact Information") {
                     FieldLabel("Contact Email (Optional)")
@@ -374,6 +399,7 @@ internal fun PublishToolContent(
                     )
                 }
 
+                // Pricing — live only
                 FormSection("Pricing") {
                     LabeledSwitch(
                         title = "Free of Charge",
@@ -387,6 +413,7 @@ internal fun PublishToolContent(
                     }
                 }
 
+                // Keywords — live only
                 FormSection(header = null, footer = "Enter up to 5 keywords separated by commas. These will be used as hashtags for search.") {
                     FieldLabel("Keywords (Max 5)")
                     FormField(keywords, { keywords = it }, "AI, MachineLearning, OpenSource, Python, API", capitalize = false)
@@ -443,6 +470,8 @@ private fun PublishSuccessState(
         }
     }
 }
+
+// MARK: - Reusable form pieces
 
 @Composable
 private fun FormSection(
@@ -533,6 +562,7 @@ private fun LabeledSwitch(
     }
 }
 
+/** Inline segmented control — Picker-style choice strip. */
 @Composable
 private fun <T> SegmentedRow(
     options: List<Pair<T, String>>,
@@ -560,6 +590,10 @@ private fun <T> SegmentedRow(
     }
 }
 
+/**
+ * Grouped category dropdown — mirrors the web `<Select>` grouped by
+ * [TOOL_CATEGORY_GROUPS] with a trailing "Other" option.
+ */
 @Composable
 private fun GroupedCategoryPicker(selected: String, onSelect: (String) -> Unit) {
     val colors = LokipsTheme.colors
@@ -625,6 +659,11 @@ class PublishToolViewModel @Inject constructor(
 
     fun dismissError() = _ui.update { it.copy(error = null) }
 
+    /**
+     * Resize+upload the banner (if any), then create the tool. Mirrors the web
+     * `createTool()` payload: only name/tagline/description/category/image/
+     * websiteUrl/priceInr/isPublished/tags are persisted server-side.
+     */
     fun create(
         name: String,
         tagline: String,
@@ -639,6 +678,7 @@ class PublishToolViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             _ui.update { it.copy(isSubmitting = true, error = null) }
+            // Resolve category: "Other" → user's custom category.
             val resolvedCategory = if (category == "Other" && customCategory.isNotEmpty()) customCategory else category
             val imageUrl = imageUri?.let { uri ->
                 val bytes = withContext(Dispatchers.IO) { ImageUpload.resizeToJpegBytes(context, uri) } ?: return@let null

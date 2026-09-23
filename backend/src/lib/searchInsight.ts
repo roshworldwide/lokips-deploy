@@ -1,3 +1,18 @@
+/**
+ * Category-aware AI search planning for the Web Network.
+ *
+ * Before fetching tools, the query is CLASSIFIED: does it need one tool
+ * category ("ai tools for video editing") or a WORKFLOW spanning several
+ * ("create cartoon animation videos like MJO" → script writing + character
+ * design + voice over + video editing/motion graphics)? The model answers
+ * with the exact catalogue categories plus a written "AI Insight" and
+ * step-by-step "Guidance"; the route then pulls real tools for each category
+ * from the database — so every recommended tool exists, and the insight
+ * mirrors what's actually listed below it.
+ *
+ * Everything degrades gracefully: no API key, a model error, or a timeout
+ * simply returns null and the search behaves exactly as before.
+ */
 import OpenAI from 'openai';
 import { env } from '../env.js';
 import { getDb } from '../db.js';
@@ -7,8 +22,14 @@ export interface GuidanceStep {
   body: string;
 }
 
+/**
+ * Who the query is for. Drives the tier filter on the tools shown under each
+ * category (tool-database overhaul, 2026-09): a consumer asking about photo
+ * backgrounds must never be shown Darktrace.
+ */
 export type Audience = 'consumer' | 'professional' | 'enterprise';
 
+/** The tool tiers a given audience may be shown. */
 export function tiersFor(audience: Audience): readonly string[] {
   switch (audience) {
     case 'consumer':
@@ -20,17 +41,25 @@ export function tiersFor(audience: Audience): readonly string[] {
   }
 }
 
+/** What the model plans for a query. */
 export interface InsightPlan {
+  /** Exact catalogue categories, in workflow order (1 = single-category query). */
   categories: string[];
+  /** Who is asking — see `tiersFor`. */
   audience: Audience;
+  /** The "AI Insight" paragraph: what the user wants + what it takes. */
   insight: string;
+  /** Ordered "Guidance" steps (per-category for workflows, usage steps otherwise). */
   guidance: GuidanceStep[];
 }
 
+/** The structured block shipped to clients in `searchMeta.aiInsight`. */
 export interface AiInsightMeta {
   insight: string;
   guidance: GuidanceStep[];
+  /** Names of standout tools, drawn ONLY from the fetched catalogue tools. */
   recommendedTools: string[];
+  /** Category groups; toolIds reference entries of the response's `tools`. */
   sections: { category: string; toolIds: string[] }[];
 }
 
@@ -46,6 +75,7 @@ function getClient(): OpenAI {
   return client;
 }
 
+// ── Catalogue categories (cached — they change only when tools are added) ──
 let categoryCache: { list: { category: string; count: number }[]; at: number } | null = null;
 const CATEGORY_TTL_MS = 10 * 60 * 1000;
 
@@ -89,10 +119,12 @@ Guidance rules:
 - The tools themselves are listed on the page under each category — refer to "the tools listed below", never invent tool names.
 - Friendly, concrete, no filler. Output raw JSON only.`;
 
+// ── Plan cache (per normalized query) ───────────────────────────────────────
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX = 300;
 const planCache = new Map<string, { at: number; plan: InsightPlan | null }>();
 
+/** Test hook. */
 export function clearInsightPlanCache(): void {
   planCache.clear();
   categoryCache = null;
@@ -118,11 +150,17 @@ function normalizePlan(raw: unknown, valid: Map<string, string>): InsightPlan | 
         .slice(0, 8)
     : [];
   if (!insight || categories.length === 0) return null;
+  // A missing or unknown audience is treated as consumer: showing a hobbyist
+  // fewer tools is recoverable, showing them Darktrace is the bug this fixes.
   const audience: Audience =
     o.audience === 'professional' || o.audience === 'enterprise' ? o.audience : 'consumer';
   return { categories, audience, insight, guidance };
 }
 
+/**
+ * Classify the query and plan the insight. Returns null when planning is
+ * disabled or anything fails — the caller falls back to plain search.
+ */
 export async function planSearchInsight(query: string): Promise<InsightPlan | null> {
   if (!insightPlanningEnabled()) return null;
   const key = query.trim().toLowerCase();
@@ -163,6 +201,6 @@ export async function planSearchInsight(query: string): Promise<InsightPlan | nu
     return plan;
   } catch (err) {
     console.error('[searchInsight]', err instanceof Error ? err.message : err);
-    return null;
+    return null; // transient failures are not cached — the next search retries
   }
 }

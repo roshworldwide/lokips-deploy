@@ -45,6 +45,7 @@ export default function Clubs() {
       limit: 100,
     });
 
+  // Close dropdown when clicking outside
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       const target = e.target as HTMLElement;
@@ -86,6 +87,7 @@ export default function Clubs() {
         canonical={`${window.location.origin}/clubs`}
       />
 
+      {/* Header */}
       <div className="sticky top-[52px] lg:top-0 z-20 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between p-4 gap-3">
           <div className="flex items-center gap-4">
@@ -158,6 +160,7 @@ export default function Clubs() {
           </div>
         </div>
 
+        {/* Search */}
         <div className="px-4 pb-4">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -180,6 +183,7 @@ export default function Clubs() {
           </div>
         </div>
 
+        {/* Category Pills */}
         <div className="px-4 pb-4">
           <div className="flex gap-2 overflow-x-auto scrollbar-hide">
             {categories.map((cat) => (
@@ -197,6 +201,7 @@ export default function Clubs() {
         </div>
       </div>
 
+      {/* Content */}
       <div className="p-4 mt-[120px] sm:mt-0">
 
         <div className="mb-6">
@@ -204,6 +209,7 @@ export default function Clubs() {
           <p className="text-muted-foreground text-sm">Find and join clubs that match your interests</p>
         </div>
 
+        {/* Loading */}
         {isLoading && (
           <div className="text-center py-12">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4" />
@@ -211,6 +217,7 @@ export default function Clubs() {
           </div>
         )}
 
+        {/* Error */}
         {error && !isLoading && (
           <div className="text-center py-12">
             <p className="text-destructive mb-4">{apiErrorMessage(error)}</p>
@@ -218,6 +225,7 @@ export default function Clubs() {
           </div>
         )}
 
+        {/* Clubs Grid */}
         {!isLoading && !error && (
           <div className="space-y-4">
             {filteredClubs.map((club) => {

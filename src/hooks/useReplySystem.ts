@@ -11,7 +11,7 @@ export interface ReplySettings {
 export interface Reply {
   id: string;
   postId: string;
-  parentReplyId?: string;
+  parentReplyId?: string; // For nested replies
   userId: string;
   content: string;
   media?: string[];
@@ -21,7 +21,7 @@ export interface Reply {
   shares: number;
   replies: Reply[];
   isHidden: boolean;
-  hiddenBy?: string;
+  hiddenBy?: string; // User ID who hid this reply
   mentionedUsers: string[];
   isVerified?: boolean;
   isPremium?: boolean;
@@ -31,7 +31,7 @@ export interface PostWithReplies {
   id: string;
   userId: string;
   content: string;
-  media?: string | string[];
+  media?: string | string[]; // Support both single string and array
   timestamp: string;
   likes: number;
   reposts: number;
@@ -48,6 +48,7 @@ export function useReplySystem() {
   const [posts, setPosts] = useState<Map<string, PostWithReplies>>(new Map());
   const [userFollowing, setUserFollowing] = useState<Set<string>>(new Set());
 
+  // Check if user can reply to a post
   const canReply = (post: PostWithReplies): { canReply: boolean; reason?: string } => {
     if (!user) {
       return { canReply: false, reason: 'Please log in to reply' };
@@ -67,6 +68,7 @@ export function useReplySystem() {
         return { canReply: false, reason: 'Only people the author follows can reply' };
       
       case 'mentioned':
+        // Check if user is mentioned in the post
         const mentionPattern = /@(\w+)/g;
         const mentions = post.content.match(mentionPattern)?.map(m => m.slice(1)) || [];
         if (mentions.includes(user.username || '') || postAuthor === user.id) {
@@ -85,25 +87,31 @@ export function useReplySystem() {
     }
   };
 
+  // Sort replies intelligently
   const sortReplies = (replies: Reply[], postAuthorId: string, viewerId?: string): Reply[] => {
     return replies
-      .filter(reply => !reply.isHidden)
+      .filter(reply => !reply.isHidden) // Filter out hidden replies
       .sort((a, b) => {
+        // 1. Original author's replies first
         if (a.userId === postAuthorId && b.userId !== postAuthorId) return -1;
         if (b.userId === postAuthorId && a.userId !== postAuthorId) return 1;
 
+        // 2. Replies from accounts the viewer follows
         if (viewerId && userFollowing.has(a.userId) && !userFollowing.has(b.userId)) return -1;
         if (viewerId && userFollowing.has(b.userId) && !userFollowing.has(a.userId)) return 1;
 
+        // 3. Verified/premium accounts
         const aVerified = a.isVerified || a.isPremium;
         const bVerified = b.isVerified || b.isPremium;
         if (aVerified && !bVerified) return -1;
         if (bVerified && !aVerified) return 1;
 
+        // 4. By engagement (likes + reposts)
         const aEngagement = a.likes + a.reposts;
         const bEngagement = b.likes + b.reposts;
         if (aEngagement !== bEngagement) return bEngagement - aEngagement;
 
+        // 5. Finally by timestamp (newest first)
         return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
       })
       .map(reply => ({
@@ -112,6 +120,7 @@ export function useReplySystem() {
       }));
   };
 
+  // Get hidden replies
   const getHiddenReplies = (replies: Reply[]): Reply[] => {
     const hidden: Reply[] = [];
     
@@ -130,6 +139,7 @@ export function useReplySystem() {
     return hidden;
   };
 
+  // Add a reply
   const addReply = (
     postId: string, 
     content: string, 
@@ -171,6 +181,7 @@ export function useReplySystem() {
       const updatedPost = { ...post };
 
       if (parentReplyId) {
+        // Add to nested reply
         const addToNestedReply = (replies: Reply[]): Reply[] => {
           return replies.map(reply => {
             if (reply.id === parentReplyId) {
@@ -190,6 +201,7 @@ export function useReplySystem() {
         };
         updatedPost.replies = addToNestedReply(updatedPost.replies);
       } else {
+        // Add to top-level replies
         updatedPost.replies = [...updatedPost.replies, newReply];
       }
 
@@ -201,6 +213,7 @@ export function useReplySystem() {
     return newReply;
   };
 
+  // Hide a reply (only post author can do this)
   const hideReply = (postId: string, replyId: string): boolean => {
     if (!user) return false;
 
@@ -231,6 +244,7 @@ export function useReplySystem() {
     return true;
   };
 
+  // Update reply settings
   const updateReplySettings = (postId: string, newSettings: ReplySettings): boolean => {
     if (!user) return false;
 
@@ -247,6 +261,7 @@ export function useReplySystem() {
     return true;
   };
 
+  // Get reply permission text
   const getReplyPermissionText = (permission: ReplyPermission): string => {
     switch (permission) {
       case 'everyone':
@@ -262,6 +277,7 @@ export function useReplySystem() {
     }
   };
 
+  // Get reply permission icon
   const getReplyPermissionIcon = (permission: ReplyPermission): string => {
     switch (permission) {
       case 'everyone':

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Innovation feed VM — port of iOS `InnovationView` + `CreateInnovationIdeaView`. */
 @HiltViewModel
 class InnovationViewModel @Inject constructor(
     private val innovationRepository: InnovationRepository,
@@ -25,8 +26,10 @@ class InnovationViewModel @Inject constructor(
     private val sessionManager: SessionManager,
 ) : ViewModel() {
 
+    /** Signed-in user id, or null when logged out — gates the Send Message action. */
     val currentUserId: String? get() = sessionManager.user?.id
 
+    /** Find-or-create a DM conversation with [userId]; returns its id (mirrors web handleSendMessage). */
     suspend fun openConversation(userId: String): String? =
         runCatching { messageRepository.findOrCreate(userId) }.getOrNull()
 
@@ -45,6 +48,7 @@ class InnovationViewModel @Inject constructor(
 
     init { load() }
 
+    /** Debounced search (300ms) — mirrors iOS `scheduleSearch`. */
     fun onQueryChange(value: String) {
         _ui.update { it.copy(query = value) }
         searchJob?.cancel()
@@ -63,6 +67,7 @@ class InnovationViewModel @Inject constructor(
         }
     }
 
+    /** Optimistic save toggle with server reconcile — mirrors iOS `toggleSave`. */
     fun toggleSave(idea: InnovationIdea) {
         val idx = _ui.value.ideas.indexOfFirst { it.id == idea.id }
         if (idx < 0) return
@@ -70,7 +75,7 @@ class InnovationViewModel @Inject constructor(
         applySaved(idea.id, next)
         viewModelScope.launch {
             val server = runCatching { innovationRepository.toggleSaved(idea.id) }.getOrNull()
-            if (server != null) applySaved(idea.id, server) else applySaved(idea.id, !next)
+            if (server != null) applySaved(idea.id, server) else applySaved(idea.id, !next) // rollback
         }
     }
 
@@ -84,6 +89,7 @@ class InnovationViewModel @Inject constructor(
         }
     }
 
+    /** Create a new idea; prepends it on success and fires [onCreated]. */
     fun create(title: String, body: String, tagsRaw: String, onCreated: () -> Unit) {
         if (_ui.value.isSubmitting) return
         val tags = tagsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }

@@ -30,14 +30,19 @@ describe('trending topics + news posts', () => {
 
     await post(app, a, { content: 'shipping #ai things' });
     await post(app, b, { content: 'more #ai and some #ml' });
+    // #ai twice in ONE post still counts once per post (distinct posts).
     await post(app, a, { content: '#AI #ai again' });
 
+    // 4 days old: outside 72h, inside the 7-day fallback (which applies here
+    // because far fewer than 20 tags exist in the 72h window).
     const midweek = await post(app, a, { content: 'older #midweek take' });
     await backdate(midweek.id, Date.now() - 4 * 24 * 60 * 60 * 1000);
 
+    // 10 days old: outside both windows.
     const stale = await post(app, a, { content: 'ancient #stalehistory' });
     await backdate(stale.id, Date.now() - 10 * 24 * 60 * 60 * 1000);
 
+    // Scheduled in the future: not live yet, must not trend.
     await post(app, a, { content: 'embargoed #future', scheduledAt: Date.now() + 60 * 60 * 1000 });
 
     const res = await app.inject({ method: 'GET', url: `${BASE}/trending/topics` });
@@ -46,7 +51,7 @@ describe('trending topics + news posts', () => {
 
     expect(topics[0]).toEqual({ tag: 'ai', count: 3 });
     expect(topics.find((t) => t.tag === 'ml')?.count).toBe(1);
-    expect(topics.find((t) => t.tag === 'midweek')?.count).toBe(1);
+    expect(topics.find((t) => t.tag === 'midweek')?.count).toBe(1); // fallback window
     expect(topics.find((t) => t.tag === 'stalehistory')).toBeUndefined();
     expect(topics.find((t) => t.tag === 'future')).toBeUndefined();
   });

@@ -42,6 +42,9 @@ import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+// MARK: - Reusable rows (port of SettingsView's private row helpers)
+
+/** Big tab heading (24pt bold) + optional muted subtitle. */
 @Composable
 internal fun SettingsHeading(title: String, subtitle: String? = null) {
     val colors = LokipsTheme.colors
@@ -56,11 +59,13 @@ internal fun SettingsHeading(title: String, subtitle: String? = null) {
     }
 }
 
+/** 1dp hairline in the design's border color — port of `settingsDivider`. */
 @Composable
 internal fun SettingsDivider() {
     HorizontalDivider(color = LokipsTheme.colors.border)
 }
 
+/** Read-only label/value/note stack — port of `infoRow`. */
 @Composable
 internal fun InfoRow(label: String, value: String, note: String? = null) {
     val colors = LokipsTheme.colors
@@ -76,6 +81,7 @@ internal fun InfoRow(label: String, value: String, note: String? = null) {
     }
 }
 
+/** Label + description with a trailing switch (+ divider below) — port of `toggleRow`. */
 @Composable
 internal fun ToggleRow(
     label: String,
@@ -109,6 +115,7 @@ internal fun ToggleRow(
     }
 }
 
+/** Label + inline dropdown of (value, display) options (+ divider) — port of `selectRow`. */
 @Composable
 internal fun SelectRow(
     label: String,
@@ -149,6 +156,10 @@ internal fun SelectRow(
     }
 }
 
+/**
+ * Compact capsule-outline action used for Edit/Save/Cancel/Change/Unblock/Unmute
+ * — port of `SettingsView.pillButton` (13pt medium, 14×6 padding, 1dp stroke).
+ */
 @Composable
 internal fun SettingsPillButton(
     label: String,
@@ -176,6 +187,7 @@ internal fun SettingsPillButton(
     )
 }
 
+/** Filled brand capsule used for Verify/Add — port of `LokipsPillButtonStyle(.filled)`. */
 @Composable
 internal fun SettingsFilledPill(
     label: String,
@@ -196,12 +208,16 @@ internal fun SettingsFilledPill(
     )
 }
 
+// MARK: - Content tab editors
+
+/** The 15 AI/ML topics iOS offers in Settings → Content → Your Interests. */
 internal val SettingsTopics = listOf(
     "AI Research", "Machine Learning", "Deep Learning", "NLP", "Computer Vision",
     "Robotics", "Data Science", "Neural Networks", "LLMs", "Generative AI",
     "AI Ethics", "AGI", "AI Safety", "Reinforcement Learning", "AI Tools",
 )
 
+/** Interests chip cloud — tap to add/remove; persists via [SettingsViewModel.toggleInterest]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InterestsSection(
@@ -238,6 +254,10 @@ internal fun InterestsSection(
     }
 }
 
+/**
+ * Muted-words manager — client-side, mirrors iOS Settings → Content → Muted Words.
+ * Chips with an ✕ to remove + a text field & Add button. Words lowercase on add.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MutedWordsSection(
@@ -305,6 +325,12 @@ internal fun MutedWordsSection(
     }
 }
 
+// MARK: - Blocked tab
+
+/**
+ * A "Blocked Accounts" / "Muted Accounts" section — port of `accountListSection`.
+ * Empty state is centered muted text; rows show avatar + name + handle + action.
+ */
 @Composable
 internal fun AccountListSection(
     title: String,
@@ -352,6 +378,9 @@ internal fun AccountListSection(
     }
 }
 
+// MARK: - About tab
+
+/** A single tappable About link with a trailing chevron + bottom divider — port of `aboutLink`. */
 @Composable
 internal fun AboutLink(label: String, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
@@ -372,6 +401,7 @@ internal fun AboutLink(label: String, onClick: () -> Unit) {
     }
 }
 
+/** Inline name editor used by the Account tab — TextField (200dp) + Cancel/Save. */
 @Composable
 internal fun NameEditField(
     draft: String,

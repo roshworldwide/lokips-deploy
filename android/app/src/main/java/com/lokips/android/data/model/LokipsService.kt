@@ -1,17 +1,50 @@
 package com.lokips.android.data.model
 
+import kotlinx.serialization.Serializable
+
+/**
+ * A row from `GET /services/bookings/me`. Physical/in-person services are paid
+ * offline, so [orderId] is null unless a booking was routed through checkout.
+ */
+@Serializable
+data class ServiceBooking(
+    val id: String,
+    val serviceId: String,
+    val form: Map<String, String> = emptyMap(),
+    val amountInr: Int = 0,
+    val orderId: String? = null,
+    val status: String,
+    val createdAt: Long,
+)
+
+@Serializable
+data class ServiceBookingListEnvelope(val bookings: List<ServiceBooking>)
+
+@Serializable
+data class ServiceBookingEnvelope(val booking: ServiceBooking)
+
+/** A big-number stat on the service detail hero (web `ServiceStat`). */
 data class ServiceStat(val value: String, val label: String)
 
+/** A numbered "How It Works" step (web `ServiceStep`). */
 data class ServiceStep(val title: String, val desc: String)
 
+/** "Why Lokips?" Others-vs-Lokips comparison (web `ServiceComparison`). */
 data class ServiceComparison(val others: List<String>, val lokips: List<String>)
 
+/**
+ * A bookable Lokips service (web `Services.tsx`, hardcoded client list). These
+ * are physical/in-person services — payment is allowed under App Store 3.1.5(a).
+ *
+ * Not serializable — this is a hardcoded client-side list, never decoded from
+ * the backend.
+ */
 data class LokipsService(
     val id: String,
     val name: String,
     val icon: String,
     val category: String,
-    val price: Int,
+    val price: Int,          // INR; 0 = free
     val priceNote: String,
     val responseTime: String,
     val tagline: String,
@@ -34,10 +67,18 @@ data class LokipsService(
         }
 
     companion object {
+        /**
+         * "AI for Everyone" (srv-4) is a redirect, not an in-app detail: every
+         * entry point opens this external site in the browser. Centralized here
+         * so the destination is trivially changeable.
+         */
         const val EDUCATION_URL = "https://education.lokips.com"
 
+        /** "Developer Help" (srv-1) is a redirect like srv-4: every entry point
+         *  opens this external site in the browser. */
         const val DEVELOPER_HELP_URL = "https://developerhelp.lokips.com"
 
+        /** Plain thousands grouping (e.g. 4999 → "4,999"), locale-independent. */
         private fun groupThousands(value: Int): String {
             val digits = value.toString()
             if (digits.length <= 3) return digits
@@ -55,6 +96,7 @@ data class LokipsService(
             return sb.toString()
         }
 
+        /** The exact 10 services from the web. */
         val all: List<LokipsService> = listOf(
             LokipsService(
                 id = "srv-1",

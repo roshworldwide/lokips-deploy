@@ -1,12 +1,37 @@
+/**
+ * Lokips subscription tier benefits
+ * ----------------------------------
+ * One source of truth for what each tier *gives you*, separated by account
+ * kind because individuals and companies have completely different plan
+ * mechanics (project uploads, dev consultations vs.
+ * recruitment support, etc.).
+ *
+ * Source: PDF specs "Individual accounts subscriptions.pdf" and
+ * "Company account subscriptions.pdf" (May 2026). Bullet strings are
+ * stored verbatim so the UI matches the published plan sheet 1:1.
+ *
+ * The TIER_KEYS match `users.subscription_tier` on the backend; UI labels
+ * (Basic / Portfolio / Bureaucrat) are decoupled from the storage key.
+ */
+
 export type TierKey = 'free' | 'portfolio' | 'bureaucrat';
 export type AccountKind = 'individual' | 'company';
 
 export interface TierSpec {
+  /** Storage key — what the backend records on `users.subscription_tier`. */
   key: TierKey;
+  /** Display label shown on the card. 'free' shows as "Basic". */
   label: 'Basic' | 'Portfolio' | 'Bureaucrat';
+  /** Bullet points verbatim from the plan PDF. */
   features: string[];
 }
 
+/**
+ * Per-account-kind tier benefits.
+ *
+ * Order matters: cards render left-to-right in this order (Basic → Portfolio
+ * → Bureaucrat).
+ */
 export const TIER_BENEFITS: Record<AccountKind, TierSpec[]> = {
   individual: [
     {
@@ -100,11 +125,13 @@ export const TIER_BENEFITS: Record<AccountKind, TierSpec[]> = {
         'Free Startup Consultation',
         'Advanced Dashboard Analytics',
         'Bureaucrat Crown icon at profile',
+        'Recruitment support',
       ],
     },
   ],
 };
 
+/** Lookup helper — returns a specific tier spec for a given account kind. */
 export function getTierSpec(kind: AccountKind, key: TierKey): TierSpec {
   const spec = TIER_BENEFITS[kind].find((t) => t.key === key);
   if (!spec) {
@@ -113,6 +140,11 @@ export function getTierSpec(kind: AccountKind, key: TierKey): TierSpec {
   return spec;
 }
 
+/**
+ * Side-by-side comparison rows used by the "Compare Plans" table. Each row
+ * maps a feature label to the value shown under each tier column for the
+ * given account kind. '—' means "not included".
+ */
 export interface CompareRow {
   feature: string;
   free: string;
@@ -145,6 +177,7 @@ export const COMPARE_ROWS: Record<AccountKind, CompareRow[]> = {
     { feature: 'Ads on feed & videos', free: 'Shown', portfolio: 'Hidden',        bureaucrat: 'Ad-free' },
     { feature: 'Ask AI',               free: '—',     portfolio: '✓',             bureaucrat: '✓' },
     { feature: 'Startup consultation', free: '—',     portfolio: '—',             bureaucrat: 'Free' },
+    { feature: 'Recruitment support',  free: '—',     portfolio: '—',             bureaucrat: '✓' },
     { feature: 'Analytics',            free: 'Basic', portfolio: 'Advanced',      bureaucrat: 'Advanced' },
     { feature: 'Crown icon',           free: '—',     portfolio: 'Portfolio',     bureaucrat: 'Bureaucrat' },
     { feature: 'Support',              free: 'Standard', portfolio: 'Quick + Call back', bureaucrat: 'Quick + Call back' },

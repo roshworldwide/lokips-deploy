@@ -79,6 +79,7 @@ export function UserOnboarding({ isOpen, onComplete, userId }: UserOnboardingPro
   };
 
   const handleComplete = () => {
+    // Initialize user with selected interests and follows
     initializeNewUser(userId, selectedInterests, selectedFollows);
     onComplete();
   };
@@ -263,10 +264,10 @@ export function UserOnboarding({ isOpen, onComplete, userId }: UserOnboardingPro
 
   const canProceed = () => {
     switch (currentStep) {
-      case 1:
+      case 1: // Interests step
         return selectedInterests.length >= 3;
-      case 2:
-        return true;
+      case 2: // Follows step
+        return true; // Allow skipping follows
       default:
         return true;
     }

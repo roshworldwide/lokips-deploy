@@ -78,9 +78,12 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Club
+import com.lokips.android.data.model.ClubAnnouncement
 import com.lokips.android.data.model.ClubMember
 import com.lokips.android.data.model.ClubMemberStatus
+import com.lokips.android.data.model.ClubReport
 import com.lokips.android.data.model.ClubRole
+import com.lokips.android.data.model.ResolveClubReportPayload
 import com.lokips.android.data.model.UpdateClubPayload
 import com.lokips.android.data.repository.ClubRepository
 import com.lokips.android.store.SessionManager
@@ -101,6 +104,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Tabs in the club admin dashboard — mirrors web ClubAdminDashboard.tsx / ClubManage.tsx. */
 enum class ClubAdminTab(val label: String) {
     OVERVIEW("Overview"),
     MEMBERS("Members"),
@@ -111,6 +115,12 @@ enum class ClubAdminTab(val label: String) {
     SETTINGS("Settings"),
 }
 
+/**
+ * Club admin dashboard — full port of web `ClubAdminDashboard.tsx` +
+ * `ClubManage.tsx`: Overview, Members (search/filter/overflow actions),
+ * Join Requests (approve/deny + status filter), Reported Posts, Announcements
+ * (composer), Rules, and Settings (club info, privacy, appearance, danger zone).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClubAdminScreen(
@@ -206,6 +216,7 @@ internal fun ColumnScope.ClubAdminContent(
     val club = ui.club ?: return
     var selectedTab by remember { mutableStateOf(ClubAdminTab.OVERVIEW) }
 
+    // Club identity header (avatar, name, @slug, member count, privacy).
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -241,6 +252,7 @@ internal fun ColumnScope.ClubAdminContent(
         }
     }
 
+    // Scrollable tab bar.
     val tabs = ClubAdminTab.entries.filter { it != ClubAdminTab.REQUESTS || club.isPrivate }
     Row(
         Modifier
@@ -343,6 +355,8 @@ private fun AdminTabButton(title: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+// ─────────────────────────────── OVERVIEW ───────────────────────────────
+
 @Composable
 private fun OverviewTab(
     club: Club,
@@ -352,6 +366,7 @@ private fun OverviewTab(
     onGoToAnnouncements: () -> Unit,
     onGoToMembers: () -> Unit,
 ) {
+    // Club Statistics
     SectionTitle("Club Statistics", Icons.AutoMirrored.Filled.TrendingUp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         StatCard(CompactNumber.format(club.memberCount), "Members", Modifier.weight(1f))
@@ -362,6 +377,7 @@ private fun OverviewTab(
         StatCard("0", "Reported", Modifier.weight(1f))
     }
 
+    // Activity This Week
     SectionTitle("Activity This Week", Icons.Filled.DateRange)
     Column(Modifier.fillMaxWidth().lokipsCard(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ActivityRow(Icons.Filled.Group, "156", "new members joined")
@@ -370,6 +386,7 @@ private fun OverviewTab(
         ActivityRow(Icons.AutoMirrored.Filled.Message, "234", "replies made")
     }
 
+    // Quick Actions
     SectionTitle("Quick Actions", Icons.Filled.Settings)
     QuickAction(Icons.Filled.Edit, "Edit Club Info", onGoToSettings)
     QuickAction(Icons.Filled.Notifications, "Create Announcement", onGoToAnnouncements)
@@ -422,6 +439,8 @@ private fun QuickAction(icon: ImageVector, label: String, onClick: () -> Unit) {
         Text(label, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
     }
 }
+
+// ─────────────────────────────── MEMBERS ───────────────────────────────
 
 private enum class MemberFilter(val label: String) { ALL("All"), RECENT("Recent"), ACTIVE("Most Active") }
 
@@ -503,7 +522,7 @@ private fun MemberRow(
 ) {
     val colors = LokipsTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<String?>(null) } // "ban" | "remove"
 
     Row(
         Modifier.fillMaxWidth().lokipsCard(12.dp),
@@ -586,6 +605,8 @@ private fun MemberRow(
         )
     }
 }
+
+// ─────────────────────────────── REQUESTS ───────────────────────────────
 
 private enum class RequestFilter(val label: String) { PENDING("Pending"), APPROVED("Approved"), DENIED("Denied") }
 
@@ -686,6 +707,8 @@ private fun RequestRow(
     }
 }
 
+// ─────────────────────────────── REPORTED ───────────────────────────────
+
 @Composable
 private fun ReportedTab() {
     SectionTitle("Reported Posts (0)", Icons.Outlined.Flag)
@@ -695,6 +718,8 @@ private fun ReportedTab() {
         message = "When members report posts, they will appear here for review",
     )
 }
+
+// ─────────────────────────────── ANNOUNCEMENTS ───────────────────────────────
 
 @Composable
 private fun AnnouncementsTab(
@@ -823,6 +848,8 @@ private fun AnnouncementComposer(onDismiss: () -> Unit, onPost: (String) -> Unit
     }
 }
 
+// ─────────────────────────────── RULES ───────────────────────────────
+
 @Composable
 private fun RulesTab(initialRules: String, onSave: (String) -> Unit) {
     val colors = LokipsTheme.colors
@@ -843,6 +870,8 @@ private fun RulesTab(initialRules: String, onSave: (String) -> Unit) {
     )
 }
 
+// ─────────────────────────────── SETTINGS ───────────────────────────────
+
 @Composable
 private fun SettingsTab(
     club: Club,
@@ -861,6 +890,7 @@ private fun SettingsTab(
     var isPrivate by rememberSaveable(club.id) { mutableStateOf(club.isPrivate) }
     var rules by rememberSaveable(club.id) { mutableStateOf(initialRules) }
 
+    // Club Information
     Text("Club Information", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     FieldLabel("Club Name")
     LokipsTextField(value = name, onValueChange = { name = it }, placeholder = "Enter club name")
@@ -909,6 +939,7 @@ private fun SettingsTab(
         height = 44.dp,
     )
 
+    // Club Rules
     Spacer(Modifier.height(8.dp))
     Text("Club Rules", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     LokipsTextField(
@@ -925,6 +956,7 @@ private fun SettingsTab(
         height = 44.dp,
     )
 
+    // Privacy
     Spacer(Modifier.height(8.dp))
     Text("Privacy", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     PrivacyOption(
@@ -946,6 +978,7 @@ private fun SettingsTab(
         height = 44.dp,
     )
 
+    // Club Appearance
     Spacer(Modifier.height(8.dp))
     Text("Club Appearance", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
     FieldLabel("Avatar")
@@ -953,6 +986,7 @@ private fun SettingsTab(
     FieldLabel("Banner")
     AppearanceButton("Change Banner")
 
+    // Danger Zone
     Spacer(Modifier.height(8.dp))
     DangerZone(
         clubName = club.name,
@@ -968,7 +1002,7 @@ private fun AppearanceButton(label: String) {
         Modifier
             .clip(RoundedCornerShape(50))
             .border(1.dp, colors.border, RoundedCornerShape(50))
-            .clickable { }
+            .clickable { /* image picker — see backendGaps */ }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1023,6 +1057,7 @@ private fun DangerZone(clubName: String, onTransferAdmin: () -> Unit, onDeleteCl
             Text("Danger Zone", style = LokipsType.sans(18, FontWeight.Bold), color = colors.error)
         }
 
+        // Transfer Admin
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Transfer Admin", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
             Text(
@@ -1041,6 +1076,7 @@ private fun DangerZone(clubName: String, onTransferAdmin: () -> Unit, onDeleteCl
             }
         }
 
+        // Delete Club
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Delete Club", style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
             Text(
@@ -1103,6 +1139,8 @@ private fun DangerZone(clubName: String, onTransferAdmin: () -> Unit, onDeleteCl
         }
     }
 }
+
+// ─────────────────────────────── SHARED ───────────────────────────────
 
 @Composable
 private fun SectionTitle(title: String, icon: ImageVector) {
@@ -1190,6 +1228,11 @@ class ClubAdminViewModel @Inject constructor(
     private val currentUserName: String = sessionManager.user?.name ?: "Admin"
     private val currentUserHandle: String = sessionManager.user?.username?.let { "@$it" } ?: "@admin"
 
+    /**
+     * A row in the Announcements tab, backed by `/clubs/:id/announcements`.
+     * Likes and comments have no server counterpart yet and stay at zero
+     * rather than being invented per-device.
+     */
     data class AnnouncementItem(
         val id: String,
         val authorName: String,
@@ -1203,14 +1246,26 @@ class ClubAdminViewModel @Inject constructor(
     data class UiState(
         val club: Club? = null,
         val members: List<ClubMember> = emptyList(),
+        /**
+         * Join requests from the response's dedicated `pending` array — the
+         * server now returns `{ members: [active only], pending?: [...] }` with
+         * `pending` present only for an owner/admin viewer.
+         */
         val pendingRequests: List<ClubMember> = emptyList(),
+        /**
+         * The ban list is what makes "unban" possible at all — without it a
+         * banned member vanishes from every admin surface.
+         */
+        val bannedMembers: List<ClubMember> = emptyList(),
         val postsCount: Int = 0,
         val rules: String = "",
         val announcements: List<AnnouncementItem> = emptyList(),
+        val reports: List<ClubReport> = emptyList(),
         val isLoading: Boolean = false,
         val pendingActionFor: String? = null,
         val currentUserId: String? = null,
     ) {
+        /** Requests to act on: the server `pending` array (+ any legacy pending rows). */
         val pending: List<ClubMember> get() =
             (pendingRequests + members.filter { it.status == ClubMemberStatus.PENDING })
                 .distinctBy { it.id }
@@ -1236,17 +1291,33 @@ class ClubAdminViewModel @Inject constructor(
             val club = runCatching { clubRepository.fetch(clubId) }.getOrNull()
             val membersEnv = runCatching { clubRepository.membersWithPending(clubId) }.getOrNull()
             val posts = runCatching { clubRepository.posts(clubId) }.getOrDefault(emptyList())
+            val announcements = runCatching { clubRepository.announcements(clubId) }.getOrDefault(emptyList())
+            // Reports are admin-only; a 403 here just means this viewer can't
+            // moderate, which is not an error worth surfacing on the dashboard.
+            val reports = runCatching { clubRepository.reports(clubId) }.getOrDefault(emptyList())
             _ui.update {
                 it.copy(
                     club = club ?: it.club,
                     members = membersEnv?.members.orEmpty(),
                     pendingRequests = membersEnv?.pending.orEmpty(),
+                    bannedMembers = membersEnv?.banned.orEmpty(),
                     postsCount = posts.size,
+                    rules = club?.rules ?: it.rules,
+                    announcements = announcements.map(::toItem),
+                    reports = reports,
                     isLoading = false,
                 )
             }
         }
     }
+
+    private fun toItem(a: ClubAnnouncement) = AnnouncementItem(
+        id = a.id,
+        authorName = a.authorName,
+        authorHandle = "@${a.authorHandle}",
+        content = a.content,
+        createdAt = a.createdAt,
+    )
 
     fun approve(member: ClubMember, onToast: (String) -> Unit) {
         if (_ui.value.pendingActionFor != null) return
@@ -1255,6 +1326,7 @@ class ClubAdminViewModel @Inject constructor(
             val ok = runCatching { clubRepository.approveMember(clubId, member.user.id) }.isSuccess
             if (ok) {
                 _ui.update { state ->
+                    // Move the request into the active-members list.
                     val approved = member.copy(status = ClubMemberStatus.ACTIVE)
                     val updatedMembers = state.members
                         .filterNot { it.id == member.id }
@@ -1273,6 +1345,7 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
+    /** Deny a join request — server marks it 'declined'; the user may re-request. */
     fun deny(member: ClubMember, onToast: (String) -> Unit) {
         if (_ui.value.pendingActionFor != null) return
         _ui.update { it.copy(pendingActionFor = member.user.id) }
@@ -1314,27 +1387,167 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
-    fun muteMember(member: ClubMember, onToast: (String) -> Unit) {
-        onToast("Muted @${member.user.username}")
+    /**
+     * Runs [action] against the server and only then edits the list. The old
+     * placeholders did the reverse — mutate locally, always claim success — so
+     * a failed moderation looked identical to one that worked.
+     */
+    private fun moderate(
+        member: ClubMember,
+        onToast: (String) -> Unit,
+        success: String,
+        failure: String,
+        apply: (UiState) -> UiState = { it },
+        action: suspend () -> Unit,
+    ) {
+        if (_ui.value.pendingActionFor != null) return
+        _ui.update { it.copy(pendingActionFor = member.user.id) }
+        viewModelScope.launch {
+            val ok = runCatching { action() }.isSuccess
+            _ui.update { state -> (if (ok) apply(state) else state).copy(pendingActionFor = null) }
+            onToast(if (ok) success else failure)
+        }
     }
 
-    fun banMember(member: ClubMember, onToast: (String) -> Unit) {
-        _ui.update { state -> state.copy(members = state.members.filterNot { it.id == member.id }) }
-        onToast("Banned @${member.user.username}")
+    /** [minutes] null = indefinite; only [unmuteMember] lifts that. */
+    fun muteMember(member: ClubMember, minutes: Int? = null, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "Muted @${member.user.username}",
+        failure = "Couldn't mute @${member.user.username}",
+        apply = { state ->
+            val until = minutes?.let { System.currentTimeMillis() + it * 60_000L } ?: 0L
+            state.copy(
+                members = state.members.map {
+                    if (it.id == member.id) it.copy(isMuted = true, mutedUntil = until) else it
+                },
+            )
+        },
+    ) { clubRepository.mute(clubId, member.user.id, minutes) }
+
+    fun unmuteMember(member: ClubMember, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "Unmuted @${member.user.username}",
+        failure = "Couldn't unmute @${member.user.username}",
+        apply = { state ->
+            state.copy(
+                members = state.members.map {
+                    if (it.id == member.id) it.copy(isMuted = false, mutedUntil = null) else it
+                },
+            )
+        },
+    ) { clubRepository.unmute(clubId, member.user.id) }
+
+    /** A ban keeps the row so `join` can refuse the re-join the dialog promises. */
+    fun banMember(member: ClubMember, reason: String? = null, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "Banned @${member.user.username}",
+        failure = "Couldn't ban @${member.user.username}",
+        apply = { state ->
+            state.copy(
+                members = state.members.filterNot { it.id == member.id },
+                bannedMembers = state.bannedMembers + member.copy(
+                    status = ClubMemberStatus.BANNED,
+                    bannedAt = System.currentTimeMillis(),
+                ),
+            )
+        },
+    ) { clubRepository.ban(clubId, member.user.id, reason) }
+
+    fun unbanMember(member: ClubMember, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "Unbanned @${member.user.username}",
+        failure = "Couldn't unban @${member.user.username}",
+        apply = { state -> state.copy(bannedMembers = state.bannedMembers.filterNot { it.id == member.id }) },
+    ) { clubRepository.unban(clubId, member.user.id) }
+
+    /** Kick: they may re-join. [banMember] is what prevents that. */
+    fun removeMember(member: ClubMember, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "Removed @${member.user.username}",
+        failure = "Couldn't remove @${member.user.username}",
+        apply = { state -> state.copy(members = state.members.filterNot { it.id == member.id }) },
+    ) { clubRepository.removeMember(clubId, member.user.id) }
+
+    /** Owner-only counterpart of [promote]. */
+    fun demoteAdmin(member: ClubMember, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "@${member.user.username} is no longer an admin",
+        failure = "Couldn't demote @${member.user.username}",
+        apply = { state ->
+            state.copy(
+                members = state.members.map {
+                    if (it.id == member.id) it.copy(role = ClubRole.MEMBER) else it
+                },
+            )
+        },
+    ) { clubRepository.demoteAdmin(clubId, member.user.id) }
+
+    /**
+     * Hand the club over. The server moves `ownerId` and both role rows
+     * together, so the local state is refreshed from it rather than guessed.
+     */
+    fun transferOwnership(member: ClubMember, onToast: (String) -> Unit) = moderate(
+        member,
+        onToast,
+        success = "${member.user.name} now owns this club",
+        failure = "Couldn't transfer ownership",
+    ) {
+        clubRepository.transferOwnership(clubId, member.user.id)
+        load(clubId)
     }
 
-    fun removeMember(member: ClubMember, onToast: (String) -> Unit) {
-        _ui.update { state -> state.copy(members = state.members.filterNot { it.id == member.id }) }
-        onToast("Removed @${member.user.username}")
-    }
-
+    /** Kept for the Settings tab's button, which has no member in hand. */
     fun transferAdmin(onToast: (String) -> Unit) {
-        onToast("Select a member from the Members tab to transfer the admin role")
+        onToast("Pick a member in the Members tab to hand the club over")
     }
 
     fun deleteClub(onToast: (String) -> Unit, onDeleted: () -> Unit) {
-        onToast("Club deleted")
-        onDeleted()
+        viewModelScope.launch {
+            val ok = runCatching { clubRepository.delete(clubId) }.isSuccess
+            if (ok) {
+                onToast("Club deleted")
+                onDeleted()
+            } else {
+                onToast("Couldn't delete this club")
+            }
+        }
+    }
+
+    // ── Reports queue ───────────────────────────────────────────────────────
+
+    /**
+     * [action] is one of [ResolveClubReportPayload.DISMISS],
+     * [ResolveClubReportPayload.DELETE_POST] or
+     * [ResolveClubReportPayload.BAN_AUTHOR]. Every open report on the post
+     * closes together, because the tab acts on the post, not on one reporter.
+     */
+    fun resolveReport(report: ClubReport, action: String, reason: String? = null, onToast: (String) -> Unit) {
+        if (_ui.value.pendingActionFor != null) return
+        _ui.update { it.copy(pendingActionFor = report.postId) }
+        viewModelScope.launch {
+            val ok = runCatching {
+                clubRepository.resolveReport(clubId, report.postId, action, reason)
+            }.isSuccess
+            _ui.update { state ->
+                (if (ok) state.copy(reports = state.reports.filterNot { it.postId == report.postId }) else state)
+                    .copy(pendingActionFor = null)
+            }
+            onToast(
+                when {
+                    !ok -> "Couldn't resolve this report"
+                    action == ResolveClubReportPayload.DELETE_POST -> "Post deleted"
+                    action == ResolveClubReportPayload.BAN_AUTHOR -> "Post deleted and author banned"
+                    else -> "Report dismissed"
+                },
+            )
+            if (ok && action == ResolveClubReportPayload.BAN_AUTHOR) load(clubId)
+        }
     }
 
     fun saveClubInfo(name: String, description: String, category: String, tags: List<String>, onToast: (String) -> Unit) {
@@ -1369,25 +1582,44 @@ class ClubAdminViewModel @Inject constructor(
         }
     }
 
+    /** `clubs.rules` is a real column now — this PATCHes rather than caching. */
     fun saveRules(rules: String, onToast: (String) -> Unit) {
-        _ui.update { it.copy(rules = rules) }
-        onToast("Club rules saved!")
+        viewModelScope.launch {
+            val updated = runCatching {
+                clubRepository.update(clubId, UpdateClubPayload(rules = rules))
+            }.getOrNull()
+            if (updated != null) {
+                _ui.update { it.copy(club = updated, rules = updated.rules) }
+                onToast("Club rules saved!")
+            } else {
+                onToast("Couldn't save the rules")
+            }
+        }
     }
 
     fun postAnnouncement(text: String, onToast: (String) -> Unit) {
-        val item = AnnouncementItem(
-            id = "ann-${System.currentTimeMillis()}",
-            authorName = currentUserName,
-            authorHandle = currentUserHandle,
-            content = text,
-            createdAt = System.currentTimeMillis(),
-        )
-        _ui.update { it.copy(announcements = listOf(item) + it.announcements) }
-        onToast("Announcement posted!")
+        val content = text.trim()
+        if (content.isEmpty()) return
+        viewModelScope.launch {
+            val posted = runCatching { clubRepository.postAnnouncement(clubId, content) }.getOrNull()
+            if (posted != null) {
+                _ui.update { it.copy(announcements = listOf(toItem(posted)) + it.announcements) }
+                onToast("Announcement posted!")
+            } else {
+                onToast("Couldn't post that announcement")
+            }
+        }
     }
 
     fun deleteAnnouncement(id: String, onToast: (String) -> Unit) {
-        _ui.update { it.copy(announcements = it.announcements.filterNot { a -> a.id == id }) }
-        onToast("Announcement deleted")
+        viewModelScope.launch {
+            val ok = runCatching { clubRepository.deleteAnnouncement(clubId, id) }.isSuccess
+            if (ok) {
+                _ui.update { it.copy(announcements = it.announcements.filterNot { a -> a.id == id }) }
+                onToast("Announcement deleted")
+            } else {
+                onToast("Couldn't delete that announcement")
+            }
+        }
     }
 }

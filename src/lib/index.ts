@@ -1,15 +1,20 @@
+/**
+ * Lokips - Platform Constants, Types, and Utilities
+ * Current Year: 2026
+ */
+
 export const ROUTE_PATHS = {
-  HOME: '/',
+  HOME: '/', // Main page - Web Network (formerly Marketplace)
   SOCIAL: '/social',
   VIDEOS: '/videos',
   CLUBS: '/clubs',
   CLUB_DETAIL: '/club/:id',
-  AI_NETWORK: '/ai-network',
-  MARKETPLACE: '/marketplace',
+  AI_NETWORK: '/ai-network', // New Web Network route
+  MARKETPLACE: '/marketplace', // Redirect to AI_NETWORK for backward compatibility
   PROFILE: '/profile/:username',
   MESSAGES: '/messages',
   PUBLISH: '/publish',
-  MANAGE_PROJECTS: '/manage-projects',
+  MANAGE_PROJECTS: '/manage-projects', // ✅ New: Manage Projects page
   TOOL_DETAIL: '/tool/:id',
   POST_DETAIL: '/post/:postId',
   COLLABORATION: '/project/:projectId/collaboration',
@@ -28,8 +33,8 @@ export const ROUTE_PATHS = {
   CONTACT_SUPPORT: '/contact-support',
   LOGIN: '/login',
   SIGNUP: '/signup',
-  AUTH: '/auth',
-  MOBILE_CREATE_POST: '/mobile/create-post',
+  AUTH: '/auth', // ✅ Added for consistency
+  MOBILE_CREATE_POST: '/mobile/create-post', // ✅ Mobile-only full-page post creation
   EDIT_PROFILE: '/edit-profile',
   REVENUE_ANALYTICS: '/revenue-analytics'
 } as const;
@@ -54,17 +59,19 @@ export interface User {
   joinedDate: string;
   location?: string;
   website?: string;
+  // Contact information
   email?: string;
   phone?: string;
   phoneVerified?: boolean;
   allowMessages: boolean;
+  // Social features
   isFollowing?: boolean;
   skills?: string[];
   company?: string;
   companyLink?: string;
   currentRole?: string;
   professionalCompany?: string;
-  cvPublished?: boolean;
+  // Company profile
   tagline?: string;
   industry?: string;
   companySize?: string;
@@ -72,13 +79,22 @@ export interface User {
   city?: string;
   address?: string;
   description?: string;
+  // Subscription tier (drives the badge shown next to the name platform-wide)
   subscriptionTier?: 'free' | 'portfolio' | 'bureaucrat';
   subscriptionStartedAt?: number | null;
+  // Onboarding status (populated by the backend `/auth/me` response)
   isOnboarded?: boolean;
   interests?: string[];
   followingList?: string[];
 }
 
+/**
+ * Tool category string. Historically a small enum (LLM, Computer Vision, …);
+ * now any string from the TAAFT taxonomy in `lib/toolCategories.ts`, plus a
+ * free-text 'Other' value. Kept as `string` so the taxonomy can grow without
+ * having to mass-update demo data — see `isKnownToolCategory()` for runtime
+ * validation.
+ */
 export type AIToolCategory = string;
 
 export interface AITool {
@@ -94,89 +110,100 @@ export interface AITool {
   githubUrl?: string;
   price: number | 'free';
   sellerId: string;
-  publisherId?: string;
-  userId?: string;
-  publisherName?: string;
-  publisherHandle?: string;
-  publisherAvatar?: string | null;
+  publisherId?: string; // Publisher ID (same as sellerId for user-uploaded tools)
+  userId?: string; // User ID (alternative to sellerId)
+  publisherName?: string; // Publisher display name
+  publisherHandle?: string; // Publisher username/handle
+  publisherAvatar?: string | null; // Publisher avatar URL
+  matchBadge?: string; // e.g. "MAIN TOOL" / "ALSO USEFUL" — Web Network media-analysis match ranking
   category: AIToolCategory;
-  customCategory?: string;
+  customCategory?: string; // For "Other" category
   rating: number;
   commentsCount: number;
   likesCount: number;
   sharesCount: number;
-  impressions?: number;
+  impressions?: number; // ✅ NEW: Total views/impressions (X.com style) - only for live tools
   tags: string[];
   hashtags: string[];
   type: 'Tools' | 'API Keys';
-  listingType?: 'live' | 'offline';
+  listingType?: 'live' | 'offline'; // ✅ New: Listing type (Web Network or Profile)
   imageUrl: string;
-  image?: string;
-  banner?: string;
-  bannerUrl?: string;
+  image?: string; // Tool icon/logo (base64 or URL)
+  banner?: string; // Tool banner image (base64 or URL)
+  bannerUrl?: string; // Tool banner URL
   publishedAt: string;
   version: string;
-  parameters?: string;
+  parameters?: string; // For models like "70B", "8x7B"
   modelSize?: string;
   accuracy?: string;
   performance?: string;
   supportedLanguages?: string[];
   license?: string;
-  hasCodeLibrary?: boolean;
-  libraries?: any[];
-  repositoryUrl?: string;
+  hasCodeLibrary?: boolean; // Whether tool has code library files
+  libraries?: any[]; // ✅ Uploaded library files
+  repositoryUrl?: string; // ✅ Repository URL (GitHub, GitLab, etc.)
+  // Contact information
   contactEmail?: string;
   contactPhone?: string;
   allowMessages: boolean;
-  collaborators?: string[];
-  collaborationRequests?: string[];
-  websiteUrl?: string;
-  pricingType?: 'monthly' | 'yearly' | 'one-time';
+  // Collaboration
+  collaborators?: string[]; // Array of user IDs
+  collaborationRequests?: string[]; // Array of user IDs who requested collaboration
+  websiteUrl?: string; // Tool's official website for "Try Now" button
+  pricingType?: 'monthly' | 'yearly' | 'one-time'; // Pricing frequency
 }
 
 export interface Post {
   id: string;
   userId: string;
+  // Author fields for display
   authorName?: string;
   authorHandle?: string;
   authorAvatar?: string | null;
   authorSubscriptionTier?: string;
   content: string;
-  media?: string | string[] | null;
-  mediaType?: 'image' | 'video';
+  media?: string | string[] | null; // Single media URL or array of URLs
+  mediaType?: 'image' | 'video'; // Type of media attached
   likes: number;
   comments: number;
   shares: number;
   reposts: number;
-  impressions?: number;
+  impressions?: number; // ✅ NEW: Total views/impressions (X.com style)
   timestamp: string;
   isLiked?: boolean;
   isReposted?: boolean;
   isSaved?: boolean;
+  // Engagement tracking
   likedBy?: string[];
   repostedBy?: string[];
   savedBy?: string[];
+  // Repost data
   isRepost?: boolean;
   originalPostId?: string;
   originalUserId?: string;
   hashtags?: string[];
-  threadId?: string;
-  threadPosition?: number;
-  isThreadHead?: boolean;
-  parentId?: string | null;
+  // Thread support (X.com style)
+  threadId?: string; // Links all posts in this thread
+  threadPosition?: number; // Position in thread (1, 2, 3...)
+  isThreadHead?: boolean; // true = shown in feed, false = only in detail view
+  parentId?: string | null; // Parent post ID (null for thread head)
+  // Comment/Reply support
   isComment?: boolean;
-  parentPostId?: string;
-  parentCommentId?: string;
-  replyLevel?: number;
-  images?: string[];
-  videos?: string[];
-  clubId?: string;
-  clubName?: string;
-  isClubPost?: boolean;
+  parentPostId?: string; // Post this is commenting on
+  parentCommentId?: string; // Comment this is replying to
+  replyLevel?: number; // 0 = comment, 1+ = nested reply
+  images?: string[]; // Multiple images
+  videos?: string[]; // Multiple videos
+  // Club post support
+  clubId?: string; // ID of the club this post belongs to
+  clubName?: string; // Name of the club
+  isClubPost?: boolean; // Flag to identify club posts
+  // Reply settings
   replySettings?: {
     permission: 'everyone' | 'following' | 'mentioned' | 'verified';
     canChange: boolean;
   };
+  // Scheduled posts (#14): epoch millis UTC when the post goes live
   scheduledAt?: number | null;
   isScheduled?: boolean;
 }
@@ -197,9 +224,12 @@ export interface Comment {
   content: string;
   timestamp: string;
   likes: number;
-  impressions?: number;
+  impressions?: number; // ✅ NEW: Total views/impressions (X.com style)
   isLiked?: boolean;
 }
+
+// Basic Mock Data for structural integrity
+// More comprehensive data resides in src/data/index.ts
 
 export const MOCK_USERS: User[] = [
   {
@@ -238,7 +268,7 @@ export const MOCK_AI_TOOLS: AITool[] = [
     name: 'GhostCoder Pro',
     tagline: 'Predictive code generation for Rust and Zig.',
     description: 'GhostCoder Pro leverages a custom-tuned 120B parameter model to provide context-aware code completions that are 40% faster than industry standards.',
-    price: 4199,
+    price: 4199, // ₹4,199 (converted from $49.99)
     pricingType: 'monthly',
     sellerId: 'c1',
     category: 'Code',
@@ -285,7 +315,7 @@ export const MOCK_AI_TOOLS: AITool[] = [
     name: 'Sonic-X v4',
     tagline: 'Hyper-realistic audio synthesis for game engines.',
     description: 'Sonic-X v4 provides low-latency spatial audio generation. Perfect for AAA game development and immersive VR experiences.',
-    price: 16750,
+    price: 16750, // ₹16,750 (converted from $199.00)
     pricingType: 'yearly',
     sellerId: 'c1',
     category: 'Audio',
@@ -308,7 +338,7 @@ export const MOCK_AI_TOOLS: AITool[] = [
     name: 'Visionary Canvas',
     tagline: 'AI-native design tool for professional illustrators.',
     description: 'Combines traditional brush controls with deep latent space manipulation for pixel-perfect AI-guided art creation.',
-    price: 1260,
+    price: 1260, // ₹1,260 (converted from $15.00)
     pricingType: 'monthly',
     sellerId: 'u1',
     category: 'Computer Vision',
@@ -525,6 +555,7 @@ export const MOCK_POSTS: Post[] = [
   }
 ];
 
+// Utility Helpers
 export const formatCurrency = (amount: number | 'free'): string => {
   if (amount === 'free') return 'Free';
   return new Intl.NumberFormat('en-IN', {
@@ -540,13 +571,6 @@ export const formatCompactNumber = (num: number): string => {
   }).format(num);
 };
 
-export const formatJoinedDate = (value: string | number | undefined | null): string => {
-  if (value === undefined || value === null || value === '') return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-};
-
 export const getRelativeTime = (dateString: string): string => {
   const date = new Date(dateString);
   const now = new Date();
@@ -559,6 +583,19 @@ export const getRelativeTime = (dateString: string): string => {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
+/** "Aug 26" — three-letter month + two-digit year, used for profile join dates. */
+export const formatJoinedDate = (dateString: string): string => {
+  const date = new Date(dateString);
+  const month = date.toLocaleDateString('en-US', { month: 'short' });
+  const year = date.getFullYear().toString().slice(-2);
+  return `${month} ${year}`;
+};
+// ===== UTILITY FUNCTIONS =====
+
+/**
+ * Format impressions count for display (X.com style)
+ * Examples: 1234 -> "1.2K", 1234567 -> "1.2M"
+ */
 export function formatImpressions(count: number | undefined): string {
   if (!count || count === 0) return '0';
   
@@ -573,18 +610,28 @@ export function formatImpressions(count: number | undefined): string {
   }
 }
 
+/**
+ * Generate deterministic impressions count for demo purposes
+ * Based on engagement metrics (likes, comments, shares) and item ID
+ * Uses ID hash to ensure consistent results (not random)
+ */
 export function generateImpressions(likes: number, comments: number, shares: number, itemId?: string): number {
+  // Impressions are typically 10-50x the engagement
   const totalEngagement = likes + comments + shares;
   
-  let multiplier = 25;
+  // Use item ID to generate consistent multiplier (not random)
+  let multiplier = 25; // Default middle value
   if (itemId) {
     const hash = itemId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    multiplier = 10 + (hash % 40);
+    multiplier = 10 + (hash % 40); // 10-50x based on ID hash
   }
   
   return Math.floor(totalEngagement * multiplier);
 }
 
+// ─── Safe localStorage helpers ────────────────────────────────────────────────
+
+/** Strip base64-encoded media blobs from a post to save storage space */
 export function stripMediaFromPost(post: any): any {
   const isBase64 = (s: unknown) =>
     typeof s === 'string' && s.startsWith('data:') && s.length > 50_000;
@@ -593,17 +640,25 @@ export function stripMediaFromPost(post: any): any {
 
   return {
     ...post,
+    // images array
     images: Array.isArray(post.images) ? scrubArray(post.images) : post.images,
+    // videos array
     videos: Array.isArray(post.videos) ? scrubArray(post.videos) : post.videos,
+    // single media field (string or array)
     media: Array.isArray(post.media)
       ? scrubArray(post.media)
       : isBase64(post.media)
       ? '[media-stripped]'
       : post.media,
+    // authorAvatar (large blob)
     authorAvatar: isBase64(post.authorAvatar) ? null : post.authorAvatar,
   };
 }
 
+/**
+ * Write to localStorage, retrying once after pruning old posts when quota is exceeded.
+ * Also strips base64 media from post arrays before writing.
+ */
 export function safeLocalStorageSet(key: string, value: unknown): boolean {
   const attempt = (v: unknown) => {
     try {
@@ -617,8 +672,10 @@ export function safeLocalStorageSet(key: string, value: unknown): boolean {
     }
   };
 
+  // First attempt
   if (attempt(value)) return true;
 
+  // On quota failure: if value is an array of posts, strip media and try again
   if (Array.isArray(value)) {
     const stripped = value.map(item =>
       item && typeof item === 'object' && 'id' in item ? stripMediaFromPost(item) : item
@@ -627,6 +684,7 @@ export function safeLocalStorageSet(key: string, value: unknown): boolean {
       console.warn(`⚠️ safeLocalStorageSet: stripped media from "${key}" to fit quota`);
       return true;
     }
+    // Still failing — remove oldest half and retry
     const trimmed = stripped.slice(0, Math.max(1, Math.floor(stripped.length / 2)));
     if (attempt(trimmed)) {
       console.warn(`⚠️ safeLocalStorageSet: trimmed "${key}" to ${trimmed.length} items to fit quota`);
@@ -634,14 +692,25 @@ export function safeLocalStorageSet(key: string, value: unknown): boolean {
     }
   }
 
+  // Final fallback: skip saving (in-memory state still works)
   console.error(`❌ safeLocalStorageSet: could not save "${key}" — localStorage full, skipping.`);
   return false;
 }
 
+// ─── File Fingerprint Protection ─────────────────────────────────────────────
+
 export const FileFingerprint = {
+  /**
+   * Generate a CONTENT-ONLY SHA-256 fingerprint using Web Crypto API.
+   * - Reads FULL file content (up to 5MB); larger files are sampled at
+   *   start + middle + end to keep it fast.
+   * - NEVER uses the file name → renaming cannot bypass detection.
+   * - SHA-256 is deterministic: same bytes always produce same hash.
+   */
   async generateHash(file: File): Promise<string> {
-    const SAMPLE = 131072;
-    const MAX_FULL = 4 * 1024 * 1024;
+    // How much to read: full file if ≤ 4MB, else 3×128KB samples
+    const SAMPLE = 131072; // 128 KB
+    const MAX_FULL = 4 * 1024 * 1024; // 4 MB
 
     const readBlob = (blob: Blob): Promise<ArrayBuffer> =>
       new Promise((resolve, reject) => {
@@ -654,13 +723,16 @@ export const FileFingerprint = {
     let buffer: ArrayBuffer;
 
     if (file.size <= MAX_FULL) {
+      // Read entire file
       buffer = await readBlob(file);
     } else {
+      // Read 3 samples: first 128KB + middle 128KB + last 128KB
       const [a, b, c] = await Promise.all([
         readBlob(file.slice(0, SAMPLE)),
         readBlob(file.slice(Math.floor(file.size / 2) - SAMPLE / 2, Math.floor(file.size / 2) + SAMPLE / 2)),
         readBlob(file.slice(file.size - SAMPLE)),
       ]);
+      // Concatenate into one buffer
       const combined = new Uint8Array(a.byteLength + b.byteLength + c.byteLength);
       combined.set(new Uint8Array(a), 0);
       combined.set(new Uint8Array(b), a.byteLength);
@@ -668,13 +740,24 @@ export const FileFingerprint = {
       buffer = combined.buffer;
     }
 
+    // SHA-256 via Web Crypto — deterministic, collision-resistant
     const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 
+    // Fingerprint = sha256(content) + file size (size alone catches zero-byte edge case)
     return `sha256-${hashHex}-${file.size}`;
   },
 
+  /**
+   * Check uploaded files BEFORE publishing.
+   * Blocks if:
+   *  - Same content exists from a DIFFERENT user → plagiarism
+   *  - Same content exists from the SAME user in a DIFFERENT project → duplicate
+   *
+   * currentToolId: pass when editing an existing project (allows re-upload of same files).
+   * Returns array of violations. Empty array = clean / allowed to publish.
+   */
   async checkFiles(files: File[], currentUserId: string, currentToolId?: string): Promise<any[]> {
     if (!files || files.length === 0) return [];
 
@@ -684,10 +767,15 @@ export const FileFingerprint = {
     })();
 
     if (fingerprints.length === 0) {
+      // No registered fingerprints yet — nothing to compare against
       console.log('🔒 Fingerprint DB is empty — no duplicates possible yet');
       return [];
     }
 
+    // The fingerprint DB (lokips_file_fingerprints) is the source of truth for
+    // duplicate detection; published tools now live in the backend, so we no
+    // longer aggregate them from localStorage here (this only enriched the
+    // violation message metadata).
     const allTools: any[] = [];
 
     const violations: any[] = [];
@@ -698,21 +786,24 @@ export const FileFingerprint = {
         hash = await FileFingerprint.generateHash(file);
       } catch (e) {
         console.error('Hash generation failed for', file.name, e);
-        continue;
+        continue; // Skip files we can't hash — don't block
       }
 
       console.log(`🔍 Checking file "${file.name}" (${file.size} bytes) → hash: ${hash}`);
 
+      // Find all stored fingerprints that match this hash
       const matches = fingerprints.filter((fp: any) => {
         if (!fp.hash) return false;
+        // Skip same tool (editing/updating allowed)
         if (currentToolId && fp.toolId === currentToolId) return false;
         return fp.hash === hash;
       });
 
       console.log(`🔍 Matches found: ${matches.length}`, matches.map((m: any) => ({ toolId: m.toolId, publisherId: m.publisherId })));
 
-      if (matches.length === 0) continue;
+      if (matches.length === 0) continue; // No match → clean
 
+      // Take the first match to build the violation
       const match = matches[0];
       const originalTool = allTools.find((t: any) => t.id === match.toolId);
       const type = match.publisherId !== currentUserId ? 'plagiarism' : 'duplicate';
@@ -727,12 +818,16 @@ export const FileFingerprint = {
         type,
       });
 
-      break;
+      break; // One violation is enough to block the whole publish
     }
 
     return violations;
   },
 
+  /**
+   * Register fingerprints AFTER a project is successfully published.
+   * Must be called after the tool is saved to localStorage.
+   */
   async registerProject(toolId: string, publisherId: string, toolName: string, files: File[]): Promise<void> {
     if (!files || files.length === 0) return;
 
@@ -751,12 +846,13 @@ export const FileFingerprint = {
         continue;
       }
 
+      // Don't register the same hash for the same tool twice
       const alreadyExists = fingerprints.some((fp: any) => fp.hash === hash && fp.toolId === toolId);
       if (!alreadyExists) {
         fingerprints.push({
           id: 'fpr-' + Date.now() + '-' + Math.random().toString(36).substr(2, 6),
           hash,
-          fileName: file.name,
+          fileName: file.name,  // stored for display only — NOT used in matching
           fileSize: file.size,
           fileType: file.type || 'application/octet-stream',
           toolId,
@@ -776,6 +872,7 @@ export const FileFingerprint = {
     }
   },
 
+  /** Register a single collaborator-uploaded file */
   async registerCollaborationFile(toolId: string, publisherId: string, file: File): Promise<void> {
     try {
       const fingerprints: any[] = JSON.parse(localStorage.getItem('lokips_file_fingerprints') || '[]');
@@ -799,9 +896,14 @@ export const FileFingerprint = {
     }
   },
 
+  /**
+   * One-time migration: clear old weak fingerprints (filename-based hashes).
+   * Safe to call on every app start — guarded by a migration flag.
+   */
   migrateExistingFingerprints(): void {
     const MIGRATION_KEY = 'lokips_fingerprints_migrated_v3';
     if (localStorage.getItem(MIGRATION_KEY)) return;
+    // Wipe old unreliable fingerprints
     localStorage.removeItem('lokips_file_fingerprints');
     localStorage.removeItem('lokips_fingerprints_migrated');
     localStorage.removeItem('lokips_fingerprints_migrated_v2');

@@ -11,6 +11,7 @@ import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
 
+/** Mirrors the iOS `HTTPClient.decode` status → typed-error mapping. */
 class ApiErrorMappingTest {
     private val json = Json {
         ignoreUnknownKeys = true

@@ -2,6 +2,17 @@ package com.lokips.android.data.model
 
 import kotlinx.serialization.Serializable
 
+/**
+ * Mirrors the backend `notifications` row decorated by GET /notifications.
+ * `payload` is a union of fields across all notification types — modeled
+ * as a single optional-rich struct rather than a sealed hierarchy because
+ * the JSON shape is flat and the type dispatching happens in the `type`
+ * field ([NotificationType] from EnumTypes).
+ *
+ * `type` defaults to [NotificationType.UNKNOWN] so that — combined with the
+ * app's `coerceInputValues = true` Json — an unmodeled server value coerces
+ * here instead of throwing and breaking the whole notifications list.
+ */
 @Serializable
 data class LokipsNotification(
     val id: String,
@@ -27,6 +38,10 @@ data class LokipsNotification(
         val requestId: String? = null,
     )
 
+    /**
+     * Short human-readable summary line ("alice liked your post").
+     * Used in the list row and in push banner copy.
+     */
     val summary: String
         get() {
             val actor = payload?.userName ?: "Someone"
@@ -42,15 +57,12 @@ data class LokipsNotification(
                     val tool = payload?.toolName ?: "your tool"
                     "$actor wants to collaborate on $tool"
                 }
-                NotificationType.COLLABORATION_ACCEPTED -> {
-                    val tool = payload?.toolName ?: "a tool"
-                    "$actor accepted your collaboration request on $tool"
-                }
                 NotificationType.TOOL_LIKE -> "$actor liked your tool"
                 NotificationType.UNKNOWN -> "You have a new notification"
             }
         }
 
+    /** Optional preview snippet shown under the summary line. */
     val preview: String?
         get() = when (type) {
             NotificationType.LIKE,
@@ -62,10 +74,13 @@ data class LokipsNotification(
             NotificationType.FOLLOW,
             NotificationType.FOLLOW_REQUEST,
             NotificationType.FOLLOW_ACCEPTED,
-            NotificationType.COLLABORATION_ACCEPTED,
             NotificationType.UNKNOWN -> null
         }
 
+    /**
+     * Icon key that matches the notification type. The value is the iOS SF
+     * Symbol name for now — mapped to an Android icon at the UI layer.
+     */
     val iconName: String
         get() = when (type) {
             NotificationType.FOLLOW,
@@ -77,28 +92,31 @@ data class LokipsNotification(
             NotificationType.REPLY -> "bubble.left.fill"
             NotificationType.MESSAGE -> "envelope.fill"
             NotificationType.COLLABORATION_REQUEST -> "person.2.fill"
-            NotificationType.COLLABORATION_ACCEPTED -> "person.fill.checkmark"
             NotificationType.UNKNOWN -> "bell.fill"
         }
 }
 
+/** Backend list envelope. */
 @Serializable
 data class NotificationListEnvelope(
     val notifications: List<LokipsNotification>,
     val nextCursor: String? = null,
 )
 
+/** Filter chip values mirror the backend `filter` query param. */
 enum class NotificationFilter {
     ALL,
-    INTERACTIONS,
-    COMMENTS,
-    FOLLOWS,
+    INTERACTIONS,   // like, repost, tool_like
+    COMMENTS,       // reply
+    FOLLOWS,        // follow, follow_request, follow_accepted
     MESSAGES;
 
     val label: String
         get() = when (this) {
             ALL -> "All"
             INTERACTIONS -> "Likes & Reposts"
+            // Enum name + wire value stay `comments` (backend filter param);
+            // only the chip LABEL changes — these are post replies.
             COMMENTS -> "Replies"
             FOLLOWS -> "Followers"
             MESSAGES -> "Messages"

@@ -1,21 +1,34 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { extname, basename } from 'node:path';
+import { extname } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { requireUser, tryCurrentUserId } from '../auth/middleware.js';
+import { requireUser } from '../auth/middleware.js';
 import { BadRequest } from '../lib/errors.js';
-import { putObject } from '../lib/storage.js';
+import { putObject, putPrivateObject } from '../lib/storage.js';
+import { scanArchive } from '../lib/archiveScan.js';
+import { sanitizeFilename } from '../lib/filenames.js';
 
 const ALLOWED_EXT = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
   '.mp4', '.webm', '.mov',
   '.pdf', '.txt', '.md', '.csv',
+  // Web Network project libraries (client 2026-08-01): the publish and
+  // version-upload flows advertise these, but the route rejected them all —
+  // every project-file upload died here with "disallowed file type".
   '.zip', '.rar', '.7z', '.tar', '.gz', '.tgz',
   '.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.cpp', '.c', '.h',
   '.html', '.css', '.json', '.ipynb',
 ]);
 
+// Must match the multipart `fileSize` limit registered in server.ts. Videos need
+// the larger cap; images are far smaller.
 const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 
+/**
+ * Per-type size ceilings (checklist 4.2). The multipart plugin enforces one
+ * blanket 50 MB cap, which is the video budget — it let a 50 MB "avatar"
+ * through. These are applied after the buffer is read, against the real byte
+ * length, so a lying Content-Length changes nothing.
+ */
 const MAX_BYTES_BY_EXT: Record<string, number> = {
   '.png': 10 * 1024 * 1024,
   '.jpg': 10 * 1024 * 1024,
@@ -28,65 +41,112 @@ const MAX_BYTES_BY_EXT: Record<string, number> = {
   '.mov': 50 * 1024 * 1024,
   '.pdf': 20 * 1024 * 1024,
 };
+
+/** Documents, source files and archives — generous, but not video-sized. */
 const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
 
+/**
+ * Extensions that may keep a renderable content type. Everything else is stored
+ * as application/octet-stream so it downloads instead of executing.
+ *
+ * The static-file hardening in server.ts only covers the LOCAL disk path.
+ * Production stores uploads in Supabase Storage, which serves them from its own
+ * origin using the content type we hand it at upload time — so without this,
+ * an uploaded .html was still served as text/html in production, just on the
+ * Supabase origin rather than api.lokips.com. Same class of bug (checklist
+ * 4.1), lower blast radius, and it has to be fixed here rather than there.
+ */
 const INLINE_SAFE_EXT = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp',
   '.mp4', '.webm', '.mov',
   '.pdf',
 ]);
 
-function safeContentType(ext: string, claimed: string): string {
+/** The content type actually persisted, ignoring what the client claimed. */
+function safeContentType(ext: string, claimed: string | undefined): string {
   return INLINE_SAFE_EXT.has(ext) ? claimed || 'application/octet-stream' : 'application/octet-stream';
 }
 
+/**
+ * Magic-byte prefixes for the formats we claim to accept as images/video/
+ * archives. An extension is a claim by the uploader; this checks the bytes
+ * actually match, so `payload.php` renamed to `.png` is rejected rather than
+ * stored. Types with no reliable signature (text, source code) are absent —
+ * they are stored as octet-stream anyway, so a wrong guess costs nothing.
+ */
 const MAGIC: Record<string, (b: Buffer) => boolean> = {
   '.png': (b) => b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
   '.jpg': (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
   '.jpeg': (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
   '.gif': (b) => b.length > 6 && b.subarray(0, 6).toString('latin1').startsWith('GIF8'),
-  '.webp': (b) => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  '.webp': (b) =>
+    b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
   '.pdf': (b) => b.length > 5 && b.subarray(0, 5).toString('latin1') === '%PDF-',
+  // 'PK\x03\x04' (normal), 'PK\x05\x06' (empty archive), 'PK\x07\x08' (spanned).
+  '.zip': (b) => b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05 || b[2] === 0x07),
 };
 
+/**
+ * Reads the optional `visibility` multipart field. Fastify's multipart parser
+ * exposes non-file parts on `file.fields`; anything other than the exact string
+ * "private" means public, so a malformed value fails safe in the direction that
+ * doesn't break existing uploads.
+ */
+function readVisibility(fields: unknown): 'private' | 'public' {
+  const part = (fields as Record<string, { value?: unknown } | undefined> | undefined)?.visibility;
+  return part && typeof part.value === 'string' && part.value === 'private' ? 'private' : 'public';
+}
+
 const routes: FastifyPluginAsync = async (app) => {
-  app.post('/', { preHandler: requireUser, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
-    if (!req.isMultipart()) throw BadRequest('multipart/form-data expected');
-    const file = await req.file();
-    if (!file) throw BadRequest('no file uploaded');
+  app.post(
+    '/',
+    { preHandler: requireUser, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (req) => {
+      if (!req.isMultipart()) throw BadRequest('multipart/form-data expected');
+      const file = await req.file();
+      if (!file) throw BadRequest('no file uploaded');
 
-    const safeName = basename(file.filename || 'upload').replace(/[^\w.\-]/g, '_').slice(0, 80);
-    const ext = extname(safeName).toLowerCase();
-    if (!ALLOWED_EXT.has(ext)) throw BadRequest(`disallowed file type: ${ext || '(none)'}`);
+      const safeName = sanitizeFilename(file.filename);
+      const ext = extname(safeName).toLowerCase();
+      if (!ALLOWED_EXT.has(ext)) throw BadRequest(`disallowed file type: ${ext || '(none)'}`);
 
-    const body = await file.toBuffer();
-    const mb = (body.length / (1024 * 1024)).toFixed(2);
-    req.log.info(
-      { userId: tryCurrentUserId(req), ext, bytes: body.length, mb, mime: file.mimetype, truncated: file.file.truncated },
-      'upload received',
-    );
-    if (file.file.truncated) {
-      req.log.warn({ userId: tryCurrentUserId(req), ext, mb }, 'upload rejected: exceeds multipart cap');
-      throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
-    }
+      const body = await file.toBuffer();
+      if (file.file.truncated) throw BadRequest(`file exceeds ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit`);
 
-    const maxBytes = MAX_BYTES_BY_EXT[ext] ?? DEFAULT_MAX_BYTES;
-    if (body.length > maxBytes) {
-      req.log.warn(
-        { userId: tryCurrentUserId(req), ext, mb, capMb: Math.round(maxBytes / (1024 * 1024)) },
-        'upload rejected: over per-type cap',
-      );
-      throw BadRequest(`${ext} files are limited to ${Math.round(maxBytes / (1024 * 1024))} MB`);
-    }
-    const check = MAGIC[ext];
-    if (check && !check(body)) throw BadRequest(`file content does not match its ${ext} extension`);
+      const maxBytes = MAX_BYTES_BY_EXT[ext] ?? DEFAULT_MAX_BYTES;
+      if (body.length > maxBytes) {
+        throw BadRequest(`${ext} files are limited to ${Math.round(maxBytes / (1024 * 1024))} MB`);
+      }
 
-    const id = `${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;
-    const storedType = safeContentType(ext, file.mimetype);
-    const url = await putObject(id, body, storedType);
+      const check = MAGIC[ext];
+      if (check && !check(body)) throw BadRequest(`file content does not match its ${ext} extension`);
 
-    return { url, filename: safeName, mimeType: storedType };
-  });
+      // Structural inspection of project archives — zip-slip entry names,
+      // executables inside the bundle, decompression bombs (checklist 4.5).
+      scanArchive(body, ext);
+
+      // The object name is generated here and never contains anything the
+      // caller supplied, so the stored path cannot be steered.
+      const id = `${Date.now().toString(36)}_${randomBytes(6).toString('hex')}${ext}`;
+      const storedType = safeContentType(ext, file.mimetype);
+
+      // `visibility=private` (a multipart field alongside the file) stores the
+      // object where nothing can read it without going through an endpoint
+      // that checks permission first — see GET /tools/:id/versions/:vid/file.
+      // Used by the project-library upload flow (checklist 4.4). Anything else
+      // — avatars, banners, post media — stays public, as before.
+      if (readVisibility(file.fields) === 'private') {
+        const ref = await putPrivateObject(id, body, storedType);
+        return { url: ref, filename: safeName, mimeType: storedType, visibility: 'private' as const };
+      }
+
+      // Supabase Storage when configured (absolute URL), else local disk
+      // (/uploads/<id>).
+      const url = await putObject(id, body, storedType);
+
+      return { url, filename: safeName, mimeType: storedType, visibility: 'public' as const };
+    },
+  );
 };
 
 export default routes;

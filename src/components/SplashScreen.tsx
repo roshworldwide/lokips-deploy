@@ -30,6 +30,9 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
           gap: '8px',
         }}
       >
+        {/* Circular logo. The old scale(1.2) + cover CROPPED the mark's edges
+            ("underlapped" report) — now the FULL logo is contained inside the
+            circle at 60% size (reduced by 40%), nothing cut off. */}
         <div
           style={{
             width: '72px',
@@ -56,6 +59,7 @@ export function SplashScreen({ onComplete }: SplashScreenProps) {
           />
         </div>
 
+        {/* Company Name */}
         <p
           style={{
             fontSize: '20px',

@@ -37,6 +37,14 @@ import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Unauthenticated welcome — port of iOS `AuthLandingView`. Company pill top-right,
+ * brand logo + "It Starts Here / Join Now.", Google/Apple social buttons (which
+ * surface a "coming soon" message), an "or" divider, Create account (filled),
+ * terms text, "Already have an account?" and a grey-border / blue-text Sign in,
+ * then a footer. Social/Company auth aren't built yet, so they show a message —
+ * matching the iOS alert behaviour.
+ */
 @Composable
 fun AuthLandingScreen(
     onCreateAccount: () -> Unit,
@@ -78,6 +86,12 @@ fun AuthLandingScreen(
     }
 }
 
+/**
+ * Stateless body of [AuthLandingScreen] — the scrollable welcome content. Kept
+ * separate so it can be rendered headlessly; [onSocial] is invoked with the
+ * provider name ("Google"/"Apple") which the screen turns into a "coming soon"
+ * dialog.
+ */
 @Composable
 internal fun AuthLandingContent(
     onCreateAccount: () -> Unit,
@@ -98,6 +112,7 @@ internal fun AuthLandingContent(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Company — top-right outline pill (web mobile label: "Company")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -119,6 +134,7 @@ internal fun AuthLandingContent(
 
             Spacer(Modifier.height(24.dp))
 
+            // Brand
             BrandLogo(size = 72.dp)
             Spacer(Modifier.height(8.dp))
             Text("Lokips", style = LokipsType.sans(20, FontWeight.SemiBold), color = colors.ink)
@@ -129,6 +145,7 @@ internal fun AuthLandingContent(
             Text("Join Now.", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink)
             Spacer(Modifier.height(32.dp))
 
+            // Button stack — capped at 320dp like the iOS frame(maxWidth: 320)
             Column(
                 modifier = Modifier
                     .widthIn(max = 320.dp)
@@ -166,6 +183,7 @@ internal fun AuthLandingContent(
                     textAlign = TextAlign.Center,
                 )
 
+                // Sign in — grey border, blue text (matches web welcome)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -181,6 +199,7 @@ internal fun AuthLandingContent(
 
             Spacer(Modifier.height(40.dp))
 
+            // Footer
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),

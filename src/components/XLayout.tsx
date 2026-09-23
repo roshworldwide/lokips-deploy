@@ -7,35 +7,32 @@ import { LogoDropdownMenu } from './LogoDropdownMenu';
 import { TrendingTopics } from './TrendingTopics';
 import { motion } from 'framer-motion';
 import {
-  BarChart3,
-  Bell,
-  Bookmark,
-  Crown,
-  Globe,
-  HelpCircle,
   Home,
-  IndianRupee,
-  Lightbulb,
-  LogIn,
-  LogOut,
-  Mail,
-  Megaphone,
-  Menu,
   MessageSquare,
-  MoreHorizontal,
-  Plus,
-  PlusCircle,
-  RefreshCw,
-  Search,
-  Settings,
   ShoppingBag,
-  Sparkles,
-  Upload,
-  User as UserIcon,
-  UserPlus,
   Users,
-  Wallet,
-} from "lucide-react";
+  User as UserIcon,
+  Settings,
+  Crown,
+  Bookmark,
+  Search,
+  Bell,
+  Mail,
+  MoreHorizontal,
+  PlusCircle,
+  Upload,
+  BarChart3,
+  Sparkles,
+  LogOut,
+  LogIn,
+  Plus,
+  UserPlus,
+  RefreshCw,
+  HelpCircle,
+  Globe,
+  IndianRupee,
+  Menu
+} from 'lucide-react';
 import { ROUTE_PATHS } from '@/lib/index';
 import { getNavigationItems } from '@/lib/navigationConfig';
 import { useAuth } from '@/hooks/useAuth';
@@ -52,8 +49,6 @@ import Social from '@/pages/Social';
 import Marketplace from '@/pages/Marketplace';
 import { Badge } from '@/components/ui/badge';
 import { User as UserType } from '@/lib/followSystem';
-import { fetchSuggestedUsers } from '@/lib/api/users';
-import { followUserApi } from '@/lib/api/follows';
 
 interface XLayoutProps {
   children: React.ReactNode;
@@ -79,27 +74,34 @@ export function XLayout({ children }: XLayoutProps) {
   const unreadNotifications = useNotificationBell();
   const profileOptionsRef = useRef<HTMLDivElement>(null);
   
+  // Get refresh functions from context
   const { refreshSocialFeed, refreshAITools, isSocialRefreshing, isAIRefreshing } = useRefresh();
   
+  // Refresh functionality for Social feed
   const socialRefresh = useDoubleClickRefresh({
     onRefresh: refreshSocialFeed
   });
   
+  // Refresh functionality for Web Network feed
   const aiNetworkRefresh = useDoubleClickRefresh({
     onRefresh: refreshAITools
   });
   
+  // Listen for profile updates
   useEffect(() => {
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'lokips_current_user') {
         console.log('🔄 XLayout: User profile updated, forcing re-render');
         setForceUpdate(prev => prev + 1);
       }
+      // Refresh the Switch Account list when another tab logs in/out.
       if (e.key === 'lokips_accounts') {
         setStoredAccounts(listAccounts());
       }
     };
 
+    // Same-tab updates (profile edit, park-on-add-account, login/logout) don't
+    // fire `storage`, so also listen for the custom event the store dispatches.
     const handleAccountsChanged = () => setStoredAccounts(listAccounts());
 
     window.addEventListener('storage', handleStorageChange);
@@ -111,20 +113,20 @@ export function XLayout({ children }: XLayoutProps) {
     };
   }, []);
 
+  // Load the stored-accounts list whenever the Switch Account modal opens, so
+  // a fresh avatar / new login from elsewhere in the app is reflected.
   useEffect(() => {
     if (showSwitchAccount) {
       setStoredAccounts(listAccounts());
     }
   }, [showSwitchAccount]);
   
+  // Suggested users loaded from API (placeholder — empty until /users/suggested endpoint exists)
   useEffect(() => {
-    let cancelled = false;
-    fetchSuggestedUsers({ limit: 3 })
-      .then((users) => { if (!cancelled) setSuggestedUsers(users as unknown as UserType[]); })
-      .catch(() => { if (!cancelled) setSuggestedUsers([]); });
-    return () => { cancelled = true; };
-  }, [forceUpdate, user?.id]);
+    setSuggestedUsers([]);
+  }, [forceUpdate]);
   
+  // Simulate new content availability (for demo)
   useEffect(() => {
     const interval = setInterval(() => {
       if (Math.random() > 0.7) {
@@ -133,11 +135,12 @@ export function XLayout({ children }: XLayoutProps) {
       if (Math.random() > 0.8) {
         aiNetworkRefresh.simulateNewContent();
       }
-    }, 30000);
+    }, 30000); // Check every 30 seconds
     
     return () => clearInterval(interval);
   }, []);
   
+  // Scroll direction detection for mobile header Row 2 hide/show
   useEffect(() => {
     let lastScrollY = window.scrollY;
     let ticking = false;
@@ -147,13 +150,17 @@ export function XLayout({ children }: XLayoutProps) {
         window.requestAnimationFrame(() => {
           const currentScrollY = window.scrollY;
           
+          // Only hide/show Row 2 if scrolled past a threshold
           if (currentScrollY > 100) {
             if (currentScrollY > lastScrollY) {
+              // Scrolling down - hide Row 2
               setIsHeaderVisible(false);
             } else {
+              // Scrolling up - show Row 2
               setIsHeaderVisible(true);
             }
           } else {
+            // At top of page - always show Row 2
             setIsHeaderVisible(true);
           }
           
@@ -168,16 +175,20 @@ export function XLayout({ children }: XLayoutProps) {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
   
+  // Add swipe gesture for mobile sidebar (X.com style)
   useSwipeGesture({
     onSwipeRight: () => {
+      // Open sidebar on mobile
       setShowLogoMenu(true);
     },
     onSwipeLeft: () => {
+      // Close sidebar
       setShowLogoMenu(false);
     },
     threshold: 80
   });
   
+  // Close profile options when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (profileOptionsRef.current && !profileOptionsRef.current.contains(event.target as Node)) {
@@ -194,6 +205,7 @@ export function XLayout({ children }: XLayoutProps) {
     };
   }, [showProfileOptions]);
   
+  // Close more menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
@@ -211,18 +223,16 @@ export function XLayout({ children }: XLayoutProps) {
     };
   }, [showMoreMenu]);
   
-  const handleFollow = (userId: string) => {
-    setSuggestedUsers((prev) => prev.filter((u) => u.id !== userId));
-    void followUserApi(userId)
-      .then(() => fetchSuggestedUsers({ limit: 3 }))
-      .then((users) => setSuggestedUsers(users as unknown as UserType[]))
-      .catch(() => { });
+  // Follow system handlers
+  const handleFollow = (_userId: string) => {
+    setSuggestedUsers([]);
   };
   
   const handleUserClick = (user: UserType) => {
     navigate(`/profile/${user.username}`);
   };
   
+  // PRIORITY 2: Mobile Header Hide-on-Scroll Logic
   useEffect(() => {
     let ticking = false;
     
@@ -233,9 +243,11 @@ export function XLayout({ children }: XLayoutProps) {
       requestAnimationFrame(() => {
         const currentScrollY = window.scrollY || document.documentElement.scrollTop;
         
+        // Scrolling DOWN → hide header
         if (currentScrollY > lastScrollY && currentScrollY > 60) {
           setIsHeaderVisible(false);
         }
+        // Scrolling UP → show header
         else if (currentScrollY < lastScrollY) {
           setIsHeaderVisible(true);
         }
@@ -245,6 +257,7 @@ export function XLayout({ children }: XLayoutProps) {
       });
     }
     
+    // Try window scroll first, then main content container
     const scrollContainer = document.querySelector('.main-content') ||
                             document.querySelector('[class*="main-content"]') ||
                             window;
@@ -261,14 +274,14 @@ export function XLayout({ children }: XLayoutProps) {
   }, [lastScrollY]);
 
   
+  // Check if we're on home page to show split-screen layout
   const isHomePage = location.pathname === ROUTE_PATHS.HOME;
   const isSocialPage = location.pathname === ROUTE_PATHS.SOCIAL;
   const isVideosPage = location.pathname === ROUTE_PATHS.VIDEOS;
   const isAINetworkPage = location.pathname === ROUTE_PATHS.AI_NETWORK || location.pathname.startsWith('/tool/');
-  const isPostDetail = location.pathname.startsWith('/post/');
-  const isFeedChrome = isHomePage || isSocialPage || isVideosPage || isPostDetail;
 
-  const navigationItems = getNavigationItems(user?.username);
+  // Use shared navigation config
+  const navigationItems = getNavigationItems(user?.username, (user as any)?.type);
 
   return (
     <div className="min-h-screen bg-background relative">
@@ -276,11 +289,14 @@ export function XLayout({ children }: XLayoutProps) {
       
 
       
+      {/* Mobile Header - Top Bar Only (Profile, Lokips, Notification) */}
+      {/* ROW 1: Top Bar - Always visible */}
       <div
         className="lg:hidden mobile-header-row1 sticky top-0 z-50 bg-background border-b border-border"
         style={{ height: 'calc(52px + env(safe-area-inset-top))', paddingTop: 'env(safe-area-inset-top)' }}
       >
         <div className="flex items-center justify-between px-4 h-full">
+          {/* Left: user avatar — opens the full navigation drawer */}
           <button
             onClick={() => setShowLogoMenu(!showLogoMenu)}
             aria-label="Open menu"
@@ -289,12 +305,14 @@ export function XLayout({ children }: XLayoutProps) {
             <UserAvatar name={user?.name || 'U'} imageUrl={user?.avatar} size="sm" />
           </button>
           
+          {/* Center: Lokips logo */}
           <div className="absolute left-1/2 transform -translate-x-1/2">
             <div style={{width:36,height:36,borderRadius:'50%',overflow:'hidden',flexShrink:0}}>
               <img src="/lokips-logo.jpg" alt="Lokips" style={{width:'100%',height:'100%',objectFit:'cover',transform:'scale(1.2)',transformOrigin:'center',display:'block'}} />
             </div>
           </div>
           
+          {/* Right: Notification bell */}
           <Button 
             variant="ghost" 
             size="sm" 
@@ -311,11 +329,16 @@ export function XLayout({ children }: XLayoutProps) {
         </div>
       </div>
 
+      {/* ROW 2: Tab Navigation REMOVED - Pages have their own tabs */}
+
+      {/* Main Container */}
       <div className="flex max-w-7xl mx-auto">
         
+        {/* Left Sidebar - Hidden on mobile, visible on desktop */}
         <div className="hidden lg:flex lg:w-64 xl:w-80 lg:fixed lg:h-screen lg:border-r lg:border-border lg:bg-background/95 lg:backdrop-blur-sm">
           <div className="flex flex-col h-full p-4 overflow-y-auto scrollbar-hide">
             
+            {/* Logo */}
             <div className="mb-8 mt-2 relative">
               <button
                 onClick={() => setShowLogoMenu(!showLogoMenu)}
@@ -329,6 +352,7 @@ export function XLayout({ children }: XLayoutProps) {
 
             </div>
 
+            {/* Navigation */}
             <nav className="flex-1 space-y-2">
               {navigationItems.map((item) => {
                 const isSocialItem = item.label === 'Social';
@@ -341,6 +365,7 @@ export function XLayout({ children }: XLayoutProps) {
                 
                 const itemPath = typeof item.path === 'function' ? item.path(user?.username) : item.path;
                 
+                // Handle "Services" - Navigate to /services
                 if (item.label === 'Services') {
                   return (
                     <NavLink
@@ -358,6 +383,7 @@ export function XLayout({ children }: XLayoutProps) {
                   );
                 }
                 
+                // Handle "More" menu specially
                 if (item.isMore) {
                   return (
                     <div key="more-menu" className="relative more-menu-container">
@@ -369,6 +395,7 @@ export function XLayout({ children }: XLayoutProps) {
                         <span className="text-xl">{item.label}</span>
                       </button>
                       
+                      {/* More Menu Dropdown */}
                       {showMoreMenu && (
                         <motion.div
                           initial={{ opacity: 0, y: 10 }}
@@ -383,7 +410,6 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
-                            <Users className="w-5 h-5" />
                             <span className="text-xl">Clubs</span>
                           </button>
                           <button
@@ -393,9 +419,19 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
-                            <Megaphone className="w-5 h-5" />
                             <span className="text-xl">Ads Office</span>
                           </button>
+                          {/* Innovation temporarily hidden
+                          <button
+                            onClick={() => {
+                              navigate('/innovation');
+                              setShowMoreMenu(false);
+                            }}
+                            className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
+                          >
+                            <span className="text-xl">Innovation</span>
+                          </button>
+                          */}
                           <button
                             onClick={() => {
                               navigate('/dashboard');
@@ -403,7 +439,7 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
-                            <BarChart3 className="w-5 h-5" />
+                            <IndianRupee className="w-5 h-5" />
                             <span className="text-xl">Dashboard</span>
                           </button>
                           <button
@@ -413,7 +449,6 @@ export function XLayout({ children }: XLayoutProps) {
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
-                            <HelpCircle className="w-5 h-5" />
                             <span className="text-xl">Help Centre</span>
                           </button>
                           <button
@@ -442,8 +477,10 @@ export function XLayout({ children }: XLayoutProps) {
                       }`
                     }
                     onClick={(e) => {
+                      // Handle double-click refresh for Social and Web Network
                       if (isSocialItem) {
                         socialRefresh.handleDoubleClick();
+                        // Also dispatch refresh-feed event so Social.tsx reloads mock posts
                         window.dispatchEvent(new Event('refresh-feed'));
                       } else if (isAINetworkItem) {
                         aiNetworkRefresh.handleDoubleClick();
@@ -452,9 +489,11 @@ export function XLayout({ children }: XLayoutProps) {
                   >
                     <div className="relative">
                       <item.icon className={`w-6 h-6 ${isRefreshing ? 'animate-pulse' : ''}`} />
+                      {/* Blue dot indicator for new content */}
                       {hasNewContent && (
                         <div className="absolute -top-1 -right-1 w-3 h-3 bg-blue-500 rounded-full animate-pulse" />
                       )}
+                      {/* Notification badge */}
                       {isNotificationsItem && unreadNotifications > 0 && (
                         <div className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-bold">
                           {unreadNotifications > 99 ? '99+' : unreadNotifications}
@@ -480,10 +519,12 @@ export function XLayout({ children }: XLayoutProps) {
               </button>
             </nav>
 
+            {/* User Profile Section */}
             <div className="mt-auto pt-4 border-t border-border">
               {user ? (
                 <div className="relative" ref={profileOptionsRef}>
                   <div className="flex items-center gap-3 p-3 rounded-full hover:bg-accent/50 transition-colors w-full">
+                    {/* Profile Avatar and Name - Clickable to go to profile */}
                     <button
                       onClick={() => navigate(`/profile/${user.username}`)}
                       className="flex items-center gap-3 flex-1 text-left hover:opacity-80 transition-opacity"
@@ -500,6 +541,7 @@ export function XLayout({ children }: XLayoutProps) {
                       </div>
                     </button>
                     
+                    {/* Three Dots Menu */}
                     <button
                       onClick={() => setShowProfileOptions(!showProfileOptions)}
                       className="p-2 hover:bg-accent/50 rounded-full transition-colors"
@@ -508,6 +550,7 @@ export function XLayout({ children }: XLayoutProps) {
                     </button>
                   </div>
 
+                  {/* Profile Options Dropdown */}
                   {showProfileOptions && (
                     <motion.div
                       initial={{ opacity: 0, y: 10 }}
@@ -515,9 +558,12 @@ export function XLayout({ children }: XLayoutProps) {
                       exit={{ opacity: 0, y: 10 }}
                       className="absolute bottom-full left-0 right-0 mb-2 bg-card border border-border rounded-2xl shadow-lg overflow-hidden"
                     >
+                      {/* Account Management Options */}
                       <button
                         onClick={() => {
                           setShowProfileOptions(false);
+                          // Park the current account + clear the active session so
+                          // /auth renders a clean, unauthenticated slate.
                           beginAddAccount();
                           navigate('/auth?action=signup');
                         }}
@@ -610,14 +656,18 @@ export function XLayout({ children }: XLayoutProps) {
           </div>
         </div>
 
+        {/* Main Content Area */}
         <div className="flex-1 lg:ml-64 xl:ml-80">
           <div className="flex h-screen overflow-hidden">
-            <div id="main-scroll-container" className={`flex-1 w-full ${isFeedChrome ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[calc(52px_+_env(safe-area-inset-top))] lg:pt-0 pb-8 lg:pb-0`}>
+            {/* Center Content */}
+            <div id="main-scroll-container" className={`flex-1 w-full ${(isHomePage || isSocialPage || isVideosPage) ? 'lg:max-w-2xl lg:border-r lg:border-border' : isAINetworkPage ? 'max-w-none' : 'lg:max-w-4xl'} h-full overflow-y-auto scrollbar-hide pt-[calc(52px_+_env(safe-area-inset-top))] lg:pt-0 pb-8 lg:pb-0`}>
               {children}
             </div>
 
-            {isFeedChrome && (
+            {/* Right Sidebar - Show on home page, social page, and videos page */}
+            {(isHomePage || isSocialPage || isVideosPage) && (
                 <div className="w-80 hidden lg:flex flex-col h-screen overflow-hidden sticky top-0">
+                  {/* Fixed Search Bar - Never scrolls */}
                   <div className="flex-shrink-0 px-4 py-3 bg-background w-full">
                     <button 
                       onClick={() => navigate(ROUTE_PATHS.SEARCH)}
@@ -632,12 +682,16 @@ export function XLayout({ children }: XLayoutProps) {
                     </button>
                   </div>
 
+                  {/* Scrollable Content - Trending Topics + Who to Follow */}
                   <div className="flex-1 overflow-y-auto scrollbar-hide px-4 pt-4 pb-6 space-y-4">
+                    {/* Trending Topics */}
                     <TrendingTopics />
 
+{/* Who to Follow - Enhanced */}
                   <div className="bg-card rounded-2xl border border-black/20 p-4">
                     <h3 className="text-xl font-bold mb-4">Who to follow</h3>
                     <div className="space-y-3">
+                      {/* Suggested users from API */}
                       {suggestedUsers.map((user) => (
                         <div key={user.id} className="flex items-center gap-3">
                           <UserAvatar
@@ -678,6 +732,10 @@ export function XLayout({ children }: XLayoutProps) {
         </div>
       </div>
 
+      {/* Mobile navigation lives entirely in the slide-in drawer (hamburger in
+          the top bar). The old bottom tab bar was removed for a cleaner,
+          full-height content area on phones. A floating compose button keeps
+          posting one tap away. */}
       <button
         onClick={() => setShowPublishOptions(true)}
         aria-label="Create"
@@ -687,12 +745,14 @@ export function XLayout({ children }: XLayoutProps) {
         <Plus className="h-7 w-7" />
       </button>
 
+      {/* Logo Dropdown Menu - Rendered at root level for proper z-index */}
       <LogoDropdownMenu 
         isOpen={showLogoMenu}
         onClose={() => setShowLogoMenu(false)}
         onShowPublishOptions={() => setShowPublishOptions(true)}
       />
 
+      {/* Publish Options Modal */}
       {showPublishOptions && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-card border border-border rounded-2xl w-full max-w-lg mx-4 shadow-2xl">
@@ -727,9 +787,11 @@ export function XLayout({ children }: XLayoutProps) {
               
               <button 
                 onClick={() => {
+                  // On mobile, navigate to full-page post creation
                   if (window.innerWidth <= 768) {
                     navigate(ROUTE_PATHS.MOBILE_CREATE_POST);
                   } else {
+                    // On desktop, show modal
                     setShowCreatePost(true);
                   }
                   setShowPublishOptions(false);
@@ -749,6 +811,7 @@ export function XLayout({ children }: XLayoutProps) {
         </div>
       )}
 
+      {/* Post Creation Modal */}
       {showCreatePost && (
         <PostCreationModal
           isOpen={showCreatePost}
@@ -756,6 +819,7 @@ export function XLayout({ children }: XLayoutProps) {
         />
       )}
       
+      {/* Switch Account Modal */}
       {showSwitchAccount && (
         <div
           className="fixed inset-0 bg-black/50 z-[9999] flex items-center justify-center p-4"

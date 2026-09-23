@@ -1,3 +1,5 @@
+// Notification system for Lokips platform
+
 export interface Notification {
   id: string;
   type: 'like' | 'comment' | 'reply' | 'repost' | 'tool_like' | 'follow' | 'follow_request' | 'follow_accepted' | 'message' | 'collaboration' | 'collaboration_request' | 'mention' | 'club_post';
@@ -16,7 +18,7 @@ export interface Notification {
   clubName?: string | null;
   projectName?: string | null;
   conversationId?: string | null;
-  message?: string | null;
+  message?: string | null; // Custom message for notifications
   isRead: boolean;
   createdAt: number;
 }
@@ -24,6 +26,7 @@ export interface Notification {
 export function createNotification(type: Notification['type'], data: any) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
   
+  // Don't notify yourself
   if (data.targetUserId === currentUser?.id) return;
   if (data.userId === currentUser?.id) return;
   
@@ -49,22 +52,26 @@ export function createNotification(type: Notification['type'], data: any) {
     createdAt: Date.now(),
   };
   
+  // Save to localStorage
   const all = JSON.parse(localStorage.getItem('lokips_notifications') || '[]');
   all.unshift(notification);
   
+  // Keep max 100 notifications
   if (all.length > 100) all.length = 100;
   
   localStorage.setItem('lokips_notifications', JSON.stringify(all));
   
+  // Dispatch event for real-time update
   window.dispatchEvent(new CustomEvent('lokips-new-notification', { detail: notification }));
   
+  // Update unread count
   const unread = all.filter((n: Notification) => !n.isRead).length;
   window.dispatchEvent(new CustomEvent('lokips-unread-count', { detail: unread }));
 }
 
 export function generateDemoNotifications() {
   const existing = JSON.parse(localStorage.getItem('lokips_notifications') || '[]');
-  if (existing.length > 0) return;
+  if (existing.length > 0) return; // Already have notifications
   
   const demoNotifs: Notification[] = [
     {

@@ -1,6 +1,5 @@
 package com.lokips.android.ui.feature.profile
 
-import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -31,14 +32,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RemoveRedEye
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +53,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -65,11 +69,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,10 +92,39 @@ import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
+import com.lokips.android.ui.theme.LokipsColors
+import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
 
+// ── Profile theme tokens ──────────────────────────────────────────────────
+// One radius, one card surface and one spacing scale for every block on the
+// page, so Company Information, About Us and the private gate all read as the
+// same material instead of drifting
+// between 12dp and 16dp corners with three different fills.
+
+/** Every boxed section on the profile. Same 16dp card token as `lokipsCard`. */
+private val CardShape = LokipsShapes.card
+
+/** Badges and pills. */
+private val PillShape = LokipsShapes.pill
+
+/** Horizontal inset shared by the header, the tabs and every section card. */
+private val ScreenPadding = 16.dp
+
+/** Vertical rhythm between stacked sections. */
+private val SectionGap = 12.dp
+
+/**
+ * Card chrome: clip + surface + hairline border, and deliberately no padding —
+ * callers own their inner padding so a `clickable` can sit inside the clip and
+ * ripple to the rounded edge rather than to a square.
+ */
+private fun Modifier.profileCard(colors: LokipsColors): Modifier =
+    clip(CardShape).background(colors.surface).border(1.dp, colors.border, CardShape)
+
+/** User profile — port of iOS `ProfileView` / web `Profile.tsx`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -108,7 +142,9 @@ fun ProfileScreen(
     onCreatePost: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
+    /** Opens Settings & Privacy → Blocked accounts (the banner's red button). */
     onOpenBlockedSettings: () -> Unit = {},
+    /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
@@ -137,13 +173,15 @@ fun ProfileScreen(
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
         onFollow = viewModel::toggleFollow,
-        onVerify = { viewModel.verify { msg -> toast.show(msg) } },
         onMessage = {
             scope.launch {
+                // 403 carries the exact copy to show ("Follow @bob to send a message").
                 viewModel.openConversation(onError = { toast.show(it) })?.let(onOpenConversation)
             }
         },
         onBlock = {
+            // Stays on the profile: the content sections flip to the
+            // "You have blocked @user" banner instantly.
             viewModel.blockUser { msg -> toast.show(msg) }
         },
         onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
@@ -155,6 +193,7 @@ fun ProfileScreen(
     )
 }
 
+/** Stateless profile body — Roborazzi-renderable with a mock [ProfileViewModel.UiState] + posts. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProfileContent(
@@ -176,10 +215,12 @@ internal fun ProfileContent(
     onOpenDrawer: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     onFollow: () -> Unit = {},
-    onVerify: () -> Unit = {},
     onMessage: () -> Unit = {},
+    /** Block the profile's owner (menu item; hidden on your own profile). */
     onBlock: () -> Unit = {},
+    /** Undo the block (menu item shown while blocked). */
     onUnblock: () -> Unit = {},
+    /** Opens Settings & Privacy → Blocked accounts. */
     onOpenBlockedSettings: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
     onSelectTab: (ProfileTab) -> Unit = {},
@@ -190,6 +231,8 @@ internal fun ProfileContent(
     val user = ui.user
     val isSelf = user != null && user.id == currentUserId
     val isCompany = user?.type == UserType.COMPANY
+    // Private gate: viewer is neither owner nor a follower of a private account.
+    // `isLocked` is the server's own verdict; isPrivate is the client-side fallback.
     val locked = (user?.isLocked == true || user?.isPrivate == true) && !isSelf && !ui.isFollowing
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -212,6 +255,8 @@ internal fun ProfileContent(
                 message = "The account @$username doesn't exist on Lokips.",
                 modifier = Modifier.padding(top = 40.dp),
             )
+            // The fetch FAILED (offline / server). Previously this fell through to
+            // the spinner branch and span forever; now it's an explicit retry.
             ui.loadError != null && user == null -> EmptyStateView(
                 icon = Icons.Outlined.WarningAmber,
                 title = "Couldn't load this profile",
@@ -221,6 +266,8 @@ internal fun ProfileContent(
                 modifier = Modifier.padding(top = 40.dp),
             )
             user == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = colors.blue) }
+            // Blocked BY this account: the backend withholds the profile, so show
+            // the notice alone — no header, tabs, stats or posts.
             user.hasBlockedYou -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 Text(
                     "@${user.username} has blocked you",
@@ -230,7 +277,12 @@ internal fun ProfileContent(
                 )
             }
             else -> {
+                // Tabs visible for this profile: About Us only for companies.
                 val tabs = ProfileTab.entries.filter { it != ProfileTab.ABOUT || isCompany }
+                // Feed-parity video autoplay: the predominant visible video
+                // post plays inline (muted toggle lower-right), exactly like
+                // the social feed. rememberLazyListState also restores the
+                // scroll position when returning from the reels player.
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 val videoUrlsById = androidx.compose.runtime.remember(posts, reposts) {
                     (posts + reposts)
@@ -244,14 +296,21 @@ internal fun ProfileContent(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    // MainActivity draws edge-to-edge, so the gesture/navigation bar
+                    // overlaps the list. Reserving it as CONTENT padding (rather than
+                    // padding the list itself) means the last post's like/reply/repost/
+                    // share row can always be scrolled clear of the system bars — even
+                    // when there's a single post and the list barely overflows.
                     contentPadding = WindowInsets.navigationBars
                         .only(WindowInsetsSides.Bottom)
                         .asPaddingValues(),
                 ) {
-                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, ui.isVerifying, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onVerify = onVerify, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe) }
+                    item { ProfileHeader(user, ui.isFollowing, ui.followersCount, ui.followPending, isSelf, onOpenFollowers, onOpenFollowing, onOpenProfileViews, onOpenEdit, onFollow = onFollow, onMessage = onMessage, onBlock = onBlock, onUnblock = onUnblock, blockedByMe = user.blockedByMe) }
                     item { ProfileTabBar(ui.tab, tabs, onSelectTab) }
 
                     if (!isSelf && user.blockedByMe) {
+                        // Every content section collapses to this banner while
+                        // blocked. Red Unblock → Settings & Privacy → Blocked.
                         item {
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
@@ -275,8 +334,10 @@ internal fun ProfileContent(
                                     color = colors.error,
                                     modifier = Modifier
                                         .padding(top = 6.dp)
-                                        .border(1.dp, colors.error, RoundedCornerShape(50))
-                                        .clip(RoundedCornerShape(50))
+                                        // clip BEFORE border+clickable so the ripple
+                                        // is capsule-shaped, not a square behind it.
+                                        .clip(PillShape)
+                                        .border(1.dp, colors.error, PillShape)
                                         .clickable { onOpenBlockedSettings() }
                                         .padding(horizontal = 22.dp, vertical = 9.dp),
                                 )
@@ -297,6 +358,8 @@ internal fun ProfileContent(
                                     )
                                 }
                             } else {
+                                // One pinned post per profile (users.pinned_post_id): lift it
+                                // to the top and mark it with the 📌 badge.
                                 val pinnedId = user.pinnedPostId
                                 val ordered = if (pinnedId == null) posts else
                                     posts.filter { it.id == pinnedId } + posts.filter { it.id != pinnedId }
@@ -350,6 +413,7 @@ internal fun ProfileContent(
     }
 }
 
+// ── Projects tab (Web Network / Offline sub-tabs) ──
 @OptIn(ExperimentalMaterial3Api::class)
 private fun androidx.compose.foundation.lazy.LazyListScope.projectsTab(
     projects: List<Tool>,
@@ -365,7 +429,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.projectsTab(
         val live = projects.filter { it.isPublished }
         val offline = projects.filter { !it.isPublished }
         val colors = LokipsTheme.colors
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(ScreenPadding), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
             if (isSelf) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Pill("Manage Projects", filled = true, onClick = onOpenManageProjects)
@@ -389,6 +453,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.projectsTab(
                 }
                 ProjectsSub.OFFLINE -> {
                     if (!isSelf && !isFollowing) {
+                        // Offline projects are private — followers/owner only.
                         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Filled.Lock, null, tint = colors.muted, modifier = Modifier.size(40.dp))
                             Text("Projects are private", style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink)
@@ -417,11 +482,12 @@ private fun ProjectRow(tool: Tool) {
     RowItem(title = tool.name, subtitle = tool.category, avatarName = tool.name, avatarUrl = tool.image) {}
 }
 
+// ── About Us tab (company) ──
 @Composable
 private fun AboutUsSection(user: User) {
     val colors = LokipsTheme.colors
-    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(ScreenPadding)) {
+        Column(Modifier.fillMaxWidth().profileCard(colors).padding(20.dp), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
             Text("About Us", style = LokipsType.sans(20, FontWeight.SemiBold), color = colors.ink)
             val text = user.description?.takeIf { it.isNotBlank() } ?: user.bio.takeIf { it.isNotBlank() } ?: "No description available."
             Text(text, style = LokipsType.sans(15), color = colors.ink)
@@ -433,7 +499,7 @@ private fun AboutUsSection(user: User) {
 private fun PrivateAccountGate(username: String, modifier: Modifier = Modifier) {
     val colors = LokipsTheme.colors
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, colors.border, RoundedCornerShape(16.dp)).padding(vertical = 40.dp, horizontal = 24.dp),
+        modifier.fillMaxWidth().profileCard(colors).padding(vertical = 40.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -450,22 +516,23 @@ internal fun ProfileHeader(
     isFollowing: Boolean,
     followersCount: Int,
     followPending: Boolean,
-    isVerifying: Boolean,
     isSelf: Boolean,
     onOpenFollowers: (String) -> Unit,
     onOpenFollowing: (String) -> Unit,
     onOpenProfileViews: (String) -> Unit,
     onOpenEdit: () -> Unit,
     onFollow: () -> Unit,
-    onVerify: () -> Unit,
     onMessage: () -> Unit,
+    /** Block this user (not shown on your own profile). */
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
+    /** True when the viewer has blocked this profile → menu shows Unblock. */
     blockedByMe: Boolean = false,
 ) {
     val colors = LokipsTheme.colors
     val context = LocalContext.current
     Column {
+        // Banner + overlapping avatar
         Box(Modifier.fillMaxWidth().height(140.dp)) {
             if (!user.banner.isNullOrBlank()) {
                 AsyncImage(user.banner, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -473,40 +540,42 @@ internal fun ProfileHeader(
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(colors.blue.copy(alpha = 0.18f), colors.blue.copy(alpha = 0.05f)))))
             }
             Box(Modifier.align(Alignment.BottomStart).offset(x = 16.dp, y = 40.dp)) {
-                Box(
-                    Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape),
-                ) {
+                Box(Modifier.clip(CircleShape).border(4.dp, colors.background, CircleShape)) {
                     UserAvatar(user.name, user.avatar, size = 80.dp)
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        // Action row (right-aligned)
+        Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = SectionGap), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
             if (isSelf) {
                 Pill("Edit Profile", filled = false, onClick = onOpenEdit)
             } else {
-                Icon(Icons.Outlined.MailOutline, "Message", tint = colors.ink, modifier = Modifier.size(36.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { onMessage() }.padding(8.dp))
+                Icon(Icons.Outlined.MailOutline, "Message", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { onMessage() }.padding(9.dp))
                 Spacer(Modifier.size(8.dp))
                 Pill(if (isFollowing) "Following" else "Follow", filled = !isFollowing, enabled = !followPending, onClick = onFollow)
             }
             Spacer(Modifier.size(8.dp))
             var showMenu by remember { mutableStateOf(false) }
             Box {
-                Icon(Icons.Filled.MoreHoriz, "More options", tint = colors.ink, modifier = Modifier.size(36.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { showMenu = true }.padding(8.dp))
+                Icon(Icons.Filled.MoreHoriz, "More options", tint = colors.ink, modifier = Modifier.size(38.dp).clip(CircleShape).border(1.dp, colors.border, CircleShape).clickable { showMenu = true }.padding(9.dp))
                 DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                     DropdownMenuItem(
                         text = { Text("Share Profile") },
                         onClick = {
                             showMenu = false
-                            val url = ShareLinks.profile(user.username)
-                            val send = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
-                            }
-                            context.startActivity(Intent.createChooser(send, "Share Profile"))
+                            // "Join me on Lokips" + profile link only (client spec 2026-08-14).
+                            ShareLinks.send(context, ShareLinks.profileMessage(user.username), "Share Profile")
                         },
                     )
+                    // "Professional Details" used to sit here, pushing a screen of
+                    // its own. Those sections now live inside Edit Profile
+                    // (2026-08-16), so the menu is just Share + Block again.
+
+                    // Block ↔ Unblock — only on someone else's profile. The
+                    // label follows the LIVE state so a blocked user can always
+                    // be unblocked from the same menu, instantly.
                     if (!isSelf) {
                         DropdownMenuItem(
                             text = { Text(if (blockedByMe) "Unblock @${user.username}" else "Block @${user.username}", color = colors.error) },
@@ -520,17 +589,49 @@ internal fun ProfileHeader(
             }
         }
 
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(user.name, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
                 if (user.type == UserType.COMPANY) {
-                    Text("Organization", style = LokipsType.sans(10, FontWeight.Bold), color = colors.muted, modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.hover).padding(horizontal = 7.dp, vertical = 2.dp))
+                    Text("Organization", style = LokipsType.sans(10, FontWeight.Bold), color = colors.muted, modifier = Modifier.clip(PillShape).background(colors.hover).padding(horizontal = 8.dp, vertical = 3.dp))
                 }
-                SubscriptionBadge(user.subscriptionTier, size = 18.dp)
+                SubscriptionBadge(user.subscriptionTier, size = 24.dp)
                 if (user.isVerified) {
                     VerifiedBadge(user.type, size = 18.dp)
                 } else if (isSelf) {
-                    Text("Verify", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.blue, modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, colors.blue, RoundedCornerShape(50)).clickable(enabled = !isVerifying) { onVerify() }.padding(horizontal = 10.dp, vertical = 3.dp))
+                    // Reads "Verify" (web parity) rather than "Coming Soon" — the
+                    // pill names the action, and the dialog is what explains that
+                    // it isn't live yet. Blue outline marks it as the one tappable
+                    // thing in this row; verification never hits the backend.
+                    var showVerifyComingSoon by remember { mutableStateOf(false) }
+                    Text(
+                        "Verify",
+                        style = LokipsType.sans(12, FontWeight.SemiBold),
+                        color = colors.blue,
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .border(1.dp, colors.blue, PillShape)
+                            .clickable { showVerifyComingSoon = true }
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                    if (showVerifyComingSoon) {
+                        AlertDialog(
+                            onDismissRequest = { showVerifyComingSoon = false },
+                            title = { Text("Verification is coming soon", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
+                            text = {
+                                Text(
+                                    "We're still building the verified badge, so there's nothing to apply for just yet. " +
+                                        "Keep your profile and professional details up to date — we'll let you know here the moment it opens up.",
+                                    style = LokipsType.sans(15),
+                                    color = colors.muted,
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showVerifyComingSoon = false }) { Text("Got it", color = colors.blue) }
+                            },
+                            containerColor = colors.surface,
+                        )
+                    }
                 }
             }
             Text("@${user.username}", style = LokipsType.sans(15), color = colors.muted)
@@ -546,22 +647,39 @@ internal fun ProfileHeader(
                 CompanyInformation(user)
             }
 
-            FlowRow(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                user.currentRole?.takeIf { it.isNotEmpty() }?.let { meta("💼 $it" + (user.professionalCompany?.let { c -> " at $c" } ?: "")) }
-                user.location?.takeIf { it.isNotEmpty() }?.let { meta("📍 $it") }
-                user.website?.takeIf { it.isNotEmpty() }?.let { Text("🔗 " + it.removePrefix("https://").removePrefix("http://"), style = LokipsType.sans(14), color = colors.blue) }
-                meta("📅 Joined ${RelativeTime.short(user.createdAt)}")
+            // Outline icons instead of emoji: emoji render at whatever size and
+            // hue the system font picks, which broke the muted grey of this row.
+            // Tinted vectors sit on the theme's `muted` token in both schemes.
+            FlowRow(
+                modifier = Modifier.padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                user.currentRole?.takeIf { it.isNotEmpty() }?.let {
+                    MetaItem(Icons.Outlined.WorkOutline, it + (user.professionalCompany?.let { c -> " at $c" } ?: ""))
+                }
+                user.location?.takeIf { it.isNotEmpty() }?.let { MetaItem(Icons.Outlined.LocationOn, it) }
+                user.website?.takeIf { it.isNotEmpty() }?.let {
+                    MetaItem(
+                        Icons.Outlined.Link,
+                        it.removePrefix("https://").removePrefix("http://"),
+                        tint = colors.blue,
+                    )
+                }
+                Text(
+                    "Joined ${RelativeTime.monthYear(user.createdAt)}",
+                    style = LokipsType.sans(14),
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(top = SectionGap)) {
                 CountStat(followersCount, "Followers") { onOpenFollowers(user.username) }
                 CountStat(user.following, "Following") { onOpenFollowing(user.username) }
             }
 
-        }
-
-        if (user.type != UserType.COMPANY) {
-            CorporateViewRow(user)
         }
     }
 }
@@ -578,7 +696,7 @@ private fun CompanyInformation(user: User) {
     }
     if (rows.isEmpty()) return
     Column(
-        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp)).background(colors.hover.copy(alpha = 0.4f)).border(1.dp, colors.border, RoundedCornerShape(12.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().padding(top = SectionGap).profileCard(colors).padding(ScreenPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("COMPANY INFORMATION", style = LokipsType.sans(12, FontWeight.SemiBold), color = colors.muted)
@@ -591,39 +709,29 @@ private fun CompanyInformation(user: User) {
     }
 }
 
-private const val CORPORATE_VIEW_BASE = "https://corporateview.lokips.com"
-
-@Composable
-private fun CorporateViewRow(user: User) {
-    if (!user.cvPublished) return
-    val colors = LokipsTheme.colors
-    val uriHandler = LocalUriHandler.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-            .clickable { uriHandler.openUri("$CORPORATE_VIEW_BASE/@${user.username}") }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text("Corporate View", style = LokipsType.sans(16, FontWeight.Bold), color = colors.ink)
-        Icon(Icons.Filled.OpenInNew, null, tint = colors.blue)
-    }
-}
-
 @Composable
 private fun meta(text: String) {
     Text(text, style = LokipsType.sans(14), color = LokipsTheme.colors.muted)
 }
 
+/** Icon + label pair for the header's role / location / link / joined row. */
+@Composable
+private fun MetaItem(icon: ImageVector, text: String, tint: Color = LokipsTheme.colors.muted) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
+        Text(text, style = LokipsType.sans(14), color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 @Composable
 private fun CountStat(count: Int, label: String, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.clickable { onClick() }) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        // Clip before clickable so the ripple follows the rounded hit area
+        // instead of flashing a hard rectangle over the bio above it.
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onClick() }.padding(vertical = 2.dp),
+    ) {
         Text("$count", style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink)
         Text(label, style = LokipsType.sans(14), color = colors.muted)
     }
@@ -632,40 +740,69 @@ private fun CountStat(count: Int, label: String, onClick: () -> Unit) {
 @Composable
 private fun Pill(text: String, filled: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
+    // Disabled pills previously looked identical to enabled ones — an in-flight
+    // Follow tap gave no feedback. `blueDisabled` is the token for exactly this.
+    val fill = when {
+        !filled -> Color.Transparent
+        enabled -> colors.blue
+        else -> colors.blueDisabled
+    }
     Text(
         text, style = LokipsType.sans(14, FontWeight.Bold),
-        color = if (filled) colors.onBrand else colors.ink,
+        color = when {
+            filled -> colors.onBrand
+            enabled -> colors.ink
+            else -> colors.muted
+        },
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (filled) colors.blue else Color.Transparent)
-            .border(1.dp, if (filled) Color.Transparent else colors.border, RoundedCornerShape(50))
+            .clip(PillShape)
+            .background(fill)
+            .border(1.dp, if (filled) Color.Transparent else colors.border, PillShape)
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 9.dp),
     )
 }
 
 @Composable
 private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect: (ProfileTab) -> Unit) {
     val colors = LokipsTheme.colors
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        tabs.forEach { tab ->
-            val isSel = tab == selected
-            val label = when (tab) {
-                ProfileTab.POSTS -> "Posts"
-                ProfileTab.PROJECTS -> "Projects"
-                ProfileTab.REPOSTS -> "Reposts"
-                ProfileTab.CLUBS -> "Clubs"
-                ProfileTab.ABOUT -> "About Us"
-            }
-            Column(
-                modifier = Modifier.weight(1f).clickable { onSelect(tab) }.padding(top = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(label, style = LokipsType.sans(14, if (isSel) FontWeight.Bold else FontWeight.Normal), color = if (isSel) colors.ink else colors.muted, maxLines = 1)
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)).background(if (isSel) colors.blue else Color.Transparent))
+    Column(Modifier.fillMaxWidth().padding(top = SectionGap)) {
+        Row(Modifier.fillMaxWidth()) {
+            tabs.forEach { tab ->
+                val isSel = tab == selected
+                val label = when (tab) {
+                    ProfileTab.POSTS -> "Posts"
+                    ProfileTab.PROJECTS -> "Projects"
+                    ProfileTab.REPOSTS -> "Reposts"
+                    ProfileTab.CLUBS -> "Clubs"
+                    ProfileTab.ABOUT -> "About Us"
+                }
+                Column(
+                    modifier = Modifier.weight(1f).clickable { onSelect(tab) }.padding(top = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // IntrinsicSize.Max collapses this inner column to the label's
+                    // own width, so the underline hugs the word instead of running
+                    // the full width of the cell.
+                    Column(
+                        modifier = Modifier.width(IntrinsicSize.Max),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            label,
+                            style = LokipsType.sans(14, if (isSel) FontWeight.Bold else FontWeight.Medium),
+                            color = if (isSel) colors.ink else colors.muted,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth().height(3.dp).clip(PillShape).background(if (isSel) colors.blue else Color.Transparent))
+                    }
+                }
             }
         }
+        // Grounds the tab strip against the feed below it — without this the
+        // underline floated over the first post card with nothing to sit on.
+        HorizontalDivider(color = colors.border)
     }
 }
 
@@ -673,14 +810,16 @@ private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect
 private fun RowItem(title: String, subtitle: String?, avatarName: String?, avatarUrl: String?, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
     Column {
-        Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = ScreenPadding, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (avatarName != null) UserAvatar(avatarName, avatarUrl, size = 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                if (!subtitle.isNullOrEmpty()) Text(subtitle, style = LokipsType.sans(13), color = colors.muted)
+                Text(title, style = LokipsType.sans(16, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!subtitle.isNullOrEmpty()) Text(subtitle, style = LokipsType.sans(13), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.muted, modifier = Modifier.size(18.dp))
         }
-        HorizontalDivider(color = colors.border)
+        // Inset to the text column (16 + 40 + 12), matching `UserRow` in
+        // ProfileComponents so list dividers line up across the feature.
+        HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 68.dp))
     }
 }

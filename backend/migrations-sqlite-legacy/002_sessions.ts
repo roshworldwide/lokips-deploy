@@ -1,5 +1,6 @@
 import type { Migration } from './helpers.js';
 
+/** Server-side sessions so JWTs can be revoked (logout / logout-all). */
 export const m002Sessions: Migration = {
   version: 2,
   name: 'sessions',

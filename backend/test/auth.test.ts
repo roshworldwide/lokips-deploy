@@ -28,9 +28,11 @@ describe('auth + sessions', () => {
     expect(pending.token).toBeUndefined();
     expect(pending.user).toBeUndefined();
 
+    // The account does not exist yet, so the credentials cannot log in.
     const early = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: email, password: 'Lokips#Test7' } });
     expect(early.statusCode).toBe(401);
 
+    // Confirming the OTP creates the user and returns the token.
     const ok = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/email-verify/confirm`,
@@ -58,6 +60,7 @@ describe('auth + sessions', () => {
     });
     expect(a.statusCode).toBe(201);
 
+    // Someone else cannot grab the same username while it is reserved.
     const b = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/signup`,
@@ -65,6 +68,7 @@ describe('auth + sessions', () => {
     });
     expect(b.statusCode).toBe(409);
 
+    // Abandoned: once the reservation's TTL passes, the sweep frees the name.
     await getDb().prepare('UPDATE pending_signups SET expires_at = 1 WHERE username = ?').run(username);
     const c = await app.inject({
       method: 'POST',
@@ -121,6 +125,7 @@ describe('auth + sessions', () => {
 
   it('logout-all revokes every session for the user', async () => {
     const u = await signup(app);
+    // a second session for the same account
     const login2 = await app.inject({ method: 'POST', url: `${BASE}/auth/login`, payload: { identifier: u.user.email, password: 'Lokips#Test7' } });
     const auth2 = { authorization: `Bearer ${login2.json().token}` };
     await app.inject({ method: 'POST', url: `${BASE}/auth/logout-all`, headers: u.auth });
@@ -164,8 +169,10 @@ describe('auth + sessions', () => {
     const del = await app.inject({ method: 'DELETE', url: `${BASE}/users/me`, headers: u.auth });
     expect(del.statusCode).toBe(204);
 
+    // The captured token is dead (all sessions revoked).
     expect((await app.inject({ method: 'GET', url: `${BASE}/auth/me`, headers: u.auth })).statusCode).toBe(401);
 
+    // Original credentials can no longer log in.
     const login = await app.inject({
       method: 'POST',
       url: `${BASE}/auth/login`,

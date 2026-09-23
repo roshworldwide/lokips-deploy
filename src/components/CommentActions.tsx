@@ -51,12 +51,14 @@ export function CommentActions({
 
   return (
     <div className={cn('flex items-center gap-4 text-muted-foreground', className)}>
+      {/* Reply Button - Opens thread view */}
       <Button
         variant="ghost"
         size="sm"
         className="h-6 px-2 hover:text-blue-500 hover:bg-blue-500/10"
         onClick={(e) => {
           e.stopPropagation();
+          // Always prioritize inline reply
           onReply(comment.id);
         }}
       >
@@ -64,6 +66,7 @@ export function CommentActions({
         <span className={textSizes[size]}>Reply</span>
       </Button>
       
+      {/* Like Button */}
       <Button 
         variant="ghost" 
         size="sm" 
@@ -86,6 +89,7 @@ export function CommentActions({
         </span>
       </Button>
       
+      {/* Repost Button */}
       <Button 
         variant="ghost" 
         size="sm" 
@@ -108,6 +112,7 @@ export function CommentActions({
         </span>
       </Button>
       
+      {/* Share Button */}
       <Button 
         variant="ghost" 
         size="sm" 

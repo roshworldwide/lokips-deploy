@@ -50,6 +50,13 @@ import com.lokips.android.ui.feature.tools.AIToolCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Saved bookmarks across three domains: Posts, Tools, Ideas — port of iOS
+ * `SavedView`. Segmented control on top, scroll list below. PUSHED → back arrow.
+ *
+ * Saved posts reuse [PostCardView] against the shared [LocalFeedStore] so
+ * engagement stays live (the VM caches them into the store on load).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SavedScreen(
@@ -64,6 +71,7 @@ fun SavedScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     LaunchedEffect(ui.tab) { vm.loadCurrent() }
+    // Cache saved posts into the SSOT so PostCardView can resolve them live.
     LaunchedEffect(ui.posts) { if (ui.posts.isNotEmpty()) store.cache(ui.posts) }
 
     SavedContent(
@@ -77,6 +85,7 @@ fun SavedScreen(
     )
 }
 
+/** Stateless body of [SavedScreen] — segmented tabs over the saved lists. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SavedContent(
@@ -114,6 +123,8 @@ internal fun SavedContent(
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             SavedTab("Posts", ui.tab == SavedTab.POSTS, Modifier.weight(1f)) { onSelectTab(SavedTab.POSTS) }
             SavedTab("Tools", ui.tab == SavedTab.TOOLS, Modifier.weight(1f)) { onSelectTab(SavedTab.TOOLS) }
+            // Ideas hidden along with the Innovation section.
+            // SavedTab("Ideas", ui.tab == SavedTab.IDEAS, Modifier.weight(1f)) { onSelectTab(SavedTab.IDEAS) }
         }
         HorizontalDivider(color = colors.border)
 
@@ -167,6 +178,7 @@ private fun PostsList(
             val byId by store.postsById.collectAsStateWithLifecycle()
             LazyColumn(Modifier.fillMaxSize()) {
                 items(ui.posts, key = { it.id }) { saved ->
+                    // Resolve live from the store (falls back to the loaded copy).
                     val post = byId[saved.id] ?: saved
                     PostCardView(
                         post = post,
@@ -180,6 +192,8 @@ private fun PostsList(
     }
 }
 
+/** Saved tools render as the same 2-up [AIToolCard] grid as the Tools tab. A
+ *  lazy grid is safe here — unlike the tool-detail page, no scrolling parent. */
 @Composable
 private fun ToolsList(ui: SavedViewModel.UiState, onOpenTool: (String) -> Unit) {
     when {

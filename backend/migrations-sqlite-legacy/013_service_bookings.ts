@@ -1,5 +1,6 @@
 import type { Migration } from './helpers.js';
 
+/** Service bookings (was localStorage). Paid services flow through orders. */
 export const m013ServiceBookings: Migration = {
   version: 13,
   name: 'service_bookings',

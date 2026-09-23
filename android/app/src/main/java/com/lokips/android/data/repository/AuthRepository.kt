@@ -2,6 +2,7 @@ package com.lokips.android.data.repository
 
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.AuthResponse
+import com.lokips.android.data.model.ChangePasswordPayload
 import com.lokips.android.data.model.EmailVerifyConfirmPayload
 import com.lokips.android.data.model.EmailVerifyConfirmResponse
 import com.lokips.android.data.model.EmailVerifyRequestPayload
@@ -21,6 +22,11 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * `/auth/` + the `/users/me` participants — port of iOS `AuthService`. Dumb by
+ * design: one method per call, returns the decoded body. Token persistence,
+ * caching, and global sign-out side effects belong to the session/store layer.
+ */
 @Singleton
 class AuthRepository @Inject constructor(
     private val api: LokipsApi,
@@ -29,12 +35,22 @@ class AuthRepository @Inject constructor(
     suspend fun me(): User =
         apiCall(json) { api.me().user }
 
+    /**
+     * Does this email/username belong to a registered account? Used by the
+     * add-account flow to validate the identifier BEFORE asking for a password.
+     */
     suspend fun exists(identifier: String): Pair<Boolean, String?> =
         apiCall(json) { api.authExists(identifier).let { it.exists to it.userId } }
 
     suspend fun signIn(identifier: String, password: String): AuthResponse =
         apiCall(json) { api.signIn(SignInPayload(identifier, password)) }
 
+    /**
+     * Reserve the account and trigger the verification email. Returns the PENDING
+     * envelope — no token, no user; the account only exists once the emailed code
+     * is confirmed. `interests` are stored with the reservation and applied when
+     * the user is finally created.
+     */
     suspend fun signUp(
         name: String,
         username: String,
@@ -51,6 +67,20 @@ class AuthRepository @Inject constructor(
         apiCall(json) { api.signOut() }
     }
 
+    /** Revoke every session on this account, this device included. */
+    suspend fun signOutEverywhere() {
+        apiCall(json) { api.signOutEverywhere() }
+    }
+
+    /**
+     * Change the password without the OTP round trip. The caller stays signed
+     * in on this device — the reset flow, which revokes every session, is for
+     * people who can't supply [currentPassword].
+     */
+    suspend fun changePassword(currentPassword: String, newPassword: String) {
+        apiCall(json) { api.changePassword(ChangePasswordPayload(currentPassword, newPassword)) }
+    }
+
     suspend fun requestPasswordReset(identifier: String) {
         apiCall(json) { api.requestPasswordReset(PasswordResetRequestPayload(identifier)) }
     }
@@ -65,6 +95,12 @@ class AuthRepository @Inject constructor(
         apiCall(json) { api.requestEmailVerification(EmailVerifyRequestPayload(email)) }
     }
 
+    /**
+     * Confirm an emailed code. When it closes a PENDING signup the response also
+     * carries `{ token, user }` — the account was created by this very call — so
+     * the caller must persist that session. Re-verifying an existing account
+     * returns `{ ok }` only ([EmailVerifyConfirmResponse.session] == null).
+     */
     suspend fun confirmEmailVerification(email: String, code: String): EmailVerifyConfirmResponse =
         apiCall(json) { api.confirmEmailVerification(EmailVerifyConfirmPayload(email, code)) }
 
@@ -72,12 +108,14 @@ class AuthRepository @Inject constructor(
         apiCall(json) { api.requestPhoneVerification(PhoneVerifyRequestPayload(phone)) }
     }
 
+    /** On success the server sets `phone` + `phoneVerified` and returns the user. */
     suspend fun confirmPhoneVerification(phone: String, code: String): User =
         apiCall(json) { api.confirmPhoneVerification(PhoneVerifyConfirmPayload(phone, code)).user }
 
     suspend fun completeOnboarding(interests: List<String>, follow: List<String>): User =
         apiCall(json) { api.completeOnboarding(OnboardingPayload(interests, follow)).user }
 
+    /** PATCH /users/me — the auth-flow-friendly subset of profile editing. */
     suspend fun updateProfile(updates: UpdateProfilePayload): User =
         apiCall(json) { api.updateProfile(updates).user }
 }

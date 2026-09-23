@@ -1,4 +1,3 @@
-import { track } from '@/lib/analytics/analytics';
 import { apiGet, apiPost } from '@/lib/apiClient';
 
 export interface ApiPayout {
@@ -29,7 +28,6 @@ export async function fetchPayouts(): Promise<ApiPayout[]> {
 
 export async function requestPayout(amount: number): Promise<ApiPayout> {
   const r = await apiPost<{ payout: ApiPayout }>('/payouts/request', { amount });
-  track('payout_requested', { amount });
   return r.payout;
 }
 

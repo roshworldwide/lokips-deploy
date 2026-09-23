@@ -1,5 +1,3 @@
-import { Impression } from '@/lib/analytics/Impression';
-import { track } from '@/lib/analytics/analytics';
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRefresh } from '@/contexts/RefreshContext';
@@ -45,8 +43,11 @@ import { springPresets, staggerContainer, staggerItem } from '@/lib/motion';
 import { resetScrollPosition } from '@/lib/scrollUtils';
 import { consumeFeedReturn, restoreFeedPosition } from '@/lib/feedReturn';
 import { friendlyErrorMessage, isOfflineError } from '@/lib/apiClient';
-import { fetchPost } from '@/lib/api/posts';
 
+/**
+ * Lokips Social Feed - X.com Style
+ * The main social hub with For You and Following tabs
+ */
 export default function Social() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -74,10 +75,7 @@ export default function Social() {
     checkForNewPosts,
   } = usePostDistribution();
   
-  useEffect(() => {
-    track('feed_viewed', { source: 'interests' });
-  }, []);
-
+  // Add global function for testing onboarding reset
   useEffect(() => {
     (window as any).resetOnboarding = () => {
       resetOnboarding('current_user');
@@ -98,14 +96,18 @@ export default function Social() {
   const [activeTab, setActiveTab] = useState<'social' | 'marketplace'>('social');
   const [isPostExpanded, setIsPostExpanded] = useState(true);
   const [forceRender, setForceRender] = useState(0);
+  // Sentinel for infinite-scroll: when this div enters the viewport, load more posts.
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   
+  // Posts come straight from PostDistributionContext (which fetches from the API).
+  // Filter to thread heads outside any club; the context already handles auth/loading state.
   const posts = useMemo(
     () => allPosts.filter((p) => p.isThreadHead !== false && !p.clubId),
     [allPosts],
   );
 
+  // ✅ Infinite scroll: when the sentinel enters the viewport, fetch the next page.
   useEffect(() => {
     const node = loadMoreSentinelRef.current;
     if (!node) return;
@@ -124,20 +126,25 @@ export default function Social() {
     return () => observer.disconnect();
   }, [feedHasMore, feedIsLoadingMore, feedIsLoading, loadMoreFeed]);
   
-  const openingPostRef = useRef<string | null>(null);
+  // ✅ Handle URL query parameter for direct post view (from Videos page)
   useEffect(() => {
     const postId = searchParams.get('post');
     const scrollTo = searchParams.get('scrollTo');
+    const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
+    const isOnboarding = currentUser && (!currentUser.interests || currentUser.interests.length === 0);
 
-    if (postId) {
+    if (postId && allPosts.length > 0 && !isOnboarding) {
       const post = allPosts.find(p => p.id === postId);
       if (post) {
         console.log('🔗 Opening post from URL:', postId, scrollTo ? '(scroll to: ' + scrollTo + ')' : '');
+        // If no source was pre-set (e.g. from Videos), default to 'external'
         if (!sessionStorage.getItem('lokips_post_source')) {
           sessionStorage.setItem('lokips_post_source', 'external');
         }
         setSelectedPost(post);
+        // Clear the query parameter
         setSearchParams({});
+        // If scrollTo=comments, scroll modal to comments section after a short delay
         if (scrollTo === 'comments') {
           setTimeout(() => {
             const commentSection = document.getElementById('post-detail-comments');
@@ -146,28 +153,19 @@ export default function Social() {
             }
           }, 400);
         }
-      } else if (openingPostRef.current !== postId) {
-        openingPostRef.current = postId;
-        void fetchPost(postId)
-          .then((p) => {
-            if (!sessionStorage.getItem('lokips_post_source')) {
-              sessionStorage.setItem('lokips_post_source', 'external');
-            }
-            setSelectedPost(p);
-            setSearchParams({});
-          })
-          .catch(() => {
-            console.warn('⚠️ Post not found:', postId);
-            setSearchParams({});
-          })
-          .finally(() => { openingPostRef.current = null; });
+      } else {
+        console.warn('⚠️ Post not found:', postId);
+        setSearchParams({});
       }
     }
   }, [searchParams, allPosts, setSearchParams]);
   
+  // Handle scroll restoration using the XLayout scroll container
   useEffect(() => {
     if (selectedPost) {
+      // Post detail is open — container was already scrolled to top in onPostClick
     } else {
+      // Returning to feed — restore saved scroll position
       const savedPosition = sessionStorage.getItem('socialFeedScrollFromPost');
       requestAnimationFrame(() => {
         setTimeout(() => {
@@ -188,6 +186,7 @@ export default function Social() {
   }, [selectedPost]);
 
   
+  // Disable browser's built-in scroll restoration
   useEffect(() => {
     if ('scrollRestoration' in history) {
       history.scrollRestoration = 'manual';
@@ -195,25 +194,82 @@ export default function Social() {
     }
   }, []);
   
+  // Clear saved scroll position when navigating away from Social page
   useEffect(() => {
     return () => {
+      // Cleanup when component unmounts (user navigates to different page)
       sessionStorage.removeItem('socialFeedScrollFromPost');
       console.log('🗑️ Cleared scroll position on page navigation');
     };
   }, []);
   
+  // (Debug scroll monitoring removed — no longer needed)
+  
 
+  // Listen for post deletion events from MeatballMenu
   useEffect(() => {
     function handlePostDeleted(e: Event) {
       const customEvent = e as CustomEvent;
       const { postId } = customEvent.detail;
       console.log('📥 Post deleted:', postId, '- forcing re-render');
+      // Force re-render to pick up updated posts from localStorage
       setForceRender(prev => prev + 1);
     }
     window.addEventListener('lokips-post-deleted', handlePostDeleted);
     return () => window.removeEventListener('lokips-post-deleted', handlePostDeleted);
   }, []);
   
+  // DISABLED: Handle refresh scroll issues - was causing auto-scrolling interference
+  // useEffect(() => {
+  //   forceScrollFix(); // DISABLED - was interfering with scroll restoration
+  // }, [posts]);
+  
+  // DISABLED: Fix scroll on component mount - was causing auto-scrolling interference
+  // useEffect(() => {
+  //   forceScrollFix(); // DISABLED - was interfering with scroll restoration
+  //   const scrollMonitor = setInterval(() => {
+  //     if (document.body.style.overflow === 'hidden') {
+  //       fixScrollIssues(); // DISABLED
+  //     }
+  //   }, 100);
+  //   return () => clearInterval(scrollMonitor);
+  // }, []);
+  
+  // Temporarily disable scroll jump monitoring to prevent interference
+  // useEffect(() => {
+  //   if (!selectedPost) {
+  //     let lastScrollPos = 0;
+  //     const monitorScroll = () => {
+  //       const currentPos = window.pageYOffset || document.documentElement.scrollTop;
+  //       if (Math.abs(currentPos - lastScrollPos) > 100) {
+  //         console.log('🚨 SCROLL JUMP DETECTED! From', lastScrollPos, 'to', currentPos);
+  //       }
+  //       lastScrollPos = currentPos;
+  //     };
+  //     
+  //     const scrollMonitor = setInterval(monitorScroll, 50);
+  //     return () => clearInterval(scrollMonitor);
+  //   }
+  // }, [selectedPost]);
+  
+  // DISABLED: Continuous scroll saving was corrupting our restoration positions
+  // The scroll event listener was overwriting sessionStorage with wrong values during restoration
+  // This was causing the auto-scrolling issue - we save position 4845, but scroll listener overwrites it with 207
+  // useEffect(() => {
+  //   const handleScroll = () => {
+  //     sessionStorage.setItem('socialFeedScrollPosition', currentScroll.toString()); // This was the culprit!
+  //   };
+  //   window.addEventListener('scroll', handleScroll);
+  // }, []);
+  
+  // Force re-render when posts change
+  // REMOVED: This useEffect was causing unnecessary re-renders
+  // useEffect(() => {
+  //   console.log('🔄 Posts changed in Social page, count:', posts.length);
+  //   setForceRender(prev => prev + 1);
+  // }, [posts]);
+  
+  // Listen for lokips-user-ready event (fired after login/onboarding)
   useEffect(() => {
     function handleUserReady() {
       console.log('🔄 User ready event received — reloading feed');
@@ -229,9 +285,11 @@ export default function Social() {
   
   
   
+  // Sort posts by priority: user's new posts first, then by recency and engagement
   const sortedPosts = useMemo(() => {
     console.log('🔄 Sorting posts, total count:', posts.length);
     
+    // Log thread posts for debugging
     const threadPosts = posts.filter(p => p.threadId);
     if (threadPosts.length > 0) {
       console.log('🧵 Thread posts found:', threadPosts.map(p => ({
@@ -242,6 +300,7 @@ export default function Social() {
       })));
     }
     
+    // Deduplicate posts by ID first
     const seenIds = new Set<string>();
     const uniquePosts = posts.filter(post => {
       if (seenIds.has(post.id)) {
@@ -257,23 +316,27 @@ export default function Social() {
     const sorted = [...uniquePosts].sort((a, b) => {
       const currentUserId = user?.id || '';
       
+      // Prioritize user's own new posts at the very top
       const aIsUserNew = a.userId === currentUserId && (a as any).isNew;
       const bIsUserNew = b.userId === currentUserId && (b as any).isNew;
       
       if (aIsUserNew && !bIsUserNew) return -1;
       if (!aIsUserNew && bIsUserNew) return 1;
       
+      // Then prioritize refresh posts
       const aIsRefresh = a.id.startsWith('refresh-');
       const bIsRefresh = b.id.startsWith('refresh-');
       
       if (aIsRefresh && !bIsRefresh) return -1;
       if (!aIsRefresh && bIsRefresh) return 1;
       
+      // Then sort by timestamp (most recent first)
       const timeA = new Date(a.timestamp).getTime();
       const timeB = new Date(b.timestamp).getTime();
       
       if (timeA !== timeB) return timeB - timeA;
       
+      // Finally by engagement
       const engagementA = a.likes + (a.reposts || 0) + a.shares;
       const engagementB = b.likes + (b.reposts || 0) + b.shares;
       return engagementB - engagementA;
@@ -282,6 +345,11 @@ export default function Social() {
     return sorted;
   }, [posts, user?.id]);
 
+  // ── Return from the Videos page ────────────────────────────────────────────
+  // Clicking a video in the feed navigates to /videos?post=<id> after stashing
+  // the scroll offset + post id. On the way back we re-anchor on that exact
+  // post. We wait for the posts to actually be in the DOM before restoring,
+  // otherwise the container is still short and the scroll clamps to the bottom.
   const feedReturnRef = useRef(consumeFeedReturn());
   useEffect(() => {
     const pending = feedReturnRef.current;
@@ -293,22 +361,27 @@ export default function Social() {
     });
   }, [sortedPosts.length, selectedPost]);
 
+  // `selectedPost` is a snapshot taken at click time. Re-read it from the live
+  // feed so counters that moved while the detail view is open (replies, likes)
+  // render current numbers instead of the frozen ones.
   const selectedPostLive = useMemo(
     () => (selectedPost ? allPosts.find((p) => p.id === selectedPost.id) ?? selectedPost : null),
     [selectedPost, allPosts],
   );
 
+  // Handle refresh for mobile pull-to-refresh (preserve scroll position)
   const handleRefresh = async () => {
     await refreshSocialFeed();
+    // Don't reset scroll position for pull-to-refresh
   };
   
+  // Handle manual refresh (double-tap social button) - should go to top
   const handleManualRefresh = async () => {
     resetScrollPosition();
     await refreshSocialFeed();
   };
 
   const triggerFeedRefresh = useCallback(async (scrollToTop = false) => {
-    track('feed_refreshed', { source: 'interests' });
     setIsFeedRefreshing(true);
     try {
       await refreshFeedFromApi();
@@ -322,11 +395,16 @@ export default function Social() {
     }
   }, [refreshFeedFromApi]);
 
+  // Auto-refresh on mount (app open)
   useEffect(() => {
     triggerFeedRefresh(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // When the tab becomes visible again, check for new posts instead of doing a
+  // full refresh. A full refresh replaces the whole list and yanks the reader's
+  // scroll position; the poller buffers new posts behind the "N new posts" pill
+  // (see PostDistributionContext.checkForNewPosts).
   useEffect(() => {
     function handleVisibility() {
       if (document.visibilityState === 'visible') {
@@ -337,6 +415,7 @@ export default function Social() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [checkForNewPosts]);
 
+  // Show the buffered posts and scroll back to the top of the feed.
   const handleShowNewPosts = useCallback(() => {
     applyNewPosts();
     requestAnimationFrame(() => {
@@ -346,6 +425,7 @@ export default function Social() {
     });
   }, [applyNewPosts]);
 
+  // Listen for refresh-feed event (dispatched on double-click of sidebar social button)
   useEffect(() => {
     function handleRefreshFeedEvent() {
       triggerFeedRefresh(true);
@@ -357,9 +437,11 @@ export default function Social() {
 
   const handlePostSubmit = (data: any) => {
     const timestamp = new Date().toISOString();
+    // ✅ FIX: Get actual user ID from localStorage
     const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
     const userId = user?.id || currentUser?.id || '';
     const baseId = Date.now();
+    // Scheduled posts (#14): epoch millis UTC, threaded through to POST /posts.
     const scheduledAt: number | null = typeof data.scheduledAt === 'number' ? data.scheduledAt : null;
     
     console.log('🎯 handlePostSubmit called with data:', {
@@ -368,16 +450,20 @@ export default function Social() {
       mainContent: data.content.substring(0, 30)
     });
     
+    // Check if this is a thread (has threadPosts array)
     if (data.threadPosts && data.threadPosts.length > 0) {
+      // Create thread with unique threadId
       const threadId = `thread-${baseId}`;
       
       console.log(`🧵 Creating thread with ID: ${threadId}, total posts: ${data.threadPosts.length + 1}`);
       
+      // Determine mediaType for thread head
       const hasVideosMain = data.videos && data.videos.length > 0;
       const hasImagesMain = data.images && data.images.length > 0;
       const mediaTypeMain = hasVideosMain ? 'video' : (hasImagesMain ? 'image' : undefined);
       const combinedMediaMain = hasVideosMain ? data.videos : (hasImagesMain ? data.images : null);
       
+      // Create main post (thread head - shown in feed)
       const mainPost: Post = {
         id: `p-new-${baseId}`,
         userId: userId,
@@ -389,7 +475,7 @@ export default function Social() {
         comments: 0,
         shares: 0,
         reposts: 0,
-        impressions: 0,
+        impressions: 0, // ✅ Real impression tracking starts at 0
         timestamp: timestamp,
         isLiked: false,
         isReposted: false,
@@ -411,7 +497,9 @@ export default function Social() {
       console.log('📝 Adding thread head post:', mainPost.id, 'isThreadHead:', mainPost.isThreadHead, 'content:', mainPost.content.substring(0, 20));
       addPost(mainPost);
       
+      // Create thread continuation posts (NOT shown in feed)
       data.threadPosts.forEach((threadPost: any, index: number) => {
+        // Determine mediaType for thread continuation
         const hasVideosCont = threadPost.videos && threadPost.videos.length > 0;
         const hasImagesCont = threadPost.images && threadPost.images.length > 0;
         const mediaTypeCont = hasVideosCont ? 'video' : (hasImagesCont ? 'image' : undefined);
@@ -428,7 +516,7 @@ export default function Social() {
           comments: 0,
         shares: 0,
         reposts: 0,
-        impressions: 0,
+        impressions: 0, // ✅ Real impression tracking starts at 0
           timestamp: new Date(Date.now() + index + 1).toISOString(),
           isLiked: false,
           isReposted: false,
@@ -437,11 +525,11 @@ export default function Social() {
           hashtags: threadPost.content.match(/#\w+/g) || [],
           images: threadPost.images || [],
           videos: threadPost.videos || [],
-          media: combinedMediaCont,
-          mediaType: mediaTypeCont,
+          media: combinedMediaCont, // ✅ For Videos page compatibility
+          mediaType: mediaTypeCont, // ✅ For video detection
           threadId: threadId,
           threadPosition: index + 2,
-          isThreadHead: false,
+          isThreadHead: false, // NOT shown in main feed
           parentId: mainPost.id,
           ...(scheduledAt !== null ? { scheduledAt } : {})
         };
@@ -452,10 +540,13 @@ export default function Social() {
       
       console.log(`✅ Thread created with ${data.threadPosts.length + 1} posts (threadId: ${threadId})`);
     } else {
+      // Regular single post (no thread)
+      // Determine mediaType based on what media is attached
       const hasVideos = data.videos && data.videos.length > 0;
       const hasImages = data.images && data.images.length > 0;
       const mediaType = hasVideos ? 'video' : (hasImages ? 'image' : undefined);
       
+      // Combine media for backward compatibility (Videos page checks post.media)
       const combinedMedia = hasVideos ? data.videos : (hasImages ? data.images : null);
       
       const newPost: Post = {
@@ -469,7 +560,7 @@ export default function Social() {
         comments: 0,
         shares: 0,
         reposts: 0,
-        impressions: 0,
+        impressions: 0, // ✅ Real impression tracking starts at 0
         timestamp: timestamp,
         isLiked: false,
         isReposted: false,
@@ -490,6 +581,8 @@ export default function Social() {
       console.log('✅ New post created and added to feed:', newPost.id);
     }
     
+    // Show success notification — for scheduled posts the post is NOT in the
+    // feed yet (addPost skips inserting it), so confirm when it will go live.
     setPostSuccessMessage(
       scheduledAt !== null
         ? `Will post at ${data.scheduledAtLabel ?? new Date(scheduledAt).toLocaleString()}`
@@ -497,13 +590,16 @@ export default function Social() {
     );
     setShowPostSuccess(true);
 
+    // Dispatch event so TrendingTopics component re-analyzes
     window.dispatchEvent(new Event('lokips-post-created'));
 
+    // Force re-render to ensure UI updates
     setForceRender(prev => prev + 1);
   };
 
   return (
     <div className="relative">
+      {/* Post Success Notification */}
       <PostSuccessNotification 
         show={showPostSuccess}
         onClose={() => setShowPostSuccess(false)}
@@ -518,7 +614,11 @@ export default function Social() {
         canonical={`${window.location.origin}/`}
       />
       
+      {/* Post Detail View - Center Column Only (Instant Like X.com) */}
       {selectedPost && (
+        // ✅ FIX: outer div has NO overflow-y-auto; InlinePostDetail manages its own scroll so sticky works
+        // z-50: the feed header below is lg:sticky z-40 and later in DOM order,
+        // so at z-40 it painted over this overlay's back button on desktop.
         <div className="absolute inset-0 z-50 bg-background flex flex-col" style={{ height: '100dvh' }}>
           <InlinePostDetail
             post={selectedPostLive ?? selectedPost}
@@ -528,13 +628,16 @@ export default function Social() {
               const savedScroll = parseInt(sessionStorage.getItem('lokips_scroll_before_post') || '0');
               console.log('⬅️ Back from post view. source:', source, 'restoring to:', savedScroll);
 
+              // Clean up session storage
               sessionStorage.removeItem('lokips_post_source');
               sessionStorage.removeItem('lokips_post_source_url');
               sessionStorage.removeItem('lokips_scroll_before_post');
 
               if (source === 'profile' && sourceUrl) {
+                // Navigate back to the profile page
                 setSelectedPost(null);
                 navigate(sourceUrl);
+                // Restore scroll position after navigation
                 requestAnimationFrame(() => {
                   setTimeout(() => {
                     window.scrollTo(0, savedScroll);
@@ -544,9 +647,11 @@ export default function Social() {
                   }, 80);
                 });
               } else if (source === 'external') {
+                // Came from Videos or other page — use browser back
                 setSelectedPost(null);
                 navigate(-1);
               } else {
+                // Social feed — restore scroll
                 console.log('🔙 Going back to feed (component)');
                 setSelectedPost(null);
               }
@@ -554,6 +659,7 @@ export default function Social() {
             onLike={() => {
               console.log('❤️ Like post:', selectedPost.id);
               
+              // Update the posts state to persist the like
               const isLiked = selectedPost.isLiked || false;
               const updatedPost = {
                 ...selectedPost,
@@ -566,11 +672,13 @@ export default function Social() {
                 likes: isLiked ? selectedPost.likes - 1 : selectedPost.likes + 1
               });
               
+              // ✅ Update selectedPost state to trigger re-render
               setSelectedPost(updatedPost);
             }}
             onRepost={() => {
               console.log('🔁 Repost:', selectedPost.id);
               
+              // Update the posts state to persist the repost
               const isReposted = selectedPost.isReposted || false;
               const updatedPost = {
                 ...selectedPost,
@@ -583,10 +691,12 @@ export default function Social() {
                 reposts: isReposted ? (selectedPost.reposts || 0) - 1 : (selectedPost.reposts || 0) + 1
               });
               
+              // ✅ Update selectedPost state to trigger re-render
               setSelectedPost(updatedPost);
             }}
             onShare={() => {
               console.log('📤 Share:', selectedPost.id);
+              // Add visual feedback
               const shareBtn = document.querySelector('[data-action="share"]');
               if (shareBtn) {
                 shareBtn.classList.add('text-blue-500');
@@ -595,6 +705,7 @@ export default function Social() {
             }}
             onComment={(content: string) => {
               console.log('💬 Comment:', content);
+              // Clear the comment input after posting
               const commentInput = document.querySelector('textarea[placeholder="Post your reply"]') as HTMLTextAreaElement;
               if (commentInput) {
                 commentInput.value = '';
@@ -604,9 +715,19 @@ export default function Social() {
         </div>
       )}
 
+      {/* Header with Tabs. On mobile it scrolls with the feed (NOT sticky) so
+         it never overlaps the first post; on desktop it's sticky so the tabs
+         stay visible while the sidebar column scrolls. */}
       <div className="lg:sticky lg:top-0 z-40 bg-background border-b border-border">
         <div className="relative flex items-center p-3">
+          {/* Centred pill tabs */}
           <div className="flex items-center justify-center gap-2 flex-1">
+            {/* Active pill uses an explicit sRGB background (the resolved
+                --primary) instead of the `bg-primary` oklch utility + a CSS
+                transition. iOS WKWebView failed to repaint the transitioned
+                oklch background on tab switch, leaving white text on a white
+                pill (the tab looked like it vanished). An inline solid color
+                paints reliably everywhere. */}
             <button
               onClick={() => setActiveTab('social')}
               className={`px-6 py-2 rounded-full font-medium ${
@@ -633,6 +754,7 @@ export default function Social() {
               Web Network
             </button>
           </div>
+          {/* Search icon pinned to right edge */}
           <button
             onClick={() => navigate('/search')}
             className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full hover:bg-muted/50 transition-colors"
@@ -642,6 +764,8 @@ export default function Social() {
         </div>
       </div>
 
+      {/* "N new posts" pill — floats over the feed so nothing reflows, and
+          prepends the buffered posts only when the user opts in. */}
       <AnimatePresence>
         {newPostsCount > 0 && !selectedPost && (
           <motion.button
@@ -658,11 +782,14 @@ export default function Social() {
         )}
       </AnimatePresence>
 
+      {/* X.com Style Pull-to-Refresh - Wraps Feed Content Only */}
       <RefreshableContent onRefresh={handleRefresh}>
         <div className={`min-h-screen bg-background pt-0 ${
           selectedPost ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
         }`}>
 
+      {/* Offline banner — only when we still have cached posts to show. The
+          full offline card below takes over when there's nothing at all. */}
       {feedIsOffline && sortedPosts.length > 0 && (
         <OfflineBanner
           onRetry={() => { void refreshFeedFromApi(); }}
@@ -670,6 +797,7 @@ export default function Social() {
         />
       )}
 
+      {/* Inline Post Creator - X.com Style - HIDDEN ON MOBILE */}
       <div className="hidden lg:block">
         <InlinePostCreator 
           onSubmit={handlePostSubmit}
@@ -679,11 +807,14 @@ export default function Social() {
         />
       </div>
 
+      {/* Posts Feed - Add top margin on mobile to prevent underlap */}
+      {/* Initial-load skeleton — shown only while the very first feed page is in flight. */}
       {feedIsLoading && sortedPosts.length === 0 && !feedError && (
         <div className="px-4 py-4">
           <FeedSkeleton count={4} />
         </div>
       )}
+      {/* Error state — shown when the feed call failed and we have nothing cached. */}
       {feedError && sortedPosts.length === 0 && !feedIsLoading && (
         <div className="px-4 py-4">
           <FeedErrorState
@@ -694,6 +825,7 @@ export default function Social() {
           />
         </div>
       )}
+      {/* Empty state — shown when the API returned an empty list. */}
       {!feedIsLoading && !feedError && sortedPosts.length === 0 && (
         <div className="px-4 py-4">
           <FeedEmpty />
@@ -701,7 +833,10 @@ export default function Social() {
       )}
       <motion.div
           className="lg:mt-0"
-          key={`posts-container-${posts.length}-${postsVersion}`}
+          // Keyed on the refresh counter only. Including posts.length remounted
+          // every card on each infinite-scroll page, restarting every feed
+          // video (black tile + play icon) each time more posts loaded.
+          key={`posts-container-${postsVersion}`}
           variants={staggerContainer}
           initial="hidden"
           animate="visible"
@@ -718,28 +853,23 @@ export default function Social() {
                   transition={springPresets.gentle}
                   className="border-b border-border post-card"
                 >
-                  <Impression
-                    event="post_viewed"
-                    id={post.id}
-                    properties={{ post_id: post.id, author_id: post.userId ?? '' }}
-                  >
-                    <PostCard
-                      post={post}
-                      onPostClick={() => {
-                        const scrollContainer = document.getElementById('main-scroll-container');
-                        const currentScroll = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || 0);
-                        sessionStorage.setItem('socialFeedScrollFromPost', currentScroll.toString());
-                        sessionStorage.setItem('lokips_post_source', 'feed');
-                        if (scrollContainer) scrollContainer.scrollTop = 0;
-                        setSelectedPost(post);
-                      }}
-                    />
-                  </Impression>
+                  <PostCard
+                    post={post}
+                    onPostClick={() => {
+                      const scrollContainer = document.getElementById('main-scroll-container');
+                      const currentScroll = scrollContainer ? scrollContainer.scrollTop : (window.scrollY || 0);
+                      sessionStorage.setItem('socialFeedScrollFromPost', currentScroll.toString());
+                      sessionStorage.setItem('lokips_post_source', 'feed');
+                      if (scrollContainer) scrollContainer.scrollTop = 0;
+                      setSelectedPost(post);
+                    }}
+                  />
                 </motion.div>
             ))}
           </AnimatePresence>
         </motion.div>
 
+        {/* ═══ Pagination: sentinel + bottom states ════════════════════════ */}
         {sortedPosts.length > 0 && (
           <>
             {feedIsLoadingMore && <FeedLoadingMore />}
@@ -762,6 +892,7 @@ export default function Social() {
           </>
         )}
 
+        {/* ═══ Feed refresh spinner ═══════════════════════════════════════ */}
         {isFeedRefreshing && (
           <div style={{ padding: '16px', textAlign: 'center', borderBottom: '1px solid var(--border)' }}>
             <div style={{
@@ -776,6 +907,7 @@ export default function Social() {
           </div>
         )}
 
+        {/* ═══ You're all caught up ═══════════════════════════════════════ */}
         <div
           className="caught-up-section"
           style={{

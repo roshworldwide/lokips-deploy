@@ -1,5 +1,6 @@
 import type { Migration } from './helpers.js';
 
+/** Tool version submissions from collaborators (pending → approved/rejected). */
 export const m011ToolVersions: Migration = {
   version: 11,
   name: 'tool_versions',

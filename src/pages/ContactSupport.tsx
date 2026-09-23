@@ -37,6 +37,7 @@ export default function ContactSupport() {
   const handleSubmitTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim() || !description.trim() || !email.trim()) return;
+    // In production this would POST to a backend / send email
     setSubmitted(true);
   };
 
@@ -123,6 +124,7 @@ export default function ContactSupport() {
   return (
     <div style={{ maxWidth: 640, margin: '0 auto', padding: '24px 16px', minHeight: '100vh' }}>
 
+      {/* Back */}
       <button
         onClick={() => navigate(-1)}
         style={{ background: 'none', border: 'none', fontSize: 14, color: '#536471', cursor: 'pointer', marginBottom: 24, padding: 0 }}
@@ -135,6 +137,7 @@ export default function ContactSupport() {
         Our team typically responds within 24–48 hours. For urgent issues, please describe your problem in detail.
       </p>
 
+      {/* Section tabs */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 32, flexWrap: 'wrap' }}>
         <button
           style={activeSection === 'ticket' ? tabActive : tabInactive}
@@ -150,6 +153,7 @@ export default function ContactSupport() {
         </button>
       </div>
 
+      {/* ── TICKET SECTION ── */}
       {activeSection === 'ticket' && (
         <>
           {submitted ? (
@@ -168,6 +172,7 @@ export default function ContactSupport() {
           ) : (
             <form onSubmit={handleSubmitTicket}>
 
+              {/* Type */}
               <div style={row}>
                 <label style={label}>Type of request</label>
                 <select
@@ -184,6 +189,7 @@ export default function ContactSupport() {
                 </span>
               </div>
 
+              {/* Email */}
               <div style={row}>
                 <label style={label}>Your email address</label>
                 <input
@@ -196,6 +202,7 @@ export default function ContactSupport() {
                 />
               </div>
 
+              {/* Subject */}
               <div style={row}>
                 <label style={label}>Subject</label>
                 <input
@@ -209,6 +216,7 @@ export default function ContactSupport() {
                 />
               </div>
 
+              {/* Description */}
               <div style={row}>
                 <label style={label}>Description</label>
                 <textarea
@@ -230,6 +238,7 @@ export default function ContactSupport() {
         </>
       )}
 
+      {/* ── CALLBACK SECTION ── */}
       {activeSection === 'callback' && (
         <>
           {!isPhoneEligible ? (
@@ -308,8 +317,10 @@ export default function ContactSupport() {
         </>
       )}
 
+      {/* Divider */}
       <div style={{ margin: '48px 0 24px', borderTop: '1px solid #EFF3F4' }} />
 
+      {/* Direct contacts */}
       <p style={{ fontSize: 14, color: '#536471', marginBottom: 8 }}>
         You can also reach us directly:
       </p>

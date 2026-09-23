@@ -31,6 +31,11 @@ import androidx.compose.ui.unit.sp
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
+/**
+ * Six single-digit boxes for a verification code — port of iOS `OTPBoxesField`.
+ * A transparent BasicTextField captures typing/paste; the boxes render each
+ * digit and the active box highlights. Fires [onComplete] when full.
+ */
 @Composable
 fun OtpBoxesField(
     code: String,
@@ -83,6 +88,7 @@ fun OtpBoxesField(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 }
 
+/** Circular emoji header used by the verification screens — port of iOS `EmojiCircle`. */
 @Composable
 fun EmojiCircle(emoji: String, size: Dp = 64.dp, modifier: Modifier = Modifier) {
     Box(

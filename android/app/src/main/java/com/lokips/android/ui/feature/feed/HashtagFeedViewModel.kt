@@ -21,6 +21,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Hashtag search results — port of web `HashtagSearch`. Surfaces three tabs for
+ * one query: Posts (by hashtag), AI Tools (tools matching the term), and People
+ * (users relevant to the term). Posts read from the SSOT [FeedStore].
+ */
 @HiltViewModel
 class HashtagFeedViewModel @Inject constructor(
     val feedStore: FeedStore,
@@ -65,7 +70,9 @@ class HashtagFeedViewModel @Inject constructor(
             _postsLoading.value = true
             val fetched = runCatching { postRepository.postsByHashtag(clean) }.getOrDefault(emptyList())
             feedStore.cache(fetched)
-            _ids.value = fetched.map { it.id }
+            // Thread heads and standalone posts only — a continuation belongs to
+            // its head's thread, not in the tag timeline on its own (issue 4).
+            _ids.value = fetched.filterNot { it.isThreadContinuation }.map { it.id }
             _postsLoading.value = false
         }
         viewModelScope.launch {

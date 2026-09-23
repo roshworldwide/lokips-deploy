@@ -20,13 +20,14 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { getClubById } from '@/data/clubsData';
 import { useAuth } from '@/hooks/useAuth';
-import { formatJoinedDate } from '@/lib/index';
 
+// Generate dummy members for a club
 function generateDummyMembers(clubId: string, clubMemberCount: number): Member[] {
   const firstNames = ['Emma', 'Liam', 'Olivia', 'Noah', 'Ava', 'Ethan', 'Sophia', 'Mason', 'Isabella', 'James', 'Mia', 'Benjamin', 'Charlotte', 'Lucas', 'Amelia', 'Henry', 'Harper', 'Alexander', 'Evelyn', 'Daniel', 'Aria', 'Michael', 'Ella', 'Sebastian', 'Scarlett', 'Jack', 'Grace', 'Owen', 'Lily', 'Ryan', 'Zoe', 'Nathan', 'Nora', 'Caleb', 'Riley', 'Leo', 'Chloe', 'Aaron', 'Layla', 'Eli'];
   const lastNames = ['Johnson', 'Williams', 'Brown', 'Jones', 'Garcia', 'Miller', 'Davis', 'Rodriguez', 'Martinez', 'Anderson', 'Taylor', 'Thomas', 'Moore', 'Jackson', 'Martin', 'Lee', 'Perez', 'Thompson', 'White', 'Harris', 'Clark', 'Lewis', 'Robinson', 'Walker', 'Young', 'King', 'Wright', 'Scott', 'Torres', 'Hill'];
 
-  const count = Math.min(clubMemberCount - 1, 50);
+  // Generate members based on club's member count (but cap at 50 for performance)
+  const count = Math.min(clubMemberCount - 1, 50); // -1 for admin
   const dummyMembers: Member[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -90,6 +91,7 @@ export default function ClubManage() {
   const [showMemberMenu, setShowMemberMenu] = useState<string | null>(null);
   const [showToast, setShowToast] = useState<string | null>(null);
   
+  // Settings tab states
   const [clubName, setClubName] = useState('');
   const [clubDescription, setClubDescription] = useState('');
   const [clubCategory, setClubCategory] = useState('');
@@ -105,6 +107,8 @@ export default function ClubManage() {
     loadMembers();
     loadAnnouncements();
     
+    // Check for tab query parameter
+    // Check for tab query parameter
     const tab = manageSearchParams.get('tab');
     if (tab && ['members', 'requests', 'announcements', 'rules', 'settings'].includes(tab)) {
       setActiveTab(tab);
@@ -127,6 +131,7 @@ export default function ClubManage() {
       return;
     }
 
+    // Check if current user is admin
     const isAdmin = clubData.admins?.some(
       (admin: any) => admin.id === user?.id || admin.username === user?.username
     );
@@ -134,6 +139,7 @@ export default function ClubManage() {
     console.log('👥 Club admins:', clubData.admins);
 
     if (!isAdmin) {
+      // Non-admin trying to access manage page - redirect to club page
       console.log('❌ User is not admin, redirecting to club page');
       navigate(`/club/${clubId}`);
       return;
@@ -155,6 +161,7 @@ export default function ClubManage() {
     if (storedMembers) {
       setMembers(JSON.parse(storedMembers));
     } else {
+      // Generate dummy members
       const clubData = getClubById(clubId);
       if (clubData) {
         const dummyMembers = generateDummyMembers(clubId, clubData.memberCount || 20);
@@ -205,10 +212,12 @@ export default function ClubManage() {
     );
 
     if (confirmed) {
+      // Update member to admin
       const updatedMembers = members.map(m => 
         m.id === memberId ? { ...m, role: 'Admin' as const } : m
       );
       
+      // Add current admin as regular member
       const currentAdmin: Member = {
         id: user?.id || 'u1',
         name: user?.name || 'You',
@@ -224,6 +233,7 @@ export default function ClubManage() {
       setMembers(updatedMembers);
       showToastMessage(`Admin role transferred to ${member.name}`);
       
+      // Redirect to club page since user is no longer admin
       setTimeout(() => {
         navigate(`/club/${clubId}`);
       }, 2000);
@@ -265,6 +275,7 @@ export default function ClubManage() {
   }
 
   function handleSaveSettings() {
+    // Save settings to localStorage
     showToastMessage('Settings saved successfully!');
   }
 
@@ -308,6 +319,7 @@ export default function ClubManage() {
     m.handle.toLowerCase().includes(memberSearch.toLowerCase())
   );
 
+  // Get admin member
   const adminMember: Member = {
     id: user?.id || 'u1',
     name: user?.name || 'You',
@@ -319,6 +331,7 @@ export default function ClubManage() {
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Header */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60 border-b border-border">
         <div className="flex items-center justify-between p-4">
           <div className="flex items-center gap-4">
@@ -337,6 +350,7 @@ export default function ClubManage() {
           </div>
         </div>
 
+        {/* Tab Navigation */}
         <div className="flex border-b border-border overflow-x-auto scrollbar-hide">
           {tabs.map(tab => (
             <button
@@ -355,7 +369,9 @@ export default function ClubManage() {
         </div>
       </div>
 
+      {/* Content Area */}
       <div className="max-w-4xl mx-auto p-4">
+        {/* MEMBERS TAB */}
         {activeTab === 'members' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -371,6 +387,7 @@ export default function ClubManage() {
               </div>
             </div>
 
+            {/* Admin Section */}
             <div>
               <h3 className="text-sm font-semibold text-muted-foreground mb-2">ADMIN</h3>
               <div className="border border-border rounded-xl p-4 bg-muted/20">
@@ -390,13 +407,14 @@ export default function ClubManage() {
                       </Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Joined {formatJoinedDate(adminMember.joinedAt)}
+                      Joined {new Date(adminMember.joinedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                     </p>
                   </div>
                 </div>
               </div>
             </div>
 
+            {/* Members Section */}
             <div>
               <h3 className="text-sm font-semibold text-muted-foreground mb-2">MEMBERS</h3>
               <div className="space-y-2">
@@ -415,7 +433,7 @@ export default function ClubManage() {
                           <Badge variant="secondary" className="text-xs">Member</Badge>
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          Joined {formatJoinedDate(member.joinedAt)}
+                          Joined {new Date(member.joinedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                         </p>
                       </div>
                       <div className="relative">
@@ -460,6 +478,7 @@ export default function ClubManage() {
               </div>
             </div>
 
+            {/* Admin Transfer Warning */}
             <div className="border border-amber-500/50 bg-amber-500/10 rounded-xl p-4">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
@@ -475,6 +494,7 @@ export default function ClubManage() {
           </div>
         )}
 
+        {/* REQUESTS TAB */}
         {activeTab === 'requests' && (
           <div className="space-y-4">
             <h2 className="text-2xl font-bold">Join Requests</h2>
@@ -497,6 +517,7 @@ export default function ClubManage() {
           </div>
         )}
 
+        {/* ANNOUNCEMENTS TAB */}
         {activeTab === 'announcements' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -558,6 +579,7 @@ export default function ClubManage() {
           </div>
         )}
 
+        {/* RULES TAB */}
         {activeTab === 'rules' && (
           <div className="space-y-4">
             <h2 className="text-2xl font-bold">Club Rules</h2>
@@ -575,6 +597,7 @@ export default function ClubManage() {
           </div>
         )}
 
+        {/* SETTINGS TAB */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
             <h2 className="text-2xl font-bold">Club Settings</h2>
@@ -633,6 +656,7 @@ export default function ClubManage() {
               </Button>
             </div>
 
+            {/* Danger Zone */}
             <div className="border border-red-500/50 bg-red-500/10 rounded-xl p-4 mt-8">
               <h3 className="font-semibold text-red-500 mb-2">Danger Zone</h3>
               <p className="text-sm text-muted-foreground mb-4">
@@ -646,6 +670,7 @@ export default function ClubManage() {
         )}
       </div>
 
+      {/* Announcement Composer Modal */}
       {showAnnouncementComposer && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
@@ -695,6 +720,7 @@ export default function ClubManage() {
         </div>
       )}
 
+      {/* Toast Notification */}
       {showToast && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-4">
           <div className="bg-primary text-primary-foreground px-6 py-3 rounded-full shadow-lg">

@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { createCampaign, fetchCampaigns, fetchCampaignSummary, updateCampaign, type ApiCampaign, type CreateCampaignPayload } from '@/lib/api/ads';
 import { useAuth } from '@/hooks/useAuth';
-import { purchase } from '@/lib/payments';
+import { purchase, paymentErrorMessage } from '@/lib/payments';
 import { fetchTools } from '@/lib/api/tools';
 
+// ─── Types ────────────────────────────────────────────────────────────────────
 interface Campaign {
   type: string;
   subType: string;
@@ -20,6 +21,7 @@ interface Campaign {
   billingGst: string;
 }
 
+// ─── CPM Config ───────────────────────────────────────────────────────────────
 const CPM_CONFIG: Record<string, { rate: number; min: number; max: number }> = {
   social_feed:    { rate: 55,  min: 800, max: 1400 },
   web_network:    { rate: 95,  min: 800, max: 1400 },
@@ -28,6 +30,7 @@ const CPM_CONFIG: Record<string, { rate: number; min: number; max: number }> = {
   finance_office: { rate: 200, min: 800, max: 1000 },
 };
 
+// ─── Type / Goal display names ─────────────────────────────────────────────────
 const TYPE_NAMES: Record<string, string> = {
   social_feed: 'Social Feed',
   web_network: 'Web Network',
@@ -43,6 +46,7 @@ const GOAL_NAMES: Record<string, string> = {
   message: 'Messages',
 };
 
+// ─── Invoice Row helper ───────────────────────────────────────────────────────
 function InvoiceRow({ label, value, isLink = false }: { label: string; value: string; isLink?: boolean }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #F7F9FA' }}>
@@ -59,6 +63,7 @@ function InvoiceRow({ label, value, isLink = false }: { label: string; value: st
   );
 }
 
+// ─── Step 0: Ad Type Selection — cylindrical pill buttons, no icons ──────────
 function StepTypeSelect({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
@@ -118,12 +123,15 @@ function StepTypeSelect({
   );
 }
 
+// ─── Step 1: Content Selection ────────────────────────────────────────────────
 function StepContentSelect({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
   const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
   const [hovered, setHovered] = useState('');
   const [expandedInfo, setExpandedInfo] = useState('');
+  // The user's published tools (for promoting in a Web Network campaign) come
+  // from the backend now.
   const [publishedTools, setPublishedTools] = useState<any[]>([]);
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -133,6 +141,7 @@ function StepContentSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ── Web Network sub-type selection ──
   if (campaign.type === 'web_network' && !campaign.subType) {
     const subTypes = [
       {
@@ -162,6 +171,7 @@ function StepContentSelect({
           const isExpanded = expandedInfo === sub.id;
           return (
             <div key={sub.id} style={{ borderBottom: '1px solid #EFF3F4' }}>
+              {/* Main row */}
               <div
                 onClick={() => setCampaign({ ...campaign, subType: sub.id })}
                 onMouseEnter={() => setHovered(sub.id)}
@@ -176,6 +186,7 @@ function StepContentSelect({
                 <div style={{ flex: 1 }}>
                   <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: 0 }}>{sub.name}</p>
                 </div>
+                {/* ? button — toggles inline description, no popup */}
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -196,6 +207,7 @@ function StepContentSelect({
                 </button>
               </div>
 
+              {/* Inline expanded description — no popup */}
               {isExpanded && (
                 <div style={{
                   padding: '10px 14px 14px',
@@ -216,6 +228,7 @@ function StepContentSelect({
     );
   }
 
+  // ── Profile Enrichment ──
   if (campaign.type === 'profile') {
     return (
       <div style={{ padding: 16 }}>
@@ -261,11 +274,12 @@ function StepContentSelect({
     );
   }
 
+  // ── Load content based on type ──
   type ContentItem = {
     id: string;
     displayName: string;
     displayDesc: string;
-    displayThumb?: string;
+    displayThumb?: string;  // image URL for thumbnail preview
     [key: string]: any;
   };
 
@@ -290,6 +304,7 @@ function StepContentSelect({
       .sort((a: any, b: any) => (b.createdAt || b.timestamp || 0) - (a.createdAt || a.timestamp || 0))
       .slice(0, 8)
       .map((p: any) => {
+        // collect any image attached to the post
         const thumb = p.imageUrl || p.image || p.mediaUrl ||
           (Array.isArray(p.images) && p.images.length > 0 ? p.images[0] : null) ||
           (Array.isArray(p.media) && p.media.length > 0 ? (typeof p.media[0] === 'string' ? p.media[0] : p.media[0]?.url || p.media[0]?.uri) : null) ||
@@ -397,6 +412,7 @@ function StepContentSelect({
       }));
   }
 
+  // ── Empty state — block proceeding ──
   if (contentItems.length === 0) {
     return (
       <div style={{ padding: 16 }}>
@@ -407,14 +423,17 @@ function StepContentSelect({
           <p style={{ fontSize: 16, fontWeight: 700, color: '#0F1419', margin: '0 0 6px' }}>No content found</p>
           <p style={{ fontSize: 14, color: '#536471', margin: 0 }}>{emptyMessage}</p>
         </div>
+        {/* No Next button — user cannot proceed without content */}
       </div>
     );
   }
 
+  // ── Content list ──
   return (
     <div style={{ padding: 16 }}>
       <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 4px' }}>{contentLabel}</h3>
 
+      {/* Type description shown HERE — after user clicked the ad type */}
       <div style={{ padding: '12px 16px', background: '#F7F9FA', borderRadius: 10, margin: '8px 0 20px' }}>
         <p style={{ fontSize: 13, color: '#536471', margin: 0, lineHeight: 1.6 }}>{typeDescription}</p>
       </div>
@@ -435,12 +454,14 @@ function StepContentSelect({
               transition: 'all 0.15s',
             }}
           >
+            {/* Radio dot */}
             <div style={{
               width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
               border: isSelected ? '6px solid #1D9BF0' : '2px solid #CFD9DE',
               background: '#FFFFFF', transition: 'border 0.15s',
             }} />
 
+            {/* Post thumbnail — shown when image is attached */}
             {item.displayThumb && (
               <div style={{
                 width: 52, height: 52, borderRadius: 8, flexShrink: 0,
@@ -469,6 +490,7 @@ function StepContentSelect({
         );
       })}
 
+      {/* Next button — disabled if nothing selected */}
       <button
         onClick={() => {
           if (!campaign.selectedContent) { alert('Please select content to promote.'); return; }
@@ -488,6 +510,7 @@ function StepContentSelect({
   );
 }
 
+// ─── Step 2: Budget & Duration ────────────────────────────────────────────────
 function StepBudget({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
@@ -495,11 +518,12 @@ function StepBudget({
     (campaign.type === 'web_network' && campaign.subType === 'spring_boost') ||
     campaign.type === 'profile';
 
+  // ── BOOST types: per-increment cost ──
   if (isBoostType) {
     const isProfile = campaign.type === 'profile';
     const unitLabel = isProfile ? 'hours' : 'minutes';
     const minDuration = isProfile ? 4 : 30;
-    const ratePerUnit = isProfile ? 40 : 8;
+    const ratePerUnit = isProfile ? 40 : 8; // ₹40/hr | ₹8/min (= ₹240/30min)
 
     const duration = Math.max(minDuration, campaign.duration);
     const totalCost = Math.ceil(duration * ratePerUnit);
@@ -535,6 +559,7 @@ function StepBudget({
           </p>
         </div>
 
+        {/* Estimate card */}
         <div style={{ padding: 20, borderRadius: 12, background: '#F7F9FA', border: '1px solid #EFF3F4', marginBottom: 24 }}>
           <p style={{ fontSize: 11, fontWeight: 700, color: '#0F1419', margin: '0 0 14px', textTransform: 'uppercase' as const, letterSpacing: 1 }}>
             Estimate
@@ -560,6 +585,7 @@ function StepBudget({
 
         <button
           onClick={() => {
+            // web_network has no Goal step — skip straight to billing
             const nextStep = campaign.type === 'web_network' ? 4 : 3;
             const defaultGoal = campaign.type === 'web_network' ? 'profile_visit' : campaign.goal;
             setCampaign({ ...campaign, duration, amount: totalCost, durationUnit: unitLabel, goal: defaultGoal });
@@ -576,6 +602,7 @@ function StepBudget({
     );
   }
 
+  // ── CPM types: daily amount × duration = total ──
   const cpm = CPM_CONFIG[campaign.type] || CPM_CONFIG.social_feed;
   const dailyAmount = Math.max(200, campaign.amount);
   const totalDays = Math.max(1, campaign.duration);
@@ -591,6 +618,7 @@ function StepBudget({
         Set your daily budget and campaign duration.
       </p>
 
+      {/* Daily budget */}
       <div style={{ marginBottom: 20 }}>
         <label style={{ fontSize: 14, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 8 }}>
           Daily Budget (₹)
@@ -612,6 +640,7 @@ function StepBudget({
         <p style={{ fontSize: 12, color: '#536471', margin: '6px 0 0' }}>Minimum: ₹200/day</p>
       </div>
 
+      {/* Duration picker */}
       <div style={{ marginBottom: 24 }}>
         <label style={{ fontSize: 14, fontWeight: 600, color: '#0F1419', display: 'block', marginBottom: 8 }}>
           Duration (days)
@@ -636,6 +665,7 @@ function StepBudget({
         </div>
       </div>
 
+      {/* Estimate card — impressions shown, CPM rate line removed */}
       <div style={{ padding: 20, borderRadius: 12, background: '#F7F9FA', border: '1px solid #EFF3F4', marginBottom: 24 }}>
         <p style={{ fontSize: 11, fontWeight: 700, color: '#0F1419', margin: '0 0 14px', textTransform: 'uppercase' as const, letterSpacing: 1 }}>
           Estimate
@@ -662,6 +692,7 @@ function StepBudget({
 
       <button
         onClick={() => {
+          // web_network has no Goal step — skip straight to billing
           const nextStep = campaign.type === 'web_network' ? 4 : 3;
           const defaultGoal = campaign.type === 'web_network' ? 'profile_visit' : campaign.goal;
           setCampaign({ ...campaign, amount: dailyAmount, duration: totalDays, durationUnit: 'days', goal: defaultGoal });
@@ -678,6 +709,7 @@ function StepBudget({
   );
 }
 
+// ─── Step 3: Campaign Goal ────────────────────────────────────────────────────
 function StepGoal({
   campaign, setCampaign, setStep,
 }: { campaign: Campaign; setCampaign: (c: Campaign) => void; setStep: (s: number) => void }) {
@@ -762,13 +794,17 @@ function StepGoal({
   );
 }
 
+// ─── Animated Success Popup ───────────────────────────────────────────────────
 function SuccessPopup({ message, onDone }: { message: string; onDone: () => void }) {
   const [visible, setVisible] = useState(false);
   const [checkDone, setCheckDone] = useState(false);
 
   React.useEffect(() => {
+    // mount → animate in
     const t1 = setTimeout(() => setVisible(true), 10);
+    // animate checkmark
     const t2 = setTimeout(() => setCheckDone(true), 400);
+    // auto-dismiss after 2.8 s
     const t3 = setTimeout(() => {
       setVisible(false);
       setTimeout(onDone, 300);
@@ -778,6 +814,7 @@ function SuccessPopup({ message, onDone }: { message: string; onDone: () => void
 
   return (
     <>
+      {/* Backdrop */}
       <div style={{
         position: 'fixed', inset: 0, zIndex: 1000,
         background: 'rgba(0,0,0,0.35)',
@@ -786,6 +823,7 @@ function SuccessPopup({ message, onDone }: { message: string; onDone: () => void
         pointerEvents: visible ? 'auto' : 'none',
       }} onClick={() => { setVisible(false); setTimeout(onDone, 300); }} />
 
+      {/* Card */}
       <div style={{
         position: 'fixed', left: '50%', top: '50%',
         transform: `translate(-50%, -50%) scale(${visible ? 1 : 0.85})`,
@@ -801,6 +839,7 @@ function SuccessPopup({ message, onDone }: { message: string; onDone: () => void
         maxWidth: 340,
         width: '88vw',
       }}>
+        {/* Animated blue tick circle */}
         <div style={{
           width: 72, height: 72, borderRadius: '50%',
           background: '#E8F5FF',
@@ -851,6 +890,7 @@ function SuccessPopup({ message, onDone }: { message: string; onDone: () => void
   );
 }
 
+// ─── Step 4: Billing & Payment ────────────────────────────────────────────────
 function StepBilling({
   campaign, setCampaign, onComplete,
 }: {
@@ -861,6 +901,10 @@ function StepBilling({
 }) {
   const [showSuccess, setShowSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The campaign is created as a DRAFT and only goes live once its order is
+  // paid, so a silent payment failure left an invisible draft and no
+  // explanation. Surface it.
+  const [payError, setPayError] = useState<string | null>(null);
 
   const isBoost =
     (campaign.type === 'web_network' && campaign.subType === 'spring_boost') ||
@@ -893,6 +937,7 @@ function StepBilling({
       const goal = campaign.goal && validGoals.includes(campaign.goal as typeof validGoals[number])
         ? (campaign.goal as CreateCampaignPayload['goal'])
         : undefined;
+      // Campaign is created as a draft; paying for the ads order activates it.
       const created = await createCampaign({
         type: campaignType,
         subType,
@@ -913,8 +958,9 @@ function StepBilling({
         { name: campaign.billingName, email: campaign.billingEmail, description: `Lokips Ads — ${typeName}` },
       );
       if (result.paid) setShowSuccess(true);
+      else setPayError(result.reason ?? 'Payment did not complete — your campaign is saved as a draft.');
     } catch (err) {
-      console.error('Failed to create/pay for campaign:', err);
+      setPayError(paymentErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -922,12 +968,36 @@ function StepBilling({
 
   return (
     <div style={{ padding: 16 }}>
+      {/* Animated success popup — no browser alert */}
       {showSuccess && (
         <SuccessPopup message={successMsg} onDone={onComplete} />
       )}
 
+      {/* The campaign exists as a draft either way — say what happened to the
+          payment instead of leaving the page looking inert. */}
+      {payError && (
+        <div
+          role="alert"
+          style={{
+            borderRadius: 12, border: '1px solid #FCA5A5', background: '#FEF2F2',
+            color: '#991B1B', padding: '12px 14px', marginBottom: 16,
+            fontSize: 13, display: 'flex', alignItems: 'flex-start', gap: 10,
+          }}
+        >
+          <span style={{ flex: 1 }}>{payError}</span>
+          <button
+            onClick={() => setPayError(null)}
+            aria-label="Dismiss"
+            style={{ background: 'none', border: 'none', color: '#DC2626', fontSize: 16, fontWeight: 700, cursor: 'pointer', lineHeight: 1 }}
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
       <h3 style={{ fontSize: 18, fontWeight: 800, color: '#0F1419', margin: '0 0 20px' }}>Review & Pay</h3>
 
+      {/* Invoice card — Content row removed */}
       <div style={{ borderRadius: 12, border: '1px solid #EFF3F4', overflow: 'hidden', marginBottom: 24 }}>
         <div style={{ padding: '14px 16px', background: '#0F1419', color: '#FFFFFF' }}>
           <p style={{ fontSize: 11, margin: '0 0 2px', opacity: 0.6, textTransform: 'uppercase' as const, letterSpacing: 1 }}>
@@ -958,6 +1028,7 @@ function StepBilling({
         </div>
       </div>
 
+      {/* Billing details */}
       <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: '0 0 12px' }}>Billing Details</p>
       <input
         placeholder="Full Name *"
@@ -994,6 +1065,7 @@ function StepBilling({
   );
 }
 
+// ─── Campaign Analytics Detail View ─────────────────────────────────────────
 function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; onBack: () => void }) {
   const [summary, setSummary] = React.useState({ impressions: 0, clicks: 0, ctr: 0 });
   React.useEffect(() => {
@@ -1037,6 +1109,7 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
       </div>
 
       <div style={{ padding: 16 }}>
+        {/* Campaign identity */}
         <div style={{ marginBottom: 20, padding: 14, borderRadius: 12, border: '1px solid #EFF3F4' }}>
           <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: '0 0 4px' }}>
             {TYPE_NAMES[campaign.type] || campaign.type}
@@ -1060,6 +1133,7 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
           </div>
         </div>
 
+        {/* Stats grid */}
         <p style={{ fontSize: 13, fontWeight: 700, color: '#536471', margin: '0 0 10px', textTransform: 'uppercase' as const, letterSpacing: '0.06em' }}>
           Performance
         </p>
@@ -1070,6 +1144,7 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
           {statCard('Budget Spent', `₹${(total || 0).toLocaleString('en-IN')}`)}
         </div>
 
+        {/* Goal */}
         <div style={{ padding: 14, borderRadius: 12, border: '1px solid #EFF3F4', marginBottom: 20 }}>
           <p style={{ fontSize: 12, color: '#536471', margin: '0 0 4px', textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>Campaign Goal</p>
           <p style={{ fontSize: 15, fontWeight: 700, color: '#0F1419', margin: 0 }}>
@@ -1080,11 +1155,16 @@ function CampaignAnalyticsView({ campaign, onBack }: { campaign: ApiCampaign; on
           )}
         </div>
 
+        {/* NOTE: the rich "Promoted Content" preview block was removed here — it
+            read `campaign.selectedContent`, a field the API's ApiCampaign never
+            returns (only `contentId` is available), so the block was dead and
+            never rendered. Re-add behind a real content lookup if needed. */}
       </div>
     </div>
   );
 }
 
+// ─── My Campaigns Page ────────────────────────────────────────────────────────
 function MyCampaignsPage({ onBack }: { onBack: () => void }) {
   const [myCampaigns, setMyCampaigns] = React.useState<ApiCampaign[]>([]);
   const [selectedCampaign, setSelectedCampaign] = React.useState<ApiCampaign | null>(null);
@@ -1096,6 +1176,7 @@ function MyCampaignsPage({ onBack }: { onBack: () => void }) {
     return <CampaignAnalyticsView campaign={selectedCampaign} onBack={() => setSelectedCampaign(null)} />;
   }
 
+  // Summary stats
   const totalSpent = myCampaigns.reduce((sum, c) => sum + c.amount, 0);
   const activeCampaigns = myCampaigns.filter(c => c.status === 'active').length;
 
@@ -1193,6 +1274,7 @@ function MyCampaignsPage({ onBack }: { onBack: () => void }) {
   );
 }
 
+// ─── Main: Ads Office ─────────────────────────────────────────────────────────
 export default function AdsOffice() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -1242,8 +1324,10 @@ export default function AdsOffice() {
     return <MyCampaignsPage onBack={() => setShowMyCampaigns(false)} />;
   }
 
+  // web_network skips the Goal step — 4 total steps instead of 5
   const isWebNetwork = campaign.type === 'web_network';
   const totalSteps = isWebNetwork ? 4 : 5;
+  // Map display step: web_network goes 1→2→3→skip 3(Goal)→4(Billing shown as 4)
   const displayStep = (isWebNetwork && step >= 4) ? step - 1 : step;
   const STEP_LABELS: Record<number, string> = {
     1: 'Placement',
@@ -1257,6 +1341,7 @@ export default function AdsOffice() {
     <div style={{ maxWidth: 600, margin: '0 auto' }}>
       <SEO title="Ads Office — Lokips" description="Create and manage your ad campaigns on Lokips." />
 
+      {/* ── Sticky Header ── */}
       <div style={{
         padding: '12px 16px',
         borderBottom: '1px solid #EFF3F4',
@@ -1268,6 +1353,7 @@ export default function AdsOffice() {
         zIndex: 10,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {/* Back button — always visible */}
           <button
             onClick={handleBack}
             style={{
@@ -1301,6 +1387,7 @@ export default function AdsOffice() {
         </button>
       </div>
 
+      {/* ── Progress bar (only during wizard) ── */}
       {step > 0 && (
         <div style={{ padding: '12px 16px 4px' }}>
           <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
@@ -1322,6 +1409,7 @@ export default function AdsOffice() {
         </div>
       )}
 
+      {/* ── Steps ── */}
       {step === 0 && (
         <StepTypeSelect campaign={campaign} setCampaign={setCampaign} setStep={setStep} />
       )}
@@ -1338,6 +1426,7 @@ export default function AdsOffice() {
         <StepBilling campaign={campaign} setCampaign={setCampaign} setStep={setStep} onComplete={resetCampaign} />
       )}
 
+      {/* Mobile input font fix — prevents iOS auto-zoom */}
       <style>{`
         @media (max-width: 768px) {
           input[type="number"], input[type="text"], input[type="email"], input[type="url"] {

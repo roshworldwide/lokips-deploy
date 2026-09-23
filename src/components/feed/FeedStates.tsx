@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, Loader2, RefreshCw, WifiOff } from 'lucide-react';
 import { OFFLINE_MESSAGE } from '@/lib/apiClient';
 
+/** A small placeholder card that mimics a single post's height. */
 export const PostSkeleton: React.FC = () => (
   <div className="border border-border rounded-2xl p-4 bg-card animate-pulse" data-testid="post-skeleton">
     <div className="flex items-start gap-3">
@@ -25,6 +26,7 @@ export const PostSkeleton: React.FC = () => (
   </div>
 );
 
+/** Renders N stacked PostSkeletons. */
 export const FeedSkeleton: React.FC<{ count?: number }> = ({ count = 4 }) => (
   <div className="space-y-4">
     {Array.from({ length: count }).map((_, i) => (
@@ -33,6 +35,7 @@ export const FeedSkeleton: React.FC<{ count?: number }> = ({ count = 4 }) => (
   </div>
 );
 
+/** Inline loader used at the bottom of the feed during pagination. */
 export const FeedLoadingMore: React.FC = () => (
   <div className="flex items-center justify-center py-6 text-sm text-muted-foreground gap-2">
     <Loader2 className="w-4 h-4 animate-spin" />
@@ -40,12 +43,18 @@ export const FeedLoadingMore: React.FC = () => (
   </div>
 );
 
+/** Empty state when the feed loaded successfully but has zero posts. */
 export const FeedEmpty: React.FC<{ message?: string }> = ({ message = 'No posts yet. Be the first to share something.' }) => (
   <div className="border border-dashed border-border rounded-2xl py-12 text-center text-muted-foreground">
     {message}
   </div>
 );
 
+/**
+ * Friendly "can't reach the server" card. Deliberately neutral (not red/alarming)
+ * because being offline is not an application error — the user just needs to
+ * reconnect. Any content already loaded stays on screen behind/above this.
+ */
 export const FeedOfflineState: React.FC<{
   message?: string;
   onRetry: () => void;
@@ -70,6 +79,11 @@ export const FeedOfflineState: React.FC<{
   </div>
 );
 
+/**
+ * Retry card shown when a call failed. When the failure was a transport-level
+ * one (`isOffline`) we render the friendly offline card instead of a raw host
+ * error string.
+ */
 export const FeedErrorState: React.FC<{
   message?: string;
   onRetry: () => void;
@@ -96,6 +110,10 @@ export const FeedErrorState: React.FC<{
   );
 };
 
+/**
+ * Slim banner for when the app is offline but we DO have cached content to show.
+ * Renders inline above the cached list rather than replacing it.
+ */
 export const OfflineBanner: React.FC<{ onRetry?: () => void; isRetrying?: boolean }> = ({
   onRetry,
   isRetrying = false,

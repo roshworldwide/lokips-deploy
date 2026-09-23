@@ -2,13 +2,15 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
-import { NotFound } from '../lib/errors.js';
+import { BadRequest, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js';
+import { recordAction } from '../lib/campaigns.js';
 import { decodeCursor, encodeCursor } from '../lib/paginate.js';
+import { activeUserSql } from '../lib/accountStatus.js';
 
 const ListQuery = z
   .object({
-    filter: z.enum(['all', 'interactions', 'comments', 'follows', 'messages']).default('all'),
+    filter: z.enum(['all', 'interactions', 'comments', 'follows', 'messages', 'updates']).default('all'),
     cursor: z.string().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   })
@@ -18,8 +20,11 @@ const FILTER_TYPES: Record<string, string[]> = {
   all: [],
   interactions: ['like', 'repost', 'tool_like'],
   comments: ['comment', 'reply', 'mention'],
-  follows: ['follow'],
+  follows: ['follow', 'follow_request', 'follow_accepted'],
   messages: ['message'],
+  // Product nudges from lib/campaigns.ts. They have no actor, so they belong
+  // in none of the social filters above; 'all' still includes them.
+  updates: ['campaign'],
 };
 
 type NotifRow = {
@@ -50,39 +55,30 @@ const routes: FastifyPluginAsync = async (app) => {
     }
     const cur = decodeCursor(q.cursor);
     if (cur) {
+      // Older notifications come next: created_at strictly less than the cursor's,
+      // or equal-and-id-less so we don't repeat the boundary row.
       where += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cur.createdAt, cur.createdAt, cur.id);
     }
-    const sql =
-      `SELECT * FROM notifications
+    // Notifications FROM a deactivated / pending-deletion account disappear
+    // from everyone else's feed — their like on your post stops showing while
+    // they are hidden, and reappears if they come back.
+    const sql = `SELECT * FROM notifications
         WHERE ${where}
           AND (actor_id IS NULL OR EXISTS (
                 SELECT 1 FROM users au
                  WHERE au.id = notifications.actor_id
-                   AND COALESCE(au.status, 'active') = 'active'))
+                   AND ${activeUserSql('au')}))
         ORDER BY created_at DESC, id DESC LIMIT ?`;
     params.push(q.limit);
     const rows = (await db.prepare(sql).all(...params)) as NotifRow[];
     const nextCursor =
       rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
-
-    const actorIds = [...new Set(rows.map((r) => r.actor_id).filter((x): x is string => !!x))];
-    const actorTiers = new Map<string, string | null>();
-    if (actorIds.length) {
-      const ph = actorIds.map(() => '?').join(',');
-      for (const a of (await db
-        .prepare(`SELECT id, subscription_tier FROM users WHERE id IN (${ph})`)
-        .all(...actorIds)) as { id: string; subscription_tier: string | null }[]) {
-        actorTiers.set(a.id, a.subscription_tier);
-      }
-    }
-
     return {
       notifications: rows.map((r) => ({
         id: r.id,
         type: r.type,
         actorId: r.actor_id,
-        actorSubscriptionTier: r.actor_id ? actorTiers.get(r.actor_id) ?? null : null,
         postId: r.post_id,
         toolId: r.tool_id,
         clubId: r.club_id,
@@ -111,6 +107,36 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  /**
+   * Answer a campaign notification's buttons (lib/campaigns.ts). The tap is
+   * recorded as an analytics event — which is what makes a multi-choice action
+   * set a poll — and a `dismiss` answer retires that campaign for this user.
+   *
+   * Acting on a notification is also reading it, so this marks it read rather
+   * than making the client send two calls.
+   */
+  app.post('/:id/action', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const { id } = parseParams(req, IdParam);
+    const { actionId } = parseBody(req, z.object({ actionId: z.string().min(1).max(64) }).strict());
+
+    const row = (await getDb()
+      .prepare('SELECT type, payload_json FROM notifications WHERE id = ? AND user_id = ?')
+      .get(id, me)) as { type: string; payload_json: string } | undefined;
+    if (!row) throw NotFound('notification not found');
+    if (row.type !== 'campaign') throw BadRequest('notification has no actions');
+
+    const campaignId = (JSON.parse(row.payload_json) as { campaignId?: string }).campaignId;
+    // Unknown ids are rejected rather than recorded: an answer to a question
+    // nobody asked would land in analytics as if it were real.
+    const action = campaignId ? await recordAction(me, campaignId, actionId) : null;
+    if (!action) throw BadRequest('unknown action for this notification');
+
+    await getDb().prepare('UPDATE notifications SET is_read = 1 WHERE id = ?').run(id);
+    return { ok: true, route: action.route ?? null, dismissed: action.dismiss === true };
+  });
+
+  /** Bulk mark-seen — the client sends ids as they scroll into view. */
   app.post('/read', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, z.object({ ids: z.array(z.string().min(1).max(128)).min(1).max(100) }).strict());

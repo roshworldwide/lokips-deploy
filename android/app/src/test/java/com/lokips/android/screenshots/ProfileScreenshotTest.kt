@@ -41,6 +41,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** Headless render of a populated profile (header + Posts tab, Phase 7) for side-by-side review. */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,7 +57,7 @@ class ProfileScreenshotTest {
         isOnboarded = true, allowMessages = true, emailVerified = true,
         joinedDate = "2025-01-01", createdAt = 1_710_000_000_000L,
         currentRole = "Mobile Lead", professionalCompany = "Lokips", location = "Bengaluru",
-        website = "https://lokips.com", cvPublished = true,
+        website = "https://lokips.com",
         subscriptionTier = SubscriptionTier.PORTFOLIO, followers = 1240, following = 318,
         interests = emptyList(), followingList = emptyList(),
     )

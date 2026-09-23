@@ -1,8 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { validatePassword, PASSWORD_HINT } from '@/lib/passwordPolicy';
-import { LEGAL_LINKS } from '@/lib/legalLinks';
+import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck, Loader2 } from 'lucide-react';
+import { Building2, Globe, MapPin, Mail, Phone, ArrowLeft, CheckCircle, X, Image as ImageIcon, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { COUNTRIES } from '@/data/countries';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,66 +9,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { motion, AnimatePresence } from 'framer-motion';
 import { CustomToast } from '@/components/CustomToast';
 import { useAuth, establishSession } from '@/hooks/useAuth';
-import { createCompany, fetchMyCompanies } from '@/lib/api/companies';
+import { createCompany } from '@/lib/api/companies';
 import { uploadFile } from '@/lib/api/users';
 import { requestEmailVerification, confirmEmailVerification } from '@/lib/api/auth';
 import { apiErrorMessage } from '@/lib/apiClient';
-import {
-  useIdentifierAvailability,
-  USERNAME_REGEX,
-  USERNAME_RULE_HINT,
-  type AvailabilityStatus,
-} from '@/hooks/useIdentifierAvailability';
-import {
-  clearCompanyWizardDraft,
-  resumableCompanyWizardDraft,
-  saveCompanyWizardDraft,
-} from '@/lib/companyWizardDraft';
 
+/** "www.example.com" → "https://www.example.com" (backend validates with z.url()). */
 function normalizeWebsite(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function AvailabilityHint({
-  status,
-  value,
-  label,
-  invalidMessage,
-}: {
-  status: AvailabilityStatus;
-  value: string;
-  label: string;
-  invalidMessage: string;
-}) {
-  if (status === 'idle') return null;
-  if (status === 'checking') {
-    return (
-      <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1.5">
-        <Loader2 className="w-3 h-3 animate-spin" />
-        Checking availability…
-      </p>
-    );
-  }
-  if (status === 'available') {
-    return <p className="text-xs text-green-600 mt-1.5">✓ {value} is available</p>;
-  }
-  if (status === 'taken') {
-    return (
-      <p className="text-xs text-red-500 mt-1.5">
-        ✗ {value} is already registered. {label === 'email' ? 'Sign in instead, or use another address.' : 'Try another one.'}
-      </p>
-    );
-  }
-  return <p className="text-xs text-red-500 mt-1.5">{invalidMessage}</p>;
-}
-
 export default function CreateCompany() {
   const navigate = useNavigate();
-  const { signUp, isAuthenticated, updateProfile, user, isLoading: authLoading } = useAuth();
+  const { signUp, isAuthenticated, updateProfile } = useAuth();
   const [step, setStep] = useState(1);
   const [showSuccess, setShowSuccess] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
@@ -85,13 +38,14 @@ export default function CreateCompany() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'info' as 'success' | 'error' | 'info' });
   const logoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+  // Keep the raw File objects so we can upload them (POST /uploads) once the
+  // session exists — PATCH /users/me caps avatar/banner URLs at 2048 chars, so
+  // base64 data URLs can never persist on the user profile.
   const logoFileRef = useRef<File | null>(null);
   const bannerFileRef = useRef<File | null>(null);
+  // Set once the OTP has been confirmed and the session established, so a retry
+  // after a failed createCompany doesn't re-confirm the (now consumed) code.
   const sessionReadyRef = useRef(false);
-  const [resumeMode, setResumeMode] = useState(false);
-  const [resumeChecked, setResumeChecked] = useState(false);
-
-  const totalSteps = resumeMode ? 3 : 5;
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ show: true, message, type });
@@ -99,105 +53,32 @@ export default function CreateCompany() {
   
   
   const [formData, setFormData] = useState({
+    // Step 1: Basic Info + Branding
     companyName: '',
-    username: '',
+    username: '', // Company User ID
     industry: '',
     companySize: '',
     logo: '',
     banner: '',
     
+    // Step 2: Contact & Location
     website: '',
     email: '',
-    phoneCode: '+91',
+    phoneCode: '+91', // Default to India
     phone: '',
-    country: 'India',
+    country: 'India', // Default to India
     city: '',
     address: '',
     
+    // Step 3: Description
     description: '',
     tagline: '',
     
+    // Step 4: Account Credentials
     adminEmail: '',
     password: '',
     confirmPassword: ''
   });
-
-  const usernameStatus = useIdentifierAvailability(formData.username, {
-    enabled: !resumeMode,
-    validate: (v) => USERNAME_REGEX.test(v),
-  });
-  const companyEmailStatus = useIdentifierAvailability(formData.email, {
-    enabled: !resumeMode,
-    validate: (v) => EMAIL_REGEX.test(v),
-  });
-  const adminEmailStatus = useIdentifierAvailability(formData.adminEmail, {
-    enabled: !resumeMode && !isAuthenticated,
-    validate: (v) => EMAIL_REGEX.test(v),
-  });
-
-  const persistDraft = (
-    nextStep: number,
-    emailVerified = sessionReadyRef.current,
-    ownerId: string | null = user?.id ?? null,
-  ) => {
-    saveCompanyWizardDraft({
-      userId: ownerId,
-      step: nextStep,
-      emailVerified,
-      form: {
-        companyName: formData.companyName,
-        username: formData.username,
-        industry: formData.industry,
-        companySize: formData.companySize,
-        website: formData.website,
-        email: formData.email,
-        phoneCode: formData.phoneCode,
-        phone: formData.phone,
-        country: formData.country,
-        city: formData.city,
-        address: formData.address,
-        description: formData.description,
-        tagline: formData.tagline,
-        adminEmail: formData.adminEmail,
-      },
-    });
-  };
-
-  useEffect(() => {
-    if (resumeChecked || authLoading) return;
-    if (sessionReadyRef.current || !user || user.type !== 'company') {
-      if (!authLoading) setResumeChecked(true);
-      return;
-    }
-    let cancelled = false;
-    fetchMyCompanies()
-      .then((companies) => {
-        if (cancelled) return;
-        setResumeChecked(true);
-        if (companies.length > 0) return;
-        const draft = resumableCompanyWizardDraft(user.id);
-        setFormData((prev) => ({
-          ...prev,
-          ...draft?.form,
-          companyName: draft?.form?.companyName || user.name || '',
-          username: draft?.form?.username || user.username || '',
-          adminEmail: draft?.form?.adminEmail || user.email || '',
-        }));
-        sessionReadyRef.current = true;
-        setResumeMode(true);
-        setStep(Math.min(Math.max(draft?.step ?? 1, 1), 3));
-      })
-      .catch(() => {
-        if (!cancelled) setResumeChecked(true);
-      });
-    return () => { cancelled = true; };
-  }, [user, authLoading, resumeChecked]);
-
-  useEffect(() => {
-    return () => {
-      if (!sessionReadyRef.current) clearCompanyWizardDraft();
-    };
-  }, []);
 
   const industries = [
     'Technology',
@@ -262,6 +143,7 @@ export default function CreateCompany() {
   };
 
   const isBusinessEmail = (email: string): boolean => {
+    // Check if email is business email (not free email providers)
     const freeEmailProviders = [
       'gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com',
       'aol.com', 'icloud.com', 'mail.com', 'protonmail.com',
@@ -273,36 +155,24 @@ export default function CreateCompany() {
   };
 
   const handleNext = () => {
+    // Basic validation for each step
     if (step === 1) {
       if (!formData.companyName || !formData.username || !formData.industry || !formData.companySize) {
         showToast('Please fill in all required fields', 'error');
         return;
       }
-      if (!resumeMode) {
-        if (!USERNAME_REGEX.test(formData.username)) {
-          showToast(`Company User ID: ${USERNAME_RULE_HINT}`, 'error');
-          return;
-        }
-        if (usernameStatus === 'taken') {
-          showToast(`@${formData.username} is already registered. Please choose another Company User ID.`, 'error');
-          return;
-        }
-        if (usernameStatus === 'checking') {
-          showToast('Just checking that ID is free — one moment.', 'info');
-          return;
-        }
+      // Validate username format
+      if (formData.username.length < 3) {
+        showToast('Company User ID must be at least 3 characters long', 'error');
+        return;
+      }
+      if (!/^[a-z0-9_]+$/.test(formData.username)) {
+        showToast('Company User ID can only contain lowercase letters, numbers, and underscores', 'error');
+        return;
       }
     } else if (step === 2) {
       if (!formData.email || !formData.country || !formData.city) {
         showToast('Please fill in all required fields', 'error');
-        return;
-      }
-      if (!EMAIL_REGEX.test(formData.email)) {
-        showToast('Please enter a valid company email address', 'error');
-        return;
-      }
-      if (!resumeMode && companyEmailStatus === 'taken') {
-        showToast(`${formData.email} already belongs to a Lokips account. Sign in instead, or use another address.`, 'error');
         return;
       }
     } else if (step === 3) {
@@ -311,7 +181,6 @@ export default function CreateCompany() {
         return;
       }
     }
-    persistDraft(step + 1);
     setStep(step + 1);
   };
 
@@ -319,17 +188,16 @@ export default function CreateCompany() {
     setStep(step - 1);
   };
 
+  // Step 4 → 5: validate credentials, start the signup (which reserves the
+  // account and sends the code) and move to email verification.
   const handleSendVerification = async () => {
     if (!formData.adminEmail || !formData.password || !formData.confirmPassword) {
       showToast('Please fill in all required fields', 'error');
       return;
     }
-    if (!EMAIL_REGEX.test(formData.adminEmail)) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(formData.adminEmail)) {
       showToast('Please enter a valid email address', 'error');
-      return;
-    }
-    if (adminEmailStatus === 'taken') {
-      showToast(`${formData.adminEmail} already belongs to a Lokips account. Sign in instead, or use another address.`, 'error');
       return;
     }
     const freeEmailProviders = [
@@ -346,12 +214,13 @@ export default function CreateCompany() {
       showToast('Passwords do not match. Please make sure both passwords are identical.', 'error');
       return;
     }
-    const policyError = validatePassword(formData.password);
-    if (policyError) {
-      showToast(policyError, 'error');
+    if (formData.password.length < 8) {
+      showToast('Password must be at least 8 characters long', 'error');
       return;
     }
     if (isSendingCode) return;
+    // Already verified + signed in (retry after a later-step failure): no new
+    // code is needed — go straight back to the final step.
     if (sessionReadyRef.current) {
       setStep(5);
       return;
@@ -362,8 +231,12 @@ export default function CreateCompany() {
     setIsSendingCode(true);
     try {
       if (isAuthenticated) {
+        // Already signed in — this is just an address (re)verification.
         await requestEmailVerification(adminEmail);
       } else {
+        // POST /auth/signup only RESERVES the company account (24 h) and emails
+        // the code; the row is created by email-verify/confirm below. A 409
+        // ("username already taken") therefore has to keep us on step 4.
         await signUp({
           name: formData.companyName,
           username: formData.username.toLowerCase(),
@@ -372,7 +245,6 @@ export default function CreateCompany() {
           type: 'company',
         });
       }
-      persistDraft(5);
       setStep(5);
       showToast(`✉️ Verification code sent to ${adminEmail}`, 'success');
     } catch (err) {
@@ -382,12 +254,16 @@ export default function CreateCompany() {
     }
   };
 
+  // Real resend — the previous UI only showed a "resent" toast without calling
+  // the API, so users who clicked it kept typing a code that would never come.
   const handleResendCode = async () => {
     if (isSendingCode) return;
     const adminEmail = formData.adminEmail || formData.email;
     setIsSendingCode(true);
     try {
       await requestEmailVerification(adminEmail);
+      // The new code invalidates the previous one — clear the input so the
+      // user doesn't submit the stale code.
       setVerificationCode('');
       setVerificationError('');
       showToast(`✉️ Code resent to ${adminEmail}`, 'success');
@@ -398,20 +274,54 @@ export default function CreateCompany() {
     }
   };
 
-  const createCompanyProfile = async () => {
+  const handleSubmit = async () => {
+    if (!verificationCode.trim()) {
+      setVerificationError('Please enter the verification code.');
+      return;
+    }
     setIsVerifying(true);
     setSubmitError(null);
+    setVerificationError('');
+    const adminEmail = formData.adminEmail || formData.email;
+
     try {
+      // Confirming the code is what CREATES the reserved account and issues its
+      // first token — so a wrong/expired code leaves nothing behind. Confirm
+      // exactly ONCE: on a retry after a later step failed, the code is already
+      // consumed, so re-confirming would wrongly report "incorrect code".
+      if (!sessionReadyRef.current) {
+        let confirmed;
+        try {
+          confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
+        } catch (err) {
+          setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
+          setIsVerifying(false);
+          return;
+        }
+        // Publish the brand-new session so the calls below are authed. This
+        // page is exempt from AuthGuard's redirect and nothing here navigates
+        // until the awaits below finish, so the wizard stays mounted.
+        if (confirmed.token && confirmed.user) {
+          establishSession(confirmed.token, confirmed.user);
+        }
+        sessionReadyRef.current = true;
+      }
+
+      // Upload logo/banner to get real (short) URLs. Best-effort: on failure we
+      // fall back to the data URLs for the company record and skip the user
+      // avatar/banner (PATCH /users/me rejects URLs over 2048 chars).
       let logoUrl: string | null = null;
       let bannerUrl: string | null = null;
       try {
         if (logoFileRef.current) logoUrl = await uploadFile(logoFileRef.current);
         if (bannerFileRef.current) bannerUrl = await uploadFile(bannerFileRef.current);
       } catch {
+        /* keep data-URL fallback below */
       }
 
       const website = normalizeWebsite(formData.website);
 
+      // Create the company profile
       await createCompany({
         name: formData.companyName,
         industry: formData.industry || undefined,
@@ -427,6 +337,12 @@ export default function CreateCompany() {
         banner: bannerUrl ?? (formData.banner || null),
       });
 
+      // Mirror the wizard's details onto the USER record too — Edit Profile
+      // (company branch) reads description/industry/companySize/phone/country/
+      // city/website/tagline from the user, not from the company entity, so
+      // without this everything the wizard collected "vanished" afterwards.
+      // Non-fatal: the account + company already exist, so a hiccup here must
+      // not wedge the flow — surface it and let Edit Profile be the fallback.
       try {
         const profileSync: Record<string, unknown> = {
           description: formData.description || undefined,
@@ -447,50 +363,23 @@ export default function CreateCompany() {
         showToast('Account created, but some details could not be saved to your profile. You can add them in Edit Profile.', 'error');
       }
 
-      clearCompanyWizardDraft();
       setShowSuccess(true);
       setTimeout(() => navigate('/'), 2000);
     } catch (err) {
+      // NOT an OTP problem — the email is already verified by this point
+      // (sessionReadyRef). Attribute the failure to company creation and make
+      // clear the retry won't need a new code (handleSubmit skips re-confirm).
       setSubmitError(
         `Your email is verified, but we couldn't finish creating the company page: ${apiErrorMessage(err)} ` +
-          (resumeMode
-            ? 'Please try again.'
-            : 'Tap "Verify & Create Account" to retry — no new code is needed.'),
+          'Tap "Verify & Create Account" to retry — no new code is needed.',
       );
       setIsVerifying(false);
     }
   };
 
-  const handleSubmit = async () => {
-    if (!verificationCode.trim()) {
-      setVerificationError('Please enter the verification code.');
-      return;
-    }
-    setVerificationError('');
-    const adminEmail = formData.adminEmail || formData.email;
-
-    if (!sessionReadyRef.current) {
-      setIsVerifying(true);
-      let confirmed;
-      try {
-        confirmed = await confirmEmailVerification(adminEmail, verificationCode.trim());
-      } catch (err) {
-        setVerificationError(apiErrorMessage(err) || 'Incorrect verification code. Please try again.');
-        setIsVerifying(false);
-        return;
-      }
-      if (confirmed.token && confirmed.user) {
-        establishSession(confirmed.token, confirmed.user);
-      }
-      sessionReadyRef.current = true;
-      persistDraft(1, true, confirmed.user?.id ?? user?.id ?? null);
-    }
-
-    await createCompanyProfile();
-  };
-
   return (
     <div className="min-h-screen bg-background">
+      {/* Success Screen */}
       <AnimatePresence>
         {showSuccess && (
           <motion.div
@@ -533,6 +422,7 @@ export default function CreateCompany() {
         )}
       </AnimatePresence>
 
+      {/* Custom Toast Notification */}
       <CustomToast
         show={toast.show}
         message={toast.message}
@@ -541,8 +431,11 @@ export default function CreateCompany() {
         duration={4000}
       />
 
+      {/* Main Content - Full Page */}
       <div className="container mx-auto px-4 py-8 max-w-4xl">
+        {/* Top Navigation Bar */}
         <div className="flex justify-between items-center mb-4">
+          {/* Back to Auth button */}
           <button
             onClick={() => navigate('/auth')}
             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
@@ -551,19 +444,19 @@ export default function CreateCompany() {
             Back
           </button>
           
-          {!resumeMode && (
-            <p className="text-sm text-muted-foreground">
-              Already have an account?{' '}
-              <button
-                onClick={() => navigate('/auth?action=login')}
-                className="text-primary font-semibold hover:underline"
-              >
-                Login
-              </button>
-            </p>
-          )}
+          {/* Already have account link */}
+          <p className="text-sm text-muted-foreground">
+            Already have an account?{' '}
+            <button
+              onClick={() => navigate('/auth?action=login')}
+              className="text-primary font-semibold hover:underline"
+            >
+              Login
+            </button>
+          </p>
         </div>
 
+        {/* Header */}
         <div className="mb-8">
           <div className="flex items-center gap-4 mb-4">
             {step > 1 && (
@@ -577,36 +470,24 @@ export default function CreateCompany() {
             <div className="flex-1">
               <h1 className="text-3xl font-bold flex items-center gap-3">
                 <Building2 className="w-8 h-8 text-primary" />
-                {resumeMode ? 'Finish Your Company Account' : 'Create Company Account'}
+                Create Company Account
               </h1>
               <p className="text-muted-foreground mt-2">
-                Step {step} of {totalSteps} - {step === 1 ? 'Basic Information' : step === 2 ? 'Contact & Location' : step === 3 ? 'About Your Company' : step === 4 ? 'Account Credentials' : 'Email Verification'}
+                Step {step} of 5 - {step === 1 ? 'Basic Information' : step === 2 ? 'Contact & Location' : step === 3 ? 'About Your Company' : step === 4 ? 'Account Credentials' : 'Email Verification'}
               </p>
             </div>
           </div>
 
+          {/* Progress Bar */}
           <div className="h-2 bg-muted rounded-full overflow-hidden">
-            <div
+            <div 
               className="h-full bg-primary transition-all duration-300"
-              style={{ width: `${(step / totalSteps) * 100}%` }}
+              style={{ width: `${(step / 5) * 100}%` }}
             />
           </div>
         </div>
 
-        {resumeMode && (
-          <div className="mb-8 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 p-5">
-            <CheckCircle className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
-            <div className="text-sm">
-              <p className="font-medium mb-1">Your email is verified — {totalSteps} steps left</p>
-              <p className="text-muted-foreground">
-                Your company account is registered, but your company page isn't set up yet. Finish
-                these steps and you'll be able to post jobs and be found on Lokips. We've kept the
-                details you filled in — you may need to add your logo and banner again.
-              </p>
-            </div>
-          </div>
-        )}
-
+        {/* Step 1: Basic Information + Branding */}
         {step === 1 && (
           <div className="space-y-8">
             <div className="space-y-6">
@@ -632,25 +513,17 @@ export default function CreateCompany() {
                   <Input
                     value={formData.username}
                     onChange={(e) => {
+                      // Only allow lowercase letters, numbers, and underscores
                       const value = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
                       handleInputChange('username', value);
                     }}
                     placeholder="companyuserid"
                     className="text-lg p-6"
-                    maxLength={20}
-                    disabled={resumeMode}
+                    maxLength={30}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
-                    Unique user ID for your company. {USERNAME_RULE_HINT} Cannot be changed later.
+                    Unique user ID for your company. Only lowercase letters, numbers, and underscores. Cannot be changed later.
                   </p>
-                  {!resumeMode && (
-                    <AvailabilityHint
-                      status={usernameStatus}
-                      value={`@${formData.username}`}
-                      label="username"
-                      invalidMessage={USERNAME_RULE_HINT}
-                    />
-                  )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -693,10 +566,12 @@ export default function CreateCompany() {
               </div>
             </div>
 
+            {/* Branding Section */}
             <div className="space-y-6 pt-6 border-t border-border">
               <h2 className="text-2xl font-semibold">Company Branding</h2>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Logo Upload */}
                 <div>
                   <label className="text-sm font-medium mb-2 block">Company Logo</label>
                   <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer"
@@ -735,6 +610,7 @@ export default function CreateCompany() {
                   />
                 </div>
 
+                {/* Banner Upload */}
                 <div>
                   <label className="text-sm font-medium mb-2 block">Company Banner</label>
                   <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer"
@@ -775,16 +651,13 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button
-              onClick={handleNext}
-              className="w-full py-6 text-lg"
-              disabled={!resumeMode && (usernameStatus === 'taken' || usernameStatus === 'invalid')}
-            >
+            <Button onClick={handleNext} className="w-full py-6 text-lg">
               Next
             </Button>
           </div>
         )}
 
+        {/* Step 2: Contact & Location */}
         {step === 2 && (
           <div className="space-y-6">
             <h2 className="text-2xl font-semibold">Contact & Location</h2>
@@ -816,14 +689,6 @@ export default function CreateCompany() {
                   type="email"
                   className="p-6"
                 />
-                {!resumeMode && (
-                  <AvailabilityHint
-                    status={companyEmailStatus}
-                    value={formData.email}
-                    label="email"
-                    invalidMessage="Please enter a valid email address."
-                  />
-                )}
               </div>
 
               <div>
@@ -852,6 +717,7 @@ export default function CreateCompany() {
                   <Input
                     value={formData.phone}
                     onChange={(e) => {
+                      // Only allow numbers
                       const value = e.target.value.replace(/[^0-9]/g, '');
                       handleInputChange('phone', value);
                     }}
@@ -912,16 +778,13 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button
-              onClick={handleNext}
-              className="w-full py-6 text-lg"
-              disabled={!resumeMode && companyEmailStatus === 'taken'}
-            >
+            <Button onClick={handleNext} className="w-full py-6 text-lg">
               Next
             </Button>
           </div>
         )}
 
+        {/* Step 3: Company Description */}
         {step === 3 && (
           <div className="space-y-6">
             <h2 className="text-2xl font-semibold">About Your Company</h2>
@@ -960,33 +823,13 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            {resumeMode ? (
-              <>
-                {submitError && (
-                  <p className="text-sm text-destructive text-center">{submitError}</p>
-                )}
-                <Button
-                  onClick={() => {
-                    if (!formData.description) {
-                      showToast('Please provide a company description', 'error');
-                      return;
-                    }
-                    void createCompanyProfile();
-                  }}
-                  className="w-full py-6 text-lg"
-                  disabled={isVerifying}
-                >
-                  {isVerifying ? 'Creating company page…' : 'Create Company Page'}
-                </Button>
-              </>
-            ) : (
-              <Button onClick={handleNext} className="w-full py-6 text-lg">
-                Next
-              </Button>
-            )}
+            <Button onClick={handleNext} className="w-full py-6 text-lg">
+              Next
+            </Button>
           </div>
         )}
 
+        {/* Step 4: Account Credentials */}
         {step === 4 && (
           <div className="space-y-6">
             <h2 className="text-2xl font-semibold">Account Credentials</h2>
@@ -1009,12 +852,6 @@ export default function CreateCompany() {
                 <p className="text-xs text-muted-foreground mt-1">
                   Use your business email. Personal emails (Gmail, Yahoo, etc.) are not allowed.
                 </p>
-                <AvailabilityHint
-                  status={adminEmailStatus}
-                  value={formData.adminEmail}
-                  label="email"
-                  invalidMessage="Please enter a valid email address."
-                />
               </div>
 
               <div>
@@ -1083,7 +920,7 @@ export default function CreateCompany() {
                   <p className="text-muted-foreground">
                     By creating a company account, you agree to our{' '}
                     <a 
-                      href={LEGAL_LINKS.terms} 
+                      href="/terms" 
                       target="_blank" 
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -1092,7 +929,7 @@ export default function CreateCompany() {
                     </a>
                     {' '}and{' '}
                     <a 
-                      href={LEGAL_LINKS.privacy} 
+                      href="/privacy" 
                       target="_blank" 
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -1104,16 +941,13 @@ export default function CreateCompany() {
               </div>
             </div>
 
-            <Button
-              onClick={handleSendVerification}
-              disabled={isSendingCode || adminEmailStatus === 'taken'}
-              className="w-full py-6 text-lg"
-            >
+            <Button onClick={handleSendVerification} disabled={isSendingCode} className="w-full py-6 text-lg">
               {isSendingCode ? 'Sending code…' : 'Continue to Verification'}
             </Button>
           </div>
         )}
 
+        {/* Step 5: Email Verification */}
         {step === 5 && (
           <div className="space-y-6">
             <div className="text-center space-y-3 py-4">

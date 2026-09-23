@@ -1,47 +1,39 @@
 package com.lokips.android.data.model
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/**
+ * Body for the deactivate / schedule-deletion endpoints — both require the
+ * current password re-entered (Apple/Google account-deletion re-auth guidance)
+ * and a reason so retention analytics can see WHY users leave.
+ */
 @Serializable
-data class AccountActionRequest(
+data class AccountLifecycleActionPayload(
     val password: String,
     val reason: String,
     val reasonOtherText: String? = null,
 )
 
+/** POST /users/me/schedule-deletion — the account behaves as deactivated until this date. */
 @Serializable
-data class AccountStatusResponse(
+data class DeletionScheduleEnvelope(
+    val user: User,
+    val deletionScheduledAt: Long,
+)
+
+/**
+ * `GET /account/status` — the lifecycle state on its own, without re-fetching
+ * the whole user. [daysRemaining] is what the "your account is scheduled for
+ * deletion" banner counts down; the client used to have no way to know it.
+ */
+@Serializable
+data class AccountStatus(
+    /** "active" | "deactivated" | "pending_deletion" — same vocabulary as [User.accountStatus]. */
     val status: String = "active",
     val deactivatedAt: Long? = null,
     val deletionScheduledAt: Long? = null,
     val daysRemaining: Int? = null,
-)
-
-@Serializable
-data class AccountActionResponse(
-    val success: Boolean = false,
-    val message: String? = null,
-    @SerialName("deletionScheduledAt") val deletionScheduledAt: Long? = null,
-)
-
-object AccountLeaveReasons {
-    val deactivate: List<Pair<String, String>> = listOf(
-        "taking_break" to "Just taking a break",
-        "too_many_notifications" to "Too many notifications",
-        "privacy" to "Privacy concerns",
-        "not_working" to "Something isn't working properly",
-        "alternative" to "Found a similar service I prefer",
-        "other" to "Other",
-    )
-
-    val delete: List<Pair<String, String>> = listOf(
-        "privacy" to "I have privacy concerns",
-        "no_value" to "I'm not getting value",
-        "too_many_accounts" to "I have too many accounts",
-        "no_people" to "I couldn't find people I know",
-        "not_working" to "Something isn't working properly",
-        "start_fresh" to "I want to start fresh with a new account",
-        "other" to "Other",
-    )
+) {
+    val isActive: Boolean get() = status == "active"
+    val isPendingDeletion: Boolean get() = status == "pending_deletion"
 }

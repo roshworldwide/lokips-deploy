@@ -13,6 +13,10 @@ import androidx.compose.ui.unit.sp
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
 
+/**
+ * Post body with tappable `#hashtag` / `@mention` tokens in brand blue — port of
+ * iOS `HashtagText`. Taps fire callbacks; the parent handles navigation.
+ */
 @Composable
 fun HashtagText(
     content: String,

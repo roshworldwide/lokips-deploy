@@ -2,9 +2,16 @@ import React from 'react';
 import { Sparkles, ListOrdered, Star, Loader2 } from 'lucide-react';
 import type { AiInsightMeta } from '@/lib/api/tools';
 
+/**
+ * The structured search result header for the Web Network — matches the iOS
+ * layout: **AI Insight** card, then **Guidance** card (numbered steps), then
+ * **Recommended tools**, with the actual tool cards rendered below by the
+ * caller (grouped by category via `aiInsight.sections`).
+ */
 export function SearchInsightPanel({ insight }: { insight: AiInsightMeta }) {
   return (
     <div className="space-y-3 mb-4">
+      {/* AI Insight */}
       <div className="rounded-xl border border-border/60 bg-gradient-to-br from-primary/5 via-background to-background p-4">
         <div className="flex items-center gap-2 mb-2">
           <span className="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-purple-600 flex items-center justify-center">
@@ -15,6 +22,7 @@ export function SearchInsightPanel({ insight }: { insight: AiInsightMeta }) {
         <p className="text-sm leading-relaxed text-foreground/90">{insight.insight}</p>
       </div>
 
+      {/* Guidance */}
       {insight.guidance.length > 0 && (
         <div className="rounded-xl border border-border/60 bg-card p-4">
           <div className="flex items-center gap-2 mb-3">
@@ -35,6 +43,7 @@ export function SearchInsightPanel({ insight }: { insight: AiInsightMeta }) {
         </div>
       )}
 
+      {/* Recommended tools */}
       {insight.recommendedTools.length > 0 && (
         <div className="rounded-xl border border-border/60 bg-card p-4">
           <div className="flex items-center gap-2 mb-2.5">
@@ -54,6 +63,11 @@ export function SearchInsightPanel({ insight }: { insight: AiInsightMeta }) {
   );
 }
 
+/**
+ * Shown while the search request (which includes the AI planning call) is in
+ * flight — the PDF ask: a loading animation until insight + guidance are
+ * ready, instead of tools popping in first and text later.
+ */
 export function SearchInsightLoading() {
   return (
     <div className="rounded-xl border border-border/60 bg-card p-6 mb-4 flex flex-col items-center gap-3">

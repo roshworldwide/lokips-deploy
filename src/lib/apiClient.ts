@@ -1,11 +1,26 @@
-import { track } from '@/lib/analytics/analytics';
 import axios, { type AxiosError, type AxiosInstance, type AxiosRequestConfig } from 'axios';
+
+/**
+ * REST client for the local Lokips Fastify backend.
+ *
+ * - Reads JWT from localStorage and attaches `Authorization: Bearer <token>` via
+ *   an axios request interceptor.
+ * - Normalises backend errors ({ error, message, details, requestId } envelopes)
+ *   into ApiError instances.
+ * - On 401 it clears the saved token and fires a `lokips-unauthorized` window
+ *   event so the auth hook can drop the cached user and route guards can
+ *   redirect to /auth.
+ * - Network errors surface as ApiError(status=0).
+ */
 
 const TOKEN_KEY = 'lokips_token';
 const USER_KEY = 'lokips_current_user';
 
 const RAW_API_URL = import.meta.env.VITE_API_URL as string | undefined;
 
+// In a production build, a missing VITE_API_URL means every request silently
+// falls back to localhost and fails. Fail loudly instead: log + a visible
+// red banner so the misconfiguration is obvious rather than a blank screen.
 if (import.meta.env.PROD && !RAW_API_URL) {
   console.error(
     '[Lokips] VITE_API_URL is not set in this production build. API calls will ' +
@@ -29,6 +44,7 @@ if (import.meta.env.PROD && !RAW_API_URL) {
       else document.addEventListener('DOMContentLoaded', showBanner, { once: true });
     }
   } catch {
+    /* non-browser / SSR — the console.error above still fires */
   }
 }
 
@@ -50,6 +66,7 @@ export class ApiError extends Error {
   }
 }
 
+/** Copy shown whenever we can't reach the API. */
 export const OFFLINE_MESSAGE =
   "You're offline. Check your connection and try again — we'll show anything already loaded in the meantime.";
 
@@ -66,17 +83,28 @@ export function setAuthToken(token: string | null): void {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
   } catch {
+    /* private mode / quota */
   }
 }
 
+/** Clears the JWT and the cached user profile. Used on logout / 401.
+ *
+ * Also wipes legacy per-user localStorage caches (conversations stub, open
+ * conversation pointer, notifications) so that switching to another account on
+ * the same device cannot show data from the previous session. The API itself
+ * is scoped by JWT, but these caches were created by older flows that wrote
+ * to global keys instead of user-scoped ones.
+ */
 export function clearAuthState(): void {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    // Legacy per-user caches that should not survive a logout.
     localStorage.removeItem('lokips_conversations');
     localStorage.removeItem('lokips_open_conversation');
     localStorage.removeItem('lokips_notifications');
   } catch {
+    /* ignore */
   }
 }
 
@@ -85,9 +113,12 @@ const client: AxiosInstance = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
+// Attach JWT to every outgoing request.
 client.interceptors.request.use((config) => {
   const token = getAuthToken();
   if (token) {
+    // In axios 1.x the interceptor's `config.headers` is always an
+    // AxiosHeaders instance, so `.set()` is safe (no `?? {}` reassignment).
     config.headers.set('Authorization', `Bearer ${token}`);
   }
   return config;
@@ -100,30 +131,16 @@ interface ServerErrorBody {
   requestId?: string;
 }
 
+/**
+ * A 401 from an /auth/* endpoint means "these credentials are wrong", not
+ * "your session expired" — it must NOT wipe the current session. Wrong
+ * password while adding a second account was logging the first account out.
+ */
 function isCredentialEndpoint(url: string | undefined): boolean {
   return typeof url === 'string' && /\/auth\/(login|signup|email-verify|forgot|reset)/.test(url);
 }
 
-function reportApiError(err: AxiosError<ServerErrorBody>): void {
-  try {
-    const path = err.config?.url ?? '';
-    if (path.startsWith('/analytics/events')) return;
-    const screen = path
-      .split('/')
-      .map((seg) =>
-        seg.length > 12 || seg.includes('_') || /\d/.test(seg) ? ':id' : seg,
-      )
-      .join('/');
-    track('api_error', {
-      screen,
-      code: err.response ? `http_${err.response.status}` : (err.code ?? 'network'),
-    });
-  } catch {
-  }
-}
-
 function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
-  reportApiError(err);
   if (err.response) {
     const status = err.response.status;
     const body = (err.response.data ?? {}) as ServerErrorBody;
@@ -132,6 +149,14 @@ function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
       try {
         window.dispatchEvent(new Event('lokips-unauthorized'));
       } catch {
+        /* SSR / no window */
+      }
+    }
+    if (status === 503 && body.error === 'MaintenanceMode') {
+      try {
+        window.dispatchEvent(new Event('lokips-maintenance'));
+      } catch {
+        /* SSR / no window */
       }
     }
     return new ApiError(
@@ -142,6 +167,9 @@ function toApiError(err: AxiosError<ServerErrorBody>): ApiError {
       body.requestId,
     );
   }
+  // Network error, CORS preflight failure, server down, etc. The message is
+  // rendered directly by many call sites, so it must already be user-safe —
+  // never "Network Error" / "ERR_CONNECTION_REFUSED" / a hostname.
   return new ApiError(0, 'NetworkError', OFFLINE_MESSAGE);
 }
 
@@ -190,9 +218,16 @@ export async function apiDelete<T>(url: string, config?: AxiosRequestConfig): Pr
   }
 }
 
+/**
+ * True when the failure was "we couldn't reach the API at all" — the device is
+ * offline, DNS/CORS failed, or the server is down. These must never surface the
+ * raw axios/host string ("Network Error", "ERR_CONNECTION_REFUSED", …) to users.
+ */
 export function isOfflineError(err: unknown): boolean {
   if (err instanceof ApiError) {
+    // status 0 is what `toApiError` produces for a transport-level failure.
     if (err.status === 0) return true;
+    // 502/503/504 from a proxy also read as "can't reach the server" to a user.
     if (err.status === 502 || err.status === 503 || err.status === 504) return true;
     return false;
   }
@@ -200,6 +235,10 @@ export function isOfflineError(err: unknown): boolean {
   return false;
 }
 
+/**
+ * User-facing error text. Network/transport failures are mapped to the friendly
+ * offline copy; everything else falls back to the server's message.
+ */
 export function friendlyErrorMessage(err: unknown, fallback = 'Something went wrong. Please try again.'): string {
   if (isOfflineError(err)) return OFFLINE_MESSAGE;
   const raw = apiErrorMessage(err);
@@ -207,6 +246,11 @@ export function friendlyErrorMessage(err: unknown, fallback = 'Something went wr
   return raw;
 }
 
+/**
+ * Best-effort error → string converter that accepts any error shape.
+ * Transport-level failures always come back as the friendly offline copy so no
+ * call site can accidentally render a raw host/network string.
+ */
 export function apiErrorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.status === 0 ? OFFLINE_MESSAGE : err.message;
   if (err instanceof Error) return err.message;

@@ -28,6 +28,7 @@ export default function Saved() {
     return () => { cancelled = true; };
   }, []);
 
+  // Saved tools load alongside posts so both tab counts are accurate up front.
   useEffect(() => {
     let cancelled = false;
     setToolsLoading(true);
@@ -38,6 +39,7 @@ export default function Saved() {
     return () => { cancelled = true; };
   }, []);
 
+  // Drop a post from the list when the bookmark is toggled off elsewhere.
   useEffect(() => {
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent<{ postId: string; saved: boolean }>).detail;

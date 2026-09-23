@@ -1,25 +1,55 @@
+/**
+ * Apple-style Spring Animation Presets and Variants
+ * 
+ * Core Philosophy: Apple Motion = Spring Physics + Damped Settling + Physical Inertia
+ * - Natural onset (not sudden start)
+ * - Elegant settling (not abrupt stop)
+ * - Physical weight (like real objects moving)
+ */
+
 import type { Transition, Variants } from "framer-motion"
 
+// ============================================
+// Spring Presets
+// ============================================
+
 export const springPresets = {
+  /** Standard interaction - buttons, card hover (~200ms) */
   snappy: { type: "spring", stiffness: 400, damping: 30 } as Transition,
   
+  /** Gentle transition - panels, modals (~350ms) */
   gentle: { type: "spring", stiffness: 300, damping: 35 } as Transition,
   
+  /** Elastic emphasis - success feedback, key elements (~300ms) */
   bouncy: { type: "spring", stiffness: 500, damping: 25, mass: 0.8 } as Transition,
   
+  /** Elegant settling - page transitions, large elements (~500ms) */
   smooth: { type: "spring", stiffness: 200, damping: 40, mass: 1.2 } as Transition,
   
+  /** Inertial slide - lists, carousels */
   inertia: { type: "spring", stiffness: 150, damping: 20, mass: 0.5 } as Transition,
 }
 
+// ============================================
+// Apple Easing Curves (for non-Spring scenarios)
+// ============================================
+
 export const appleEase = {
+  /** iOS standard curve */
   standard: [0.25, 0.1, 0.25, 1.0] as const,
   
+  /** iOS ease out curve */
   out: [0.22, 1, 0.36, 1] as const,
   
+  /** iOS decelerate curve */
   decelerate: [0, 0, 0.2, 1] as const,
 }
 
+// ============================================
+// Animation Variants
+// ============================================
+
+/** Fade in with upward movement (Spring) */
 export const fadeInUp: Variants = {
   hidden: { opacity: 0, y: 24 },
   visible: {
@@ -33,6 +63,7 @@ export const fadeInUp: Variants = {
   },
 }
 
+/** Elastic scale in */
 export const scaleIn: Variants = {
   hidden: { opacity: 0, scale: 0.9 },
   visible: {
@@ -46,6 +77,7 @@ export const scaleIn: Variants = {
   },
 }
 
+/** Stagger container for child animations */
 export const staggerContainer: Variants = {
   hidden: { opacity: 0 },
   visible: {
@@ -57,6 +89,7 @@ export const staggerContainer: Variants = {
   },
 }
 
+/** Stagger item (use with staggerContainer) */
 export const staggerItem: Variants = {
   hidden: { opacity: 0, y: 20 },
   visible: {
@@ -70,6 +103,7 @@ export const staggerItem: Variants = {
   },
 }
 
+/** Hover lift effect (Apple Card style) */
 export const hoverLift: Variants = {
   rest: {
     scale: 1,
@@ -88,6 +122,7 @@ export const hoverLift: Variants = {
   },
 }
 
+/** Tap/press scale feedback */
 export const tapScale: Variants = {
   rest: { scale: 1 },
   pressed: {
@@ -100,6 +135,7 @@ export const tapScale: Variants = {
   },
 }
 
+/** Modal overlay fade */
 export const modalOverlay: Variants = {
   hidden: { opacity: 0 },
   visible: {
@@ -112,6 +148,7 @@ export const modalOverlay: Variants = {
   },
 }
 
+/** Modal content with elegant settling */
 export const modalContent: Variants = {
   hidden: { opacity: 0, scale: 0.95, y: 20 },
   visible: {
@@ -131,6 +168,7 @@ export const modalContent: Variants = {
   },
 }
 
+/** Page route transition */
 export const pageTransition: Variants = {
   initial: { opacity: 0, x: 20 },
   animate: {

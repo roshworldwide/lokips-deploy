@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** Onboarding steps — port of iOS `OnboardingView.Step`. */
 enum class OnboardingStep { INTERESTS, FOLLOW }
 
 data class OnboardingUiState(
@@ -69,6 +70,12 @@ class OnboardingViewModel @Inject constructor(
 
     private var loadedSuggestions = false
 
+    /**
+     * Accounts to follow at signup: Lokips' own accounts first, for everyone,
+     * then accounts matched to the interests chosen on the previous step
+     * (client 2026-08-10). This used to call `search("a")`, which just returned
+     * whoever happened to have an "a" in their name.
+     */
     fun loadSuggestions() {
         if (loadedSuggestions) return
         loadedSuggestions = true
@@ -104,6 +111,7 @@ class OnboardingViewModel @Inject constructor(
         loadSuggestions()
     }
 
+    /** Completion POSTs onboarding; SessionManager updates the user → gate routes onward. */
     fun complete() {
         _state.value = _state.value.copy(isSubmitting = true)
         viewModelScope.launch {
@@ -116,6 +124,7 @@ class OnboardingViewModel @Inject constructor(
     }
 }
 
+// Mirrors the web's TOPICS list (src/pages/Auth.tsx).
 private val TOPICS = listOf(
     "AI & ML", "Web Dev", "Mobile Dev", "Blockchain", "Data Science",
     "Design", "DevOps", "Security", "Open Source", "Startups",
@@ -123,6 +132,12 @@ private val TOPICS = listOf(
     "Technology", "Business", "News", "Creative", "Lifestyle",
 )
 
+/**
+ * Two-step onboarding after signup — port of iOS `OnboardingView`. Step 1: pick
+ * ≥3 interest topics (chips). Step 2: follow ≥3 suggested accounts. The primary
+ * button stays disabled (blueDisabled) until the gate is met. Completion updates
+ * the user and the root gate routes onward.
+ */
 @Composable
 fun OnboardingScreen(
     onDone: () -> Unit = {},
@@ -140,6 +155,10 @@ fun OnboardingScreen(
     )
 }
 
+/**
+ * Stateless body of [OnboardingScreen] — the two-step interests/follow card.
+ * Extracted for headless rendering.
+ */
 @Composable
 internal fun OnboardingContent(
     state: OnboardingUiState,
@@ -227,6 +246,8 @@ private fun FollowBody(state: OnboardingUiState, onToggle: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 )
             }
+            // Lokips' own accounts sit at the top for every new user; anything
+            // matched to their chosen interests follows under its own heading.
             val internal = state.suggestedUsers.filter { it.suggestionReason == "internal" }
             val recommended = state.suggestedUsers.filter { it.suggestionReason != "internal" }
             internal.forEach { user ->

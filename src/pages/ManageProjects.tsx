@@ -22,8 +22,7 @@ import {
   FileCode,
   Download,
   GitBranch,
-  History,
-  X as XIcon
+  History
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -61,6 +60,7 @@ import {
   type ApiToolCollaborator,
 } from '@/lib/api/tools';
 
+// ── API → UI-shape adapters (the render below is unchanged) ──────────────────
 function adaptManagedTool(t: ApiTool, collaborators: ApiToolCollaborator[] = []) {
   return {
     id: t.id,
@@ -91,12 +91,11 @@ function adaptVersion(v: ApiToolVersion) {
   return {
     id: v.id,
     toolId: v.toolId,
-    status: v.status,
+    status: v.status, // 'pending' | 'approved' | 'rejected'
     uploadedBy: v.uploaderId,
     uploadedByName: v.uploaderName || 'Collaborator',
     uploadedAt: v.createdAt,
     fileName: v.fileUrl ? fileNameFromUrl(v.fileUrl) : `Version ${v.version}`,
-    fileUrl: v.fileUrl,
     fileSize: '',
     description: v.notes || '',
     version: v.version,
@@ -112,7 +111,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   const [offlineTools, setOfflineTools] = useState<any[]>([]);
   const [collaborationRequests, setCollaborationRequests] = useState<any[]>([]);
   const [versionUpdates, setVersionUpdates] = useState<any[]>([]);
-  const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
   const [myCollaboratedProjects, setMyCollaboratedProjects] = useState<any[]>([]);
   const [deleteDialog, setDeleteDialog] = useState<{ open: boolean; tool: any | null }>({ open: false, tool: null });
   const [moveDialog, setMoveDialog] = useState<{ open: boolean; tool: any | null; direction: 'live' | 'offline' | null }>({
@@ -121,6 +119,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
     direction: null
   });
 
+  // Single source of truth: load everything from the backend tools API.
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,9 +152,11 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         })),
       );
 
+      // Version submissions across all owned tools (owner sees every submission).
       const ownedVersions = await Promise.all(tools.map((t) => fetchToolVersions(t.id).catch((): ApiToolVersion[] => [])));
       setVersionUpdates(ownedVersions.flat().map(adaptVersion));
 
+      // Tools I collaborate on, each with my own uploads (collaborators see only theirs).
       const myUploadLists = await Promise.all(collabs.collaborating.map((t) => fetchToolVersions(t.id).catch((): ApiToolVersion[] => [])));
       setMyCollaboratedProjects(
         collabs.collaborating.map((t, i) => ({
@@ -169,6 +170,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   };
 
   const handleAcceptCollaboration = async (request: any) => {
+    // The backend records acceptance + notifies the requester.
     try {
       await acceptCollaboration(request.projectId, request.id);
       await loadAll();
@@ -190,6 +192,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   const handleRemoveCollaborator = async (tool: any, collaboratorId: string) => {
     if (!confirm('Are you sure you want to remove this collaborator?')) return;
+    // Removing = rejecting their (previously accepted) collaboration request.
     const entry = (tool.collaborators || []).find((c: any) => c.userId === collaboratorId);
     if (!entry?.requestId) return;
     try {
@@ -207,6 +210,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   const handleApproveUpdate = async (update: any) => {
     if (!confirm('Are you sure you want to approve this update? This will replace the current version.')) return;
+    // Backend records approval + notifies the uploader.
     try {
       await approveToolVersion(update.toolId, update.id);
       await loadAll();
@@ -236,10 +240,11 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
     const tool = deleteDialog.tool;
     try {
       await deleteTool(tool.id);
+      // Clean up the local anti-plagiarism fingerprints for the deleted tool.
       try {
         const fps = JSON.parse(localStorage.getItem('lokips_file_fingerprints') || '[]');
         localStorage.setItem('lokips_file_fingerprints', JSON.stringify(fps.filter((f: any) => f.toolId !== tool.id)));
-      } catch { }
+      } catch { /* ignore */ }
       window.dispatchEvent(new CustomEvent('tool-deleted', { detail: { toolId: tool.id } }));
       await loadAll();
       toast.success('Project deleted');
@@ -255,6 +260,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   const confirmMove = async () => {
     if (!moveDialog.tool || !moveDialog.direction) return;
+    // live ↔ offline is just isPublished on the backend.
     try {
       await updateTool(moveDialog.tool.id, { isPublished: moveDialog.direction === 'live' });
       window.dispatchEvent(new CustomEvent('tool-published', { detail: { toolId: moveDialog.tool.id } }));
@@ -268,6 +274,8 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
   const handleView = (toolId: string) => {
     navigate(`${ROUTE_PATHS.AI_NETWORK}/${toolId}`);
   };
+
+  // Removed custom ToolCard - now using AIToolCard from Cards.tsx
 
   if (!isAuthenticated) {
     return (
@@ -290,10 +298,12 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
 
   return (
     <div className="min-h-screen">
+      {/* Header */}
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
+              {/* Back Button */}
               <Button
                 variant="ghost"
                 size="icon"
@@ -321,6 +331,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </div>
       </div>
 
+      {/* Content */}
       <div className="container mx-auto px-4 py-8">
         <Tabs defaultValue="live" className="w-full">
           <TabsList className="inline-flex h-12 items-center justify-center rounded-full bg-muted p-1 text-muted-foreground w-full max-w-3xl">
@@ -399,6 +410,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                       </div>
                     </CardHeader>
                     <CardContent>
+                      {/* Collaborators Section */}
                       {tool.collaborators && tool.collaborators.length > 0 && (
                         <div className="border-t pt-4">
                           <h4 className="font-semibold mb-3 flex items-center gap-2">
@@ -407,6 +419,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                           </h4>
                           <div className="space-y-2">
                             {tool.collaborators.map((entry: any) => {
+                              // Support both string IDs and {userId, userName, userAvatar} objects
                               const collabId = typeof entry === 'string' ? entry : entry.userId;
                               const collabNameFallback = typeof entry === 'string' ? null : entry.userName;
                               const collabAvatarFallback = typeof entry === 'string' ? null : entry.userAvatar;
@@ -416,7 +429,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                 try {
                                   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
                                   userData = allUsers.find((u: any) => u.id === collabId);
-                                } catch { }
+                                } catch { /* ignore */ }
                               }
 
                               const displayName = userData?.name || collabNameFallback || 'Unknown User';
@@ -524,6 +537,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                       </div>
                     </CardHeader>
                     <CardContent>
+                      {/* Collaborators Section */}
                       {tool.collaborators && tool.collaborators.length > 0 && (
                         <div className="border-t pt-4">
                           <h4 className="font-semibold mb-3 flex items-center gap-2">
@@ -541,7 +555,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                 try {
                                   const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
                                   userData = allUsers.find((u: any) => u.id === collabId);
-                                } catch { }
+                                } catch { /* ignore */ }
                               }
 
                               const displayName = userData?.name || collabNameFallback || 'Unknown User';
@@ -598,6 +612,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
             )}
           </TabsContent>
 
+          {/* Collaboration Requests Tab */}
           <TabsContent value="collaboration" className="mt-6">
             {collaborationRequests.length > 0 ? (
               <div className="space-y-4">
@@ -673,12 +688,14 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
             )}
           </TabsContent>
 
+          {/* Version Control Tab */}
           <TabsContent value="versions" className="mt-6">
             {versionUpdates.filter(u => u.status === 'pending').length > 0 ? (
               <div className="space-y-4">
                 {versionUpdates
                   .filter(u => u.status === 'pending')
                   .map((update) => {
+                    // Find the tool
                     const allTools = [...liveTools, ...offlineTools];
                     const tool = allTools.find(t => t.id === update.toolId);
                     
@@ -702,53 +719,11 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                                   Uploaded new version for <span className="font-medium">{tool?.name || 'Unknown Tool'}</span>
                                 </p>
                                 <div className="space-y-1 text-sm">
-                                  <div className="flex flex-wrap items-center gap-2">
+                                  <div className="flex items-center gap-2">
                                     <FileCode className="w-4 h-4 text-muted-foreground" />
-                                    {update.fileUrl ? (
-                                      <a
-                                        href={update.fileUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="font-medium text-primary hover:underline break-all"
-                                      >
-                                        {update.fileName}
-                                      </a>
-                                    ) : (
-                                      <span className="font-medium">{update.fileName}</span>
-                                    )}
-                                    {update.fileSize && (
-                                      <span className="text-muted-foreground">({update.fileSize})</span>
-                                    )}
-                                    {update.fileUrl && (
-                                      <span className="flex items-center gap-2">
-                                        <Button
-                                          size="sm"
-                                          variant="secondary"
-                                          className="h-7 gap-1.5"
-                                          onClick={() => setPreviewFile({ url: update.fileUrl!, name: update.fileName })}
-                                        >
-                                          <Eye className="w-3.5 h-3.5" />
-                                          View
-                                        </Button>
-                                        <a
-                                          href={update.fileUrl}
-                                          download={update.fileName}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                        >
-                                          <Button size="sm" variant="outline" className="h-7 gap-1.5">
-                                            <Download className="w-3.5 h-3.5" />
-                                            Download
-                                          </Button>
-                                        </a>
-                                      </span>
-                                    )}
+                                    <span className="font-medium">{update.fileName}</span>
+                                    <span className="text-muted-foreground">({update.fileSize})</span>
                                   </div>
-                                  {!update.fileUrl && (
-                                    <p className="text-xs text-muted-foreground">
-                                      No file was attached to this submission.
-                                    </p>
-                                  )}
                                   {update.description && (
                                     <p className="text-muted-foreground mt-2">
                                       <strong>Description:</strong> {update.description}
@@ -800,6 +775,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
               </Card>
             )}
 
+            {/* Version History Section */}
             {versionUpdates.filter(u => u.status !== 'pending').length > 0 && (
               <div className="mt-8">
                 <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -838,11 +814,13 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
             )}
           </TabsContent>
 
+          {/* My Collaboration Tasks Tab */}
           <TabsContent value="my-collabs" className="mt-6">
             {myCollaboratedProjects.length > 0 ? (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">Projects you are collaborating on:</p>
                 {myCollaboratedProjects.map((tool) => {
+                  // My uploads for this tool come pre-loaded from the versions API.
                   const myUploads = tool.myUploads || [];
                   const hasPendingUpload = myUploads.some((u: any) => u.status === 'pending');
 
@@ -874,6 +852,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
                         </div>
                       </CardHeader>
                       <CardContent>
+                        {/* My uploads for this project */}
                         {myUploads.length > 0 && (
                           <div className="border-t pt-4">
                             <h4 className="font-semibold mb-3 flex items-center gap-2 text-sm">
@@ -929,6 +908,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </Tabs>
       </div>
 
+      {/* Delete Confirmation Dialog */}
       <AlertDialog open={deleteDialog.open} onOpenChange={(open) => setDeleteDialog({ open, tool: null })}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -946,6 +926,7 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* Move Confirmation Dialog */}
       <AlertDialog open={moveDialog.open} onOpenChange={(open) => setMoveDialog({ open, tool: null, direction: null })}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -974,103 +955,6 @@ const [liveTools, setLiveTools] = useState<any[]>([]);
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {previewFile && (
-        <div
-          className="fixed inset-0 z-[100] bg-black/70 flex items-center justify-center p-4"
-          onClick={() => setPreviewFile(null)}
-        >
-          <div
-            className="bg-background rounded-xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden border border-border"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-4 px-4 py-3 border-b border-border">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileCode className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                <span className="font-medium truncate">{previewFile.name}</span>
-              </div>
-              <div className="flex items-center gap-2 flex-shrink-0">
-                <a href={previewFile.url} download={previewFile.name} target="_blank" rel="noopener noreferrer">
-                  <Button size="sm" variant="outline" className="gap-1.5">
-                    <Download className="w-3.5 h-3.5" />
-                    Download
-                  </Button>
-                </a>
-                <Button size="sm" variant="ghost" onClick={() => setPreviewFile(null)}>
-                  <XIcon className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-            <div className="flex-1 overflow-auto bg-muted/20">
-              <FilePreview url={previewFile.url} name={previewFile.name} />
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'];
-const TEXT_EXT = [
-  '.txt', '.md', '.json', '.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.c', '.h',
-  '.cpp', '.css', '.html', '.yml', '.yaml', '.csv', '.sh', '.kt', '.swift', '.ipynb',
-];
-
-function FilePreview({ url, name }: { url: string; name: string }) {
-  const lower = name.toLowerCase();
-  const isImage = IMAGE_EXT.some((e) => lower.endsWith(e));
-  const isPdf = lower.endsWith('.pdf');
-  const isText = TEXT_EXT.some((e) => lower.endsWith(e));
-
-  const [text, setText] = useState<string | null>(null);
-  const [textError, setTextError] = useState(false);
-
-  useEffect(() => {
-    if (!isText) return;
-    let cancelled = false;
-    setText(null);
-    setTextError(false);
-    fetch(url)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((t) => { if (!cancelled) setText(t.length > 200_000 ? `${t.slice(0, 200_000)}\n\n… truncated` : t); })
-      .catch(() => { if (!cancelled) setTextError(true); });
-    return () => { cancelled = true; };
-  }, [url, isText]);
-
-  if (isImage) {
-    return <img src={url} alt={name} className="max-w-full max-h-[74vh] mx-auto object-contain" />;
-  }
-  if (isPdf) {
-    return <iframe src={url} title={name} className="w-full h-[74vh] border-0" />;
-  }
-  if (isText) {
-    if (textError) {
-      return (
-        <div className="p-8 text-center text-muted-foreground">
-          Couldn't load this file for preview — use Download to open it.
-        </div>
-      );
-    }
-    if (text === null) {
-      return <div className="p-8 text-center text-muted-foreground">Loading…</div>;
-    }
-    return (
-      <pre className="p-4 text-xs leading-relaxed whitespace-pre-wrap break-words font-mono">{text}</pre>
-    );
-  }
-  return (
-    <div className="p-8 text-center space-y-3">
-      <FileCode className="w-10 h-10 mx-auto text-muted-foreground" />
-      <p className="text-muted-foreground">
-        This file type can't be previewed in the browser. Download it to review the update.
-      </p>
-      <a href={url} download={name} target="_blank" rel="noopener noreferrer">
-        <Button className="gap-2">
-          <Download className="w-4 h-4" />
-          Download {name}
-        </Button>
-      </a>
     </div>
   );
 }

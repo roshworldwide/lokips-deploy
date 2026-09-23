@@ -9,11 +9,16 @@ import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** `/search` — port of iOS `SearchService` (one round-trip, scope-driven). */
 @Singleton
 class SearchRepository @Inject constructor(
     private val api: LokipsApi,
     private val json: Json,
 ) {
+    /**
+     * Unified search. Mirrors the iOS hashtag special-case: a leading `#` strips
+     * the prefix and forces the `hashtags` scope (the backend re-prepends `#`).
+     */
     suspend fun search(
         query: String,
         scope: SearchScope = SearchScope.ALL,
@@ -27,10 +32,16 @@ class SearchRepository @Inject constructor(
             api.search(q = effectiveQuery, type = effectiveScope.wire, limit = limit)
         }
 
+    /** Ranked trending hashtags for the Search screen's Trending tab. */
     suspend fun trendingTopics(): List<TrendingTopic> =
         apiCall(json) { api.trendingTopics().topics }
 }
 
+/**
+ * Backend `type` query value. Mirrors iOS `SearchScope.rawValue` (note `people`
+ * maps to the wire value `users`). Local so this repo doesn't bind to a specific
+ * accessor on the model enum.
+ */
 private val SearchScope.wire: String
     get() = when (this) {
         SearchScope.ALL -> "all"

@@ -1,8 +1,15 @@
+/**
+ * Curated list of ~25 popular countries for the phone-verification country picker.
+ * Each entry has a per-country expected national-number length used by the
+ * verification form to validate before submit.
+ */
+
 export interface Country {
-  code: string;
+  code: string;       // ISO 3166-1 alpha-2 (e.g. 'IN')
   name: string;
-  flag: string;
-  dialCode: string;
+  flag: string;       // Emoji flag — works on every modern OS
+  dialCode: string;   // E.164 country prefix, includes the leading '+'
+  /** Expected national-number length. Either an exact count or [min, max]. */
   length: number | [number, number];
 }
 
@@ -34,7 +41,7 @@ export const COUNTRIES: Country[] = [
   { code: 'NZ', name: 'New Zealand',    flag: '🇳🇿', dialCode: '+64',  length: [8, 10] },
 ];
 
-export const DEFAULT_COUNTRY: Country = COUNTRIES[0];
+export const DEFAULT_COUNTRY: Country = COUNTRIES[0]; // India
 
 export function isValidLengthFor(country: Country, digits: string): boolean {
   if (Array.isArray(country.length)) {

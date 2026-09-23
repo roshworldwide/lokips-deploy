@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Mock the transport + the token store so we can assert exactly when (and
+// whether) a JWT gets installed. NB: the real setAuthToken is a no-op under the
+// test runner's localStorage shim, so it has to be a spy.
 vi.mock('@/lib/apiClient', async (orig) => {
   const actual = await orig<typeof import('@/lib/apiClient')>();
   return { ...actual, apiPost: vi.fn(), apiGet: vi.fn(), setAuthToken: vi.fn() };
@@ -40,6 +43,7 @@ describe('signup is pending-only — no account until the code is confirmed', ()
 
     expect(setAuthToken).toHaveBeenCalledWith('jwt-1');
     expect(res.user?.id).toBe('u1');
+    // decorate() fills the frontend-only default.
     expect(res.user?.isPrivate).toBe(false);
   });
 

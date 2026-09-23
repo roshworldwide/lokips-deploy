@@ -18,6 +18,7 @@ interface InnovationIdea {
   timestamp: string;
   savedBy: string[];
 }
+// Adapt the backend idea shape to the UI shape (preserves all rendering).
 function adaptIdea(i: ApiIdea): InnovationIdea {
   return {
     id: i.id,
@@ -41,6 +42,7 @@ export default function Innovation() {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [savedIdeas, setSavedIdeas] = useState<string[]>([]);
 
+  // Load ideas from the backend.
   useEffect(() => {
     fetchIdeas()
       .then((list) => {
@@ -66,6 +68,7 @@ export default function Innovation() {
   };
   const handleSaveIdea = async (ideaId: string) => {
     if (!user) return;
+    // optimistic toggle, reconciled with the server response
     const wasSaved = savedIdeas.includes(ideaId);
     setSavedIdeas((prev) => (wasSaved ? prev.filter((id) => id !== ideaId) : [...prev, ideaId]));
     try {
@@ -81,6 +84,7 @@ export default function Innovation() {
       return;
     }
 
+    // Create conversation
     const convos = JSON.parse(localStorage.getItem('lokips_conversations') || '[]');
     let existing = convos.find((c: any) => c.participants.includes(user.id) && c.participants.includes(ideaUserId));
     if (!existing) {
@@ -126,8 +130,10 @@ export default function Innovation() {
     setShowEmojiPicker(false);
   };
   return <div className="min-h-screen bg-background">
+      {/* Header with curved text */}
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
         <div className="relative py-8 px-4">
+          {/* Curved "INNOVATION" text */}
           <svg viewBox="0 0 500 120" className="w-full max-w-md mx-auto rounded-none">
             <defs>
               <path id="curve" d="M 50,100 Q 250,20 450,100" fill="transparent" />
@@ -139,12 +145,14 @@ export default function Innovation() {
             </text>
           </svg>
           
+          {/* "Can We?" centered text */}
           <div className="text-center mt-2">
             <h2 className="text-2xl font-semibold text-muted-foreground">Can We?</h2>
           </div>
         </div>
       </div>
 
+      {/* Ideas Feed */}
       <div className="px-4 py-6 space-y-4 pb-24">
         {ideas.length === 0 ? <div className="text-center py-20">
             <div className="text-6xl mb-4">💡</div>
@@ -158,6 +166,7 @@ export default function Innovation() {
         y: 0
       }} className="border-b border-border bg-background hover:bg-accent/5 transition-colors">
               <div className="p-4">
+                {/* User Info */}
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <button onClick={() => navigate(`/profile/${idea.userHandle}`)} className="hover:opacity-80 transition-opacity">
@@ -174,15 +183,18 @@ export default function Innovation() {
                     </div>
                   </div>
                   
+                  {/* Save Button */}
                   <button onClick={() => handleSaveIdea(idea.id)} className={`p-2 rounded-full transition-colors ${savedIdeas.includes(idea.id) ? 'text-primary bg-primary/10' : 'text-muted-foreground hover:bg-accent'}`}>
                     <Bookmark className={`w-5 h-5 ${savedIdeas.includes(idea.id) ? 'fill-current' : ''}`} />
                   </button>
                 </div>
 
+                {/* Idea Content */}
                 <div className="mb-3 ml-[60px]">
                   <p className="text-lg leading-relaxed whitespace-pre-wrap">{idea.content}</p>
                 </div>
 
+                {/* Send Message Button */}
                 {user && user.id !== idea.userId && <div className="flex justify-end ml-[60px]">
                     <Button onClick={() => handleSendMessage(idea.userId, idea.userName, idea.userHandle, idea.userAvatar)} className="rounded-full px-6 bg-primary text-primary-foreground hover:bg-primary/90">
                       <Send className="w-4 h-4 mr-2" />
@@ -193,10 +205,12 @@ export default function Innovation() {
             </motion.div>)}
       </div>
 
+      {/* Floating Add Button */}
       {user && <button onClick={() => setShowCreateModal(true)} className="fixed bottom-24 right-6 lg:bottom-8 lg:right-8 w-14 h-14 bg-primary text-primary-foreground rounded-full shadow-lg hover:shadow-xl transition-all hover:scale-110 flex items-center justify-center z-40">
           <Plus className="w-6 h-6" />
         </button>}
 
+      {/* Create Idea Modal */}
       <AnimatePresence>
         {showCreateModal && <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
             <motion.div initial={{
@@ -209,6 +223,7 @@ export default function Innovation() {
           opacity: 0,
           scale: 0.95
         }} className="bg-background rounded-2xl shadow-2xl w-full max-w-lg border border-border">
+              {/* Modal Header */}
               <div className="flex items-center justify-between p-4 border-b border-border">
                 <h3 className="text-lg font-semibold">Share Your Innovation</h3>
                 <button onClick={() => {
@@ -220,10 +235,12 @@ export default function Innovation() {
                 </button>
               </div>
 
+              {/* Modal Content */}
               <div className="p-4">
                 <Textarea value={ideaContent} onChange={e => setIdeaContent(e.target.value)} placeholder="Share your business idea, AI innovation, or problem-solving concept..." className="min-h-[200px] resize-none border-0 focus-visible:ring-0 text-base" maxLength={1000} />
                 
                 <div className="flex items-center justify-between mt-4">
+                  {/* Emoji Picker */}
                   <div className="relative">
                     <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} className="p-2 rounded-full hover:bg-accent transition-colors">
                       <Smile className="w-5 h-5 text-primary" />
@@ -234,12 +251,14 @@ export default function Innovation() {
                       </div>}
                   </div>
 
+                  {/* Character Count */}
                   <span className="text-sm text-muted-foreground">
                     {ideaContent.length}/1000
                   </span>
                 </div>
               </div>
 
+              {/* Modal Footer */}
               <div className="flex items-center justify-end gap-3 p-4 border-t border-border">
                 <Button variant="outline" onClick={() => {
               setShowCreateModal(false);

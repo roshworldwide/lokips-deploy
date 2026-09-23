@@ -14,16 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +43,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,9 +53,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.BuildConfig
 import com.lokips.android.core.common.Haptics
+import com.lokips.android.core.common.LegalLinks
 import com.lokips.android.data.model.PremiumStatus
 import com.lokips.android.data.model.SubscriptionTier
 import com.lokips.android.data.model.UserType
+import com.lokips.android.core.payments.userMessage
 import com.lokips.android.data.repository.PaymentsRepository
 import com.lokips.android.data.repository.PremiumRepository
 import com.lokips.android.store.SessionManager
@@ -75,16 +75,35 @@ import javax.inject.Inject
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-private val Blue500 = Color(0xFF3B82F6)
-private val Blue600 = Color(0xFF2563EB)
-private val Gold = Color(0xFFF5A623)
-private val Red = Color(0xFFE53935)
-private val DarkInk = Color(0xFF0F1419)
-private val Green600 = Color(0xFF16A34A)
+// Web palette (Premium.tsx button/badge styles).
+private val Blue500 = Color(0xFF3B82F6)   // portfolio card border
+private val Blue600 = Color(0xFF2563EB)   // portfolio price + upgrade-from-free button
+// Pulled flat from the tier insignia (SubscriptionBadge.kt) so the accents
+// around a seal are the same metal as the seal itself.
+private val PortfolioAccent = Color(0xFF2E7FF0)  // cobalt — portfolio active button
+private val PortfolioTint = Color(0xFFEDF4FF)
+private val PortfolioTintBorder = Color(0xFFBFD8F8)
+private val BureaucratAccent = Color(0xFFDC2F2A) // crimson — bureaucrat active button
+private val BureaucratTint = Color(0xFFFFF0EE)
+private val BureaucratTintBorder = Color(0xFFF7C9C1)
+private val DarkInk = Color(0xFF0F1419)   // bureaucrat upgrade-from-free button
+private val Green600 = Color(0xFF16A34A)  // savings hint
 private val CreateCompanyBlue = Color(0xFF1D9BF0)
 private val DisabledBg = Color(0xFFE0E0E0)
 private val DisabledFg = Color(0xFF9E9E9E)
 
+/**
+ * Premium subscription screen — port of web `Premium.tsx`. An Individual/Company
+ * subscription-type toggle drives both the three pricing cards (Basic / Portfolio
+ * / Bureaucrat) and the comparison table; a Monthly/Yearly billing toggle drives
+ * the prices. Individual users can preview Company plans behind a blur with a
+ * "Create Company Account" prompt.
+ *
+ * Digital-goods gating (App/Play 3.1.1, mirrors iOS `BuildConfig.purchasesEnabled`):
+ * when [BuildConfig.PURCHASES_ENABLED] is false the upgrade buttons don't open real
+ * checkout (a simulated activation dialog is shown) and a "managed on the web" note
+ * is displayed. Web-purchased entitlements still display (current tier highlighted).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PremiumScreen(
@@ -114,10 +133,9 @@ fun PremiumScreen(
             justActivated = ui.justActivated,
             onDismissActivated = vm::clearActivated,
             onSubscribe = { tier, plan, period ->
-                vm.subscribe(
-                    tier, plan, period,
-                    onFailure = { toast.show("Payment not completed") },
-                )
+                vm.subscribe(tier, plan, period) { outcome ->
+                    outcome.userMessage()?.let(toast::show)
+                }
             },
             onCancel = { vm.cancel(onDone = { toast.show("Subscription cancelled") }) },
             onCreateCompany = onCreateCompany,
@@ -126,6 +144,13 @@ fun PremiumScreen(
     }
 }
 
+/**
+ * Stateless tier cards + comparison — the screenshot-testable body. [status] is the
+ * current entitlement (null while loading), [purchasesEnabled] gates real checkout,
+ * [isCompany] hides the Individual/Company toggle and defaults the view to Company.
+ * [onSubscribe] receives (tier, plan, period); [processingTier] disables the buttons
+ * while an order settles.
+ */
 @Composable
 internal fun PremiumContent(
     status: PremiumStatus?,
@@ -154,29 +179,27 @@ internal fun PremiumContent(
 
     fun triggerSubscribe(tier: SubscriptionTier) {
         if (purchasesEnabled) onSubscribe(tier, subscriptionType, period)
-        else successTier = tier
+        else successTier = tier // simulated activation (digital-goods gating)
     }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        // ── Header ──────────────────────────────────────────────────────────
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier.size(40.dp).clip(CircleShape).background(Gold),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.WorkspacePremium, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                }
+                SubscriptionBadge(tier = SubscriptionTier.PORTFOLIO, size = 40.dp)
                 Text("Lokips Subscription", style = LokipsType.sans(24, FontWeight.Bold), color = colors.ink)
             }
             Text("Unlock the full potential of Lokips", style = LokipsType.sans(15), color = colors.muted)
 
+            // Active subscription banner
             if (currentTier != SubscriptionTier.FREE && isWithinPeriod) {
-                val accent = if (currentTier == SubscriptionTier.BUREAUCRAT) Red else Gold
-                val bannerBg = if (currentTier == SubscriptionTier.BUREAUCRAT) Color(0xFFFFF0F0) else Color(0xFFFFF8E7)
-                val bannerBorder = if (currentTier == SubscriptionTier.BUREAUCRAT) Color(0xFFFFCDD2) else Color(0xFFFFE082)
+                val isBureaucrat = currentTier == SubscriptionTier.BUREAUCRAT
+                val accent = if (isBureaucrat) BureaucratAccent else PortfolioAccent
+                val bannerBg = if (isBureaucrat) BureaucratTint else PortfolioTint
+                val bannerBorder = if (isBureaucrat) BureaucratTintBorder else PortfolioTintBorder
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
@@ -201,6 +224,7 @@ internal fun PremiumContent(
             }
         }
 
+        // ── Subscription type toggle (individual users only) ────────────────
         if (!isCompany) {
             IconSegmentedToggle(
                 options = listOf(
@@ -212,12 +236,14 @@ internal fun PremiumContent(
             )
         }
 
+        // ── Billing period toggle (with yearly savings hint) ────────────────
         BillingToggle(
             yearly = yearly,
             onSelect = { yearly = it },
             savingsHint = if (subscriptionType == "individual") "Save ₹500" else null,
         )
 
+        // ── Pricing cards (blur + create-company prompt for company preview) ─
         Box {
             Column(
                 modifier = Modifier
@@ -261,14 +287,6 @@ internal fun PremiumContent(
             }
         }
 
-        Text(
-            "Cancel anytime. 30-day money-back guarantee.",
-            style = LokipsType.sans(13),
-            color = colors.muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
         if (!purchasesEnabled) {
             Text(
                 "Subscriptions are managed on the web. Plans you already have stay active here.",
@@ -277,9 +295,15 @@ internal fun PremiumContent(
             )
         }
 
+        // ── Comparison table ────────────────────────────────────────────────
         ComparisonTable(company = accountKind == "company", currentTier = currentTier)
+
+        // ── Legal links ──────────────────────────────────────────────────────
+        LegalLinksRow()
     }
 
+    // Success dialog: real purchase (VM `justActivated`) or simulated (local, when
+    // purchases are gated off). Only paid tiers ever populate these.
     (successTier ?: justActivated?.takeIf { it != SubscriptionTier.FREE })?.let { t ->
         SubscriptionSuccessDialog(
             tier = t,
@@ -290,6 +314,8 @@ internal fun PremiumContent(
         )
     }
 }
+
+// MARK: - Tier card
 
 private data class TierSpecUi(
     val tier: SubscriptionTier,
@@ -313,9 +339,10 @@ private fun TierCard(
     val isCurrent = currentTier == spec.tier
     val accent = when (spec.tier) {
         SubscriptionTier.PORTFOLIO -> Blue500
-        SubscriptionTier.BUREAUCRAT -> Red
+        SubscriptionTier.BUREAUCRAT -> BureaucratAccent
         else -> colors.border
     }
+    // Portfolio always outlined; Bureaucrat outlined only when current; Basic plain.
     val outlined = spec.tier == SubscriptionTier.PORTFOLIO || (spec.tier == SubscriptionTier.BUREAUCRAT && isCurrent)
 
     Column(
@@ -327,22 +354,20 @@ private fun TierCard(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Badge row (POPULAR / ACTIVE)
         when {
             spec.tier == SubscriptionTier.PORTFOLIO && isCurrent && isWithinPeriod ->
-                TierBadge("ACTIVE", Gold, spec.tier)
+                TierBadge("ACTIVE", PortfolioAccent, spec.tier)
             spec.tier == SubscriptionTier.PORTFOLIO ->
                 TierBadge("POPULAR", Blue500, null)
             spec.tier == SubscriptionTier.BUREAUCRAT && isCurrent && isWithinPeriod ->
-                TierBadge("ACTIVE", Red, spec.tier)
+                TierBadge("ACTIVE", BureaucratAccent, spec.tier)
         }
 
+        // Title + price
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                when (spec.tier) {
-                    SubscriptionTier.PORTFOLIO -> Icon(Icons.Filled.AutoAwesome, null, tint = Blue500, modifier = Modifier.size(20.dp))
-                    SubscriptionTier.BUREAUCRAT -> Icon(Icons.Filled.WorkspacePremium, null, tint = Gold, modifier = Modifier.size(20.dp))
-                    else -> {}
-                }
+                SubscriptionBadge(tier = spec.tier, size = 20.dp)
                 Text(spec.label, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
             }
             if (spec.tier == SubscriptionTier.FREE) {
@@ -371,6 +396,7 @@ private fun TierCard(
             }
         }
 
+        // Action button
         if (spec.tier == SubscriptionTier.FREE) {
             DisabledButton(if (currentTier == SubscriptionTier.FREE) "Current Plan" else "Free Plan")
         } else {
@@ -391,6 +417,7 @@ private fun TierCard(
             }
         }
 
+        // Feature bullets
         spec.features.forEach { f ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Filled.Check, null, tint = accent, modifier = Modifier.size(16.dp).padding(top = 2.dp))
@@ -411,11 +438,13 @@ private fun TierBadge(text: String, color: Color, badgeTier: SubscriptionTier?) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (badgeTier != null) {
-            Icon(Icons.Filled.WorkspacePremium, null, tint = Color.White, modifier = Modifier.size(13.dp))
+            SubscriptionBadge(tier = badgeTier, size = 13.dp)
         }
         Text(text, style = LokipsType.sans(12, FontWeight.SemiBold), color = Color.White)
     }
 }
+
+// MARK: - Button state (getPortfolioButtonState / getBureaucratButtonState)
 
 private data class BtnState(
     val label: String,
@@ -430,19 +459,19 @@ private fun daysText(n: Int) = "$n ${if (n != 1) "days" else "day"}"
 
 private fun portfolioButtonState(currentTier: SubscriptionTier, within: Boolean, days: Int): BtnState = when (currentTier) {
     SubscriptionTier.PORTFOLIO ->
-        if (within) BtnState("Current Plan", true, "Renews in ${daysText(days)}", false, Gold, Color.White)
-        else BtnState("Renew Portfolio", false, "Your previous period has ended", true, Gold, Color.White)
+        if (within) BtnState("Current Plan", true, "Renews in ${daysText(days)}", false, PortfolioAccent, Color.White)
+        else BtnState("Renew Portfolio", false, "Your previous period has ended", true, PortfolioAccent, Color.White)
     SubscriptionTier.BUREAUCRAT ->
         if (within) BtnState("Downgrade Unavailable", true, "Cannot downgrade for ${daysText(days)}", false, DisabledBg, DisabledFg)
-        else BtnState("Switch to Portfolio", false, "Your previous period has ended", true, Gold, Color.White)
+        else BtnState("Switch to Portfolio", false, "Your previous period has ended", true, PortfolioAccent, Color.White)
     else -> BtnState("Upgrade to Portfolio", false, null, true, Blue600, Color.White)
 }
 
 private fun bureaucratButtonState(currentTier: SubscriptionTier, within: Boolean, days: Int): BtnState = when (currentTier) {
     SubscriptionTier.BUREAUCRAT ->
-        if (within) BtnState("Current Plan", true, "Renews in ${daysText(days)}", false, Red, Color.White)
-        else BtnState("Renew Bureaucrat", false, "Your previous period has ended", true, Red, Color.White)
-    SubscriptionTier.PORTFOLIO -> BtnState("Upgrade to Bureaucrat", false, null, true, Red, Color.White)
+        if (within) BtnState("Current Plan", true, "Renews in ${daysText(days)}", false, BureaucratAccent, Color.White)
+        else BtnState("Renew Bureaucrat", false, "Your previous period has ended", true, BureaucratAccent, Color.White)
+    SubscriptionTier.PORTFOLIO -> BtnState("Upgrade to Bureaucrat", false, null, true, BureaucratAccent, Color.White)
     else -> BtnState("Upgrade to Bureaucrat", false, null, true, DarkInk, Color.White)
 }
 
@@ -481,16 +510,18 @@ private fun DisabledButton(text: String) {
     }
 }
 
+// MARK: - Success dialog (SubscriptionSuccessPopup)
+
 @Composable
 private fun SubscriptionSuccessDialog(tier: SubscriptionTier, onDismiss: () -> Unit) {
     val colors = LokipsTheme.colors
     val isPortfolio = tier == SubscriptionTier.PORTFOLIO
-    val crown = if (isPortfolio) "cobalt seal" else "crimson seal"
+    val seal = if (isPortfolio) "cobalt seal" else "crimson seal"
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Continue", color = if (isPortfolio) Gold else Red, style = LokipsType.sans(15, FontWeight.Bold))
+                Text("Continue", color = if (isPortfolio) PortfolioAccent else BureaucratAccent, style = LokipsType.sans(15, FontWeight.Bold))
             }
         },
         icon = { SubscriptionBadge(tier = tier, size = 48.dp) },
@@ -499,7 +530,7 @@ private fun SubscriptionSuccessDialog(tier: SubscriptionTier, onDismiss: () -> U
         },
         text = {
             Text(
-                "Your ${tier.label()} subscription is now active. Your $crown is now visible across the platform.",
+                "Your ${tier.label()} subscription is now active. Your $seal is now visible across the platform.",
                 style = LokipsType.sans(14),
                 color = colors.muted,
                 textAlign = TextAlign.Center,
@@ -508,6 +539,8 @@ private fun SubscriptionSuccessDialog(tier: SubscriptionTier, onDismiss: () -> U
         containerColor = colors.surface,
     )
 }
+
+// MARK: - Comparison table (web COMPARE_ROWS)
 
 private data class CompareRow(val feature: String, val free: String, val portfolio: String, val bureaucrat: String)
 
@@ -524,7 +557,7 @@ private val CompareIndividual = listOf(
     CompareRow("Club ownerships", "0", "2", "Unlimited"),
     CompareRow("Ad credits", "—", "—", "₹1,000"),
     CompareRow("Dashboard analytics", "—", "✓", "✓"),
-    CompareRow("Crown icon", "—", "Portfolio", "Bureaucrat"),
+    CompareRow("Tier insignia", "—", "Portfolio", "Bureaucrat"),
     CompareRow("Support", "Standard", "Quick", "Quick + Call back"),
 )
 
@@ -536,8 +569,9 @@ private val CompareCompany = listOf(
     CompareRow("Ads on feed & videos", "Shown", "Hidden", "Ad-free"),
     CompareRow("Ask AI", "—", "✓", "✓"),
     CompareRow("Startup consultation", "—", "—", "Free"),
+    CompareRow("Recruitment support", "—", "—", "✓"),
     CompareRow("Analytics", "Basic", "Advanced", "Advanced"),
-    CompareRow("Crown icon", "—", "Portfolio", "Bureaucrat"),
+    CompareRow("Tier insignia", "—", "Portfolio", "Bureaucrat"),
     CompareRow("Support", "Standard", "Quick + Call back", "Quick + Call back"),
 )
 
@@ -554,6 +588,7 @@ private fun ComparisonTable(company: Boolean, currentTier: SubscriptionTier) {
             modifier = Modifier.padding(top = 12.dp),
         )
 
+        // Header — first column labeled "Basic"
         CompareRowView(CompareRow("Basic", "Portfolio", "Bureaucrat", ""), header = true, currentTier = currentTier)
         HorizontalDivider(color = colors.border)
         rows.forEach { row ->
@@ -572,11 +607,12 @@ private fun CompareRowView(row: CompareRow, header: Boolean, currentTier: Subscr
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (header) {
+            // Header row: blank feature slot, then the three tier column labels.
             Spacer(Modifier.weight(1f))
             listOf(
                 "Basic" to colors.muted,
                 "Portfolio" to Blue600,
-                "Bureaucrat" to Red,
+                "Bureaucrat" to BureaucratAccent,
             ).forEach { (label, c) ->
                 Text(
                     label,
@@ -595,7 +631,7 @@ private fun CompareRowView(row: CompareRow, header: Boolean, currentTier: Subscr
             )
             CompareCell(row.free, if (currentTier == SubscriptionTier.FREE) colors.blue else colors.muted, currentTier == SubscriptionTier.FREE)
             CompareCell(row.portfolio, Blue600, currentTier == SubscriptionTier.PORTFOLIO)
-            CompareCell(row.bureaucrat, Red, currentTier == SubscriptionTier.BUREAUCRAT)
+            CompareCell(row.bureaucrat, BureaucratAccent, currentTier == SubscriptionTier.BUREAUCRAT)
         }
     }
 }
@@ -610,6 +646,8 @@ private fun CompareCell(value: String, color: Color, active: Boolean) {
         modifier = Modifier.width(62.dp),
     )
 }
+
+// MARK: - Toggles
 
 private data class IconOption<T>(val label: String, val value: T, val icon: ImageVector)
 
@@ -647,6 +685,31 @@ private fun <T> IconSegmentedToggle(
     }
 }
 
+/** Terms of Service / Privacy Policy links (about.lokips.com), centered at the page bottom. */
+@Composable
+private fun LegalLinksRow() {
+    val colors = LokipsTheme.colors
+    val uriHandler = LocalUriHandler.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            "Terms of Service",
+            style = LokipsType.sans(12, FontWeight.Medium),
+            color = colors.muted,
+            modifier = Modifier.clickable { uriHandler.openUri(LegalLinks.TERMS) },
+        )
+        Text("  ·  ", style = LokipsType.sans(12), color = colors.muted)
+        Text(
+            "Privacy Policy",
+            style = LokipsType.sans(12, FontWeight.Medium),
+            color = colors.muted,
+            modifier = Modifier.clickable { uriHandler.openUri(LegalLinks.PRIVACY) },
+        )
+    }
+}
+
 @Composable
 private fun BillingToggle(yearly: Boolean, onSelect: (Boolean) -> Unit, savingsHint: String?) {
     val colors = LokipsTheme.colors
@@ -658,6 +721,7 @@ private fun BillingToggle(yearly: Boolean, onSelect: (Boolean) -> Unit, savingsH
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        // Monthly
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -669,6 +733,7 @@ private fun BillingToggle(yearly: Boolean, onSelect: (Boolean) -> Unit, savingsH
         ) {
             Text("Monthly", style = LokipsType.sans(13, if (!yearly) FontWeight.SemiBold else FontWeight.Normal), color = colors.ink)
         }
+        // Yearly (+ optional savings hint)
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -686,6 +751,8 @@ private fun BillingToggle(yearly: Boolean, onSelect: (Boolean) -> Unit, savingsH
         }
     }
 }
+
+// MARK: - Pricing (Premium.tsx portfolioPricing / bureaucratePricing)
 
 private data class Pricing(val monthly: Int, val yearly: Int, val savings: Int)
 
@@ -711,6 +778,9 @@ private fun getYearlyTotal(tier: SubscriptionTier, type: String): Int = pricingF
 private fun getSavings(tier: SubscriptionTier, type: String): Int =
     if (type == "individual") pricingFor(tier, type).savings else 0
 
+// MARK: - Helpers
+
+/** Days left in the 30-day period (0 if expired / no plan) — web getDaysRemaining. */
 private fun getDaysRemaining(startedAt: Long?): Int {
     if (startedAt == null) return 0
     val elapsed = System.currentTimeMillis() - startedAt
@@ -718,8 +788,11 @@ private fun getDaysRemaining(startedAt: Long?): Int {
     return if (remaining > 0) ceil(remaining / (24.0 * 60 * 60 * 1000)).toInt() else 0
 }
 
+/** "Portfolio" — mirrors iOS `tier.rawValue.capitalized`. */
 private fun SubscriptionTier.label(): String =
     name.lowercase().replaceFirstChar { it.uppercase() }
+
+// MARK: - Feature specs (subscriptionTiers.ts TIER_BENEFITS)
 
 private val IndividualTiers = listOf(
     TierSpecUi(
@@ -744,7 +817,7 @@ private val IndividualTiers = listOf(
             "No ads on social page",
             "Access to Advertisement",
             "2 Club Ownerships",
-            "Portfolio Crown icon at profile",
+            "Portfolio insignia at profile",
             "Access to dashboard analytics",
             "Quick support",
         ),
@@ -763,7 +836,7 @@ private val IndividualTiers = listOf(
             "Access to Advertisement",
             "Unlimited Club Ownership",
             "₹1,000 Ad Credits",
-            "Bureaucrat Crown icon at profile",
+            "Bureaucrat insignia at profile",
             "Access to dashboard analytics",
             "Quick support & Call back requests",
         ),
@@ -792,7 +865,7 @@ private val CompanyTiers = listOf(
             "Access to Ask AI",
             "Quick Support & Call back requests",
             "Advanced Dashboard Analytics",
-            "Portfolio Crown icon at profile",
+            "Portfolio insignia at profile",
         ),
     ),
     TierSpecUi(
@@ -807,10 +880,13 @@ private val CompanyTiers = listOf(
             "Quick Support & Call back requests",
             "Free Startup Consultation",
             "Advanced Dashboard Analytics",
-            "Bureaucrat Crown icon at profile",
+            "Bureaucrat insignia at profile",
+            "Recruitment support",
         ),
     ),
 )
+
+// MARK: - ViewModel
 
 @HiltViewModel
 class PremiumViewModel @Inject constructor(
@@ -825,6 +901,7 @@ class PremiumViewModel @Inject constructor(
         val isLoading: Boolean = false,
         val isCompany: Boolean = false,
         val processingTier: SubscriptionTier? = null,
+        /** Set after a successful paid subscribe so the screen shows the activated dialog. */
         val justActivated: SubscriptionTier? = null,
     )
 
@@ -839,28 +916,38 @@ class PremiumViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Create the (server-priced) subscription order, then run it through Razorpay
+     * checkout (a backend with payments disabled auto-settles, so the sheet is
+     * skipped). Only invoked when `PURCHASES_ENABLED` is true. On success the
+     * screen shows the tier-activated dialog; [onSettled] carries every outcome so
+     * a dismissed sheet isn't reported as a failure.
+     */
     fun subscribe(
         tier: SubscriptionTier,
         plan: String,
         period: String,
-        onFailure: () -> Unit,
+        onSettled: (PaymentsRepository.PaymentOutcome) -> Unit,
     ) {
         viewModelScope.launch {
             _ui.update { it.copy(processingTier = tier) }
             val outcome = runCatching {
                 val order = premiumRepository.subscribe(tier, plan, period)
                 paymentsRepository.settle(order)
-            }.getOrNull()
+            }.getOrElse { PaymentsRepository.PaymentOutcome.FAILED }
 
             if (outcome == PaymentsRepository.PaymentOutcome.PAID) {
                 load()
+                // Refresh the signed-in user so the new tier lands in the session
+                // immediately — this is what makes the insignia appear next to the
+                // username on the profile and in feed author rows after upgrade.
                 sessionManager.refreshMe(silently = true)
                 haptics.lightTap()
                 _ui.update { it.copy(processingTier = null, justActivated = tier) }
             } else {
                 _ui.update { it.copy(processingTier = null) }
-                onFailure()
             }
+            onSettled(outcome)
         }
     }
 
@@ -870,7 +957,7 @@ class PremiumViewModel @Inject constructor(
 
     fun cancel(onDone: () -> Unit) {
         viewModelScope.launch {
-            _ui.update { it.copy(processingTier = SubscriptionTier.FREE) }
+            _ui.update { it.copy(processingTier = SubscriptionTier.FREE) } // any non-null disables buttons
             val ok = runCatching { premiumRepository.cancel() }.isSuccess
             if (ok) {
                 load()

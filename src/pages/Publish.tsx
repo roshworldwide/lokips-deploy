@@ -14,21 +14,25 @@ import {
 } from 'lucide-react';
 import { ROUTE_PATHS, FileFingerprint } from '@/lib/index';
 import { safeSetItem, runStorageCleanup } from '@/lib/storageUtils';
-import { createTool, createToolVersion } from '@/lib/api/tools';
-import { uploadFile as uploadFileToServer } from '@/lib/api/users';
+import { createTool } from '@/lib/api/tools';
 import { PublishToolForm } from '@/components/Forms';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
+/**
+ * Lokips - AI Tool/Model Publishing Page
+ * A high-trust interface for researchers and companies to list their innovations.
+ */
 export default function Publish() {
   const navigate = useNavigate();
   const { user, isAuthenticated, isLoading } = useAuth();
   const [isSuccess, setIsSuccess] = useState(false);
   const [submittedData, setSubmittedData] = useState<any>(null);
-  const [formKey, setFormKey] = useState(Date.now());
+  const [formKey, setFormKey] = useState(Date.now()); // Force form reset
   const [dupError, setDupError] = useState<{ headline: string; details: string[] } | null>(null);
 
+  // Proactive cleanup + migrate old weak fingerprints on mount
   useEffect(() => {
     runStorageCleanup();
     FileFingerprint.migrateExistingFingerprints();
@@ -37,6 +41,7 @@ export default function Publish() {
   const handlePublishSubmit = async (data: any) => {
     setDupError(null);
     try {
+      // ===== STEP 0: CHECK FILES FOR DUPLICATE / PLAGIARISM =====
       const currentUser = JSON.parse(localStorage.getItem('lokips_current_user') || '{}');
       const rawFiles: File[] = data.rawFiles || [];
 
@@ -61,6 +66,7 @@ export default function Publish() {
 
           setDupError({ headline, details });
 
+          // Notify original publishers (plagiarism only)
           if (isPlagiarism) {
             const notifiedPublishers = new Set<string>();
             violations.filter((v: any) => v.type === 'plagiarism').forEach((v: any) => {
@@ -86,14 +92,16 @@ export default function Publish() {
             });
           }
 
+          // Log the attempt
           const attempts = JSON.parse(localStorage.getItem('lokips_copyright_attempts') || '[]');
           attempts.push({ id: 'ca-' + Date.now(), attempterId: currentUser.id, attempterName: currentUser.name, violations, timestamp: Date.now() });
           localStorage.setItem('lokips_copyright_attempts', JSON.stringify(attempts));
           console.log('🚫 Publishing BLOCKED — duplicate/plagiarism detected:', violations);
-          return;
+          return; // STOP
         }
       }
 
+      // Get current user from localStorage for accurate publisher info
       console.log('👤 Current user:', currentUser);
       console.log('👤 Current user name:', currentUser.name);
       console.log('👤 Current user username:', currentUser.username);
@@ -103,11 +111,13 @@ export default function Publish() {
       console.log('🔧 Verification - data.name should be tool name, NOT publisher name');
       console.log('🔧 Tool name from form:', data.name);
       
+      // Create the tool object with all required fields (no circular references)
       const newTool = {
         id: `tool-${Date.now()}`,
         name: data.name || 'Untitled Tool',
         description: data.description || '',
         tagline: data.tagline || data.description?.substring(0, 100) || '',
+        // Use customCategory if category is "Other", otherwise use category
         category: data.category === 'Other' && data.customCategory ? data.customCategory : data.category || 'Other',
         type: data.type || 'tool',
         listingType: data.listingType || 'live',
@@ -120,14 +130,14 @@ export default function Publish() {
         publisherAvatar: currentUser.avatar || user?.avatar || null,
         banner: data.banner || data.bannerUrl || '',
         bannerUrl: data.banner || data.bannerUrl || '',
-        imageUrl: data.banner || data.bannerUrl || '',
+        imageUrl: data.banner || data.bannerUrl || '', // ✅ Add imageUrl for display
         websiteUrl: data.websiteUrl || '',
         repositoryUrl: data.repositoryUrl || '',
         technicalSpecs: data.technicalSpecs || '',
         libraries: data.libraries || [],
         createdAt: new Date().toISOString(),
         publishedAt: new Date().toISOString(),
-        version: '1.0.0',
+        version: '1.0.0', // ✅ Add version
         rating: 0,
         reviews: 0,
         downloads: 0,
@@ -137,9 +147,9 @@ export default function Publish() {
         useCases: Array.isArray(data.useCases) ? data.useCases : [],
         features: Array.isArray(data.features) ? data.features : [],
         pricingModel: data.isFree ? 'free' : 'paid',
-        tags: Array.isArray(data.tags) ? data.tags : [],
-        hashtags: Array.isArray(data.hashtags) ? data.hashtags : [],
-        allowMessages: true,
+        tags: Array.isArray(data.tags) ? data.tags : [], // ✅ Ensure tags is always an array
+        hashtags: Array.isArray(data.hashtags) ? data.hashtags : [], // ✅ Ensure hashtags is always an array
+        allowMessages: true, // ✅ Add allowMessages
       };
 
       console.log('🔧 Created newTool object:', newTool);
@@ -147,8 +157,11 @@ export default function Publish() {
       console.log('🔧 Publisher name in newTool:', newTool.publisherName);
       console.log('🔧 Verification - tool.name should be tool name, NOT publisher name');
 
+      // Validate tool object can be stringified (no circular references)
       JSON.stringify(newTool);
 
+      // Persist to the backend. listingType 'live' → published (visible to
+      // everyone in the Marketplace); 'offline' → unpublished draft.
       const asUrl = (s: unknown): string | null =>
         typeof s === 'string' && /^(https?:\/\/|data:)/.test(s) ? s : null;
       const created = await createTool({
@@ -162,39 +175,20 @@ export default function Publish() {
         isPublished: data.listingType !== 'offline',
         tags: Array.isArray(data.tags) ? data.tags : [],
       });
+      // Use the server-assigned id for everything downstream.
       newTool.id = created.id;
       console.log('✅ Tool created on backend:', created.id);
 
-      const libraryFiles: File[] = Array.isArray(data.libraryFiles) ? data.libraryFiles : [];
-      const failedLibraries: string[] = [];
-      for (let i = 0; i < libraryFiles.length; i++) {
-        const f = libraryFiles[i];
-        try {
-          const fileUrl = await uploadFileToServer(f);
-          await createToolVersion(created.id, {
-            version: libraryFiles.length > 1 ? `1.0.${i}` : '1.0.0',
-            notes: `Project library: ${f.name}`,
-            fileUrl,
-          });
-        } catch (err) {
-          console.error('Library upload failed:', f.name, err);
-          failedLibraries.push(f.name);
-        }
-      }
-      if (failedLibraries.length > 0) {
-        alert(
-          `Your tool was published, but ${failedLibraries.length} librar${failedLibraries.length === 1 ? 'y' : 'ies'} failed to upload (${failedLibraries.join(', ')}). ` +
-          'You can re-upload from the tool page.',
-        );
-      }
-
+      // ===== REGISTER FINGERPRINTS — must be awaited so next publish sees them =====
       if (rawFiles.length > 0) {
         await FileFingerprint.registerProject(newTool.id, newTool.publisherId, newTool.name, rawFiles);
       }
 
+      // Dispatch custom event to notify other components
       window.dispatchEvent(new CustomEvent('tool-published', { detail: newTool }));
       setSubmittedData(newTool);
       setIsSuccess(true);
+      // ToolPublishSuccessModal handles the auto-redirect based on listingType.
       
       
     } catch (error) {
@@ -203,6 +197,7 @@ export default function Publish() {
     }
   };
 
+  // Show loading state to prevent authentication flash
   if (isLoading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[70vh] px-4 text-center">
@@ -233,6 +228,7 @@ export default function Publish() {
 
   return (
     <>
+      {/* Success Modal */}
       <ToolPublishSuccessModal
         show={isSuccess}
         toolName={submittedData?.name}
@@ -240,6 +236,7 @@ export default function Publish() {
         onClose={() => setIsSuccess(false)}
       />
 
+      {/* Duplicate / Plagiarism Error Banner */}
       {dupError && (
         <div style={{
           position: 'fixed', top: 80, left: '50%', transform: 'translateX(-50%)',
@@ -280,6 +277,7 @@ export default function Publish() {
               transition={{ duration: 0.4 }}
               className="space-y-8"
             >
+            {/* Header Section */}
             <div className="text-center mb-8">
               <button
                 onClick={() => navigate(-1)}
@@ -301,6 +299,7 @@ export default function Publish() {
               </div>
             </div>
 
+            {/* Main Form Area */}
             <div className="max-w-3xl mx-auto">
               <Card className="p-8 md:p-10 border-border/60 shadow-xl shadow-primary/5 bg-card/50 backdrop-blur-sm">
                 <PublishToolForm key={formKey} onSubmit={handlePublishSubmit} />

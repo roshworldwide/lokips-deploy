@@ -1,5 +1,10 @@
 import type { Migration } from './helpers.js';
 
+/**
+ * Normalized post_hashtags table so #tag lookups use an index instead of a
+ * `hashtags_json LIKE '%"tag"%'` scan. Backfills from the existing JSON column;
+ * routes maintain it on create/update.
+ */
 export const m005PostHashtags: Migration = {
   version: 5,
   name: 'post_hashtags',

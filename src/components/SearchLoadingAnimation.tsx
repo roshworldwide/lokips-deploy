@@ -5,7 +5,9 @@ import { Sparkles, Zap, Search } from 'lucide-react';
 export function SearchLoadingAnimation() {
   return (
     <div className="flex flex-col items-center justify-center py-20">
+      {/* Animated search icon with pulse effect */}
       <div className="relative mb-8">
+        {/* Outer pulse rings */}
         <motion.div
           className="absolute inset-0 rounded-full bg-primary/20"
           animate={{
@@ -35,6 +37,7 @@ export function SearchLoadingAnimation() {
           style={{ width: '120px', height: '120px', left: '-10px', top: '-10px' }}
         />
         
+        {/* Center icon container */}
         <motion.div
           className="relative bg-primary rounded-full p-6 shadow-lg"
           animate={{
@@ -49,6 +52,7 @@ export function SearchLoadingAnimation() {
           <Search className="w-12 h-12 text-white" />
         </motion.div>
         
+        {/* Floating sparkles */}
         <motion.div
           className="absolute -top-2 -right-2"
           animate={{
@@ -81,6 +85,7 @@ export function SearchLoadingAnimation() {
         </motion.div>
       </div>
       
+      {/* Loading text with animated dots */}
       <motion.div
         className="text-center"
         initial={{ opacity: 0, y: 10 }}
@@ -113,6 +118,7 @@ export function SearchLoadingAnimation() {
         </div>
       </motion.div>
       
+      {/* Animated progress bar */}
       <div className="w-64 h-1 bg-muted rounded-full overflow-hidden mt-6">
         <motion.div
           className="h-full bg-gradient-to-r from-primary via-primary/60 to-primary"
@@ -128,6 +134,7 @@ export function SearchLoadingAnimation() {
         />
       </div>
       
+      {/* Skeleton cards preview */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full max-w-4xl mt-12">
         {[1, 2].map((i) => (
           <motion.div
@@ -137,6 +144,7 @@ export function SearchLoadingAnimation() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 + i * 0.1 }}
           >
+            {/* Skeleton content */}
             <div className="flex gap-4">
               <motion.div
                 className="w-16 h-16 bg-muted rounded-xl"

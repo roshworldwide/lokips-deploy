@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { openLegal } from '@/lib/legalLinks';
 import { useNavigate } from 'react-router-dom';
-import { apiDelete, apiErrorMessage } from '@/lib/apiClient';
+import { apiErrorMessage } from '@/lib/apiClient';
+import { AccountLifecycleModal } from '@/components/AccountLifecycleModal';
 import {
   BlockedUser,
   fetchBlockedUsers,
@@ -13,11 +13,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { useBlocks } from '@/contexts/BlocksContext';
 import { useToast } from '@/hooks/use-toast';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
-import {
-  DeactivateAccountModal,
-  DeleteAccountModal,
-  formatLifecycleDate,
-} from '@/components/AccountLifecycleModals';
 import { PhoneVerifyModal } from '@/components/PhoneVerifyModal';
 import { 
   Settings as SettingsIcon, 
@@ -35,12 +30,18 @@ import {
 import { SEO } from '@/components/SEO';
 import { Switch } from '@/components/ui/switch';
 
+// All topics from onboarding
 const ALL_TOPICS = [
   'AI Research', 'Machine Learning', 'Deep Learning', 'NLP', 'Computer Vision',
   'Robotics', 'Data Science', 'Neural Networks', 'LLMs', 'Generative AI',
   'AI Ethics', 'AGI', 'AI Safety', 'Reinforcement Learning', 'AI Tools'
 ];
 
+/**
+ * Privacy toggle for the user's `is_private` flag. Persists to Supabase via
+ * `useAuth().updateProfile`. Other privacy controls still use the localStorage
+ * SettingToggle below.
+ */
 function PrivateAccountToggle() {
   const { user, updateProfile } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -53,7 +54,7 @@ function PrivateAccountToggle() {
     try {
       await updateProfile({ isPrivate: next });
     } catch {
-      setOptimistic(!next);
+      setOptimistic(!next); // rollback
     } finally {
       setBusy(false);
     }
@@ -72,6 +73,7 @@ function PrivateAccountToggle() {
   );
 }
 
+// Reusable Toggle Component - Using standard Switch component
 function SettingToggle({ label, description, settingKey, defaultValue = false }: any) {
   const [value, setValue] = useState(() => {
     const settings = JSON.parse(localStorage.getItem('lokips_settings') || '{}');
@@ -99,12 +101,18 @@ function SettingToggle({ label, description, settingKey, defaultValue = false }:
   );
 }
 
+/**
+ * "Who can message you" — backend-backed (unlike SettingSelect, which is
+ * localStorage-only), because the server enforces it when a chat is opened.
+ * Hidden entirely for private accounts: those are followers-only by definition.
+ */
 function WhoCanMessageSelect() {
   const { user, updateProfile } = useAuth();
   const [busy, setBusy] = useState(false);
   const [optimistic, setOptimistic] = useState<string | null>(null);
   const value = optimistic ?? ((user as any)?.whoCanMessage || 'everyone');
 
+  // Private accounts are implicitly followers-only, so there's nothing to pick.
   if (user?.isPrivate) return null;
 
   async function handleChange(next: string) {
@@ -113,7 +121,7 @@ function WhoCanMessageSelect() {
     try {
       await updateProfile({ whoCanMessage: next } as any);
     } catch {
-      setOptimistic(value);
+      setOptimistic(value); // rollback
     } finally {
       setBusy(false);
     }
@@ -138,6 +146,7 @@ function WhoCanMessageSelect() {
   );
 }
 
+// Reusable Select Component
 function SettingSelect({ label, settingKey, options, defaultValue }: any) {
   const [value, setValue] = useState(() => {
     const settings = JSON.parse(localStorage.getItem('lokips_settings') || '{}');
@@ -150,6 +159,7 @@ function SettingSelect({ label, settingKey, options, defaultValue }: any) {
     settings[settingKey] = newValue;
     localStorage.setItem('lokips_settings', JSON.stringify(settings));
     
+    // Apply theme immediately if theme setting changed
     if (settingKey === 'theme') {
       if (newValue === 'dark') {
         document.documentElement.classList.add('dark');
@@ -200,9 +210,11 @@ export default function Settings() {
   const { user, logout } = useAuth();
   const { toast } = useToast();
   
+  // Deep-linkable: /settings?section=privacy jumps straight to Blocked accounts
+  // (the profile's red "Unblock" banner button lands here).
   const [activeCategory, setActiveCategory] = useState(() => {
     try {
-      const q = new URLSearchParams(window.location.hash.split('?')[1] || window.location.search);
+      const q = new URLSearchParams(window.location.search);
       return q.get('section') || 'account';
     } catch { return 'account'; }
   });
@@ -210,31 +222,38 @@ export default function Settings() {
   const [editField, setEditField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   
+  // Muted words
   const [mutedWords, setMutedWords] = useState<string[]>([]);
   const [newMutedWord, setNewMutedWord] = useState('');
   
+  // Blocked users come from the shared BlocksContext so a block made anywhere
+  // (profile, post menu) appears here INSTANTLY — no refresh, no refetch.
   const { blockedUsers, unblock: unblockViaContext, refresh: refreshBlocked } = useBlocks();
   const [mutedUsers, setMutedUsers] = useState<BlockedUser[]>([]);
   
+  // Phone verification and password modals
   const [showPhoneVerify, setShowPhoneVerify] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
-  const [showDeactivateModal, setShowDeactivateModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [lifecycleModal, setLifecycleModal] = useState<'deactivate' | 'delete' | null>(null);
 
+  // Load user data
   useEffect(() => {
     const loadUserData = () => {
       const userData = JSON.parse(localStorage.getItem('lokips_current_user') || 'null');
       setCurrentUser(userData);
       
+      // Load muted words
       const words = JSON.parse(localStorage.getItem('lokips_muted_words') || '[]');
       setMutedWords(words);
       
+      // Load blocked/muted users
       loadBlockedUsers();
       loadMutedUsers();
     };
     
     loadUserData();
     
+    // Listen for user updates (e.g., after phone verification)
     const handleUserUpdate = () => {
       loadUserData();
     };
@@ -246,6 +265,7 @@ export default function Settings() {
     };
   }, []);
 
+  // Apply theme on mount and when settings change
   useEffect(() => {
     const applyTheme = () => {
       const settings = JSON.parse(localStorage.getItem('lokips_settings') || '{}');
@@ -256,6 +276,7 @@ export default function Settings() {
       } else if (theme === 'light') {
         document.documentElement.classList.remove('dark');
       } else if (theme === 'auto') {
+        // Auto mode: follow system preference
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         if (prefersDark) {
           document.documentElement.classList.add('dark');
@@ -267,6 +288,7 @@ export default function Settings() {
 
     applyTheme();
 
+    // Listen for settings changes
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'lokips_settings') {
         applyTheme();
@@ -295,6 +317,7 @@ export default function Settings() {
     const updatedUser = { ...currentUser, [field]: value };
     localStorage.setItem('lokips_current_user', JSON.stringify(updatedUser));
     
+    // Update in allUsers
     const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
     const idx = allUsers.findIndex((u: any) => u.id === updatedUser.id);
     if (idx >= 0) {
@@ -307,12 +330,11 @@ export default function Settings() {
     toast({ title: 'Updated successfully' });
   }
 
-  function finishAccountAction(message: string) {
-    toast({ title: message });
+  function handleAccountLifecycleSuccess() {
     logout();
     localStorage.removeItem('lokips_current_user');
     sessionStorage.clear();
-    navigate('/');
+    navigate('/auth');
   }
 
   function handleLogout() {
@@ -333,6 +355,7 @@ export default function Settings() {
     const updatedUser = { ...currentUser, interests: newInterests };
     localStorage.setItem('lokips_current_user', JSON.stringify(updatedUser));
     
+    // Update in allUsers
     const allUsers = JSON.parse(localStorage.getItem('lokips_all_users') || '[]');
     const idx = allUsers.findIndex((u: any) => u.id === updatedUser.id);
     if (idx >= 0) {
@@ -410,6 +433,7 @@ export default function Settings() {
         canonical={`${window.location.origin}/settings`}
       />
 
+      {/* Header */}
       <div className="sticky top-0 lg:top-0 z-20 bg-background/95 backdrop-blur-sm border-b border-border">
         <div className="p-4 flex items-center gap-4">
           <button
@@ -424,8 +448,10 @@ export default function Settings() {
         </div>
       </div>
 
+      {/* Layout */}
       <div className="settings-layout flex flex-col lg:flex-row max-w-6xl mx-auto">
         
+        {/* Categories - Left Panel (Desktop) / Top Tabs (Mobile) */}
         <div className="settings-categories lg:w-64 lg:border-r border-border lg:min-h-screen lg:sticky lg:top-16">
           <div className="lg:p-4 flex lg:flex-col overflow-x-auto lg:overflow-x-visible">
             {categories.map(cat => {
@@ -448,8 +474,10 @@ export default function Settings() {
           </div>
         </div>
 
+        {/* Content - Right Panel */}
         <div className="settings-content flex-1 p-4 lg:p-8">
           
+          {/* CATEGORY 1: ACCOUNT */}
           {activeCategory === 'account' && (
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 8 }}>Account</h2>
@@ -457,6 +485,7 @@ export default function Settings() {
                 Manage your account information and login details.
               </p>
 
+              {/* Username - Cannot be edited */}
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
@@ -471,6 +500,7 @@ export default function Settings() {
                 </div>
               </div>
 
+              {/* Display Name */}
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
@@ -513,6 +543,7 @@ export default function Settings() {
                 </div>
               </div>
 
+              {/* Email - Cannot be edited */}
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
@@ -527,6 +558,7 @@ export default function Settings() {
                 </div>
               </div>
 
+              {/* Phone with Verification */}
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
@@ -561,6 +593,7 @@ export default function Settings() {
                 </div>
               </div>
 
+              {/* Password */}
               <div style={{ padding: '14px 0', borderBottom: '1px solid #EFF3F4' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
@@ -575,49 +608,43 @@ export default function Settings() {
                 </div>
               </div>
 
-              <div style={{
-                marginTop: 40, padding: 20, borderRadius: 12,
-                border: '1px solid rgba(239, 68, 68, 0.2)',
-                background: 'rgba(239, 68, 68, 0.02)',
-              }}>
-                <p style={{
-                  fontSize: 12, fontWeight: 700, textTransform: 'uppercase',
-                  letterSpacing: 1.5, color: '#EF4444', marginBottom: 12,
-                }}>Danger Zone</p>
-
+              {/* Deactivate / Delete */}
+              <div style={{ marginTop: 32, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 <button
-                  onClick={() => setShowDeactivateModal(true)}
+                  onClick={() => setLifecycleModal('deactivate')}
                   style={{
-                    width: '100%', padding: '12px 16px', minHeight: 44, borderRadius: 10,
-                    background: 'transparent', border: '1px solid rgba(255, 165, 0, 0.4)',
-                    color: '#FFA500', fontSize: 14, fontWeight: 600,
-                    cursor: 'pointer', marginBottom: 10, textAlign: 'left',
+                    padding: '10px 20px',
+                    borderRadius: 9999,
+                    border: '1px solid #CFD9DE',
+                    color: '#0F1419',
+                    background: '#FFFFFF',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: 'pointer',
                   }}
                 >
-                  Deactivate Account
-                  <p style={{ fontSize: 11, opacity: 0.7, margin: '4px 0 0', fontWeight: 400 }}>
-                    Temporarily hide your account. Reactivate anytime.
-                  </p>
+                  Deactivate your account
                 </button>
-
                 <button
-                  onClick={() => setShowDeleteModal(true)}
+                  onClick={() => setLifecycleModal('delete')}
                   style={{
-                    width: '100%', padding: '12px 16px', minHeight: 44, borderRadius: 10,
-                    background: 'transparent', border: '1px solid rgba(239, 68, 68, 0.4)',
-                    color: '#EF4444', fontSize: 14, fontWeight: 600,
-                    cursor: 'pointer', textAlign: 'left',
+                    padding: '10px 20px',
+                    borderRadius: 9999,
+                    border: '1px solid #F4212E',
+                    color: '#F4212E',
+                    background: '#FFFFFF',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    cursor: 'pointer',
                   }}
                 >
-                  Delete Account
-                  <p style={{ fontSize: 11, opacity: 0.7, margin: '4px 0 0', fontWeight: 400 }}>
-                    Permanently delete after 31-day grace period.
-                  </p>
+                  Delete your account
                 </button>
               </div>
             </div>
           )}
 
+          {/* CATEGORY 2: PRIVACY */}
           {activeCategory === 'privacy' && (
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Privacy & Safety</h2>
@@ -642,6 +669,7 @@ export default function Settings() {
             </div>
           )}
 
+          {/* CATEGORY 3: NOTIFICATIONS */}
           {activeCategory === 'notifications' && (
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Notification Preferences</h2>
@@ -697,10 +725,12 @@ export default function Settings() {
             </div>
           )}
 
+          {/* CATEGORY 4: CONTENT */}
           {activeCategory === 'content' && (
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Content Preferences</h2>
               
+              {/* Interests */}
               <div style={{ marginBottom: 32 }}>
                 <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>Your Interests</div>
                 <div style={{ fontSize: 13, color: '#536471', marginBottom: 12 }}>
@@ -738,6 +768,7 @@ export default function Settings() {
                 defaultValue={false}
               />
               
+              {/* Muted Words */}
               <div style={{ marginTop: 32 }}>
                 <div style={{ fontWeight: 600, fontSize: 16, color: '#0F1419', marginBottom: 8 }}>Muted Words</div>
                 <div style={{ fontSize: 13, color: '#536471', marginBottom: 12 }}>
@@ -810,10 +841,12 @@ export default function Settings() {
             </div>
           )}
 
+          {/* CATEGORY 5: BLOCKED */}
           {activeCategory === 'blocked' && (
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>Blocked & Muted</h2>
               
+              {/* Blocked Users */}
               <div style={{ marginBottom: 32 }}>
                 <h3 style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 16 }}>Blocked Accounts</h3>
                 {blockedUsers.length > 0 ? (
@@ -875,6 +908,7 @@ export default function Settings() {
                 )}
               </div>
               
+              {/* Muted Users */}
               <div>
                 <h3 style={{ fontSize: 18, fontWeight: 600, color: '#0F1419', marginBottom: 16 }}>Muted Accounts</h3>
                 {mutedUsers.length > 0 ? (
@@ -938,6 +972,7 @@ export default function Settings() {
             </div>
           )}
 
+          {/* CATEGORY 6: ABOUT */}
           {activeCategory === 'about' && (
             <div>
               <h2 style={{ fontSize: 24, fontWeight: 700, color: '#0F1419', marginBottom: 24 }}>About</h2>
@@ -951,9 +986,9 @@ export default function Settings() {
               </div>
               
               {[
-                { label: 'Terms of Service', action: () => openLegal('terms') },
-                { label: 'Privacy Policy', action: () => openLegal('privacy') },
-                { label: 'Community Guidelines', action: () => openLegal('guidelines') },
+                { label: 'Terms of Service', action: () => window.open('https://about.lokips.com', '_blank') },
+                { label: 'Privacy Policy', action: () => window.open('https://about.lokips.com', '_blank') },
+                { label: 'Community Guidelines', action: () => window.open('https://about.lokips.com', '_blank') },
                 { label: 'Help Centre', path: '/help' },
                 { label: 'Contact Support', path: '/contact-support' },
               ].map(item => (
@@ -980,6 +1015,7 @@ export default function Settings() {
                 </button>
               ))}
               
+              {/* Logout */}
               <div style={{ marginTop: 32 }}>
                 <button
                   onClick={handleLogout}
@@ -1004,29 +1040,18 @@ export default function Settings() {
       </div>
     </div>
     
+    {/* Phone Verification Modal */}
     {showPhoneVerify && <PhoneVerifyModal onClose={() => setShowPhoneVerify(false)} />}
     
+    {/* Change Password Modal */}
     {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
-    {showDeactivateModal && (
-      <DeactivateAccountModal
-        onClose={() => setShowDeactivateModal(false)}
-        onDone={() => {
-          setShowDeactivateModal(false);
-          finishAccountAction('Account deactivated. Log in anytime to restore.');
-        }}
-      />
-    )}
-    {showDeleteModal && (
-      <DeleteAccountModal
-        onClose={() => setShowDeleteModal(false)}
-        onDone={(scheduledAt) => {
-          setShowDeleteModal(false);
-          finishAccountAction(
-            scheduledAt
-              ? `Account scheduled for deletion on ${formatLifecycleDate(scheduledAt)}. Log in before then to cancel.`
-              : 'Account scheduled for deletion. Log in before then to cancel.',
-          );
-        }}
+
+    {/* Deactivate / Delete Account Modal */}
+    {lifecycleModal && (
+      <AccountLifecycleModal
+        mode={lifecycleModal}
+        onClose={() => setLifecycleModal(null)}
+        onSuccess={handleAccountLifecycleSuccess}
       />
     )}
   </>

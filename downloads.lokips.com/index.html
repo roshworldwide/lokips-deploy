@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <title>Download Lokips</title>
+    <meta name="description" content="Download the Lokips app for Android. The signed release build is served directly, or get it on Google Play and the App Store." />
+    <meta name="author" content="Lokips" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#edf0f6" />
+    <link rel="canonical" href="https://downloads.lokips.com/" />
+
+    <meta property="og:title" content="Download Lokips" />
+    <meta property="og:description" content="The signed Android release build, served straight from us — also on Google Play and the App Store." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://downloads.lokips.com/" />
+    <meta property="og:image" content="https://downloads.lokips.com/lokips-logo.jpg" />
+    <meta property="og:site_name" content="Lokips" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Download Lokips" />
+    <meta name="twitter:description" content="The signed Android release build, served straight from us — also on Google Play and the App Store." />
+    <meta name="twitter:image" content="https://downloads.lokips.com/lokips-logo.jpg" />
+
+    <link rel="icon" type="image/jpeg" href="/lokips-logo.jpg" />
+    <link rel="apple-touch-icon" href="/lokips-logo.jpg" />
+
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-600-normal.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-400-normal.woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+
+    <!-- Release data. config.js is the single source of truth. -->
+    <script src="/config.js"></script>
+  </head>
+
+  <body>
+    <div class="shell">
+      <!-- ==================== Header ==================== -->
+      <header class="topbar">
+        <a class="brand" href="/">
+          <span class="brand-mark"><img src="/lokips-logo.jpg" alt="" /></span>
+          <span class="brand-name">Lokips</span>
+        </a>
+
+        <a class="btn btn-outline" id="nav-site" href="https://lokips.com">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c2.4 2.6 3.7 5.6 3.7 9s-1.3 6.4-3.7 9c-2.4-2.6-3.7-5.6-3.7-9s1.3-6.4 3.7-9Z" />
+          </svg>
+          <span><span class="wide-only">Open </span>Web App</span>
+          <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
+        </a>
+      </header>
+
+      <!-- ==================== Hero ==================== -->
+      <main class="hero">
+        <!-- ---------- Left: the ask ---------- -->
+        <section class="pitch" aria-label="Download Lokips for Android">
+          <h1>Download <span class="hl">Lokips</span></h1>
+
+          <p class="sub">
+            The signed release build, served straight from us.
+            Also on Google Play and the App Store.
+          </p>
+
+          <ul class="points">
+            <li>
+              <span class="pt-ic">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 20 6v6c0 4.2-3.1 7.7-8 8.8-4.9-1.1-8-4.6-8-8.8V6Z" /><path d="m9.2 12.1 2 2 3.6-3.9" /></svg>
+              </span>
+              <span class="pt-txt">
+                <strong>Latest version</strong>
+                Get the most up-to-date build.
+              </span>
+            </li>
+            <li>
+              <span class="pt-ic">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 20 6v6c0 4.2-3.1 7.7-8 8.8-4.9-1.1-8-4.6-8-8.8V6Z" /><path d="m9.2 12.1 2 2 3.6-3.9" /></svg>
+              </span>
+              <span class="pt-txt">
+                <strong>Safe &amp; verified</strong>
+                Official signed release from Lokips.
+              </span>
+            </li>
+            <li>
+              <span class="pt-ic">
+                <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.6 10.6 12 15l4.4-4.4M5 19h14" /></svg>
+              </span>
+              <span class="pt-txt">
+                <strong>Direct download</strong>
+                Download and install directly on Android.
+              </span>
+            </li>
+          </ul>
+
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" id="apk-btn" href="/lokips-latest.apk" download>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.6 10.6 12 15l4.4-4.4M5 19h14" /></svg>
+              Download APK
+            </a>
+            <span class="build-chip mono" id="build-chip">&mdash;</span>
+          </div>
+
+          <p class="fineprint mono">
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 20 6v6c0 4.2-3.1 7.7-8 8.8-4.9-1.1-8-4.6-8-8.8V6Z" /></svg>
+            Signed release &middot; Direct download
+          </p>
+        </section>
+
+        <!-- ---------- Right: the product itself ----------
+             A rendering of the real Lokips app shell — the same left rail,
+             Social / Web Network tabs, composer and feed cards the product
+             uses — so the page shows what the APK actually installs. It is
+             cropped by the viewport edge rather than floating in space. -->
+        <section class="showcase" aria-label="The Lokips app">
+          <div class="app" aria-hidden="true">
+            <!-- Left rail, as in the app's desktop shell -->
+            <div class="app-rail">
+              <div class="rail-brand">
+                <span class="rail-logo"><img src="/lokips-logo.jpg" alt="" /></span>
+                <span>Lokips</span>
+              </div>
+              <div class="rail-item is-active">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.1" /><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16.5 5.2a3.1 3.1 0 0 1 0 5.9M17.5 19a5.6 5.6 0 0 0-2.2-4.4" /></svg>
+                <span>Social</span>
+              </div>
+              <div class="rail-item">
+                <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m10.5 9.8 4.5 2.4-4.5 2.4Z" /></svg>
+                <span>Videos</span>
+              </div>
+              <div class="rail-item">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" /><path d="M3.8 12h16.4M12 3.8c2.2 2.4 3.4 5.1 3.4 8.2S14.2 18 12 20.2C9.8 17.8 8.6 15.1 8.6 12S9.8 6.2 12 3.8Z" /></svg>
+                <span>Web Network</span>
+              </div>
+              <div class="rail-item">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-5 4Z" /></svg>
+                <span>Messages</span>
+              </div>
+              <div class="rail-item">
+                <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
+                <span>Profile</span>
+              </div>
+              <div class="rail-item">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M6.5 4h11a1 1 0 0 1 1 1v15l-6.5-4-6.5 4V5a1 1 0 0 1 1-1Z" /></svg>
+                <span>Saved</span>
+              </div>
+              <div class="rail-cta">Post</div>
+            </div>
+
+            <!-- Feed column -->
+            <div class="app-feed">
+              <div class="feed-top">
+                <div class="feed-tabs">
+                  <span class="tab is-active">Social</span>
+                  <span class="tab">Web Network</span>
+                </div>
+                <div class="feed-tools">
+                  <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.2" /><path d="m15.6 15.6 3.4 3.4" /></svg>
+                  <span class="bell">
+                    <svg class="ic" viewBox="0 0 24 24"><path d="M6.5 10a5.5 5.5 0 0 1 11 0c0 4 1.4 5.4 1.4 5.4H5.1S6.5 14 6.5 10Z" /><path d="M10.2 18.4a2 2 0 0 0 3.6 0" /></svg>
+                    <i class="dot">7</i>
+                  </span>
+                </div>
+              </div>
+
+              <div class="composer">
+                <span class="av av-p">P</span>
+                <span class="composer-ph">What&rsquo;s going on?</span>
+              </div>
+
+              <article class="post">
+                <span class="av av-a">A</span>
+                <div class="post-body">
+                  <p class="post-head">
+                    <strong>Alexandria Walsh</strong>
+                    <span class="handle">@alexa_w &middot; 5h</span>
+                  </p>
+                  <p class="post-text">
+                    Three things I wish I knew earlier in my career:<br />
+                    1. Clarity of communication &gt; volume of work<br />
+                    2. Saying &ldquo;no&rdquo; is a skill
+                  </p>
+                  <div class="post-acts">
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-5 4Z" /></svg>4</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M6 8h11l-2.4-2.4M18 16H7l2.4 2.4" /></svg>2</span>
+                    <span class="liked"><svg class="ic" viewBox="0 0 24 24"><path d="M12 19.5S4.5 15 4.5 9.9A3.9 3.9 0 0 1 12 7.9a3.9 3.9 0 0 1 7.5 2c0 5.1-7.5 9.6-7.5 9.6Z" /></svg>12</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M5 20V11M10 20V6M15 20v-6M20 20V8" /></svg>8</span>
+                    <span class="act-end"><svg class="ic" viewBox="0 0 24 24"><path d="M6.5 4h11a1 1 0 0 1 1 1v15l-6.5-4-6.5 4V5a1 1 0 0 1 1-1Z" /></svg></span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="post is-alt">
+                <span class="av av-e">E</span>
+                <div class="post-body">
+                  <p class="post-head">
+                    <strong>Eula Fritsch</strong>
+                    <span class="handle">@eula_fritsch &middot; 8h</span>
+                  </p>
+                  <p class="post-text">
+                    The best engineers I&rsquo;ve worked with share one trait: they make
+                    the people around them better. <span class="tagged">#Engineering</span>
+                  </p>
+                  <div class="post-acts">
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-5 4Z" /></svg>6</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M6 8h11l-2.4-2.4M18 16H7l2.4 2.4" /></svg>0</span>
+                    <span class="liked"><svg class="ic" viewBox="0 0 24 24"><path d="M12 19.5S4.5 15 4.5 9.9A3.9 3.9 0 0 1 12 7.9a3.9 3.9 0 0 1 7.5 2c0 5.1-7.5 9.6-7.5 9.6Z" /></svg>18</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M5 20V11M10 20V6M15 20v-6M20 20V8" /></svg>8</span>
+                    <span class="act-end"><svg class="ic" viewBox="0 0 24 24"><path d="M6.5 4h11a1 1 0 0 1 1 1v15l-6.5-4-6.5 4V5a1 1 0 0 1 1-1Z" /></svg></span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="post">
+                <span class="av av-c">C</span>
+                <div class="post-body">
+                  <p class="post-head">
+                    <strong>Casimir Hirthe</strong>
+                    <span class="handle">@casimir_h &middot; 9h</span>
+                  </p>
+                  <p class="post-text">
+                    Observability isn&rsquo;t a feature &mdash; it&rsquo;s a prerequisite.
+                    Ship metrics before features.
+                  </p>
+                  <div class="post-acts">
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-5 4Z" /></svg>0</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M6 8h11l-2.4-2.4M18 16H7l2.4 2.4" /></svg>0</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M12 19.5S4.5 15 4.5 9.9A3.9 3.9 0 0 1 12 7.9a3.9 3.9 0 0 1 7.5 2c0 5.1-7.5 9.6-7.5 9.6Z" /></svg>4</span>
+                    <span><svg class="ic" viewBox="0 0 24 24"><path d="M5 20V11M10 20V6M15 20v-6M20 20V8" /></svg>6</span>
+                    <span class="act-end"><svg class="ic" viewBox="0 0 24 24"><path d="M6.5 4h11a1 1 0 0 1 1 1v15l-6.5-4-6.5 4V5a1 1 0 0 1 1-1Z" /></svg></span>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- Build details, overlapping the app surface -->
+          <aside class="buildcard" aria-label="Current build">
+            <div class="buildcard-top">
+              <span class="label">Current build</span>
+              <span class="chip-stable mono" id="channel">&mdash;</span>
+            </div>
+            <p class="buildcard-file mono" id="filename">&mdash;</p>
+            <dl class="buildcard-rows">
+              <div><dt>Released</dt><dd class="mono" id="released">&mdash;</dd></div>
+              <div><dt>Requires</dt><dd class="mono" id="requires">&mdash;</dd></div>
+              <div class="wide"><dt>ABIs</dt><dd class="mono" id="abis">&mdash;</dd></div>
+            </dl>
+          </aside>
+        </section>
+      </main>
+
+      <!-- ==================== Bottom bar ==================== -->
+      <footer class="dock">
+        <!-- Web app: secondary, deliberately quieter than the APK CTA -->
+        <div class="webapp">
+          <span class="webapp-ic">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.2" />
+              <path d="M3.8 12h16.4M12 3.8c2.2 2.4 3.4 5.1 3.4 8.2S14.2 18 12 20.2C9.8 17.8 8.6 15.1 8.6 12S9.8 6.2 12 3.8Z" />
+            </svg>
+          </span>
+          <div class="webapp-txt">
+            <strong>Live web app</strong>
+            <span>The Lokips web app is live and ready to use.</span>
+          </div>
+          <a class="btn btn-outline btn-sm" id="web-btn" href="https://lokips.com">
+            Open lokips.com
+            <svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
+          </a>
+        </div>
+
+        <!-- Platform availability -->
+        <div class="status" aria-label="Platform availability">
+          <div class="stat is-live">
+            <span class="stat-name">Android APK</span>
+            <span class="stat-state mono">Available</span>
+          </div>
+          <div class="stat" id="play-stat">
+            <span class="stat-name">Google Play</span>
+            <span class="stat-state mono" id="play-state">In review</span>
+          </div>
+          <div class="stat" id="ios-stat">
+            <span class="stat-name">App Store</span>
+            <span class="stat-state mono" id="ios-state">In review</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

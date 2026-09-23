@@ -29,13 +29,18 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +53,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.ToolCollaborator
 import com.lokips.android.data.model.ToolVersion
@@ -55,6 +61,7 @@ import com.lokips.android.data.repository.ToolRepository
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsTextField
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -67,6 +74,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Collaboration project-management page — port of the web `CollaborationSection`.
+ * Header ("Back to Project" · Collaboration · Project: {name} · owner-only Invite
+ * Collaborator), a Main Library card (Version/Files/Last Updated/Owner + Download
+ * and owner Update Main Library), and a "Collaborators (N)" list where each item
+ * shows the collaborator + a Working-Library sub-card with status/visibility
+ * badges, stats, and role-gated actions.
+ *
+ * The web page is a mock/preview: the "library files" concept is not backed by
+ * the tools API, so each collaborator's working library is derived from their
+ * latest version submission (status pending→Ready for Review, approved→Published)
+ * and library/main-library management actions surface a "coming soon" toast to
+ * mirror the web's non-functional buttons. See backendGaps for the missing fields.
+ */
 @Composable
 fun CollaborationScreen(
     toolId: String,
@@ -80,19 +101,30 @@ fun CollaborationScreen(
         ui = ui,
         onBack = onBack,
         onComingSoon = { toast.show("Library management is coming soon") },
+        onInvite = { username, message ->
+            vm.inviteCollaborator(username, message) { toast.show(it) }
+        },
     )
 }
 
+/**
+ * STATELESS collaboration-management body — all data arrives via [ui] and the
+ * single [onComingSoon] side-effect, so the screenshot test renders it directly.
+ */
 @Composable
 internal fun CollaborationContent(
     ui: CollaborationViewModel.UiState,
     onBack: () -> Unit,
     onComingSoon: () -> Unit,
+    /** Owner-only invite. Defaulted so the screenshot test renders unchanged. */
+    onInvite: (username: String, message: String?) -> Unit = { _, _ -> },
 ) {
+    var showInvite by remember { mutableStateOf(false) }
     val colors = LokipsTheme.colors
     val comingSoon = onComingSoon
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
+        // Header
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.clickable { onBack() },
@@ -112,7 +144,7 @@ internal fun CollaborationContent(
                     Text(tool.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink)
                 }
                 if (ui.isOwner) {
-                    OutlineActionButton("Invite Collaborator", Icons.Filled.Group, onClick = comingSoon)
+                    OutlineActionButton("Invite Collaborator", Icons.Filled.Group) { showInvite = true }
                 }
             }
         }
@@ -159,6 +191,74 @@ internal fun CollaborationContent(
             )
         }
     }
+
+    if (showInvite) {
+        InviteCollaboratorDialog(
+            onDismiss = { showInvite = false },
+            onSend = { username, message ->
+                showInvite = false
+                onInvite(username, message)
+            },
+        )
+    }
+}
+
+/**
+ * Owner-side invite, backed by `POST /tools/:id/collaborate/invite`. The button
+ * behind this used to raise a "coming soon" toast — the mirror of a
+ * collaborator's own join request existed server-side but nothing called it.
+ */
+@Composable
+private fun InviteCollaboratorDialog(
+    onDismiss: () -> Unit,
+    onSend: (username: String, message: String?) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    var username by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    // The server resolves a handle with or without the "@", so the only thing
+    // worth blocking here is an empty one.
+    val canSend = username.trim().removePrefix("@").isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Invite a collaborator", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink) },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "They'll get a notification and can accept or decline.",
+                    style = LokipsType.sans(13),
+                    color = colors.muted,
+                )
+                LokipsTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    placeholder = "@username",
+                )
+                LokipsTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    placeholder = "Add a message (optional)",
+                    singleLine = false,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = canSend, onClick = { onSend(username, message.takeIf { it.isNotBlank() }) }) {
+                Text(
+                    "Send invite",
+                    style = LokipsType.sans(15, FontWeight.SemiBold),
+                    color = if (canSend) colors.blue else colors.blueDisabled,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", style = LokipsType.sans(15), color = colors.muted)
+            }
+        },
+        containerColor = colors.background,
+    )
 }
 
 @Composable
@@ -212,6 +312,7 @@ private fun CollaboratorCard(
     onComingSoon: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
+    // Map the version submission status onto the web working-library statuses.
     val status = when (latestVersion?.status) {
         "approved" -> "published"
         "pending" -> "ready-for-review"
@@ -239,6 +340,7 @@ private fun CollaboratorCard(
             }
         }
 
+        // Working Library sub-card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -382,9 +484,27 @@ class CollaborationViewModel @Inject constructor(
     private val sessionManager: SessionManager,
 ) : ViewModel() {
 
+    private var toolId: String = ""
+
+    /**
+     * Owner-only invite. [onToast] carries the server's own wording on a
+     * rejection — "user not found" and "already invited" are different
+     * problems with different fixes, and only the server can tell them apart.
+     */
+    fun inviteCollaborator(username: String, message: String?, onToast: (String) -> Unit) {
+        val handle = username.trim().removePrefix("@")
+        if (handle.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { toolRepository.inviteCollaborator(toolId, handle, message) }
+                .onSuccess { onToast("Invite sent to @$handle") }
+                .onFailure { onToast(it.userMessage("Couldn't send that invite.")) }
+        }
+    }
+
     data class UiState(
         val tool: Tool? = null,
         val collaborators: List<ToolCollaborator> = emptyList(),
+        // Each collaborator's version submissions (most-recent first) → working library.
         val versionsByUser: Map<String, List<ToolVersion>> = emptyMap(),
         val mainVersion: String = "1.0",
         val isOwner: Boolean = false,
@@ -398,6 +518,8 @@ class CollaborationViewModel @Inject constructor(
     private var loaded = false
 
     fun load(toolId: String) {
+        // Recorded even on a repeat call, so the invite action always has an id.
+        this.toolId = toolId
         if (loaded) return
         loaded = true
         val me = sessionManager.user?.id ?: ""
@@ -411,6 +533,7 @@ class CollaborationViewModel @Inject constructor(
             val collaborators = collabsDeferred.await()?.collaboratorsByTool?.get(toolId).orEmpty()
             val versions = versionsDeferred.await().sortedByDescending { it.createdAt }
             val byUser = versions.groupBy { it.uploaderId }
+            // Newest approved version drives the "main library" version number.
             val mainVersion = versions.firstOrNull { it.status == "approved" }?.version ?: "1.0"
 
             _ui.update {

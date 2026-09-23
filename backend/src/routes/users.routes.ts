@@ -1,13 +1,21 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, selfUser, type UserRow } from '../lib/serializers.js';
-import { isHiddenStatus } from '../lib/accountStatus.js';
+import { isCvPublished } from '../lib/cvPublished.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
-import { revokeAllSessions } from '../lib/sessions.js';
+import { activeUserSql } from '../lib/accountStatus.js';
+import { permanentlyDeleteUser } from '../lib/accountLifecycle.js';
+import {
+  confirmPassword,
+  deactivateAccount,
+  restoreAccount,
+  scheduleDeletion,
+} from '../lib/accountActions.js';
+import { pushTo } from '../lib/pushNotify.js';
 
 const UpdateMeBody = z
   .object({
@@ -34,9 +42,21 @@ const UpdateMeBody = z
     isPrivate: z.boolean().optional(),
     allowMessages: z.boolean().optional(),
     whoCanMessage: z.enum(['everyone', 'following', 'followers']).optional(),
+    /** Opt-out for the automated campaign nudges (lib/campaigns.ts). Gates
+     *  those only — likes, replies, follows and messages keep pushing. */
+    campaignNotifications: z.boolean().optional(),
     interests: z.array(z.string().min(1).max(60)).max(50).optional(),
   })
   .strict();
+
+const AccountLifecycleBody = z
+  .object({
+    password: z.string().min(1).max(200),
+    reason: z.string().trim().min(1).max(100),
+    reasonOtherText: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
 
 const SearchQuery = z.object({ q: z.string().trim().min(1).max(80), limit: z.coerce.number().int().min(1).max(50).default(20) }).strict();
 const UsernameParam = z.object({ username: z.string().min(1).max(60) }).strict();
@@ -60,25 +80,34 @@ const COL_MAP: Record<string, string> = {
   website: 'website',
   location: 'location',
   phone: 'phone',
+  // phoneVerified intentionally NOT mapped: phone_verified can only be set via
+  // the OTP flow (POST /auth/phone-verify/confirm). Clients may still send the
+  // field (older iOS builds) — it is accepted by the schema but ignored here.
   isPrivate: 'is_private',
   allowMessages: 'allow_messages',
   whoCanMessage: 'who_can_message',
+  campaignNotifications: 'campaign_push',
   birthday: 'birthday',
+  // `skills` is an array → serialized to skills_json below, not via COL_MAP.
 };
 
 async function loadExtras(userId: string) {
   const db = getDb();
   return {
+    cvPublished: await isCvPublished(userId),
+    // Counts exclude non-active accounts, so a deactivated follower stops being
+    // counted on everyone else's profile and the number matches the list
+    // rendered beneath it.
     followers: ((await db
       .prepare(
         `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.follower_id
-          WHERE f.followed_id = ? AND COALESCE(u.status, 'active') = 'active'`,
+          WHERE f.followed_id = ? AND ${activeUserSql('u')}`,
       )
       .get(userId)) as { c: number }).c,
     following: ((await db
       .prepare(
         `SELECT COUNT(*) AS c FROM follows f JOIN users u ON u.id = f.followed_id
-          WHERE f.follower_id = ? AND COALESCE(u.status, 'active') = 'active'`,
+          WHERE f.follower_id = ? AND ${activeUserSql('u')}`,
       )
       .get(userId)) as { c: number }).c,
     interests: ((await db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as { interest: string }[]).map(
@@ -90,7 +119,16 @@ async function loadExtras(userId: string) {
   };
 }
 
+/**
+ * Lokips' own accounts, offered to EVERY new signup before any personalised
+ * data exists (client 2026-08-10). Handles that don't exist yet are skipped
+ * silently, so this list can be edited without breaking the endpoint.
+ */
 const INTERNAL_ACCOUNT_HANDLES = [
+  // Verified against production 2026-08-11. The client's list gave display
+  // names rather than handles for two of these: "@bapuseth" is the account
+  // named "Bapu Seth" whose handle is @bapu, and "Roshan tumara" is
+  // @roshworldwide. Handles that don't resolve are skipped silently.
   'bapu',
   'quotes',
   'roshworldwide',
@@ -100,16 +138,34 @@ const INTERNAL_ACCOUNT_HANDLES = [
 
 const SuggestedQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
+  /** Comma-separated interests — used at SIGNUP, before the row is saved. */
   interests: z.string().max(600).optional(),
+  /** `signup` pins the internal accounts to the top; `general` does not. */
   context: z.enum(['signup', 'general']).default('general'),
 });
 
 const routes: FastifyPluginAsync = async (app) => {
+  /**
+   * Who to follow.
+   *
+   * Returns three tiers, in order, deduped, never including the viewer,
+   * anyone they already follow, or a blocked party:
+   *
+   *   1. `internal`  — Lokips' own accounts (signup only, or as filler).
+   *   2. `interest`  — people sharing the viewer's / the passed interests.
+   *   3. `random`    — popular-then-random fill, so the panel is NEVER empty
+   *                    while recommendation data is still being built.
+   *
+   * Each user carries `suggestionReason` so clients can group them
+   * ("Recommended accounts" vs the fixed internal set).
+   */
   app.get('/suggested', { preHandler: optionalUser }, async (req) => {
     const q = parseQuery(req, SuggestedQuery);
     const db = getDb();
     const viewerId = tryCurrentUserId(req);
 
+    // Never suggest the viewer, anyone they already follow, or either side of
+    // a block.
     const excluded = new Set<string>();
     if (viewerId) {
       excluded.add(viewerId);
@@ -135,10 +191,11 @@ const routes: FastifyPluginAsync = async (app) => {
       }
     };
 
+    // 1. Lokips' own accounts, in the order listed above.
     const internal = (await db
       .prepare(
         `SELECT * FROM users
-         WHERE lower(username) = ANY(?::text[]) AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'`,
+         WHERE lower(username) = ANY(?::text[]) AND deleted_at IS NULL`,
       )
       .all(INTERNAL_ACCOUNT_HANDLES)) as UserRow[];
     const byHandle = new Map(internal.map((u) => [u.username.toLowerCase(), u]));
@@ -147,6 +204,8 @@ const routes: FastifyPluginAsync = async (app) => {
       'internal',
     );
 
+    // 2. People who share the viewer's interests. At signup the account has no
+    //    saved interests yet, so the client passes them on the query string.
     const interests = q.interests
       ? q.interests.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20)
       : viewerId
@@ -161,7 +220,7 @@ const routes: FastifyPluginAsync = async (app) => {
                   (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS followers
              FROM users u
              JOIN user_interests ui ON ui.user_id = u.id
-            WHERE ui.interest = ANY(?::text[]) AND u.deleted_at IS NULL AND COALESCE(u.status, 'active') = 'active' AND u.is_private = 0
+            WHERE ui.interest = ANY(?::text[]) AND u.deleted_at IS NULL AND u.is_private = 0
             GROUP BY u.id
             ORDER BY shared DESC, followers DESC, random()
             LIMIT ?`,
@@ -170,12 +229,15 @@ const routes: FastifyPluginAsync = async (app) => {
       take(rows, 'interest');
     }
 
+    // 3. Fill with real accounts so the panel is never empty. Most-followed
+    //    first, then random, so new users see active profiles rather than
+    //    whoever happened to sign up first.
     if (picked.length < q.limit) {
       const rows = (await db
         .prepare(
           `SELECT u.*, (SELECT COUNT(*) FROM follows f WHERE f.followed_id = u.id) AS followers
              FROM users u
-            WHERE u.deleted_at IS NULL AND COALESCE(u.status, 'active') = 'active' AND u.is_private = 0
+            WHERE u.deleted_at IS NULL AND u.is_private = 0
             ORDER BY followers DESC, random()
             LIMIT ?`,
         )
@@ -193,14 +255,13 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
-  app.get('/search', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
+  app.get('/search', async (req) => {
     const q = parseQuery(req, SearchQuery);
     const like = `%${q.q.replace(/[%_]/g, '')}%`;
     const rows = (await getDb()
       .prepare(
         `SELECT * FROM users
-         WHERE (username ILIKE ? OR name ILIKE ?)
-           AND deleted_at IS NULL AND COALESCE(status, 'active') = 'active'
+         WHERE username ILIKE ? OR name ILIKE ?
          ORDER BY is_verified DESC, name ASC
          LIMIT ?`,
       )
@@ -243,22 +304,62 @@ const routes: FastifyPluginAsync = async (app) => {
     return { user: selfUser(row, await loadExtras(userId)) };
   });
 
+  // DELETE /users/me — IMMEDIATE, irreversible account deletion (Apple
+  // Guideline 5.1.1(v)), kept for any caller that still wants the old
+  // one-step behaviour. The client's Settings UI now offers the two-tier
+  // deactivate / schedule-deletion flow below instead.
   app.delete('/me', { preHandler: requireUser }, async (req, reply) => {
-    const userId = currentUserId(req);
-    const db = getDb();
-    const now = Date.now();
-    await db.prepare(
-      `UPDATE users
-         SET deleted_at = ?, name = 'Deleted account', bio = '',
-             email = ?, username = ?, avatar_url = NULL, banner_url = NULL,
-             phone = NULL, phone_verified = 0, is_verified = 0, updated_at = ?
-       WHERE id = ?`,
-    ).run(now, `deleted+${userId}@deleted.lokips`, `deleted_${userId}`, now, userId);
-    await revokeAllSessions(userId);
+    await permanentlyDeleteUser(currentUserId(req));
     reply.code(204);
   });
 
+  // POST /users/me/deactivate — reversible: profile/posts hidden, credentials
+  // + everything else preserved. Signing back in restores it (auth.routes.ts
+  // login leaves deactivated/pending_deletion accounts able to authenticate;
+  // only `deleted_at` blocks login).
+  //
+  // The transitions themselves live in lib/accountActions.ts because the
+  // `/account/*` routes expose the same four actions to clients written
+  // against that path — one implementation, two surfaces.
+  app.post('/me/deactivate', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const body = parseBody(req, AccountLifecycleBody);
+    await confirmPassword(userId, body.password);
+    await deactivateAccount(req, userId, body);
+    const row = (await getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
+    return { user: selfUser(row, await loadExtras(userId)) };
+  });
+
+  // POST /users/me/schedule-deletion — behaves as deactivated for the grace
+  // period, then `permanentlyDeleteUser` runs from the hourly job in
+  // accountPurge.ts (or lazily on the next login attempt past the deadline).
+  app.post('/me/schedule-deletion', { preHandler: requireUser }, async (req) => {
+    const userId = currentUserId(req);
+    const body = parseBody(req, AccountLifecycleBody);
+    await confirmPassword(userId, body.password);
+    const deletionScheduledAt = await scheduleDeletion(req, userId, body);
+    const row = (await getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
+    return { user: selfUser(row, await loadExtras(userId)), deletionScheduledAt };
+  });
+
+  // POST /users/me/reactivate + /me/cancel-deletion — both restore the SAME
+  // 'active' state; the grace window is a deadline layered on top of
+  // "deactivated", not a separate state to unwind differently. Two endpoints
+  // exist only so the client's two distinct confirmation screens each call
+  // something that reads correctly.
+  async function restore(req: FastifyRequest, historyAction: 'reactivated' | 'deletion_cancelled') {
+    const userId = currentUserId(req);
+    await restoreAccount(req, userId, historyAction);
+    const row = (await getDb().prepare('SELECT * FROM users WHERE id = ?').get(userId)) as UserRow;
+    return { user: selfUser(row, await loadExtras(userId)) };
+  }
+
+  app.post('/me/reactivate', { preHandler: requireUser }, async (req) => restore(req, 'reactivated'));
+  app.post('/me/cancel-deletion', { preHandler: requireUser }, async (req) => restore(req, 'deletion_cancelled'));
+
   app.post('/me/verify', { preHandler: requireUser }, async (req) => {
+    // Verified badge is a PAID perk — only non-free subscription tiers may
+    // self-grant it (premium subscriptions become paid-gated in Phase 3).
     const userId = currentUserId(req);
     const db = getDb();
     const u = (await db.prepare('SELECT subscription_tier FROM users WHERE id = ?').get(userId)) as
@@ -293,6 +394,7 @@ const routes: FastifyPluginAsync = async (app) => {
     };
   });
 
+  // Last route: by username. Placed last so it doesn't shadow `/search`, `/me`, `/:id/profile-views`.
   app.get('/:username', { preHandler: optionalUser }, async (req) => {
     const { username } = parseParams(req, UsernameParam);
     const db = getDb();
@@ -301,35 +403,32 @@ const routes: FastifyPluginAsync = async (app) => {
 
     const viewer = tryCurrentUserId(req);
 
-    if (isHiddenStatus(row.status) && viewer !== row.id) {
+    // Deactivated / pending_deletion: collapses to an anonymized stub for
+    // everyone but the account itself — same shape as the block/private stubs
+    // below, so the client's existing "trimmed profile" rendering covers this
+    // for free. Checked first: unavailable trumps block/private display.
+    if ((row.status === 'deactivated' || row.status === 'pending_deletion') && viewer !== row.id) {
       return {
-        user: {
-          id: row.id,
-          username: 'lokipsuser',
-          name: 'Lokips User',
-          avatar: null,
-          banner: null,
-          bio: '',
-          followers: 0,
-          following: 0,
-          isUnavailable: true,
-        },
+        user: { id: row.id, username: 'lokipsuser', name: 'Lokips User', avatar: null, isUnavailable: true },
         isUnavailable: true,
       };
     }
 
+    // Blocked: the profile collapses to a stub so the client can render the
+    // "@username has blocked you" screen and nothing else.
     if (await hasBlockedViewer(row.id, viewer)) {
       return {
         user: { id: row.id, username: row.username, name: row.name, hasBlockedYou: true },
         hasBlockedYou: true,
       };
     }
+    // Private accounts only expose the full profile to approved followers
+    // (previously the API served everything and the web notice was cosmetic).
     if ((row as { is_private?: number }).is_private && viewer !== row.id) {
       const follows = viewer
         ? await db.prepare('SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followed_id = ?').get(viewer, row.id)
         : null;
       if (!follows) {
-        const extras = await loadExtras(row.id);
         return {
           user: {
             id: row.id,
@@ -338,8 +437,6 @@ const routes: FastifyPluginAsync = async (app) => {
             avatar: row.avatar_url,
             isPrivate: true,
             isLocked: true,
-            followers: extras.followers,
-            following: extras.following,
           },
           isLocked: true,
         };
@@ -347,6 +444,7 @@ const routes: FastifyPluginAsync = async (app) => {
     }
 
     if (viewer && viewer !== row.id) {
+      // Cap to at most one recorded view per viewer/viewed per hour.
       const now = Date.now();
       const oneHourAgo = now - 1000 * 60 * 60;
       await db.prepare(
@@ -356,10 +454,36 @@ const routes: FastifyPluginAsync = async (app) => {
              SELECT 1 FROM profile_views WHERE viewer_id = ? AND viewed_id = ? AND ts > ?
            )`,
       ).run(viewer, row.id, now, viewer, row.id, oneHourAgo);
+
+      // Corporate View opened by a company account (copy deck v2 §7) —
+      // real-time, capped once/day/viewed-user by the push_log 'money'... no,
+      // by the profile_digest-style category cooldown below.
+      // ponytail: caps once/day per VIEWED user, not per (company, viewed)
+      // pair — a second company viewing the same day is silent. Simpler than
+      // a bespoke cooldown key, and the daily digest campaign covers repeats.
+      const viewerRow = (await db.prepare('SELECT type, name FROM users WHERE id = ?').get(viewer)) as
+        | { type: string; name: string }
+        | undefined;
+      if (viewerRow?.type === 'company') {
+        void pushTo(row.id, {
+          title: 'A company checked your CV 🔥',
+          body: `${viewerRow.name} ne Corporate View open ki. Ready ho? Update maar de.`,
+          type: 'company_viewed_cv',
+          category: 'profile_digest',
+          route: 'corporate_view',
+          actorId: viewer,
+        });
+      }
     }
+    // Does the VIEWER block this profile? Lets the client flip Block↔Unblock
+    // instantly and render the "You have blocked @user" banner.
     const blockedByMe = viewer
       ? !!(await db.prepare('SELECT 1 AS ok FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?').get(viewer, row.id))
       : false;
+    // A COMPANY account may publish a contact address. That is the company's
+    // own `contact_email`, deliberately entered for the public to use - not the
+    // login email, which `publicUser` no longer exposes for anyone (checklist
+    // 2.3). The profile page previously rendered the login email here.
     let contactEmail: string | null = null;
     if (row.type === 'company') {
       const company = (await db
@@ -367,7 +491,9 @@ const routes: FastifyPluginAsync = async (app) => {
         .get(row.id)) as { contact_email: string | null } | undefined;
       contactEmail = company?.contact_email ?? null;
     }
-    return { user: { ...publicUser(row, await loadExtras(row.id)), blockedByMe, contactEmail } };
+    // The account holder viewing their own profile still gets their own record.
+    const shape = viewer === row.id ? selfUser : publicUser;
+    return { user: { ...shape(row, await loadExtras(row.id)), blockedByMe, contactEmail } };
   });
 };
 

@@ -1,9 +1,24 @@
+# Fly.io deploy config for the Lokips backend (Fastify + Postgres/Supabase).
+#
+# Full walkthrough, including what each secret does and how to verify the
+# deploy: see DEPLOY_FLY.md. Short version:
+#
+#   fly launch --no-deploy --copy-config --name lokips-api
+#   fly secrets set ...   # see DEPLOY_FLY.md §2 — EMAIL_ENABLED is not optional
+#   fly deploy
+#   fly certs add api.lokips.com
+#
+# The server applies schema.pg.sql + migrations idempotently on boot, under a
+# Postgres advisory lock so concurrent machines can't race each other.
+
 app = "lokips-api"
-primary_region = "bom"
+primary_region = "bom" # Mumbai — closest to the India-first audience
 
 [build]
   dockerfile = "Dockerfile"
 
+# Non-secret config only. Anything sensitive goes through `fly secrets set`,
+# which is encrypted at rest and never shown in `fly config show`.
 [env]
   NODE_ENV = "production"
   PORT = "4000"
@@ -14,6 +29,12 @@ primary_region = "bom"
   force_https = true
   auto_stop_machines = "stop"
   auto_start_machines = true
+  # Keep one machine warm. Two reasons, both load-bearing:
+  #   • the rate-limit store and the APNs provider are IN-PROCESS, so a cold
+  #     start resets rate limits and drops the push connection;
+  #   • Razorpay posts webhooks to /api/v1/payments/webhook and will not wait
+  #     out a cold boot — a stopped machine turns a settled payment into a
+  #     retry, and retries are finite.
   min_machines_running = 1
 
   [[http_service.checks]]
@@ -25,4 +46,7 @@ primary_region = "bom"
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  # 1GB, not 512MB: @fastify/multipart is configured for 4 files × 50MB and the
+  # upload route buffers each file in memory (`file.toBuffer()`), so a single
+  # video post can hold ~200MB live. 512MB OOM-kills the machine mid-upload.
+  memory = "1gb"

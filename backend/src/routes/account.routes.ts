@@ -1,25 +1,25 @@
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
-import { verifyPassword } from '../auth/hash.js';
 import { parseBody } from '../lib/validate.js';
-import { BadRequest, Conflict, Unauthorized } from '../lib/errors.js';
-import { revokeAllSessions } from '../lib/sessions.js';
+import { BadRequest, Conflict } from '../lib/errors.js';
 import {
-  DELETION_GRACE_DAYS,
-  DELETION_GRACE_MS,
-  daysRemaining,
-  recordStatusChange,
-  type AccountStatus,
-} from '../lib/accountStatus.js';
-import type { EmailMessage } from '../providers/email.js';
-import {
-  accountDeactivatedEmail,
-  accountReactivatedEmail,
-  deletionScheduledEmail,
-  emailProvider,
-} from '../providers/email.js';
+  confirmPassword,
+  deactivateAccount,
+  loadLifecycleUser,
+  restoreAccount,
+  scheduleDeletion,
+  statusPayload,
+} from '../lib/accountActions.js';
+
+/**
+ * Account lifecycle under `/account` — the paths the shipped clients call.
+ *
+ * `/users/me/deactivate` and friends expose the same transitions for callers
+ * written against that shape. Both are thin wrappers over `lib/accountActions`,
+ * so there is exactly one implementation of each transition and no way for the
+ * two surfaces to disagree.
+ */
 
 const ReasonBody = z
   .object({
@@ -29,141 +29,50 @@ const ReasonBody = z
   })
   .strict();
 
-type UserStatusRow = {
-  id: string;
-  name: string;
-  email: string;
-  password_hash: string;
-  status: string | null;
-  deactivated_at: number | null;
-  deletion_scheduled_at: number | null;
-};
-
-async function loadUser(userId: string): Promise<UserStatusRow> {
-  const row = (await getDb()
-    .prepare(
-      `SELECT id, name, email, password_hash, status, deactivated_at, deletion_scheduled_at
-         FROM users WHERE id = ?`,
-    )
-    .get(userId)) as UserStatusRow | undefined;
-  if (!row) throw Unauthorized('user not found');
-  return row;
-}
-
-async function confirmPassword(row: UserStatusRow, password: string): Promise<void> {
-  if (!row.password_hash) return;
-  const ok = await verifyPassword(password, row.password_hash);
-  if (!ok) throw Unauthorized('incorrect password');
-}
-
-async function sendQuietly(req: FastifyRequest, msg: EmailMessage & { to: string }, to: string) {
-  if (!to) return;
-  msg.to = to;
-  try {
-    await emailProvider().send(msg);
-  } catch (err) {
-    req.log.error({ err }, 'account lifecycle email failed to send');
-  }
-}
-
-function statusPayload(row: UserStatusRow) {
-  const status = (row.status ?? 'active') as AccountStatus;
-  return {
-    status,
-    deactivatedAt: row.deactivated_at ?? null,
-    deletionScheduledAt: row.deletion_scheduled_at ?? null,
-    daysRemaining: daysRemaining(row.deletion_scheduled_at),
-  };
-}
-
 const routes: FastifyPluginAsync = async (app) => {
+  /** GET /account/status — current lifecycle state of the signed-in account. */
   app.get('/status', { preHandler: requireUser }, async (req) => {
-    return statusPayload(await loadUser(currentUserId(req)));
+    return statusPayload(await loadLifecycleUser(currentUserId(req)));
   });
 
+  /** POST /account/deactivate — reversible hide. Sessions are revoked. */
   app.post('/deactivate', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, ReasonBody);
-    const row = await loadUser(userId);
-    if (row.status === 'deleted') throw Conflict('account is already deleted');
+    const row = await loadLifecycleUser(userId);
     if (row.status === 'deactivated') throw Conflict('account is already deactivated');
-    await confirmPassword(row, body.password);
-
-    const now = Date.now();
-    const db = getDb();
-    await db.transaction(async () => {
-      await db
-        .prepare(
-          `UPDATE users
-             SET status = 'deactivated', deactivated_at = ?, deactivation_reason = ?,
-                 reason_other_text = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(now, body.reason, body.reasonOtherText ?? null, now, userId);
-      await db
-        .prepare("UPDATE ad_campaigns SET status = 'paused' WHERE owner_id = ? AND status = 'active'")
-        .run(userId);
-    })();
-    await recordStatusChange(userId, 'deactivated', body.reason, body.reasonOtherText);
-    await revokeAllSessions(userId);
-    await sendQuietly(req, accountDeactivatedEmail(row.name), row.email);
+    await confirmPassword(userId, body.password);
+    await deactivateAccount(req, userId, body);
     return { success: true, message: 'Account deactivated' };
   });
 
+  /** POST /account/delete — schedules permanent deletion after the grace period. */
   app.post('/delete', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const body = parseBody(req, ReasonBody);
-    const row = await loadUser(userId);
-    if (row.status === 'deleted') throw Conflict('account is already deleted');
+    const row = await loadLifecycleUser(userId);
     if (row.status === 'pending_deletion') throw Conflict('deletion is already scheduled');
-    await confirmPassword(row, body.password);
-
-    const now = Date.now();
-    const scheduledAt = now + DELETION_GRACE_MS;
-    const db = getDb();
-    await db.transaction(async () => {
-      await db
-        .prepare(
-          `UPDATE users
-             SET status = 'pending_deletion', deactivated_at = ?, deletion_scheduled_at = ?,
-                 deletion_reason = ?, reason_other_text = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(now, scheduledAt, body.reason, body.reasonOtherText ?? null, now, userId);
-      await db
-        .prepare("UPDATE ad_campaigns SET status = 'paused' WHERE owner_id = ? AND status = 'active'")
-        .run(userId);
-    })();
-    await recordStatusChange(userId, 'deletion_scheduled', body.reason, body.reasonOtherText);
-    await revokeAllSessions(userId);
-    await sendQuietly(req, deletionScheduledEmail(row.name, scheduledAt, DELETION_GRACE_DAYS), row.email);
-    return {
-      success: true,
-      deletionScheduledAt: scheduledAt,
-      message: 'Account scheduled for deletion',
-    };
+    await confirmPassword(userId, body.password);
+    const deletionScheduledAt = await scheduleDeletion(req, userId, body);
+    return { success: true, deletionScheduledAt, message: 'Account scheduled for deletion' };
   });
 
-  for (const path of ['/reactivate', '/cancel-deletion']) {
+  /**
+   * POST /account/reactivate — restores a deactivated account.
+   * POST /account/cancel-deletion — cancels a scheduled deletion.
+   * Both land on the same restore, so the client can call whichever matches
+   * the state it is showing.
+   */
+  for (const path of ['/reactivate', '/cancel-deletion'] as const) {
     app.post(path, { preHandler: requireUser }, async (req) => {
       const userId = currentUserId(req);
-      const row = await loadUser(userId);
-      if (row.status === 'deleted') throw BadRequest('account has been permanently deleted');
-      const wasPendingDeletion = row.status === 'pending_deletion';
-      if (row.status === 'active') {
-        return { success: true, message: 'Account is already active' };
+      const row = await loadLifecycleUser(userId);
+      if (row.status === 'active') return { success: true, message: 'Account is already active' };
+      if (row.status !== 'deactivated' && row.status !== 'pending_deletion') {
+        throw BadRequest('account has been permanently deleted');
       }
-      const now = Date.now();
-      await getDb()
-        .prepare(
-          `UPDATE users
-             SET status = 'active', deactivated_at = NULL, deletion_scheduled_at = NULL,
-                 updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(now, userId);
-      await recordStatusChange(userId, wasPendingDeletion ? 'deletion_cancelled' : 'reactivated');
-      await sendQuietly(req, accountReactivatedEmail(row.name), row.email);
+      const wasPendingDeletion = row.status === 'pending_deletion';
+      await restoreAccount(req, userId, wasPendingDeletion ? 'deletion_cancelled' : 'reactivated');
       return {
         success: true,
         message: wasPendingDeletion ? 'Deletion cancelled. Account restored.' : 'Account reactivated',

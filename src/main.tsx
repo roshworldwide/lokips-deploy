@@ -1,6 +1,9 @@
 import { createRoot } from 'react-dom/client'
-import { initAnalytics } from '@/lib/analytics/analytics'
 import App from './App.tsx'
+import { enforceMobileGate } from './lib/mobileGate'
+import { migrateLegacyMediaUrls } from './lib/storageUtils'
+// Self-hosted fonts (bundled, no external CDN request). Inter for UI text,
+// JetBrains Mono for code. Replaces the Google Fonts @import in index.css.
 import '@fontsource/inter/latin-300.css'
 import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-500.css'
@@ -10,10 +13,12 @@ import '@fontsource/jetbrains-mono/latin-400.css'
 import '@fontsource/jetbrains-mono/latin-500.css'
 import './index.css'
 
+// Suppress third-party cross-origin errors (Google, YouTube, Stripe, etc.)
 const originalError = console.error;
 console.error = (...args) => {
   const errorMessage = args[0]?.toString() || '';
   
+  // Suppress known third-party errors
   const suppressedErrors = [
     'postMessage',
     'target origin',
@@ -27,12 +32,13 @@ console.error = (...args) => {
   ];
   
   if (suppressedErrors.some(msg => errorMessage.includes(msg))) {
-    return;
+    return; // Suppress these errors
   }
   
   originalError.apply(console, args);
 };
 
+// Apply theme on initial load
 const applyInitialTheme = () => {
   const settings = JSON.parse(localStorage.getItem('lokips_settings') || '{}');
   const theme = settings.theme || 'light';
@@ -53,6 +59,13 @@ const applyInitialTheme = () => {
 
 applyInitialTheme();
 
-initAnalytics();
+// Repair cached posts/users that still point at the dead direct-S3 URLs.
+// Before render, so the first paint already uses the working media proxy.
+migrateLegacyMediaUrls();
 
-createRoot(document.getElementById("root")!).render(<App />);
+// Phones get the native app, not the web app. Runs before render so a phone
+// never paints a frame of the desktop UI (on Vercel the edge middleware has
+// usually redirected long before this point — see src/lib/mobileGate.ts).
+if (!enforceMobileGate()) {
+  createRoot(document.getElementById("root")!).render(<App />);
+}
