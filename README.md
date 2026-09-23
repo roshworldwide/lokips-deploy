@@ -100,5 +100,5 @@ backend/        Fastify API (routes, migrations, providers, lib, schema.sql)
 ios/            native SwiftUI app (project.yml, Features, Services, Stores)
 deploy/         docker-compose.prod.yml, Caddyfile, RUNBOOK, smoke.sh
 docs/legacy/    historical (pre-revert Supabase) docs — ignore
-HARDENING_PROGRESS.md   production-hardening sprint checklist
+docs/           sprint checklists, parity audits, and project reports
 ```
