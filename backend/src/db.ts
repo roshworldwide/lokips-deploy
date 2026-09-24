@@ -27,6 +27,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from './env.js';
 import { runMigrations } from './migrations/index.js';
+import { BOT_SCHEMA_SQL } from './bots/schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PG_PATH = resolve(__dirname, './schema.pg.sql');
@@ -266,6 +267,9 @@ export async function initDb(): Promise<void> {
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
     await dbFacade.exec(sql);
     await runMigrations(dbFacade);
+    // Bot house accounts (src/bots). Unconditional and idempotent, like the
+    // baseline above — never gated on schema_version.
+    await dbFacade.exec(BOT_SCHEMA_SQL);
   } finally {
     try {
       await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]);
@@ -275,6 +279,37 @@ export async function initDb(): Promise<void> {
     client.release();
   }
   _initialized = true;
+}
+
+/**
+ * Run `fn` only if this process can take the session-level advisory lock `key`
+ * right now; otherwise return `{ ran: false }` at once. The lock lives on its
+ * own pooled connection for the duration of `fn` (whose queries use other
+ * connections), and dies with that connection if the process is killed.
+ *
+ * The bot runner's stand-in for Lambda's "reserved concurrency = 1": however
+ * many backend instances run, one tick executes at a time.
+ */
+export async function withSessionLock<T>(
+  key: number,
+  fn: () => Promise<T>,
+): Promise<{ ran: true; value: T } | { ran: false }> {
+  const client = await pool().connect();
+  try {
+    const r = await client.query('SELECT pg_try_advisory_lock($1) AS ok', [key]);
+    if (!r.rows[0]?.ok) return { ran: false };
+    try {
+      return { ran: true, value: await fn() };
+    } finally {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [key]);
+      } catch {
+        /* the session is going away anyway — the lock dies with it */
+      }
+    }
+  } finally {
+    client.release();
+  }
 }
 
 /** Test helper: drop everything and re-apply the schema for an isolated run. */

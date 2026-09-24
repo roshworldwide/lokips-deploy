@@ -50,6 +50,7 @@ import fundingRoutes from './routes/funding.routes.js';
 import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
+import { startBotSchedulers } from './bots/scheduler.js';
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -406,6 +407,11 @@ if (isMain) {
       // ensureMediaLifecycleRule below.
       void runMediaCleanup(app.log);
       setInterval(() => void runMediaCleanup(app.log), 60 * 60 * 1000).unref();
+
+      // Bot house accounts (src/bots, docs/bots): source ingester, nightly
+      // planner and the per-minute runner. Inert until bot_settings.enabled
+      // is switched on, and dry-run until bot_settings.dry_run is switched off.
+      startBotSchedulers(app);
 
       // Graceful shutdown (Fly/Render send SIGTERM): drain in-flight requests,
       // then close the Postgres pool so connections are released cleanly.
