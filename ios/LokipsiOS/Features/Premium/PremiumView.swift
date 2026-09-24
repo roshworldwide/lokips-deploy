@@ -555,34 +555,25 @@ struct PremiumView: View {
         let feature, free, portfolio, bureaucrat: String
     }
 
+    // Compare rows per Blank 60.pdf (24 Sep 2026). Company = individual + the
+    // Corporate View row.
     private static let compareIndividual: [CompareRow] = [
-        .init(feature: "Web Network uploads", free: "3", portfolio: "6", bureaucrat: "10"),
-        .init(feature: "Private uploads", free: "6", portfolio: "15", bureaucrat: "Unlimited"),
-        .init(feature: "Per-project size", free: "200 MB", portfolio: "4 GB", bureaucrat: "5 GB"),
-        .init(feature: "Collaboration limit", free: "10", portfolio: "20", bureaucrat: "Unlimited"),
-        .init(feature: "Dev consultation", free: "—", portfolio: "1 call", bureaucrat: "3 calls"),
-        .init(feature: "RPM boost", free: "—", portfolio: "+30%", bureaucrat: "+50%"),
         .init(feature: "Visibility", free: "Standard", portfolio: "Increased", bureaucrat: "Highest"),
-        .init(feature: "Ads on social page", free: "Shown", portfolio: "Hidden", bureaucrat: "Hidden"),
-        .init(feature: "Advertisement access", free: "—", portfolio: "✓", bureaucrat: "✓"),
-        .init(feature: "Club ownerships", free: "0", portfolio: "2", bureaucrat: "Unlimited"),
-        .init(feature: "Ad credits", free: "—", portfolio: "—", bureaucrat: "₹1,000"),
+        .init(feature: "Ads", free: "Shown", portfolio: "None on social feed", bureaucrat: "None on Lokips"),
+        .init(feature: "Advertising access", free: "—", portfolio: "✓", bureaucrat: "✓"),
+        .init(feature: "Monetisation eligibility", free: "Standard", portfolio: "Low bar", bureaucrat: "Lowest bar"),
+        .init(feature: "RPM", free: "Basic", portfolio: "+5%", bureaucrat: "+10%"),
+        .init(feature: "Payout speed", free: "Standard", portfolio: "Standard", bureaucrat: "Faster"),
+        .init(feature: "Web Network tool uploads", free: "1", portfolio: "6", bureaucrat: "Unlimited"),
+        .init(feature: "Club ownerships", free: "—", portfolio: "5", bureaucrat: "Unlimited"),
+        .init(feature: "Developer help bookings", free: "—", portfolio: "10% off", bureaucrat: "20% off"),
+        .init(feature: "Reply visibility", free: "Standard", portfolio: "Boosted", bureaucrat: "Boosted"),
+        .init(feature: "Ad credits", free: "—", portfolio: "Up to ₹2,000", bureaucrat: "Up to ₹5,000"),
         .init(feature: "Dashboard analytics", free: "—", portfolio: "✓", bureaucrat: "✓"),
-        .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
-        .init(feature: "Support", free: "Standard", portfolio: "Quick", bureaucrat: "Quick + Call back"),
     ]
 
-    private static let compareCompany: [CompareRow] = [
-        .init(feature: "Visibility", free: "Standard", portfolio: "Increased", bureaucrat: "Highest"),
-        .init(feature: "RPM", free: "Standard", portfolio: "+15%", bureaucrat: "+30%"),
-        .init(feature: "Ad credits", free: "—", portfolio: "Up to ₹10,000", bureaucrat: "Up to ₹25,000"),
-        .init(feature: "Club ownerships", free: "2", portfolio: "20", bureaucrat: "Unlimited"),
-        .init(feature: "Ads on feed & videos", free: "Shown", portfolio: "Hidden", bureaucrat: "Ad-free"),
-        .init(feature: "Ask AI", free: "—", portfolio: "✓", bureaucrat: "✓"),
-        .init(feature: "Startup consultation", free: "—", portfolio: "—", bureaucrat: "Free"),
-        .init(feature: "Analytics", free: "Basic", portfolio: "Advanced", bureaucrat: "Advanced"),
-        .init(feature: "Crown icon", free: "—", portfolio: "Portfolio", bureaucrat: "Bureaucrat"),
-        .init(feature: "Support", free: "Standard", portfolio: "Quick + Call back", bureaucrat: "Quick + Call back"),
+    private static let compareCompany: [CompareRow] = compareIndividual + [
+        .init(feature: "Corporate View Advance Terminal", free: "—", portfolio: "25% off", bureaucrat: "40% off"),
     ]
 
     private var comparisonTable: some View {
@@ -646,11 +637,11 @@ struct PremiumView: View {
 
     private static let portfolioPricing: [String: Pricing] = [
         "individual": Pricing(monthly: 499, yearly: 5499, savings: 489),
-        "group": Pricing(monthly: 7000, yearly: 84000, savings: 0),
+        "group": Pricing(monthly: 1999, yearly: 23988, savings: 0),
     ]
     private static let bureaucratPricing: [String: Pricing] = [
         "individual": Pricing(monthly: 999, yearly: 10999, savings: 989),
-        "group": Pricing(monthly: 12000, yearly: 144000, savings: 0),
+        "group": Pricing(monthly: 2999, yearly: 35988, savings: 0),
     ]
 
     private static func pricingFor(_ tier: SubscriptionTier, _ type: String) -> Pricing {
@@ -684,7 +675,7 @@ struct PremiumView: View {
             }
             return product.displayPrice
         }
-        return "₹\(Self.price(tier, subscriptionType, yearly: yearly))"
+        return "₹\(Self.price(tier, subscriptionType, yearly: yearly).formatted(.number.grouping(.automatic)))"
     }
 
     private func billedAnnuallyText(_ tier: SubscriptionTier) -> String {
@@ -706,76 +697,58 @@ struct PremiumView: View {
         tier.rawValue.capitalized
     }
 
+    // Tier bullets per Blank 60.pdf (24 Sep 2026). Company lists are the
+    // individual ones plus one Corporate View discount on the paid tiers.
+    private static let basicFeatures: [String] = [
+        "Standard visibility",
+        "Basic RPM",
+        "Standard payout speed",
+        "1 Web Network tool upload",
+    ]
+
+    private static let portfolioFeatures: [String] = [
+        "Increased visibility",
+        "No ads on social feed",
+        "Access to advertising",
+        "Low monetisation eligibility bar",
+        "5% higher RPM",
+        "Standard payout speed",
+        "6 Web Network tool uploads",
+        "5 club ownerships",
+        "10% off developer help bookings",
+        "Boosted reply visibility on social feed",
+        "Up to ₹2,000 ad credits",
+        "Access to dashboard analytics",
+    ]
+
+    private static let bureaucratFeatures: [String] = [
+        "Highest visibility",
+        "No ads on Lokips",
+        "Access to advertising",
+        "Lowest monetisation eligibility bar",
+        "10% higher RPM",
+        "Faster payouts",
+        "Unlimited Web Network tool uploads",
+        "Unlimited club ownerships",
+        "20% off developer help bookings",
+        "Boosted reply visibility on social feed",
+        "Up to ₹5,000 ad credits",
+        "Access to dashboard analytics",
+    ]
+
     private static let individualTiers: [TierSpec] = [
-        TierSpec(tier: .free, label: "Basic", features: [
-            "3 Web Network project uploads",
-            "6 Private project uploads",
-            "200 MB per project limit",
-            "Can accept up to 10 collaboration requests",
-        ]),
-        TierSpec(tier: .portfolio, label: "Portfolio", features: [
-            "6 Web Network project uploads",
-            "15 Private project uploads",
-            "4 GB per project limit",
-            "Can accept up to 20 collaboration requests",
-            "1 Free Developer Consultation call",
-            "30% higher RPM (Get paid more per million impressions)",
-            "Increased visibility in search & social feed",
-            "No ads on social page",
-            "Access to Advertisement",
-            "2 Club Ownerships",
-            "Portfolio Crown icon at profile",
-            "Access to dashboard analytics",
-            "Quick support",
-        ]),
-        TierSpec(tier: .bureaucrat, label: "Bureaucrat", features: [
-            "10 Web Network project uploads",
-            "Unlimited Private project uploads",
-            "5 GB per project limit",
-            "Unlimited collaboration requests",
-            "3 Free Developer Consultation calls",
-            "50% higher RPM (Get paid more per million impressions)",
-            "Highest visibility on Lokips",
-            "No ads on social page",
-            "Access to Advertisement",
-            "Unlimited Club Ownership",
-            "₹1,000 Ad Credits",
-            "Bureaucrat Crown icon at profile",
-            "Access to dashboard analytics",
-            "Quick support & Call back requests",
-        ]),
+        TierSpec(tier: .free, label: "Basic", features: basicFeatures),
+        TierSpec(tier: .portfolio, label: "Portfolio", features: portfolioFeatures),
+        TierSpec(tier: .bureaucrat, label: "Bureaucrat", features: bureaucratFeatures),
     ]
 
     private static let companyTiers: [TierSpec] = [
-        TierSpec(tier: .free, label: "Basic", features: [
-            "Standard visibility",
-            "Standard RPM",
-            "2 Club Ownerships",
-            "Standard Support",
-            "Basic Analytics",
+        TierSpec(tier: .free, label: "Basic", features: basicFeatures),
+        TierSpec(tier: .portfolio, label: "Portfolio", features: portfolioFeatures + [
+            "25% discount on Stan Hartley's Corporate View Advance Terminal",
         ]),
-        TierSpec(tier: .portfolio, label: "Portfolio", features: [
-            "Increased visibility",
-            "15% higher RPM (Earn more per million impressions)",
-            "Up to ₹10,000 Ad Credits",
-            "20 Club Ownerships",
-            "No ads on social feed and videos",
-            "Access to Ask AI",
-            "Quick Support & Call back requests",
-            "Advanced Dashboard Analytics",
-            "Portfolio Crown icon at profile",
-        ]),
-        TierSpec(tier: .bureaucrat, label: "Bureaucrat", features: [
-            "Highest visibility",
-            "30% higher RPM (Earn more per million impressions)",
-            "Up to ₹25,000 Ad Credits",
-            "Unlimited Club Ownerships",
-            "Ad-free experience",
-            "Access to Ask AI",
-            "Quick Support & Call back requests",
-            "Free Startup Consultation",
-            "Advanced Dashboard Analytics",
-            "Bureaucrat Crown icon at profile",
+        TierSpec(tier: .bureaucrat, label: "Bureaucrat", features: bureaucratFeatures + [
+            "40% discount on Stan Hartley's Corporate View Advance Terminal",
         ]),
     ]
 

@@ -67,7 +67,8 @@ private val HELP_CATEGORIES = listOf(
 /**
  * One FAQ — originally mirrored web `ALL_FAQS` (HelpCentre.tsx:17-70); extended with
  * content from "Questions and answers for help centre .pages" (Developer Help
- * category, and refreshed answers across existing categories).
+ * category, and refreshed answers across existing categories). Subscription-benefit
+ * answers follow Blank 60.pdf (24 Sep 2026).
  * Jobs & Work was removed with the Work section (2026-09-12).
  */
 private data class Faq(val category: String, val question: String, val answer: String)
@@ -77,7 +78,7 @@ private val ALL_FAQS = listOf(
     Faq("getting-started", "What is Lokips?", "Lokips is a networking and project management platform where you can upload your projects and AI tools to the Web Network, collaborate with others on projects, micro-blog on the social feed, get instant Dev Consultation help, and join clubs."),
     Faq("getting-started", "How do I create an account?", "Click \"Sign Up\" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you're interested in and following some accounts. Your personalized feed will be ready immediately."),
     Faq("getting-started", "How do I navigate the platform?", "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Clubs (communities), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
-    Faq("getting-started", "Is Lokips free to use?", "Yes, Lokips is free to use. However, premium subscriptions give you a different experience than basic free users — like better monetisation, earlier monetisation eligibility, quicker support, and other free services."),
+    Faq("getting-started", "Is Lokips free to use?", "Yes, Lokips is free to use. However, premium subscriptions give you a different experience than basic free users — like better monetisation, earlier monetisation eligibility, increased visibility, and other perks."),
     // Account & Profile
     Faq("account", "How do I edit my profile?", "Go to your Profile page and click \"Edit Profile\". You can change your display name, bio, profile picture, banner image, and other details."),
     Faq("account", "How do I change my username?", "Go to Settings & Privacy → Account → Username → Edit. Your username must be unique and can contain letters, numbers, and underscores."),
@@ -100,7 +101,7 @@ private val ALL_FAQS = listOf(
     Faq("tools", "What file formats can I upload?", "You can upload .zip and .rar files as code libraries. The platform extracts and displays the file structure like GitHub, and auto-detects technologies used (React, Python, Node.js, etc.)."),
     Faq("tools", "How do I find AI tools?", "Go to Web Network from the sidebar. Browse by category, search by keyword, or use the voice/image search features. Featured tools appear at the top."),
     Faq("tools", "How does the smart search work?", "The Web Network search understands natural language. Type tool names for instant results, or describe what you need (like \"I need text to speech tools\") and the platform finds matching tools."),
-    Faq("tools", "Can I monetize my tools?", "Yes! Your tools and projects earn money once uploaded to the Web Network. After you become eligible for the revenue-sharing program, you can withdraw your payouts every month. Portfolio and Bureaucrate subscription tiers give you quicker payout eligibility."),
+    Faq("tools", "Can I monetize my tools?", "Yes! Your tools and projects earn money once uploaded to the Web Network. After you become eligible for the revenue-sharing program, you can withdraw your payouts every month. Portfolio and Bureaucrat subscription tiers give you quicker payout eligibility."),
     Faq("tools", "Is it mandatory to upload code libraries when publishing a tool?", "Yes, it's mandatory. However, no one can access your libraries without your permission — this also helps Lokips prevent copyrighted tools from being published on the Web Network."),
     Faq("tools", "Can someone upload my tool as their own?", "No. Lokips has strict rules on copyrighted content — copied tools uploaded for impression revenue are traced and removed from the network, and the accounts responsible are permanently banned without notice."),
     Faq("tools", "How do I request collaboration on someone's tool or project?", "Go to the tool/project in Web Network or on the user's profile, click \"Request Collaboration\", write a short message about how you can contribute, and send the request. The owner is notified and can accept or reject it."),
@@ -123,14 +124,14 @@ private val ALL_FAQS = listOf(
     Faq("privacy", "How do I mute specific words?", "Go to Settings & Privacy → Content Preferences → Muted Words. Add any words you want to filter. Posts containing those words won't appear in your feed."),
     Faq("privacy", "Is my data safe?", "Yes, your data is secured with us. For more details, see our Terms of Service and Privacy Policy pages from Settings & Privacy."),
     // Finance & Billing
-    Faq("billing", "What is the Executive Room?", "The Executive Room is where you purchase subscriptions — Portfolio starting at ₹499/month and Bureaucrate at ₹999/month. Subscribers enjoy benefits like earlier payout eligibility, higher RPM, more reach, and other free services."),
+    Faq("billing", "What is the Executive Room?", "The Executive Room is where you purchase subscriptions — Portfolio starting at ₹499/month and Bureaucrat at ₹999/month. Subscribers enjoy benefits like earlier payout eligibility, higher RPM, more reach, and other perks."),
     Faq("billing", "How do I get paid for my tools?", "When users purchase your tools, payments go through your subscription URL. In the future, Lokips will offer integrated payment processing."),
     Faq("billing", "Are there any platform fees?", "No — there are currently no platform fees for uploading your tools to the Web Network. It's completely free."),
     Faq("billing", "How do I check my revenue and request a payout?", "Go to More → Revenue to see all your earnings from tools, videos, and post impressions. Once eligible, you can request monthly payouts directly from this section."),
     Faq("billing", "What is the Dashboard?", "The Dashboard gives you detailed analytics about your account performance — post reach, engagement, tool impressions, follower growth, and other insights. Dashboard access is a premium feature available only to Lokips subscribers."),
     Faq("billing", "What is Ads Office?", "Ads Office lets you create and run promotional campaigns on Lokips to reach more users. Go to More → Ads Office to set up campaigns, target an audience, and set a budget. Campaigns can be created on desktop and tracked via the app."),
-    Faq("billing", "Why should I buy a subscription at Lokips?", "Subscriptions unlock the best experience on the platform — unlimited collaboration, no limit on club creation, higher reach, more RPM for revenue sharing, priority developer help, an ad-free social feed, and Dashboard analytics access. Subscribers also get priority phone support and a Crown badge shown next to their name across the platform."),
-    Faq("billing", "What does high RPM mean for subscribers?", "Lokips subscribers earn a higher revenue per million ad impressions — up to 50% higher depending on subscription tier — than normal users, and get quicker access to revenue sharing since their eligibility lock is lower."),
+    Faq("billing", "Why should I buy a subscription at Lokips?", "Subscriptions unlock the best experience on the platform — more club ownerships (unlimited on Bureaucrat), higher reach, more RPM for revenue sharing, discounts on developer help bookings, ad credits, an ad-free social feed, and Dashboard analytics access. Subscribers also get a Crown badge shown next to their name across the platform."),
+    Faq("billing", "What does high RPM mean for subscribers?", "Lokips subscribers earn a higher revenue per million ad impressions — up to 10% higher depending on subscription tier — than normal users, and get quicker access to revenue sharing since their eligibility lock is lower."),
     Faq("billing", "Can I contact Lokips support via call?", "Call support is available only to Lokips subscribers. Buy a subscription from the Executive Room to get priority call support."),
     Faq("billing", "What is the startup consultation service?", "Lokips' startup consultation service provides guidance, audits, and compliance support — from funding guidance to startup growth consultation."),
     Faq("billing", "What is Mock Startup Pitch?", "Mock Startup Pitch gives founders a simulated platform to pitch in front of Lokips investors. Lokips provides feedback, guidance, and support to help you perform your best in a real pitch."),

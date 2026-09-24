@@ -1,14 +1,15 @@
 /**
  * Lokips subscription tier benefits
  * ----------------------------------
- * One source of truth for what each tier *gives you*, separated by account
- * kind because individuals and companies have completely different plan
- * mechanics (project uploads, dev consultations vs.
- * recruitment support, etc.).
+ * One source of truth for what each tier *gives you*, per account kind.
+ * Individual and company plans list the same benefits; company Portfolio and
+ * Bureaucrat add one extra bullet (the Corporate View Advance Terminal
+ * discount), so the company lists are built from the individual ones.
  *
- * Source: PDF specs "Individual accounts subscriptions.pdf" and
- * "Company account subscriptions.pdf" (May 2026). Bullet strings are
- * stored verbatim so the UI matches the published plan sheet 1:1.
+ * Source: product owner's plan sheet "Blank 60.pdf" (24 Sep 2026). Wording is
+ * normalised only for case, grammar and number formatting; every tier, figure
+ * and benefit is as written. The lists are display copy only: editing them
+ * does not change any gating, payout or earnings logic.
  *
  * The TIER_KEYS match `users.subscription_tier` on the backend; UI labels
  * (Basic / Portfolio / Bureaucrat) are decoupled from the storage key.
@@ -22,9 +23,47 @@ export interface TierSpec {
   key: TierKey;
   /** Display label shown on the card. 'free' shows as "Basic". */
   label: 'Basic' | 'Portfolio' | 'Bureaucrat';
-  /** Bullet points verbatim from the plan PDF. */
+  /** Bullet points from the plan sheet ("Blank 60.pdf"). */
   features: string[];
 }
+
+// Individual bullets, in plan-sheet order. Company plans reuse these.
+const BASIC_FEATURES: string[] = [
+  'Standard visibility',
+  'Basic RPM',
+  'Standard payout speed',
+  '1 Web Network tool upload',
+];
+
+const PORTFOLIO_FEATURES: string[] = [
+  'Increased visibility',
+  'No ads on social feed',
+  'Access to advertising',
+  'Low monetisation eligibility bar',
+  '5% higher RPM',
+  'Standard payout speed',
+  '6 Web Network tool uploads',
+  '5 club ownerships',
+  '10% off developer help bookings',
+  'Boosted reply visibility on social feed',
+  'Up to ₹2,000 ad credits',
+  'Access to dashboard analytics',
+];
+
+const BUREAUCRAT_FEATURES: string[] = [
+  'Highest visibility',
+  'No ads on Lokips',
+  'Access to advertising',
+  'Lowest monetisation eligibility bar',
+  '10% higher RPM',
+  'Faster payouts',
+  'Unlimited Web Network tool uploads',
+  'Unlimited club ownerships',
+  '20% off developer help bookings',
+  'Boosted reply visibility on social feed',
+  'Up to ₹5,000 ad credits',
+  'Access to dashboard analytics',
+];
 
 /**
  * Per-account-kind tier benefits.
@@ -34,98 +73,27 @@ export interface TierSpec {
  */
 export const TIER_BENEFITS: Record<AccountKind, TierSpec[]> = {
   individual: [
-    {
-      key: 'free',
-      label: 'Basic',
-      features: [
-        '3 Web Network project uploads',
-        '6 Private project uploads',
-        '200 MB per project limit',
-        'Can accept up to 10 collaboration requests',
-      ],
-    },
-    {
-      key: 'portfolio',
-      label: 'Portfolio',
-      features: [
-        '6 Web Network project uploads',
-        '15 Private project uploads',
-        '4 GB per project limit',
-        'Can accept up to 20 collaboration requests',
-        '1 Free Developer Consultation call',
-        '30% higher RPM (Get paid more per million impressions)',
-        'Increased visibility in search & social feed',
-        'No ads on social page',
-        'Access to Advertisement',
-        '2 Club Ownerships',
-        'Portfolio Crown icon at profile',
-        'Access to dashboard analytics',
-        'Quick support',
-      ],
-    },
-    {
-      key: 'bureaucrat',
-      label: 'Bureaucrat',
-      features: [
-        '10 Web Network project uploads',
-        'Unlimited Private project uploads',
-        '5 GB per project limit',
-        'Unlimited collaboration requests',
-        '3 Free Developer Consultation calls',
-        '50% higher RPM (Get paid more per million impressions)',
-        'Highest visibility on Lokips',
-        'No ads on social page',
-        'Access to Advertisement',
-        'Unlimited Club Ownership',
-        '₹1,000 Ad Credits',
-        'Bureaucrat Crown icon at profile',
-        'Access to dashboard analytics',
-        'Quick support & Call back requests',
-      ],
-    },
+    { key: 'free', label: 'Basic', features: [...BASIC_FEATURES] },
+    { key: 'portfolio', label: 'Portfolio', features: [...PORTFOLIO_FEATURES] },
+    { key: 'bureaucrat', label: 'Bureaucrat', features: [...BUREAUCRAT_FEATURES] },
   ],
+  // Company = individual, plus the Corporate View discount on the paid tiers.
   company: [
-    {
-      key: 'free',
-      label: 'Basic',
-      features: [
-        'Standard visibility',
-        'Standard RPM',
-        '2 Club Ownerships',
-        'Standard Support',
-        'Basic Analytics',
-      ],
-    },
+    { key: 'free', label: 'Basic', features: [...BASIC_FEATURES] },
     {
       key: 'portfolio',
       label: 'Portfolio',
       features: [
-        'Increased visibility',
-        '15% higher RPM (Earn more per million impressions)',
-        'Up to ₹10,000 Ad Credits',
-        '20 Club Ownerships',
-        'No ads on social feed and videos',
-        'Access to Ask AI',
-        'Quick Support & Call back requests',
-        'Advanced Dashboard Analytics',
-        'Portfolio Crown icon at profile',
+        ...PORTFOLIO_FEATURES,
+        "25% discount on Stan Hartley's Corporate View Advance Terminal",
       ],
     },
     {
       key: 'bureaucrat',
       label: 'Bureaucrat',
       features: [
-        'Highest visibility',
-        '30% higher RPM (Earn more per million impressions)',
-        'Up to ₹25,000 Ad Credits',
-        'Unlimited Club Ownerships',
-        'Ad-free experience',
-        'Access to Ask AI',
-        'Quick Support & Call back requests',
-        'Free Startup Consultation',
-        'Advanced Dashboard Analytics',
-        'Bureaucrat Crown icon at profile',
-        'Recruitment support',
+        ...BUREAUCRAT_FEATURES,
+        "40% discount on Stan Hartley's Corporate View Advance Terminal",
       ],
     },
   ],
@@ -152,34 +120,26 @@ export interface CompareRow {
   bureaucrat: string;
 }
 
+// Rows shared by both account kinds, in plan-sheet order.
+const SHARED_COMPARE_ROWS: CompareRow[] = [
+  { feature: 'Visibility',               free: 'Standard', portfolio: 'Increased',           bureaucrat: 'Highest' },
+  { feature: 'Ads',                      free: 'Shown',    portfolio: 'None on social feed', bureaucrat: 'None on Lokips' },
+  { feature: 'Advertising access',       free: '—',        portfolio: '✓',                   bureaucrat: '✓' },
+  { feature: 'Monetisation eligibility', free: 'Standard', portfolio: 'Low bar',             bureaucrat: 'Lowest bar' },
+  { feature: 'RPM',                      free: 'Basic',    portfolio: '+5%',                 bureaucrat: '+10%' },
+  { feature: 'Payout speed',             free: 'Standard', portfolio: 'Standard',            bureaucrat: 'Faster' },
+  { feature: 'Web Network tool uploads', free: '1',        portfolio: '6',                   bureaucrat: 'Unlimited' },
+  { feature: 'Club ownerships',          free: '—',        portfolio: '5',                   bureaucrat: 'Unlimited' },
+  { feature: 'Developer help bookings',  free: '—',        portfolio: '10% off',             bureaucrat: '20% off' },
+  { feature: 'Reply visibility',         free: 'Standard', portfolio: 'Boosted',             bureaucrat: 'Boosted' },
+  { feature: 'Ad credits',               free: '—',        portfolio: 'Up to ₹2,000',        bureaucrat: 'Up to ₹5,000' },
+  { feature: 'Dashboard analytics',      free: '—',        portfolio: '✓',                   bureaucrat: '✓' },
+];
+
 export const COMPARE_ROWS: Record<AccountKind, CompareRow[]> = {
-  individual: [
-    { feature: 'Web Network uploads',  free: '3',     portfolio: '6',          bureaucrat: '10' },
-    { feature: 'Private uploads',      free: '6',     portfolio: '15',         bureaucrat: 'Unlimited' },
-    { feature: 'Per-project size',     free: '200 MB', portfolio: '4 GB',      bureaucrat: '5 GB' },
-    { feature: 'Collaboration limit',  free: '10',    portfolio: '20',         bureaucrat: 'Unlimited' },
-    { feature: 'Dev consultation',     free: '—',     portfolio: '1 call',     bureaucrat: '3 calls' },
-    { feature: 'RPM boost',            free: '—',     portfolio: '+30%',       bureaucrat: '+50%' },
-    { feature: 'Visibility',           free: 'Standard', portfolio: 'Increased', bureaucrat: 'Highest' },
-    { feature: 'Ads on social page',   free: 'Shown', portfolio: 'Hidden',     bureaucrat: 'Hidden' },
-    { feature: 'Advertisement access', free: '—',     portfolio: '✓',          bureaucrat: '✓' },
-    { feature: 'Club ownerships',      free: '0',     portfolio: '2',          bureaucrat: 'Unlimited' },
-    { feature: 'Ad credits',           free: '—',     portfolio: '—',          bureaucrat: '₹1,000' },
-    { feature: 'Dashboard analytics',  free: '—',     portfolio: '✓',          bureaucrat: '✓' },
-    { feature: 'Crown icon',           free: '—',     portfolio: 'Portfolio',  bureaucrat: 'Bureaucrat' },
-    { feature: 'Support',              free: 'Standard', portfolio: 'Quick',   bureaucrat: 'Quick + Call back' },
-  ],
+  individual: [...SHARED_COMPARE_ROWS],
   company: [
-    { feature: 'Visibility',           free: 'Standard', portfolio: 'Increased',  bureaucrat: 'Highest' },
-    { feature: 'RPM',                  free: 'Standard', portfolio: '+15%',       bureaucrat: '+30%' },
-    { feature: 'Ad credits',           free: '—',     portfolio: 'Up to ₹10,000', bureaucrat: 'Up to ₹25,000' },
-    { feature: 'Club ownerships',      free: '2',     portfolio: '20',            bureaucrat: 'Unlimited' },
-    { feature: 'Ads on feed & videos', free: 'Shown', portfolio: 'Hidden',        bureaucrat: 'Ad-free' },
-    { feature: 'Ask AI',               free: '—',     portfolio: '✓',             bureaucrat: '✓' },
-    { feature: 'Startup consultation', free: '—',     portfolio: '—',             bureaucrat: 'Free' },
-    { feature: 'Recruitment support',  free: '—',     portfolio: '—',             bureaucrat: '✓' },
-    { feature: 'Analytics',            free: 'Basic', portfolio: 'Advanced',      bureaucrat: 'Advanced' },
-    { feature: 'Crown icon',           free: '—',     portfolio: 'Portfolio',     bureaucrat: 'Bureaucrat' },
-    { feature: 'Support',              free: 'Standard', portfolio: 'Quick + Call back', bureaucrat: 'Quick + Call back' },
+    ...SHARED_COMPARE_ROWS,
+    { feature: 'Corporate View Advance Terminal', free: '—', portfolio: '25% off', bureaucrat: '40% off' },
   ],
 };

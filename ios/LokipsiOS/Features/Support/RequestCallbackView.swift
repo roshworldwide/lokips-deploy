@@ -69,7 +69,7 @@ struct RequestCallbackView: View {
                 Button("Request Call Back") {}
                     .buttonStyle(LokipsPillButtonStyle(kind: .filled, isEnabled: false))
                     .disabled(true)
-                Text("Phone support is available for Lokips Portfolio and Bureaucrate subscribers only.")
+                Text("Phone support is available for Lokips Portfolio and Bureaucrat subscribers only.")
                     .font(LokipsFont.sans(13))
                     .foregroundStyle(.lokipsMuted)
                     .fixedSize(horizontal: false, vertical: true)

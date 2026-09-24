@@ -13,10 +13,13 @@ import { pushTo } from './pushNotify.js';
 
 export type OrderKind = 'premium' | 'ads' | 'service_booking';
 
-// Mirrors the pricing shown in src/pages/Premium.tsx.
+// Mirrors the pricing shown by the clients (web src/pages/Premium.tsx, iOS
+// PremiumView.swift, Android PremiumScreen.kt). `group` is the company plan.
+// Company prices per Blank 60.pdf (24 Sep 2026): ₹1,999 / ₹2,999 a month;
+// yearly keeps the company convention of 12 × monthly (no yearly saving).
 const PREMIUM_PRICES = {
-  portfolio: { individual: { monthly: 499, yearly: 5499 }, group: { monthly: 7000, yearly: 84000 } },
-  bureaucrat: { individual: { monthly: 999, yearly: 10999 }, group: { monthly: 12000, yearly: 144000 } },
+  portfolio: { individual: { monthly: 499, yearly: 5499 }, group: { monthly: 1999, yearly: 23988 } },
+  bureaucrat: { individual: { monthly: 999, yearly: 10999 }, group: { monthly: 2999, yearly: 35988 } },
 } as const;
 
 // Server-side service price table (mirrors src/pages/Services.tsx). ₹0 = free.
@@ -61,7 +64,14 @@ async function computeAmount(
   if (kind === 'premium') {
     const tier = ref.tier;
     if (tier !== 'portfolio' && tier !== 'bureaucrat') throw BadRequest('invalid subscription tier');
-    const plan = ref.plan === 'group' ? 'group' : 'individual';
+    // The plan follows the ACCOUNT, not the request: a company account pays the
+    // company price. Letting the client choose meant a company could send
+    // plan:'individual' (or omit it) and pay ₹499/₹999 for the same tier.
+    const acct = (await db.prepare('SELECT type FROM users WHERE id = ?').get(userId)) as { type: string } | undefined;
+    const plan = acct?.type === 'company' ? 'group' : 'individual';
+    if (ref.plan !== undefined && ref.plan !== null && ref.plan !== plan) {
+      throw BadRequest(plan === 'group' ? 'company accounts subscribe to the company plan' : 'the company plan is for company accounts');
+    }
     const period = ref.period === 'yearly' ? 'yearly' : 'monthly';
     return { amount: PREMIUM_PRICES[tier][plan][period], normalizedRef: { tier, plan, period } };
   }

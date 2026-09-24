@@ -32,11 +32,12 @@ created = {
   'com.lokips.bureaucrat.yearly'  => '6802085549',
 }
 
+# Benefits per Blank 60.pdf (24 Sep 2026); both paid tiers get the same dashboard analytics.
 SHORT = {
-  'com.lokips.portfolio.monthly'  => 'Gold crown, advanced analytics. Renews monthly.',
-  'com.lokips.portfolio.yearly'   => 'Gold crown, advanced analytics. Renews yearly.',
-  'com.lokips.bureaucrat.monthly' => 'Red crown, top-tier analytics. Renews monthly.',
-  'com.lokips.bureaucrat.yearly'  => 'Red crown, top-tier analytics. Renews yearly.',
+  'com.lokips.portfolio.monthly'  => 'Increased visibility, 5% higher RPM. Renews monthly.',
+  'com.lokips.portfolio.yearly'   => 'Increased visibility, 5% higher RPM. Renews yearly.',
+  'com.lokips.bureaucrat.monthly' => 'Highest visibility, 10% higher RPM. Renews monthly.',
+  'com.lokips.bureaucrat.yearly'  => 'Highest visibility, 10% higher RPM. Renews yearly.',
 }
 NAMES = {
   'com.lokips.portfolio.monthly'  => 'Portfolio Monthly',

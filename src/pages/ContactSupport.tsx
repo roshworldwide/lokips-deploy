@@ -257,7 +257,7 @@ export default function ContactSupport() {
                 Request Call Back
               </button>
               <p style={{ fontSize: 13, color: '#536471', lineHeight: 1.5 }}>
-                Phone support is available for Lokips Portfolio and Bureaucrate subscribers only.
+                Phone support is available for Lokips Portfolio and Bureaucrat subscribers only.
               </p>
             </div>
           ) : callbackSubmitted ? (

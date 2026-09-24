@@ -249,7 +249,7 @@ export default function Premium() {
   const portfolioBtn = getPortfolioButtonState();
   const bureaucratBtn = getBureaucratButtonState();
 
-  // ── Feature lists per account kind (PDF specs) ─────────────────────────────
+  // ── Feature lists per account kind ("Blank 60.pdf" plan sheet) ─────────────
   // `subscriptionType` is the *viewer choice*: an individual can still preview
   // the Company plans (behind a blur prompting them to create a Company
   // account). The benefits shown must match the chosen view, not the user.
@@ -260,13 +260,15 @@ export default function Premium() {
   const compareRows = COMPARE_ROWS[accountKind];
 
   // ── Pricing helpers ────────────────────────────────────────────────────────
+  // Company (group) monthly prices per "Blank 60.pdf" (24 Sep 2026). The sheet
+  // gives no yearly company price, so yearly stays 12 × monthly (no saving).
   const portfolioPricing = {
     individual: { monthly: 499, yearly: 5499, savings: 489 },
-    group: { monthly: 7000, yearly: 84000 },
+    group: { monthly: 1999, yearly: 23988 },
   };
   const bureaucratePricing = {
     individual: { monthly: 999, yearly: 10999, savings: 989 },
-    group: { monthly: 12000, yearly: 144000 },
+    group: { monthly: 2999, yearly: 35988 },
   };
   const getPrice = (plan: 'portfolio' | 'bureaucrate') => {
     const pricing = plan === 'portfolio' ? portfolioPricing : bureaucratePricing;

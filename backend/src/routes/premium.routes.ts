@@ -64,7 +64,8 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, SubscribeBody);
     const { order, keyId } = await createOrder(userId, 'premium', {
       tier: body.tier,
-      plan: body.plan ?? 'individual',
+      // Omitted → derived from the account type in computeAmount.
+      ...(body.plan ? { plan: body.plan } : {}),
       period: body.period ?? 'monthly',
     });
     reply.code(201);

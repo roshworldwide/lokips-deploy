@@ -540,39 +540,29 @@ private fun SubscriptionSuccessDialog(tier: SubscriptionTier, onDismiss: () -> U
     )
 }
 
-// MARK: - Comparison table (web COMPARE_ROWS)
+// MARK: - Comparison table (Blank 60.pdf (24 Sep 2026))
 
 private data class CompareRow(val feature: String, val free: String, val portfolio: String, val bureaucrat: String)
 
+/** Rows shared by the Individual and Company tables ("—" = not included). */
 private val CompareIndividual = listOf(
-    CompareRow("Web Network uploads", "3", "6", "10"),
-    CompareRow("Private uploads", "6", "15", "Unlimited"),
-    CompareRow("Per-project size", "200 MB", "4 GB", "5 GB"),
-    CompareRow("Collaboration limit", "10", "20", "Unlimited"),
-    CompareRow("Dev consultation", "—", "1 call", "3 calls"),
-    CompareRow("RPM boost", "—", "+30%", "+50%"),
     CompareRow("Visibility", "Standard", "Increased", "Highest"),
-    CompareRow("Ads on social page", "Shown", "Hidden", "Hidden"),
-    CompareRow("Advertisement access", "—", "✓", "✓"),
-    CompareRow("Club ownerships", "0", "2", "Unlimited"),
-    CompareRow("Ad credits", "—", "—", "₹1,000"),
+    CompareRow("Ads", "Shown", "None on social feed", "None on Lokips"),
+    CompareRow("Advertising access", "—", "✓", "✓"),
+    CompareRow("Monetisation eligibility", "Standard", "Low bar", "Lowest bar"),
+    CompareRow("RPM", "Basic", "+5%", "+10%"),
+    CompareRow("Payout speed", "Standard", "Standard", "Faster"),
+    CompareRow("Web Network tool uploads", "1", "6", "Unlimited"),
+    CompareRow("Club ownerships", "—", "5", "Unlimited"),
+    CompareRow("Developer help bookings", "—", "10% off", "20% off"),
+    CompareRow("Reply visibility", "Standard", "Boosted", "Boosted"),
+    CompareRow("Ad credits", "—", "Up to ₹2,000", "Up to ₹5,000"),
     CompareRow("Dashboard analytics", "—", "✓", "✓"),
-    CompareRow("Tier insignia", "—", "Portfolio", "Bureaucrat"),
-    CompareRow("Support", "Standard", "Quick", "Quick + Call back"),
 )
 
-private val CompareCompany = listOf(
-    CompareRow("Visibility", "Standard", "Increased", "Highest"),
-    CompareRow("RPM", "Standard", "+15%", "+30%"),
-    CompareRow("Ad credits", "—", "Up to ₹10,000", "Up to ₹25,000"),
-    CompareRow("Club ownerships", "2", "20", "Unlimited"),
-    CompareRow("Ads on feed & videos", "Shown", "Hidden", "Ad-free"),
-    CompareRow("Ask AI", "—", "✓", "✓"),
-    CompareRow("Startup consultation", "—", "—", "Free"),
-    CompareRow("Recruitment support", "—", "—", "✓"),
-    CompareRow("Analytics", "Basic", "Advanced", "Advanced"),
-    CompareRow("Tier insignia", "—", "Portfolio", "Bureaucrat"),
-    CompareRow("Support", "Standard", "Quick + Call back", "Quick + Call back"),
+/** Company = the Individual rows plus the Corporate View discount row. */
+private val CompareCompany = CompareIndividual + listOf(
+    CompareRow("Corporate View Advance Terminal", "—", "25% off", "40% off"),
 )
 
 @Composable
@@ -756,13 +746,16 @@ private fun BillingToggle(yearly: Boolean, onSelect: (Boolean) -> Unit, savingsH
 
 private data class Pricing(val monthly: Int, val yearly: Int, val savings: Int)
 
+// Company ("group") monthly prices per Blank 60.pdf (24 Sep 2026). The PDF gives
+// no yearly company price, so yearly keeps the company convention of 12 × monthly
+// with no yearly saving.
 private val PortfolioPricing = mapOf(
     "individual" to Pricing(499, 5499, 489),
-    "group" to Pricing(7000, 84000, 0),
+    "group" to Pricing(1999, 23988, 0),
 )
 private val BureaucratPricing = mapOf(
     "individual" to Pricing(999, 10999, 989),
-    "group" to Pricing(12000, 144000, 0),
+    "group" to Pricing(2999, 35988, 0),
 )
 
 private fun pricingFor(tier: SubscriptionTier, type: String): Pricing =
@@ -792,97 +785,63 @@ private fun getDaysRemaining(startedAt: Long?): Int {
 private fun SubscriptionTier.label(): String =
     name.lowercase().replaceFirstChar { it.uppercase() }
 
-// MARK: - Feature specs (subscriptionTiers.ts TIER_BENEFITS)
+// MARK: - Feature specs (Blank 60.pdf (24 Sep 2026))
+//
+// Display-only: the server does not enforce these benefits today. Company plans
+// carry the Individual bullets plus one Corporate View discount on the paid tiers.
+
+private val BasicFeatures = listOf(
+    "Standard visibility",
+    "Basic RPM",
+    "Standard payout speed",
+    "1 Web Network tool upload",
+)
+
+private val PortfolioFeatures = listOf(
+    "Increased visibility",
+    "No ads on social feed",
+    "Access to advertising",
+    "Low monetisation eligibility bar",
+    "5% higher RPM",
+    "Standard payout speed",
+    "6 Web Network tool uploads",
+    "5 club ownerships",
+    "10% off developer help bookings",
+    "Boosted reply visibility on social feed",
+    "Up to ₹2,000 ad credits",
+    "Access to dashboard analytics",
+)
+
+private val BureaucratFeatures = listOf(
+    "Highest visibility",
+    "No ads on Lokips",
+    "Access to advertising",
+    "Lowest monetisation eligibility bar",
+    "10% higher RPM",
+    "Faster payouts",
+    "Unlimited Web Network tool uploads",
+    "Unlimited club ownerships",
+    "20% off developer help bookings",
+    "Boosted reply visibility on social feed",
+    "Up to ₹5,000 ad credits",
+    "Access to dashboard analytics",
+)
 
 private val IndividualTiers = listOf(
-    TierSpecUi(
-        SubscriptionTier.FREE, "Basic",
-        listOf(
-            "3 Web Network project uploads",
-            "6 Private project uploads",
-            "200 MB per project limit",
-            "Can accept up to 10 collaboration requests",
-        ),
-    ),
-    TierSpecUi(
-        SubscriptionTier.PORTFOLIO, "Portfolio",
-        listOf(
-            "6 Web Network project uploads",
-            "15 Private project uploads",
-            "4 GB per project limit",
-            "Can accept up to 20 collaboration requests",
-            "1 Free Developer Consultation call",
-            "30% higher RPM (Get paid more per million impressions)",
-            "Increased visibility in search & social feed",
-            "No ads on social page",
-            "Access to Advertisement",
-            "2 Club Ownerships",
-            "Portfolio insignia at profile",
-            "Access to dashboard analytics",
-            "Quick support",
-        ),
-    ),
-    TierSpecUi(
-        SubscriptionTier.BUREAUCRAT, "Bureaucrat",
-        listOf(
-            "10 Web Network project uploads",
-            "Unlimited Private project uploads",
-            "5 GB per project limit",
-            "Unlimited collaboration requests",
-            "3 Free Developer Consultation calls",
-            "50% higher RPM (Get paid more per million impressions)",
-            "Highest visibility on Lokips",
-            "No ads on social page",
-            "Access to Advertisement",
-            "Unlimited Club Ownership",
-            "₹1,000 Ad Credits",
-            "Bureaucrat insignia at profile",
-            "Access to dashboard analytics",
-            "Quick support & Call back requests",
-        ),
-    ),
+    TierSpecUi(SubscriptionTier.FREE, "Basic", BasicFeatures),
+    TierSpecUi(SubscriptionTier.PORTFOLIO, "Portfolio", PortfolioFeatures),
+    TierSpecUi(SubscriptionTier.BUREAUCRAT, "Bureaucrat", BureaucratFeatures),
 )
 
 private val CompanyTiers = listOf(
-    TierSpecUi(
-        SubscriptionTier.FREE, "Basic",
-        listOf(
-            "Standard visibility",
-            "Standard RPM",
-            "2 Club Ownerships",
-            "Standard Support",
-            "Basic Analytics",
-        ),
-    ),
+    TierSpecUi(SubscriptionTier.FREE, "Basic", BasicFeatures),
     TierSpecUi(
         SubscriptionTier.PORTFOLIO, "Portfolio",
-        listOf(
-            "Increased visibility",
-            "15% higher RPM (Earn more per million impressions)",
-            "Up to ₹10,000 Ad Credits",
-            "20 Club Ownerships",
-            "No ads on social feed and videos",
-            "Access to Ask AI",
-            "Quick Support & Call back requests",
-            "Advanced Dashboard Analytics",
-            "Portfolio insignia at profile",
-        ),
+        PortfolioFeatures + "25% discount on Stan Hartley's Corporate View Advance Terminal",
     ),
     TierSpecUi(
         SubscriptionTier.BUREAUCRAT, "Bureaucrat",
-        listOf(
-            "Highest visibility",
-            "30% higher RPM (Earn more per million impressions)",
-            "Up to ₹25,000 Ad Credits",
-            "Unlimited Club Ownerships",
-            "Ad-free experience",
-            "Access to Ask AI",
-            "Quick Support & Call back requests",
-            "Free Startup Consultation",
-            "Advanced Dashboard Analytics",
-            "Bureaucrat insignia at profile",
-            "Recruitment support",
-        ),
+        BureaucratFeatures + "40% discount on Stan Hartley's Corporate View Advance Terminal",
     ),
 )
 

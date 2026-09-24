@@ -138,7 +138,7 @@ internal fun RequestCallbackContent(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "Phone support is available for Lokips Portfolio and Bureaucrate subscribers only.",
+                        "Phone support is available for Lokips Portfolio and Bureaucrat subscribers only.",
                         style = LokipsType.sans(13),
                         color = colors.muted,
                     )
