@@ -528,11 +528,15 @@ struct ReplyComposerTarget: Identifiable, Equatable {
         authorAvatar = reply.authorAvatar
         authorTier = reply.authorSubscriptionTier ?? .free
         createdAt = reply.createdAt
-        content = reply.content
-        // Replies carry their attachments inline in the content text, so there
-        // is no separate media URL to quote.
-        mediaURL = nil
-        isVideo = false
+        // A reply carries its attachments inline in the content string, so the
+        // raw text holds image/video URLs and ``` fences. Quoting it verbatim
+        // printed that markup at the user; parse it the way the reply row does
+        // so the quoted card shows the prose and a real thumbnail, matching
+        // what quoting a post looks like.
+        let parsed = ReplyContent.parse(reply.content)
+        content = parsed.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        mediaURL = parsed.images.first ?? parsed.videos.first
+        isVideo = parsed.images.isEmpty && !parsed.videos.isEmpty
     }
 }
 

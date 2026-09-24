@@ -20,6 +20,7 @@ import {
 } from '../lib/authThrottle.js';
 import { createSession, revokeSession, revokeAllSessions } from '../lib/sessions.js';
 import { isCvPublished } from '../lib/cvPublished.js';
+import { publishedSql, authorActiveSql } from './posts.routes.js';
 import { permanentlyDeleteUser } from '../lib/accountLifecycle.js';
 import { emailProvider, verificationEmail, passwordResetEmail } from '../providers/email.js';
 import { smsProvider } from '../providers/sms.js';
@@ -172,7 +173,24 @@ async function loadUserExtras(userId: string) {
   const following = ((await db.prepare('SELECT COUNT(*) AS c FROM follows WHERE follower_id = ?').get(userId)) as { c: number }).c;
   const interests = ((await db.prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as { interest: string }[]).map((r) => r.interest);
   const followingList = ((await db.prepare('SELECT followed_id AS id FROM follows WHERE follower_id = ?').all(userId)) as { id: string }[]).map((r) => r.id);
-  return { followers, following, interests, followingList, cvPublished: await isCvPublished(userId) };
+  // Must match users.routes.ts exactly. `selfUser` defaults a missing
+  // postsCount to 0, so leaving it out here does not omit the field — it sends
+  // a confident zero, and the iOS profile overwrites the real count with it on
+  // every /auth/me refresh.
+  const postsCount = ((await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM posts p
+           WHERE p.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+             AND (p.thread_id IS NULL OR p.is_thread_head = 1)
+             AND ${publishedSql('p')} AND ${authorActiveSql('p')})
+         +
+         (SELECT COUNT(*) FROM post_reposts r JOIN posts p ON p.id = r.post_id
+           WHERE r.user_id = ? AND p.deleted_at IS NULL AND p.club_id IS NULL
+             AND ${publishedSql('p')} AND ${authorActiveSql('p')}) AS c`,
+    )
+    .get(userId, userId)) as { c: number }).c;
+  return { followers, following, postsCount, interests, followingList, cvPublished: await isCvPublished(userId) };
 }
 
 const routes: FastifyPluginAsync = async (app) => {

@@ -46,7 +46,7 @@ struct NotificationsView: View {
                     DrawerAvatar()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if localUnreadCount > 0 {
+                    if localUnreadCount > 0 || notificationStore.unreadCount > 0 {
                         Button("Mark all read") { showMarkAllConfirm = true }
                             .font(LokipsFont.sans(15, .semibold))
                             .foregroundStyle(.lokipsBlue)
@@ -110,6 +110,12 @@ struct NotificationsView: View {
         (filter == .all || filter == .follows) && !pendingRequests.isEmpty
     }
 
+    /// Unread rows the user can actually see. The bell follows the server's
+    /// count, which also includes rows this screen hides (transients older than
+    /// the pages we fetched, and activity from since-deactivated accounts), so
+    /// "Mark all read" is offered whenever EITHER is non-zero — gating it on
+    /// this alone hid the only escape hatch in exactly the case where the badge
+    /// was unclearable.
     private var localUnreadCount: Int {
         items.filter { !$0.isRead }.count
     }
@@ -339,14 +345,43 @@ struct NotificationsView: View {
         }
     }
 
+    /// How many all-transient pages to skip before giving up, so a pathological
+    /// backlog can't hold the screen in a fetch loop.
+    private static let maxTransientPageSkips = 10
+
+    /// Fetches until at least one row survives `persistsInApp`.
+    ///
+    /// The server pages over raw rows and the transient filter runs here, so a
+    /// page can filter down to nothing. That used to strand the list: with no
+    /// rendered row there is no `onAppear` to call `loadMore`, so a run of 20+
+    /// campaign rows showed "No notifications yet" while real activity sat one
+    /// cursor away. Keep paging until there is something to show — or until
+    /// the server runs out.
+    private func fetchVisible(
+        startingAt cursor: String?
+    ) async throws -> (visible: [LokipsNotification], next: String?, seen: [LokipsNotification]) {
+        var visible: [LokipsNotification] = []
+        var seen: [LokipsNotification] = []
+        var next = cursor
+        var pages = 0
+        repeat {
+            let (notes, following) = try await service.list(filter: filter, cursor: next, limit: 20)
+            seen.append(contentsOf: notes)
+            visible.append(contentsOf: notes.filter { $0.type.persistsInApp })
+            next = following
+            pages += 1
+        } while visible.isEmpty && next != nil && pages < Self.maxTransientPageSkips
+        return (visible, next, seen)
+    }
+
     private func refresh() async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let (notes, cursor) = try await service.list(filter: filter, cursor: nil, limit: 20)
-            items = notes.filter { $0.type.persistsInApp }
-            retireTransient(notes)
-            nextCursor = cursor
+            let (visible, next, seen) = try await fetchVisible(startingAt: nil)
+            items = visible
+            nextCursor = next
+            retireTransient(seen)
             error = nil
         } catch let err as APIError {
             error = err
@@ -360,10 +395,10 @@ struct NotificationsView: View {
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
-            let (notes, next) = try await service.list(filter: filter, cursor: cursor, limit: 20)
-            items.append(contentsOf: notes.filter { $0.type.persistsInApp })
-            retireTransient(notes)
+            let (visible, next, seen) = try await fetchVisible(startingAt: cursor)
+            items.append(contentsOf: visible)
             nextCursor = next
+            retireTransient(seen)
         } catch {
         }
     }

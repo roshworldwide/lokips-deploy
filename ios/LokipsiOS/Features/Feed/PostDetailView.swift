@@ -34,6 +34,10 @@ struct PostDetailView: View {
     @State private var isSubmitting = false
     @State private var pendingReplyIds: Set<String> = []
     @State private var failedReplyIds: Set<String> = []
+    /// The post's own reply icon opens the same popup the feed uses. It used
+    /// to fall through to PostActionsBar's empty default closure, so tapping
+    /// it did nothing at all on this screen.
+    @State private var postComposerTarget: ReplyComposerTarget?
 
     @State private var heroVideoController = FeedVideoPlayerController()
 
@@ -68,6 +72,15 @@ struct PostDetailView: View {
             }
         }
         .onDisappear { heroVideoController.release() }
+        // Anchored on the screen's root, not inside the ScrollView: a sheet
+        // attached to a scrolling subview is not reliably presented.
+        .sheet(item: $postComposerTarget) { target in
+            PostReplyComposerSheet(target: target) { content in
+                await submitReply(content: content, parentReplyId: nil)
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
+        }
     }
 
     @ViewBuilder
@@ -278,7 +291,11 @@ struct PostDetailView: View {
             .padding(.vertical, 12)
 
             Divider().overlay(Color.lokipsBorder)
-            PostActionsBar(post: p, showImpressions: false)
+            PostActionsBar(
+                post: p,
+                onReplyTap: { postComposerTarget = ReplyComposerTarget(post: p) },
+                showImpressions: false
+            )
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             Divider().overlay(Color.lokipsBorder)
@@ -486,7 +503,7 @@ struct PostDetailView: View {
             onRepost: { toggleReplyRepost(reply.id) },
             onSave: { toggleReplySave(reply.id) },
             onDelete: { deleteReply(reply.id) },
-            onSubmitNested: { content in submitReply(content: content, parentReplyId: reply.id) },
+            onSubmitNested: { content in await submitReply(content: content, parentReplyId: reply.id) },
             onOpenThread: isFocused ? nil : {
                 path.append(ReplyThreadRoute(postId: postId, replyId: reply.id))
             }
@@ -584,9 +601,16 @@ struct PostDetailView: View {
         }
     }
 
-    private func submitReply(content: String, parentReplyId: String?) {
+    /// Posts a reply and reports whether it actually landed.
+    ///
+    /// The popup needs the real answer: it keeps itself open and preserves the
+    /// user's text when this returns false, exactly as the feed's composer
+    /// does. Returning before the network call would toast "Reply posted" over
+    /// a reply that never existed.
+    @discardableResult
+    private func submitReply(content: String, parentReplyId: String?) async -> Bool {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
         let me = authStore.user
         let tempId = "temp-\(Int(Date().timeIntervalSince1970 * 1000))"
         let optimistic = Reply(
@@ -618,29 +642,29 @@ struct PostDetailView: View {
         }
         store.adjustComments(postId, by: 1)
         isSubmitting = true
-        Task {
-            do {
-                let created = try await replyService.create(
-                    forPost: postId,
-                    .init(content: trimmed, parentReplyId: parentReplyId)
-                )
-                replies = replies.map { $0.id == tempId ? created : $0 }
-                pendingReplyIds.remove(tempId)
-                isSubmitting = false
-                await Analytics.shared.track(.replyCreated, [
-                    "post_id": .string(postId),
-                    "parent_id": .string(parentReplyId ?? postId),
-                    "is_reply_to_reply": .bool(parentReplyId != nil),
-                ])
-            } catch {
-                pendingReplyIds.remove(tempId)
-                failedReplyIds.insert(tempId)
-                isSubmitting = false
-                if let parentReplyId {
-                    bumpRepliesCount(parentReplyId, by: -1)
-                }
-                store.adjustComments(postId, by: -1)
+        do {
+            let created = try await replyService.create(
+                forPost: postId,
+                .init(content: trimmed, parentReplyId: parentReplyId)
+            )
+            replies = replies.map { $0.id == tempId ? created : $0 }
+            pendingReplyIds.remove(tempId)
+            isSubmitting = false
+            await Analytics.shared.track(.replyCreated, [
+                "post_id": .string(postId),
+                "parent_id": .string(parentReplyId ?? postId),
+                "is_reply_to_reply": .bool(parentReplyId != nil),
+            ])
+            return true
+        } catch {
+            pendingReplyIds.remove(tempId)
+            failedReplyIds.insert(tempId)
+            isSubmitting = false
+            if let parentReplyId {
+                bumpRepliesCount(parentReplyId, by: -1)
             }
+            store.adjustComments(postId, by: -1)
+            return false
         }
     }
 
@@ -758,10 +782,9 @@ struct PostDetailView: View {
                         ReplyAttachToolbar(draft: $bottomDraft, onEmoji: { replyText += $0 })
                         Spacer()
                         Button {
-                            submitReply(
-                                content: bottomDraft.buildContent(text: replyText),
-                                parentReplyId: focusReplyId
-                            )
+                            let content = bottomDraft.buildContent(text: replyText)
+                            let parent = focusReplyId
+                            Task { await submitReply(content: content, parentReplyId: parent) }
                             replyText = ""
                             bottomDraft.clear()
                         } label: {
@@ -938,7 +961,7 @@ private struct ReplyRowView: View {
     var onRepost: () -> Void
     var onSave: () -> Void
     var onDelete: () -> Void
-    var onSubmitNested: (String) -> Void
+    var onSubmitNested: (String) async -> Bool
     var onOpenThread: (() -> Void)?
 
     /// Replying to a reply opens the SAME popup the feed uses. This row used to
@@ -970,9 +993,9 @@ private struct ReplyRowView: View {
                 PostReplyComposerSheet(target: target) { content in
                     // Routed through the detail screen's own submit so the
                     // optimistic insert, pending/failed state and the reply
-                    // counters all behave exactly as the inline box did.
-                    onSubmitNested(content)
-                    return true
+                    // counters all behave exactly as the inline box did — and
+                    // awaited, so a failure keeps the sheet open with the text.
+                    await onSubmitNested(content)
                 }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
