@@ -941,9 +941,10 @@ private struct ReplyRowView: View {
     var onSubmitNested: (String) -> Void
     var onOpenThread: (() -> Void)?
 
-    @State private var showReplyBox = false
-    @State private var nestedText = ""
-    @State private var nestedDraft = ReplyDraft()
+    /// Replying to a reply opens the SAME popup the feed uses. This row used to
+    /// expand a small inline box instead, which is the UI mismatch reported on
+    /// 24 Sep 2026 — the composer now looks identical wherever it is opened.
+    @State private var showReplyComposer: ReplyComposerTarget?
 
     private var canReplyHere: Bool { !isPending && !isFailed }
     private var canOpenThread: Bool { onOpenThread != nil && !isPending && !isFailed && !isFocused }
@@ -960,14 +961,22 @@ private struct ReplyRowView: View {
                         onOpenProfile: onOpenProfile
                     )
                     actionBar
-                    if showReplyBox {
-                        nestedReplyBox
-                    }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            .sheet(item: $showReplyComposer) { target in
+                PostReplyComposerSheet(target: target) { content in
+                    // Routed through the detail screen's own submit so the
+                    // optimistic insert, pending/failed state and the reply
+                    // counters all behave exactly as the inline box did.
+                    onSubmitNested(content)
+                    return true
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.hidden)
+            }
             .contentShape(Rectangle())
             .onTapGesture {
                 if canOpenThread { onOpenThread?() }
@@ -1018,7 +1027,7 @@ private struct ReplyRowView: View {
                 count: reply.repliesCount,
                 tint: .lokipsMuted,
                 enabled: canReplyHere
-            ) { showReplyBox.toggle() }
+            ) { showReplyComposer = ReplyComposerTarget(reply: reply) }
             Spacer(minLength: 0)
             replyAction(
                 icon: "arrow.2.squarepath",
@@ -1092,60 +1101,6 @@ private struct ReplyRowView: View {
         .accessibilityValue(count.map { CompactNumber.format($0) } ?? "")
     }
 
-    private var nestedReplyBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Reply to \(reply.authorName)…", text: $nestedText, axis: .vertical)
-                .lineLimit(1...4)
-                .font(LokipsFont.sans(14))
-                .foregroundStyle(.lokipsInk)
-                .padding(10)
-                .background(Color.lokipsHover)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-            ReplyDraftPreviews(draft: $nestedDraft)
-
-            HStack {
-                ReplyAttachToolbar(draft: $nestedDraft, onEmoji: { nestedText += $0 })
-                Spacer()
-                HStack(spacing: 8) {
-                    Button {
-                        nestedDraft.clear()
-                        nestedText = ""
-                        showReplyBox = false
-                    } label: {
-                        Text("Cancel")
-                            .font(LokipsFont.sans(13, .medium))
-                            .foregroundStyle(.lokipsMuted)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                    Button {
-                        onSubmitNested(nestedDraft.buildContent(text: nestedText))
-                        nestedDraft.clear()
-                        nestedText = ""
-                        showReplyBox = false
-                    } label: {
-                        Text("Reply")
-                            .font(LokipsFont.sans(13, .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(canSubmitNested ? Color.lokipsBlue : Color.lokipsBlueDisabled)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmitNested)
-                }
-            }
-        }
-        .padding(.top, 12)
-    }
-
-    private var canSubmitNested: Bool {
-        (!nestedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || nestedDraft.hasAny)
-            && !nestedDraft.uploading
-    }
 }
 
 private struct ReplyRichContentView: View {

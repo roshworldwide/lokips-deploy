@@ -122,8 +122,19 @@ struct PostCardView: View {
                 .presentationDetents([.height(320)])
         }
         .sheet(isPresented: $showReplyComposer) {
-            PostReplyComposerSheet(post: post) { ok in
-                if ok { store.adjustComments(post.id, by: 1) }
+            PostReplyComposerSheet(target: ReplyComposerTarget(post: post)) { content in
+                do {
+                    _ = try await ReplyService().create(forPost: post.id, .init(content: content))
+                    await Analytics.shared.track(.replyCreated, [
+                        "post_id": .string(post.id),
+                        "parent_id": .string(post.id),
+                        "is_reply_to_reply": .bool(false),
+                    ])
+                    store.adjustComments(post.id, by: 1)
+                    return true
+                } catch {
+                    return false
+                }
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
@@ -482,9 +493,56 @@ private struct ImpressionsSheet: View {
     }
 }
 
-private struct PostReplyComposerSheet: View {
-    let post: Post
-    var onDone: (Bool) -> Void = { _ in }
+/// What the reply composer is replying TO — a post in the feed, or a reply on
+/// the detail screen. Both surfaces must show the SAME popup, so the sheet
+/// takes this neutral description instead of a `Post`.
+///
+/// `id` is the entity being replied to, which also drives `.sheet(item:)`.
+struct ReplyComposerTarget: Identifiable, Equatable {
+    let id: String
+    let authorName: String
+    let authorHandle: String
+    let authorAvatar: String?
+    let authorTier: SubscriptionTier
+    let createdAt: Int64
+    let content: String
+    let mediaURL: String?
+    let isVideo: Bool
+
+    init(post: Post) {
+        id = post.id
+        authorName = post.authorName
+        authorHandle = post.authorHandle
+        authorAvatar = post.authorAvatar
+        authorTier = post.authorSubscriptionTier
+        createdAt = post.createdAt
+        content = post.content
+        mediaURL = post.media.first
+        isVideo = post.mediaType == .video
+    }
+
+    init(reply: Reply) {
+        id = reply.id
+        authorName = reply.authorName
+        authorHandle = reply.authorHandle
+        authorAvatar = reply.authorAvatar
+        authorTier = reply.authorSubscriptionTier ?? .free
+        createdAt = reply.createdAt
+        content = reply.content
+        // Replies carry their attachments inline in the content text, so there
+        // is no separate media URL to quote.
+        mediaURL = nil
+        isVideo = false
+    }
+}
+
+/// The reply popup. Presentation only — the caller owns how the reply is
+/// actually posted, via `onSubmit`, so the feed can fire its own service call
+/// while the detail screen routes through its optimistic insert.
+struct PostReplyComposerSheet: View {
+    let target: ReplyComposerTarget
+    /// Returns true when the reply was accepted. The sheet dismisses on true.
+    var onSubmit: (String) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.authStore) private var authStore
@@ -541,42 +599,42 @@ private struct PostReplyComposerSheet: View {
 
     private var quotedPost: some View {
         HStack(alignment: .top, spacing: 12) {
-            UserAvatar(name: post.authorName, imageURL: post.authorAvatar, size: 40)
+            UserAvatar(name: target.authorName, imageURL: target.authorAvatar, size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(post.authorName)
+                    Text(target.authorName)
                         .font(LokipsFont.sans(14, .semibold))
                         .foregroundStyle(.lokipsInk)
                         .lineLimit(1)
-                    SubscriptionBadge(tier: post.authorSubscriptionTier, size: 14)
-                    Text("@\(post.authorHandle)")
+                    SubscriptionBadge(tier: target.authorTier, size: 14)
+                    Text("@\(target.authorHandle)")
                         .font(LokipsFont.sans(12))
                         .foregroundStyle(.lokipsMuted)
                         .lineLimit(1)
                     Text("·")
                         .font(LokipsFont.sans(12))
                         .foregroundStyle(.lokipsMuted)
-                    Text(RelativeTime.short(fromUnixMs: post.createdAt))
+                    Text(RelativeTime.short(fromUnixMs: target.createdAt))
                         .font(LokipsFont.sans(12))
                         .foregroundStyle(.lokipsMuted)
                 }
 
-                if !post.content.isEmpty {
-                    Text(post.content)
+                if !target.content.isEmpty {
+                    Text(target.content)
                         .font(LokipsFont.sans(15))
                         .foregroundStyle(.lokipsInk)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if let first = post.media.first {
+                if let first = target.mediaURL {
                     quotedMedia(first)
                         .padding(.top, 4)
                 }
 
                 (Text("Replying to ")
                     .foregroundStyle(Color.lokipsMuted)
-                 + Text("@\(post.authorHandle)")
+                 + Text("@\(target.authorHandle)")
                     .foregroundStyle(Color.lokipsBlue))
                     .font(LokipsFont.sans(13))
                     .padding(.top, 4)
@@ -596,7 +654,7 @@ private struct PostReplyComposerSheet: View {
 
     @ViewBuilder
     private func quotedMedia(_ urlString: String) -> some View {
-        if post.mediaType == .video {
+        if target.isVideo {
             ZStack {
                 Color.black
                 Image(systemName: "play.fill")
@@ -737,25 +795,16 @@ private struct PostReplyComposerSheet: View {
         guard !content.isEmpty else { return }
         submitting = true
         Task {
-            let ok: Bool
-            do {
-                _ = try await ReplyService().create(forPost: post.id, .init(content: content))
-                await Analytics.shared.track(.replyCreated, [
-                    "post_id": .string(post.id),
-                    "parent_id": .string(post.id),
-                    "is_reply_to_reply": .bool(false),
-                ])
-                ok = true
-            } catch {
-                ok = false
-            }
+            // The caller decides how this is posted: the feed hits the reply
+            // service directly, the detail screen routes through its optimistic
+            // insert so the thread and its counters update in place.
+            let ok = await onSubmit(content)
             submitting = false
             ToastCenter.shared.show(
                 ok ? "Reply posted" : "Couldn't post reply",
                 systemImage: ok ? "bubble.left.fill" : "exclamationmark.triangle.fill",
                 tint: ok ? .primary : .red
             )
-            onDone(ok)
             if ok { dismiss() }
         }
     }

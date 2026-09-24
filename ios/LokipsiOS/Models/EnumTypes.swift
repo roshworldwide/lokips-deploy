@@ -34,12 +34,53 @@ enum NotificationType: String, Codable, Sendable {
     case message
     case collaborationRequest = "collaboration_request"
     case collaborationAccepted = "collaboration_accepted"
+    case collaborationInvite = "collaboration_invite"
     case toolLike = "tool_like"
+    case toolVersion = "tool_version"
+    case toolVersionApproved = "tool_version_approved"
+    case toolVersionRejected = "tool_version_rejected"
+    case resumeParseFailed = "resume_parse_failed"
+    case subscriptionCancelled = "subscription_cancelled"
+
+    // ── Transient: delivered as a push, never kept in the in-app list ───────
+    /// Marketing / lifecycle campaigns (all 32 share this one type).
+    case campaign
+    /// Cron-generated engagement nudges.
+    case postLowReach = "post_low_reach"
+    case collabPending = "collab_pending"
+    /// Server-internal bookkeeping row, never meant for a human.
+    case videoFollowDispatched = "video_follow_dispatched"
+
     case unknown
 
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         self = NotificationType(rawValue: raw) ?? .unknown
+    }
+
+    /// Does this belong in the in-app Notifications list?
+    ///
+    /// The backend keeps engagement pushes in the SAME `notifications` table as
+    /// real activity and never expires them, so the client decides what stays.
+    /// Activity somebody performed — a follow, a message, a repost, anything on
+    /// the Web Network — stays. Campaigns and cron nudges are push-only: they
+    /// are shown once as a banner and must not linger in the list.
+    ///
+    /// `.unknown` is treated as transient so a type this build doesn't model
+    /// can never render as the placeholder "You have a new notification". The
+    /// trade-off is deliberate: a NEW backend type stays invisible until it is
+    /// added above, which is far better than showing everyone a blank row.
+    var persistsInApp: Bool {
+        switch self {
+        case .follow, .followRequest, .followAccepted,
+             .like, .repost, .reply, .message,
+             .collaborationRequest, .collaborationAccepted, .collaborationInvite,
+             .toolLike, .toolVersion, .toolVersionApproved, .toolVersionRejected,
+             .resumeParseFailed, .subscriptionCancelled:
+            return true
+        case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
+            return false
+        }
     }
 }
 

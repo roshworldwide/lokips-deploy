@@ -258,6 +258,19 @@ struct NotificationsView: View {
         }
     }
 
+    /// Engagement pushes are hidden from the list, but the server still counts
+    /// them as unread — leave them and the bell keeps a badge the user can
+    /// never clear by reading. Mark them read the moment we see them, since
+    /// the push itself was the delivery.
+    private func retireTransient(_ notes: [LokipsNotification]) {
+        let ids = notes.filter { !$0.type.persistsInApp && !$0.isRead }.map(\.id)
+        guard !ids.isEmpty else { return }
+        Task {
+            try? await service.markSeen(ids)
+            await notificationStore.refresh()
+        }
+    }
+
     private func flushSeen() async {
         let ids = seenBuffer.filter { id in items.contains { $0.id == id && !$0.isRead } }
         seenBuffer.removeAll()
@@ -306,7 +319,22 @@ struct NotificationsView: View {
             } else if let handle = note.payload?.userHandle {
                 path.append(FeedTabView.Route.profile(handle))
             }
-        case .unknown:
+        case .collaborationInvite:
+            if let toolId = note.toolId {
+                path.append(MoreRoute.tool(toolId))
+            } else {
+                path.append(MoreRoute.manageProjects)
+            }
+        case .toolVersion:
+            if let toolId = note.toolId { path.append(MoreRoute.tool(toolId)) }
+        case .toolVersionApproved, .toolVersionRejected:
+            path.append(MoreRoute.manageProjects)
+        case .resumeParseFailed:
+            path.append(MoreRoute.settings())
+        case .subscriptionCancelled:
+            path.append(MoreRoute.premium)
+        // Never rendered (filtered by `persistsInApp`), so never tapped.
+        case .campaign, .postLowReach, .collabPending, .videoFollowDispatched, .unknown:
             break
         }
     }
@@ -316,7 +344,8 @@ struct NotificationsView: View {
         defer { isLoading = false }
         do {
             let (notes, cursor) = try await service.list(filter: filter, cursor: nil, limit: 20)
-            items = notes.filter { $0.type != .unknown }
+            items = notes.filter { $0.type.persistsInApp }
+            retireTransient(notes)
             nextCursor = cursor
             error = nil
         } catch let err as APIError {
@@ -332,7 +361,8 @@ struct NotificationsView: View {
         defer { isLoadingMore = false }
         do {
             let (notes, next) = try await service.list(filter: filter, cursor: cursor, limit: 20)
-            items.append(contentsOf: notes.filter { $0.type != .unknown })
+            items.append(contentsOf: notes.filter { $0.type.persistsInApp })
+            retireTransient(notes)
             nextCursor = next
         } catch {
         }
@@ -347,8 +377,16 @@ struct NotificationsView: View {
         case .follow, .followAccepted: return .lokipsBlue
         case .followRequest:         return .lokipsBlue
         case .collaborationRequest:  return .lokipsSuccess
-        case .collaborationAccepted: return .lokipsSuccess
-        case .unknown:               return .lokipsMuted
+        case .collaborationAccepted,
+             .collaborationInvite:   return .lokipsSuccess
+        case .toolVersion,
+             .toolVersionApproved:   return .lokipsSuccess
+        case .toolVersionRejected,
+             .resumeParseFailed:     return .lokipsLike
+        case .subscriptionCancelled: return .lokipsMuted
+        case .campaign, .postLowReach, .collabPending,
+             .videoFollowDispatched,
+             .unknown:               return .lokipsMuted
         }
     }
 }

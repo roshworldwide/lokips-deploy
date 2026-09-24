@@ -42,6 +42,24 @@ extension LokipsNotification {
             let tool = payload?.toolName ?? "a tool"
             return "\(actor) accepted your collaboration request on \(tool)"
         case .toolLike:         return "\(actor) liked your tool"
+        case .collaborationInvite:
+            let tool = payload?.toolName ?? "a tool"
+            return "\(actor) invited you to collaborate on \(tool)"
+        case .toolVersion:
+            let tool = payload?.toolName ?? "a tool you follow"
+            return "\(actor) shipped a new version of \(tool)"
+        case .toolVersionApproved:
+            return "Your update to \(payload?.toolName ?? "your tool") was approved"
+        case .toolVersionRejected:
+            return "Your update to \(payload?.toolName ?? "your tool") needs changes"
+        case .resumeParseFailed:
+            return "We couldn't read your resume — try uploading it again"
+        case .subscriptionCancelled:
+            return "Your subscription has been cancelled"
+        // Push-only. Filtered out of the list by `persistsInApp`, so these
+        // strings are a fallback that should never reach the screen.
+        case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:
+            return payload?.message ?? "Lokips update"
         case .unknown:          return "You have a new notification"
         }
     }
@@ -52,11 +70,16 @@ extension LokipsNotification {
             return payload?.postPreview
         case .message:
             return payload?.messagePreview
-        case .collaborationRequest:
+        case .collaborationRequest, .collaborationInvite:
             return payload?.message
         case .collaborationAccepted:
             return nil
-        case .follow, .followRequest, .followAccepted, .unknown:
+        case .toolVersion, .toolVersionApproved, .toolVersionRejected:
+            return payload?.toolName
+        case .follow, .followRequest, .followAccepted,
+             .resumeParseFailed, .subscriptionCancelled,
+             .campaign, .postLowReach, .collabPending, .videoFollowDispatched,
+             .unknown:
             return nil
         }
     }
@@ -69,9 +92,18 @@ extension LokipsNotification {
         case .repost:                  return "arrow.2.squarepath"
         case .reply:                   return "bubble.left.fill"
         case .message:                 return "envelope.fill"
-        case .collaborationRequest:    return "person.2.fill"
+        case .collaborationRequest,
+             .collaborationInvite:     return "person.2.fill"
         case .collaborationAccepted:   return "checkmark.seal.fill"
-        case .unknown:                 return "bell.fill"
+        case .toolVersion:             return "shippingbox.fill"
+        case .toolVersionApproved:     return "checkmark.seal.fill"
+        case .toolVersionRejected:     return "exclamationmark.triangle.fill"
+        case .resumeParseFailed:       return "doc.badge.exclamationmark"
+        case .subscriptionCancelled:   return "creditcard.fill"
+        case .campaign, .postLowReach,
+             .collabPending,
+             .videoFollowDispatched,
+             .unknown:                 return "bell.fill"
         }
     }
 }

@@ -207,8 +207,15 @@ struct MainTabView: View {
             }
         case .like, .repost, .reply, .toolLike,
              .follow, .followRequest, .followAccepted, .collaborationRequest,
-             .collaborationAccepted, .unknown:
+             .collaborationAccepted, .collaborationInvite,
+             .toolVersion, .toolVersionApproved, .toolVersionRejected,
+             .resumeParseFailed, .subscriptionCancelled, .unknown:
             selection = .activity
+        // Engagement pushes have no row waiting in the list, so sending the
+        // user to an Activity tab that won't show them would be a dead end.
+        // Opening the app on the feed is the honest landing.
+        case .campaign, .postLowReach, .collabPending, .videoFollowDispatched:
+            selection = .social
         }
     }
 }
