@@ -22,6 +22,7 @@ struct ConversationView: View {
     @State private var otherHandle: String?
     @State private var otherAvatar: String?
     @State private var otherTier: SubscriptionTier?
+    @State private var otherBotLabel: String?
     @State private var isBlocked = false
     @State private var isMuted = false
     @State private var isFollowing = false
@@ -105,6 +106,7 @@ struct ConversationView: View {
                     if let otherTier {
                         SubscriptionBadge(tier: otherTier, size: 14)
                     }
+                    BotBadge(label: otherBotLabel)
                 }
                 if let handle = otherHandle {
                     Text("@\(handle)")
@@ -386,6 +388,7 @@ struct ConversationView: View {
         otherHandle = other.username
         otherAvatar = other.avatar
         otherTier = other.subscriptionTier
+        otherBotLabel = other.botBadgeLabel
         isFollowing = authStore.user?.followingList.contains(other.id) ?? false
     }
 

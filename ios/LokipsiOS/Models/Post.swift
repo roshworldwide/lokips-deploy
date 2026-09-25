@@ -7,6 +7,8 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     let authorHandle: String
     var authorAvatar: String?
     var authorSubscriptionTier: SubscriptionTier = .free
+    var authorIsBot: Bool = false
+    var authorBotLabel: String?
 
     var content: String
     var media: [String]
@@ -39,7 +41,7 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, userId, authorName, authorHandle, authorAvatar
-        case authorSubscriptionTier
+        case authorSubscriptionTier, authorIsBot, authorBotLabel
         case content, media, mediaType, hashtags
         case clubId, threadId, parentId, isThreadHead
         case replySettings, timestamp, createdAt
@@ -58,6 +60,8 @@ extension Post {
         authorHandle = try c.decode(String.self, forKey: .authorHandle)
         authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
         authorSubscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .authorSubscriptionTier) ?? .free
+        authorIsBot = try c.decodeIfPresent(Bool.self, forKey: .authorIsBot) ?? false
+        authorBotLabel = try c.decodeIfPresent(String.self, forKey: .authorBotLabel)
         content = try c.decode(String.self, forKey: .content)
         media = try c.decode([String].self, forKey: .media)
         mediaType = try c.decodeIfPresent(PostMediaType.self, forKey: .mediaType)
@@ -89,6 +93,8 @@ struct ReplySettings: Codable, Hashable, Sendable {
 }
 
 extension Post {
+    var authorBotBadgeLabel: String? { BotBadgeText.label(isBot: authorIsBot, label: authorBotLabel) }
+
     var heroMediaURL: URL? {
         guard let first = media.first, let url = URL(string: first) else { return nil }
         return url

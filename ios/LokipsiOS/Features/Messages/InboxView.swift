@@ -105,6 +105,7 @@ struct InboxView: View {
                     if let tier = other?.subscriptionTier {
                         SubscriptionBadge(tier: tier, size: 13)
                     }
+                    BotBadge(label: other?.botBadgeLabel)
                     Spacer()
                     if let when = conv.lastMessage?.createdAt ?? conv.lastMessageAt {
                         Text(RelativeTime.short(fromUnixMs: when))

@@ -5,11 +5,13 @@ struct BlockedAccount: Codable, Identifiable, Hashable, Sendable {
     let name: String
     let username: String
     let avatar: String?
+    var botBadgeLabel: String?
 }
 
 extension BlockedAccount {
     init(_ stub: UserStub) {
-        self.init(id: stub.id, name: stub.name, username: stub.username, avatar: stub.avatar)
+        self.init(id: stub.id, name: stub.name, username: stub.username, avatar: stub.avatar,
+                  botBadgeLabel: stub.botBadgeLabel)
     }
 }
 

@@ -13,6 +13,7 @@ private let inFormatter: NumberFormatter = {
     return f
 }()
 private func grp(_ n: Int) -> String { inFormatter.string(from: NSNumber(value: n)) ?? "\(n)" }
+private func grpOrDash(_ n: Int?) -> String { n.map(grp) ?? "—" }
 
 struct AnalyticsProView: View {
     @Binding var path: NavigationPath
@@ -33,8 +34,8 @@ private struct AnalyticsProContent: View {
         let content: String
         let impressions: Int
         let likes: Int
-        let comments: Int
-        let reposts: Int
+        let replies: Int?
+        let reposts: Int?
     }
     struct ToolStat: Identifiable {
         let id: String
@@ -61,10 +62,15 @@ private struct AnalyticsProContent: View {
         var username = ""
         var avatar: String?
         var isVerified = false
-        var totalImpressions = 0
-        var totalLikes = 0
-        var totalReposts = 0
-        var totalComments = 0
+        // Engagement totals come only from /analytics/dashboard, which leaves
+        // bot activity out. Nil (shown as a dash) when it couldn't be loaded:
+        // summing the posts' visible counters would count bots back in.
+        var totalImpressions: Int?
+        var totalLikes: Int?
+        var totalReposts: Int?
+        var totalReplies: Int?
+        var totalEngagement: Int?
+        var engagementRate: Double?
         var totalSaves = 0
         var totalPosts = 0
         var totalTools = 0
@@ -73,7 +79,7 @@ private struct AnalyticsProContent: View {
         var mutualCount = -1
         var codeSnippets = 0
         var mediaPosts = 0
-        var posts: [PostStat] = []
+        var posts: [PostStat]?
         var tools: [ToolStat] = []
         var profileViews: [ProfileVisit] = []
         var profileCompleteness = 0
@@ -177,7 +183,7 @@ private struct AnalyticsProContent: View {
     private func overviewStatCards(recentProfileViews: [ProfileVisit]) -> some View {
         if ui.isCompany {
             HStack(spacing: 10) {
-                statCard("👁️", "Impressions", grp(ui.totalImpressions))
+                statCard("👁️", "Impressions", grpOrDash(ui.totalImpressions))
                 statCard("👥", "Followers", grp(ui.followerCount))
             }
             HStack(spacing: 10) {
@@ -186,8 +192,8 @@ private struct AnalyticsProContent: View {
             }
         } else {
             HStack(spacing: 10) {
-                statCard("👁️", "Impressions", grp(ui.totalImpressions))
-                statCard("♥️", "Likes", grp(ui.totalLikes))
+                statCard("👁️", "Impressions", grpOrDash(ui.totalImpressions))
+                statCard("♥️", "Likes", grpOrDash(ui.totalLikes))
             }
             HStack(spacing: 10) {
                 statCard("👥", "Followers", grp(ui.followerCount))
@@ -232,17 +238,16 @@ private struct AnalyticsProContent: View {
         }
 
         dashSection("🔥", "Top Performing Posts") {
-            if ui.posts.isEmpty {
-                sectionEmpty("Publish posts to see performance analytics.")
-            } else {
-                let top = Array(
-                    ui.posts
-                        .sorted { ($0.impressions + $0.likes * 3) > ($1.impressions + $1.likes * 3) }
-                        .prefix(5)
-                )
-                ForEach(Array(top.enumerated()), id: \.element.id) { i, p in
-                    rankedPostRow(rank: i + 1, post: p)
+            if let posts = ui.posts {
+                if posts.isEmpty {
+                    sectionEmpty("Publish posts to see performance analytics.")
+                } else {
+                    ForEach(Array(posts.prefix(5).enumerated()), id: \.element.id) { i, p in
+                        rankedPostRow(rank: i + 1, post: p)
+                    }
                 }
+            } else {
+                sectionEmpty("—")
             }
         }
 
@@ -279,10 +284,11 @@ private struct AnalyticsProContent: View {
         }
 
         dashSection("📊", "Engagement Breakdown") {
-            engagementBreakdown(
-                likes: ui.totalLikes, comments: ui.totalComments,
-                reposts: ui.totalReposts, saves: ui.totalSaves
-            )
+            if let likes = ui.totalLikes, let replies = ui.totalReplies, let reposts = ui.totalReposts {
+                engagementBreakdown(likes: likes, replies: replies, reposts: reposts, saves: ui.totalSaves)
+            } else {
+                sectionEmpty("—")
+            }
         }
 
         dashSection("⏰", "Best Time to Post") {
@@ -331,7 +337,7 @@ private struct AnalyticsProContent: View {
 
         dashSection("📈", "Brand Visibility") {
             HStack(spacing: 8) {
-                miniStat("Impressions", grp(ui.totalImpressions), dashBlue)
+                miniStat("Impressions", grpOrDash(ui.totalImpressions), dashBlue)
                 miniStat("Profile Views", grp(recentProfileViews.count), dashGreen)
                 miniStat("Followers", grp(ui.followerCount), dashPurple)
             }
@@ -448,16 +454,13 @@ private struct AnalyticsProContent: View {
         }
 
         dashSection("📋", "Content Performance") {
-            if ui.posts.isEmpty {
+            if ui.totalPosts == 0 {
                 sectionEmpty("Publish posts to see content performance.")
             } else {
-                let totalEngagement = ui.posts.reduce(0) { $0 + $1.likes + $1.comments + $1.reposts }
-                let totalImp = ui.posts.reduce(0) { $0 + $1.impressions }
-                let rate = totalImp > 0 ? Double(totalEngagement) * 100.0 / Double(totalImp) : 0.0
                 HStack(spacing: 8) {
                     miniStat("Total Posts", grp(ui.totalPosts), dashInk)
-                    miniStat("Engagement Rate", String(format: "%.1f%%", rate), dashBlue)
-                    miniStat("Total Engagement", grp(totalEngagement), dashGreen)
+                    miniStat("Engagement Rate", ui.engagementRate.map { String(format: "%.1f%%", $0) } ?? "—", dashBlue)
+                    miniStat("Total Engagement", grpOrDash(ui.totalEngagement), dashGreen)
                 }
             }
         }
@@ -619,8 +622,8 @@ private struct AnalyticsProContent: View {
                     HStack(spacing: 12) {
                         Text("👁️ \(grp(post.impressions))").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                         Text("♥️ \(grp(post.likes))").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                        Text("💬 \(grp(post.comments))").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
-                        Text("🔄 \(grp(post.reposts))").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                        Text("💬 \(grpOrDash(post.replies))").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
+                        Text("🔄 \(grpOrDash(post.reposts))").font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted)
                     }
                 }
                 Spacer(minLength: 0)
@@ -660,14 +663,14 @@ private struct AnalyticsProContent: View {
     }
 
     @ViewBuilder
-    private func engagementBreakdown(likes: Int, comments: Int, reposts: Int, saves: Int) -> some View {
-        let total = likes + comments + reposts + saves
+    private func engagementBreakdown(likes: Int, replies: Int, reposts: Int, saves: Int) -> some View {
+        let total = likes + replies + reposts + saves
         if total == 0 {
             sectionEmpty("No engagement data yet.")
         } else {
             let rows: [(String, Int, Color)] = [
                 ("Likes", likes, dashPink),
-                ("Replies", comments, dashBlue),
+                ("Replies", replies, dashBlue),
                 ("Reposts", reposts, dashGreen),
                 ("Saves", saves, dashPurple),
             ].filter { $0.1 > 0 }
@@ -848,10 +851,12 @@ private struct AnalyticsProContent: View {
         next.username = user.username
         next.avatar = user.avatar
         next.isVerified = user.isVerified
-        next.totalImpressions = overview?.totalImpressions ?? posts.reduce(0) { $0 + $1.impressions }
-        next.totalLikes = overview?.totalLikes ?? posts.reduce(0) { $0 + $1.likes }
-        next.totalReposts = overview?.totalReposts ?? posts.reduce(0) { $0 + $1.reposts }
-        next.totalComments = posts.reduce(0) { $0 + $1.comments }
+        next.totalImpressions = overview?.totalImpressions
+        next.totalLikes = overview?.totalLikes
+        next.totalReposts = overview?.totalReposts
+        next.totalReplies = overview?.totalReplies
+        next.totalEngagement = overview?.totalEngagement
+        next.engagementRate = overview?.engagementRate
         next.totalSaves = 0
         next.totalPosts = overview?.totalPosts ?? posts.count
         next.totalTools = overview?.totalTools ?? tools.count
@@ -860,9 +865,9 @@ private struct AnalyticsProContent: View {
         next.mutualCount = mutual
         next.codeSnippets = 0
         next.mediaPosts = posts.filter { !$0.media.isEmpty }.count
-        next.posts = posts.map {
+        next.posts = dashboard?.topPosts.map {
             PostStat(id: $0.id, content: $0.content, impressions: $0.impressions,
-                     likes: $0.likes, comments: $0.comments, reposts: $0.reposts)
+                     likes: $0.likes, replies: $0.replies, reposts: $0.reposts)
         }
         next.tools = tools.map {
             ToolStat(id: $0.id, name: $0.name, likes: $0.likes, comments: $0.comments)

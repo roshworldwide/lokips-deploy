@@ -51,6 +51,8 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(user.subscriptionTier, .free)
         XCTAssertFalse(user.phoneVerified)
         XCTAssertTrue(user.mustVerifyPhone)
+        XCTAssertFalse(user.isBot)
+        XCTAssertNil(user.botBadgeLabel)
     }
 
     func test_decodingPost_andAdjustmentHelpers() throws {
@@ -86,6 +88,8 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(post.likes, 5)
         XCTAssertEqual(post.hashtags, ["world"])
         XCTAssertEqual(post.replySettings.permission, .everyone)
+        XCTAssertFalse(post.authorIsBot)
+        XCTAssertNil(post.authorBotBadgeLabel)
 
         let liked = post.adjustingLikes(by: 1)
         XCTAssertEqual(liked.likes, 6)
@@ -117,6 +121,59 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(note.summary, "Alice liked your post")
         XCTAssertEqual(note.preview, "Hello world")
         XCTAssertEqual(note.iconName, "heart.fill")
+        XCTAssertNil(note.actorIsBot)
+        XCTAssertNil(note.actorBotBadgeLabel)
+    }
+
+    func test_decodingAnalyticsDashboard_botFreeTotals() throws {
+        let json = """
+        {
+          "overview": {
+            "totalPosts": 4, "totalLikes": 10, "totalReplies": 5, "totalReposts": 5,
+            "totalImpressions": 200, "totalFollowers": 3, "totalTools": 0,
+            "profileViews": 7, "toolImpressions": 0
+          },
+          "topPosts": [
+            { "id": "p1", "content": "Hi", "likes": 6, "impressions": 90, "replies": 2, "reposts": 1 }
+          ],
+          "topTools": []
+        }
+        """
+        let dashboard = try decoder.decode(AnalyticsDashboard.self, from: Data(json.utf8))
+        XCTAssertEqual(dashboard.overview.totalReplies, 5)
+        XCTAssertEqual(dashboard.overview.totalEngagement, 20)
+        XCTAssertEqual(try XCTUnwrap(dashboard.overview.engagementRate), 10, accuracy: 0.0001)
+        XCTAssertEqual(dashboard.topPosts.first?.replies, 2)
+        XCTAssertEqual(dashboard.topPosts.first?.reposts, 1)
+    }
+
+    func test_decodingAnalyticsDashboard_olderServerWithoutReplyTotals() throws {
+        let json = """
+        {
+          "overview": {
+            "totalPosts": 4, "totalLikes": 10, "totalReposts": 5, "totalImpressions": 0,
+            "totalFollowers": 3, "totalTools": 0, "profileViews": 7
+          },
+          "topPosts": [ { "id": "p1", "content": "Hi", "likes": 6, "impressions": 90 } ]
+        }
+        """
+        let dashboard = try decoder.decode(AnalyticsDashboard.self, from: Data(json.utf8))
+        XCTAssertNil(dashboard.overview.totalReplies)
+        XCTAssertNil(dashboard.overview.totalEngagement,
+                     "without a replies total an engagement figure would silently leave replies out")
+        XCTAssertNil(dashboard.overview.engagementRate)
+        XCTAssertNil(dashboard.topPosts.first?.replies)
+        XCTAssertNil(dashboard.topPosts.first?.reposts)
+    }
+
+    func test_engagementRateIsZeroWithoutImpressions() throws {
+        let json = """
+        { "totalPosts": 1, "totalLikes": 2, "totalReplies": 1, "totalReposts": 0,
+          "totalImpressions": 0, "totalFollowers": 0, "totalTools": 0, "profileViews": 0 }
+        """
+        let overview = try decoder.decode(AnalyticsDashboard.Overview.self, from: Data(json.utf8))
+        XCTAssertEqual(overview.totalEngagement, 3)
+        XCTAssertEqual(overview.engagementRate, 0)
     }
 
     func test_replyTreeBuild() {
