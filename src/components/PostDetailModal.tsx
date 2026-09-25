@@ -12,6 +12,7 @@ import { formatCompactNumber, getRelativeTime } from '@/lib/index';
 import { ReplyBody } from '@/components/composer/ReplyBody';
 import { demoUsers } from '@/data/index';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
+import { BotBadge } from '@/components/BotBadge';
 import { useReplies } from '@/contexts/ReplyContext';
 
 interface PostDetailModalProps {
@@ -121,6 +122,7 @@ export function PostDetailModal({
                     <span className="font-bold text-base leading-tight">{author?.name}</span>
                     {tier && <SubscriptionBadge tier={tier} size={13} />}
                     {isUserVerified(post.userId) && <VerifiedBadge size={14} />}
+                    <BotBadge isBot={post.authorIsBot} label={post.authorBotLabel} className="ml-1" />
                     <span className="text-muted-foreground text-sm ml-1">@{author?.username}</span>
                   </div>
                   <Button variant="outline" size="sm" className="rounded-full h-7 text-xs px-3 mt-1">
@@ -274,6 +276,7 @@ export function PostDetailModal({
                           <div className="flex items-center gap-1 mb-1 flex-wrap">
                             <span className="font-semibold text-sm">{replyAuthor?.name || 'User'}</span>
                             {isUserVerified(reply.userId) && <VerifiedBadge size={13} />}
+                            <BotBadge isBot={reply.authorIsBot} label={reply.authorBotLabel} />
                             <span className="text-muted-foreground text-sm">@{replyAuthor?.username || 'user'}</span>
                             <span className="text-muted-foreground text-xs">• {getRelativeTime(reply.timestamp)}</span>
                           </div>

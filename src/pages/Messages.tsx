@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { toast } from 'sonner';
 import { SEO } from '@/components/SEO';
+import { BotBadge } from '@/components/BotBadge';
 import { AlertCircle, Check, CheckCheck, Loader2, MoreHorizontal } from 'lucide-react';
 import { useInbox } from '@/hooks/useInbox';
 import { useChat, ChatMessage } from '@/hooks/useChat';
@@ -100,7 +101,9 @@ function NewMessageModal({ myId, onClose, onStart, openWith }: {
 }) {
   const [q, setQ] = useState('');
   const dq = useDebounce(q, 300);
-  const [users, setUsers] = useState<{ id: string; name: string; username: string; avatar: string | null }[]>([]);
+  const [users, setUsers] = useState<
+    { id: string; name: string; username: string; avatar: string | null; isBot?: boolean; botLabel?: string }[]
+  >([]);
   const [searching, setSearching] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
 
@@ -113,7 +116,7 @@ function NewMessageModal({ myId, onClose, onStart, openWith }: {
       .then((res) => {
         if (cancelled) return;
         setUsers(res.filter((u) => u.id !== myId).map((u) => ({
-          id: u.id, name: u.name, username: u.username, avatar: u.avatar,
+          id: u.id, name: u.name, username: u.username, avatar: u.avatar, isBot: u.isBot, botLabel: u.botLabel,
         })));
       })
       .catch(() => { if (!cancelled) setUsers([]); })
@@ -192,7 +195,10 @@ function NewMessageModal({ myId, onClose, onStart, openWith }: {
                 }
               </div>
               <div>
-                <div style={{ fontWeight: 600, color: '#0F1419', fontSize: 15 }}>{u.name}</div>
+                <div style={{ fontWeight: 600, color: '#0F1419', fontSize: 15 }}>
+                  {u.name}
+                  <BotBadge isBot={u.isBot} label={u.botLabel} tone="light" className="ml-1" />
+                </div>
                 <div style={{ fontSize: 13, color: '#536471' }}>@{u.username}</div>
               </div>
               {starting === u.id && <Loader2 className="animate-spin ml-auto" style={{ width: 16, height: 16, color: '#1D9BF0' }} />}
@@ -300,12 +306,15 @@ function ConversationList({ myId, conversations, loading, onSelect, activeConvId
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
-                  <span
-                    style={{
-                      fontWeight: conv.unreadCount > 0 ? 800 : 600, color: '#0F1419', fontSize: 15,
-                      overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                    }}
-                  >{other.name}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+                    <span
+                      style={{
+                        fontWeight: conv.unreadCount > 0 ? 800 : 600, color: '#0F1419', fontSize: 15,
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                      }}
+                    >{other.name}</span>
+                    <BotBadge isBot={other.isBot} label={other.botLabel} tone="light" />
+                  </span>
                   <span style={{ fontSize: 13, color: '#536471', flexShrink: 0, marginLeft: 8 }}>
                     {fmtTime(conv.lastMessage?.createdAt ?? conv.lastMessageAt)}
                   </span>
@@ -664,7 +673,10 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
             }
           </div>
           <div>
-            <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>{other.name}</div>
+            <div style={{ fontWeight: 700, color: '#0F1419', fontSize: 15 }}>
+              {other.name}
+              <BotBadge isBot={other.isBot} label={other.botLabel} tone="light" className="ml-1" />
+            </div>
             <div style={{ fontSize: 13, color: '#536471' }}>@{other.username}</div>
           </div>
         </button>

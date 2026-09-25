@@ -41,6 +41,7 @@ import { fetchTools, adaptApiTool } from '@/lib/api/tools';
 import { AIToolCard, PostCard } from '@/components/Cards';
 import { UniversalShareModal } from '@/components/UniversalShareModal';
 import { VerifiedBadge, ShareProfileMenu, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
+import { BotBadge } from '@/components/BotBadge';
 import { trackProfileView } from '@/pages/EnhancedDashboard';
 import { useAuth } from '@/hooks/useAuth';
 import { useUserInteractions } from '@/contexts/UserInteractionsContext';
@@ -451,6 +452,7 @@ export default function Profile() {
               {profileUser.type === 'company' && <Badge variant="secondary" className="text-[10px] uppercase tracking-wider">Organization</Badge>}
               {(() => { const t = normalizeTier((profileUser as any).subscriptionTier) ?? getUserSubscriptionTier(profileUser.id); return t ? <SubscriptionBadge tier={t} size={24} /> : null; })()}
               {(profileUser.isVerified || verifiedState) && <VerifiedBadge size={22} userType={profileUser.type} />}
+              <BotBadge isBot={profileUser.isBot} label={profileUser.botLabel} size="lg" />
               {isMe && !(profileUser.isVerified || verifiedState) && (
                 <button
                   onClick={handleVerify}

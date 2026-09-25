@@ -104,6 +104,8 @@ export function ReplyActions({
     authorName: reply.authorName,
     authorHandle: reply.authorHandle,
     authorAvatar: reply.authorAvatar,
+    authorIsBot: reply.authorIsBot,
+    authorBotLabel: reply.authorBotLabel,
     content: reply.content,
     timestamp: reply.timestamp,
     likes: reply.likes,

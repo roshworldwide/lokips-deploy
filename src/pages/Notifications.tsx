@@ -4,7 +4,7 @@ import { Bell, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { NotificationItem } from '@/components/NotificationItem';
-import { Notification } from '@/lib/notifications';
+import { Notification, toLegacy } from '@/lib/notifications';
 import {
   ApiNotification,
   NotificationFilter,
@@ -35,34 +35,6 @@ const FILTERS: { id: NotificationFilter; label: string }[] = [
   { id: 'follows', label: 'Followers' },
   { id: 'messages', label: 'Messages' },
 ];
-
-/** Adapt the wire shape to the legacy {@link Notification} that NotificationItem expects. */
-function toLegacy(n: ApiNotification): Notification {
-  const p = n.payload || {};
-  const get = (k: string) => (p as Record<string, unknown>)[k];
-  return {
-    id: n.id,
-    type: n.type as Notification['type'],
-    userId: (n.actorId ?? (get('userId') as string) ?? '') as string,
-    userName: (get('userName') as string) ?? 'Unknown User',
-    userAvatar: (get('userAvatar') as string | null) ?? null,
-    userHandle: (get('userHandle') as string) ?? '',
-    postId: n.postId,
-    postPreview: (get('postPreview') as string | null) ?? null,
-    postImage: (get('postImage') as string | null) ?? null,
-    toolId: n.toolId,
-    toolName: (get('toolName') as string | null) ?? null,
-    commentText: (get('commentText') as string | null) ?? null,
-    messagePreview: (get('messagePreview') as string | null) ?? null,
-    clubId: n.clubId,
-    clubName: (get('clubName') as string | null) ?? null,
-    projectName: (get('projectName') as string | null) ?? null,
-    conversationId: n.conversationId,
-    message: (get('message') as string | null) ?? null,
-    isRead: n.isRead,
-    createdAt: n.createdAt,
-  };
-}
 
 export default function Notifications() {
   const navigate = useNavigate();

@@ -5,6 +5,9 @@ export interface ConversationParticipant {
   name: string;
   username: string;
   avatar: string | null;
+  /** Present only for bot accounts while the badge is switched on. */
+  isBot?: boolean;
+  botLabel?: string;
   /** Epoch-ms of this participant's last inbox/thread fetch — the "delivered"
    *  watermark for messages sent TO them. 0/absent on older backends. */
   lastDeliveredAt?: number;

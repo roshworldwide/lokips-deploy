@@ -11,6 +11,9 @@ export interface ApiNotification {
   payload: Record<string, unknown>;
   isRead: boolean;
   createdAt: number;
+  /** Resolved from the actor at read time; present only for bot actors while the badge is on. */
+  actorIsBot?: boolean;
+  actorBotLabel?: string;
 }
 
 export interface NotificationPage {
