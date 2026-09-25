@@ -34,8 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokips.android.store.BlockedAccount
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.LokipsTextField
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsShapes
@@ -363,7 +365,10 @@ internal fun AccountListSection(
                 ) {
                     UserAvatar(account.name, account.avatar, size = 40.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(account.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(account.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            BotBadge(account.badgeLabel)
+                        }
                         Text("@${account.username}", style = LokipsType.sans(13), color = colors.muted)
                     }
                     SettingsPillButton(

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -36,6 +37,7 @@ import androidx.lifecycle.viewModelScope
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.lokipsCard
 import com.lokips.android.ui.theme.LokipsShapes
@@ -282,7 +284,10 @@ private fun SuggestionRow(user: User, isFollowing: Boolean, onToggle: () -> Unit
     ) {
         UserAvatar(name = user.name, imageUrl = user.avatar, size = 40.dp)
         Column(modifier = Modifier.weight(1f)) {
-            Text(user.name, style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(user.name, style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                BotBadge(user.badgeLabel)
+            }
             Text("@${user.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
             if (user.bio.isNotEmpty()) {
                 Text(user.bio, style = LokipsType.sans(12), color = colors.muted, maxLines = 1)

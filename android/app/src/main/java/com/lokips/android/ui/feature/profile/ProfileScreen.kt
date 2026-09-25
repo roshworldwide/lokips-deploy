@@ -85,6 +85,7 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.model.UserType
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.SubscriptionBadge
@@ -591,7 +592,7 @@ internal fun ProfileHeader(
 
         Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(user.name, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink)
+                Text(user.name, style = LokipsType.sans(22, FontWeight.Bold), color = colors.ink, modifier = Modifier.weight(1f, fill = false))
                 if (user.type == UserType.COMPANY) {
                     Text("Organization", style = LokipsType.sans(10, FontWeight.Bold), color = colors.muted, modifier = Modifier.clip(PillShape).background(colors.hover).padding(horizontal = 8.dp, vertical = 3.dp))
                 }
@@ -633,6 +634,7 @@ internal fun ProfileHeader(
                         )
                     }
                 }
+                BotBadge(user.badgeLabel, fontSize = 11)
             }
             Text("@${user.username}", style = LokipsType.sans(15), color = colors.muted)
 

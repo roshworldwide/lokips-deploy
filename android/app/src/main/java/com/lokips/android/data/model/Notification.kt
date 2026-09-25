@@ -25,7 +25,17 @@ data class LokipsNotification(
     val payload: Payload? = null,
     val isRead: Boolean = false,
     val createdAt: Long,
+    /**
+     * Resolved from the actor when the list is read (not part of the stored
+     * [payload]), and only sent (as true) for a bot whose badge is switched on.
+     */
+    val actorIsBot: Boolean = false,
+    val actorBotLabel: String? = null,
 ) {
+    /** Bot badge text for the actor, or null when no badge should show. */
+    val actorBadgeLabel: String?
+        get() = botBadgeLabel(actorIsBot, actorBotLabel)
+
     @Serializable
     data class Payload(
         val userName: String? = null,

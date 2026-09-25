@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -65,6 +66,8 @@ import com.lokips.android.core.common.ReplyContent
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Reply
 import com.lokips.android.ui.app.LocalCurrentUser
+import com.lokips.android.ui.components.AuthorLine
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
@@ -165,17 +168,19 @@ internal fun ReplyRow(
                     ) { onOpenProfile(reply.authorHandle) },
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AuthorLine {
                         Text(
                             reply.authorName,
                             style = LokipsType.sans(14, FontWeight.SemiBold),
                             color = colors.ink,
                             maxLines = 1,
-                            modifier = Modifier.clickable(
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.shrinkable().clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { onOpenProfile(reply.authorHandle) },
                         )
+                        BotBadge(reply.authorBadgeLabel)
                         if (isAuthor) {
                             Text(
                                 "Author",
@@ -187,7 +192,7 @@ internal fun ReplyRow(
                                     .padding(horizontal = 6.dp, vertical = 0.dp),
                             )
                         }
-                        Text("@${reply.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
+                        Text("@${reply.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shrinkable())
                         Text("·", color = colors.muted)
                         Text(
                             // An in-flight reply has no server timestamp yet, and

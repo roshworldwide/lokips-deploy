@@ -82,6 +82,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -99,6 +100,7 @@ import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.UploadRepository
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
@@ -238,12 +240,17 @@ internal fun ConversationContent(
                 ) {
                     UserAvatar(name = ui.otherName ?: "?", imageUrl = ui.otherAvatar, size = 34.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                        Text(
-                            ui.otherName ?: "Conversation",
-                            style = LokipsType.sans(16, FontWeight.SemiBold),
-                            color = colors.ink,
-                            maxLines = 1,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                ui.otherName ?: "Conversation",
+                                style = LokipsType.sans(16, FontWeight.SemiBold),
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            BotBadge(ui.otherBotLabel)
+                        }
                         ui.otherHandle?.let {
                             Text("@$it", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                         }
@@ -816,6 +823,7 @@ class ConversationViewModel @Inject constructor(
         val otherName: String? = null,
         val otherHandle: String? = null,
         val otherAvatar: String? = null,
+        val otherBotLabel: String? = null,
         val isBlocked: Boolean = false,
         val isMuted: Boolean = false,
         val isFollowing: Boolean = false,
@@ -920,6 +928,7 @@ class ConversationViewModel @Inject constructor(
             otherName = other.name,
             otherHandle = other.username,
             otherAvatar = other.avatar,
+            otherBotLabel = other.badgeLabel,
             isFollowing = sessionManager.user?.followingList?.contains(other.id) == true,
         )
     }

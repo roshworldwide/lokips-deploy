@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -51,6 +52,7 @@ import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.store.SessionManager
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -244,7 +246,10 @@ internal fun FollowersFollowingContent(
             title = {
                 if (owner != null) {
                     Column {
-                        Text(owner.name, style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(owner.name, style = LokipsType.sans(17, FontWeight.Bold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            BotBadge(owner.badgeLabel)
+                        }
                         Text("@${owner.username}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
                     }
                 }
@@ -324,7 +329,7 @@ internal fun FollowersFollowingContent(
                                 items(ui.pendingRequests, key = { it.id }) { req ->
                                     UserRow(
                                         name = req.name, username = req.username, avatar = req.avatar,
-                                        isVerified = req.isVerified, bio = req.bio,
+                                        isVerified = req.isVerified, bio = req.bio, botLabel = req.badgeLabel,
                                         onClick = { onOpenProfile(req.username) },
                                         trailing = {
                                             RequestActions(
@@ -358,7 +363,7 @@ private fun UserList(
         items(users, key = { it.id }) { user ->
             UserRow(
                 name = user.name, username = user.username, avatar = user.avatar,
-                isVerified = user.isVerified, bio = user.bio,
+                isVerified = user.isVerified, bio = user.bio, botLabel = user.badgeLabel,
                 onClick = { onOpenProfile(user.username) },
                 trailing = actionLabel?.let {
                     {

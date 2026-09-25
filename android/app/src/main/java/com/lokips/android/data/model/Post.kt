@@ -58,7 +58,15 @@ data class Post(
 
     /** Null on posts that carry no poll (migration 033). */
     val poll: PostPoll? = null,
+
+    /** Only sent (as true) when the author is a bot whose badge is switched on. */
+    val authorIsBot: Boolean = false,
+    val authorBotLabel: String? = null,
 ) {
+    /** Bot badge text for the author row, or null when no badge should show. */
+    val authorBadgeLabel: String?
+        get() = botBadgeLabel(authorIsBot, authorBotLabel)
+
     /** Best display URL for the post's hero media (first item), or null. */
     val heroMediaUrl: String?
         get() = media.firstOrNull()

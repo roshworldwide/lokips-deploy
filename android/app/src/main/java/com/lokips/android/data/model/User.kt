@@ -93,7 +93,15 @@ data class User(
      * from the interest-based "Recommended accounts" below them.
      */
     val suggestionReason: String? = null,
+
+    /** Only sent (as true) for a bot account whose badge is switched on. */
+    val isBot: Boolean = false,
+    val botLabel: String? = null,
 ) {
+    /** Bot badge text, or null when no badge should show. */
+    val badgeLabel: String?
+        get() = botBadgeLabel(isBot, botLabel)
+
     /** Hours since signup (used by the phone-verify 24h grace gate). */
     val hoursSinceSignup: Double
         get() {
@@ -126,7 +134,12 @@ data class UserStub(
     /** Only on DM-thread participants: epoch-ms of their last inbox/thread
      *  fetch — the "delivered" watermark for messages sent TO them. */
     val lastDeliveredAt: Long? = null,
-)
+    val isBot: Boolean = false,
+    val botLabel: String? = null,
+) {
+    val badgeLabel: String?
+        get() = botBadgeLabel(isBot, botLabel)
+}
 
 /**
  * Most user-returning endpoints wrap the user in `{ user: ... }`. Mirrors the
