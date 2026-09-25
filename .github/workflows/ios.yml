@@ -19,6 +19,8 @@ jobs:
     # the GA macOS image once one ships Xcode 27. macos-14 + Xcode 15.4 could
     # no longer open the project XcodeGen writes, so every run failed.
     runs-on: xcode-27
+    # A hung test otherwise holds the runner for GitHub's 6-hour default.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
@@ -57,7 +59,9 @@ jobs:
             build | xcbeautify
 
       # Unit tests only: the UI tests drive a stub backend on localhost:4000
-      # that this job doesn't run.
+      # that this job doesn't run. Per-test time limits turn a hang into a
+      # named failure instead of silence (a fresh simulator's StoreKit sign-in
+      # prompt once stalled this step for hours).
       - name: Unit tests
         run: |
           set -o pipefail
@@ -67,6 +71,9 @@ jobs:
             -configuration Debug \
             -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
             -only-testing:LokipsiOSTests \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 300 \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             test | xcbeautify
