@@ -1,11 +1,21 @@
 /**
  * Analytics Pro Dashboard — Real data-driven dashboard
- * Reads from localStorage: posts, tools, impressions, followers, profile views
+ * Post totals, engagement and top posts come from GET /analytics/dashboard
+ * (bot-free, spec R3); the rest still reads localStorage: tools, impression
+ * log, followers, profile views.
  */
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  NO_METRIC,
+  fetchAnalyticsDashboard,
+  formatEngagementRate,
+  totalEngagement,
+  type AnalyticsDashboard,
+  type AnalyticsOverview,
+} from '@/lib/api/analytics';
 
 // ─────────────────────────────────────────────────────────────────
 // HELPER: time-ago label
@@ -21,6 +31,31 @@ function getTimeAgo(ts: number): string {
   if (days < 7) return `${days}d ago`;
   return `${Math.floor(days / 7)}w ago`;
 }
+
+// ─────────────────────────────────────────────────────────────────
+// SERVER TOTALS — when they can't be loaded the figures read "—" rather
+// than falling back to the posts' visible counters, which include bots.
+// ─────────────────────────────────────────────────────────────────
+function useAnalyticsDashboard() {
+  const [dashboard, setDashboard] = useState<AnalyticsDashboard | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAnalyticsDashboard()
+      .then((d) => { if (!cancelled) setDashboard(d); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const overview = dashboard?.overview ?? null;
+  const metric = (pick: (o: AnalyticsOverview) => number | undefined): number | string =>
+    overview ? (pick(overview) ?? NO_METRIC) : failed ? NO_METRIC : '…';
+
+  return { dashboard, overview, failed, metric };
+}
+
+const allImpressions = (o: AnalyticsOverview) => o.totalImpressions + (o.toolImpressions ?? 0);
 
 // ─────────────────────────────────────────────────────────────────
 // SUB-COMPONENTS
@@ -298,6 +333,7 @@ function TimeOfDayChart({ impressions }: { impressions: ImpressionEntry[] }) {
 function AnalyticsDashboard() {
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
+  const { dashboard, overview, failed, metric } = useAnalyticsDashboard();
   const [timeRange, setTimeRange] = useState(7);
   const [showTimeDropdown, setShowTimeDropdown] = useState(false);
 
@@ -350,7 +386,6 @@ function AnalyticsDashboard() {
 
   // ─── Time range boundaries ───
   const rangeStart = Date.now() - timeRange * 24 * 60 * 60 * 1000;
-  const prevRangeStart = rangeStart - timeRange * 24 * 60 * 60 * 1000;
 
   // ─── My content ───
   const myPosts = allPosts.filter((p: any) => (p.userId || p.authorId) === currentUser.id);
@@ -364,20 +399,9 @@ function AnalyticsDashboard() {
     (myPostIds.has(i.contentId) || myToolIds.has(i.contentId))
   );
   const currentImpressions = myImpressions.filter(i => i.timestamp >= rangeStart);
-  const prevImpressions = myImpressions.filter(i => i.timestamp >= prevRangeStart && i.timestamp < rangeStart);
 
-  const totalPostImpressions = myPosts.reduce((sum: number, p: any) => sum + (p.impressions || 0), 0);
-  const totalToolImpressions = myTools.reduce((sum: number, t: any) => sum + (t.impressions || 0), 0);
-  const totalImpressions = Math.max(currentImpressions.length, totalPostImpressions + totalToolImpressions);
-
-  // ─── Likes ───
-  const totalLikes =
-    myPosts.reduce((sum: number, p: any) => sum + (p.likes?.length || 0), 0) +
-    myTools.reduce((sum: number, t: any) => sum + (t.likes?.length || 0), 0);
-
-  // ─── Comments / Reposts / Saves ───
-  const totalComments = myPosts.reduce((sum: number, p: any) => sum + (p.comments?.length || 0), 0);
-  const totalReposts = myPosts.reduce((sum: number, p: any) => sum + (p.reposts?.length || 0), 0);
+  // Impressions, likes, replies and reposts come from the server (above).
+  // Saves aren't in the dashboard, and bots never save.
   const totalSaves = myPosts.reduce((sum: number, p: any) => sum + (p.saves?.length || 0), 0);
 
   // ─── Followers ───
@@ -394,13 +418,6 @@ function AnalyticsDashboard() {
   // ─── Profile views ───
   const myProfileViews = profileViews.filter((v: any) => v.viewedUserId === currentUser.id);
   const recentProfileViews = myProfileViews.filter((v: any) => v.timestamp >= rangeStart);
-
-  // ─── % change ───
-  function calcChange(curr: number, prev: number): number {
-    if (prev === 0) return curr > 0 ? 100 : 0;
-    return Math.round(((curr - prev) / prev) * 100);
-  }
-  const impressionChange = calcChange(currentImpressions.length, prevImpressions.length);
 
   // ─── Time range labels ───
   const timeLabels: Record<number, string> = {
@@ -501,8 +518,8 @@ function AnalyticsDashboard() {
         }}
           className="stats-overview-grid"
         >
-          <StatCard label="Impressions" value={totalImpressions} change={impressionChange} icon="👁️" />
-          <StatCard label="Likes" value={totalLikes} change={null} icon="♥️" />
+          <StatCard label="Impressions" value={metric(allImpressions)} change={null} icon="👁️" />
+          <StatCard label="Likes" value={metric((o) => o.totalLikes)} change={null} icon="♥️" />
           <StatCard label="Followers" value={followerCount} change={null} icon="👥" />
           <StatCard label="Profile Views" value={recentProfileViews.length} change={null} icon="👤" />
         </div>
@@ -578,16 +595,13 @@ function AnalyticsDashboard() {
 
         {/* ── TOP PERFORMING POSTS ── */}
         <AnalyticsSection title="Top Performing Posts" icon="🔥">
-          {myPosts.length === 0 ? (
+          {!dashboard ? (
+            <EmptyState text={failed ? NO_METRIC : 'Loading…'} />
+          ) : dashboard.topPosts.length === 0 ? (
             <EmptyState text="Publish posts to see performance analytics." />
           ) : (
-            [...myPosts]
-              .sort((a: any, b: any) =>
-                ((b.impressions || 0) + (b.likes?.length || 0) * 3) -
-                ((a.impressions || 0) + (a.likes?.length || 0) * 3)
-              )
-              .slice(0, 5)
-              .map((post: any, i: number) => (
+            dashboard.topPosts
+              .map((post, i) => (
                 <div key={post.id} style={{
                   display: 'flex', gap: 12, padding: '10px 0',
                   borderBottom: '1px solid #F7F9FA',
@@ -604,13 +618,13 @@ function AnalyticsDashboard() {
                       fontSize: 14, color: '#0F1419', margin: '0 0 4px', lineHeight: 1.4,
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                     }}>
-                      {post.text || post.content || 'Media post'}
+                      {post.content || 'Media post'}
                     </p>
                     <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#536471', flexWrap: 'wrap' }}>
-                      <span>👁️ {(post.impressions || 0).toLocaleString('en-IN')}</span>
-                      <span>♥️ {post.likes?.length || 0}</span>
-                      <span>💬 {post.comments?.length || 0}</span>
-                      <span>🔄 {post.reposts?.length || 0}</span>
+                      <span>👁️ {post.impressions.toLocaleString('en-IN')}</span>
+                      <span>♥️ {post.likes}</span>
+                      <span>💬 {post.replies ?? NO_METRIC}</span>
+                      <span>🔄 {post.reposts ?? NO_METRIC}</span>
                     </div>
                   </div>
                 </div>
@@ -728,12 +742,21 @@ function AnalyticsDashboard() {
 
         {/* ── ENGAGEMENT BREAKDOWN ── */}
         <AnalyticsSection title="Engagement Breakdown" icon="📊">
-          <EngagementPieChart
-            likes={totalLikes}
-            comments={totalComments}
-            reposts={totalReposts}
-            saves={totalSaves}
-          />
+          {overview ? (
+            <>
+              <EngagementPieChart
+                likes={overview.totalLikes}
+                comments={overview.totalReplies ?? 0}
+                reposts={overview.totalReposts}
+                saves={totalSaves}
+              />
+              <p style={{ fontSize: 12, color: '#536471', margin: '12px 0 0' }}>
+                Engagement rate <strong style={{ color: '#0F1419' }}>{formatEngagementRate(overview)}</strong>
+              </p>
+            </>
+          ) : (
+            <EmptyState text={failed ? NO_METRIC : 'Loading…'} />
+          )}
         </AnalyticsSection>
 
         {/* ── BEST TIME TO POST ── */}
@@ -960,6 +983,7 @@ function DemographicBreakdown({
 // ─────────────────────────────────────────────────────────────────
 function CompanyAnalyticsDashboard() {
   const navigate = useNavigate();
+  const { overview, failed, metric } = useAnalyticsDashboard();
   const [timeRange, setTimeRange] = useState(30);
   const [showTimeDropdown, setShowTimeDropdown] = useState(false);
 
@@ -1037,11 +1061,6 @@ function CompanyAnalyticsDashboard() {
     [impressionLog, myPostIds, myToolIds]);
 
   const currentImpressions = useMemo(() => myImpressions.filter(i => i.timestamp >= rangeStart), [myImpressions, rangeStart]);
-
-  const totalImpressions = useMemo(() =>
-    myPosts.reduce((sum: number, p: any) => sum + (p.impressions || 0), 0) +
-    myTools.reduce((sum: number, t: any) => sum + (t.impressions || 0), 0),
-    [myPosts, myTools]);
 
   const uniqueReach = useMemo(() => new Set(currentImpressions.map(i => i.userId)).size, [currentImpressions]);
 
@@ -1182,7 +1201,7 @@ function CompanyAnalyticsDashboard() {
           className="company-stats-grid"
           style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, margin: '12px 0 10px' }}
         >
-          <CompanyStatCard label="Impressions" value={totalImpressions} icon="👁️" />
+          <CompanyStatCard label="Impressions" value={metric(allImpressions)} icon="👁️" />
           <CompanyStatCard label="Reach" value={uniqueReach} icon="📡" />
         </div>
 
@@ -1453,64 +1472,28 @@ function CompanyAnalyticsDashboard() {
 
         {/* ── CONTENT PERFORMANCE ── */}
         <CompanySection title="Content Performance" icon="📋">
-          {myPosts.length === 0 ? (
+          {overview?.totalPosts === 0 ? (
             <CompanyEmpty text="Publish posts to see content performance." />
-          ) : (() => {
-            const totalEngagement = myPosts.reduce((sum: number, p: any) =>
-              sum + (p.likes?.length || 0) + (p.comments?.length || 0) + (p.reposts?.length || 0), 0);
-            const totalImp = myPosts.reduce((sum: number, p: any) => sum + (p.impressions || 0), 0);
-            const engagementRate = totalImp > 0 ? ((totalEngagement / totalImp) * 100).toFixed(1) : '0.0';
-
-            const codeSnippetPosts = myPosts.filter((p: any) => p.codeSnippets?.length > 0);
-            const mediaPosts = myPosts.filter((p: any) => p.media || p.image || p.video);
-            const textPosts = myPosts.filter((p: any) => !p.codeSnippets?.length && !p.media && !p.image && !p.video);
-
-            function avgEngagement(posts: any[]) {
-              if (posts.length === 0) return '0.0';
-              const eng = posts.reduce((s: number, p: any) => s + (p.likes?.length || 0) + (p.comments?.length || 0), 0);
-              const imp = posts.reduce((s: number, p: any) => s + (p.impressions || 1), 0);
-              return ((eng / imp) * 100).toFixed(1);
-            }
-
-            const contentTypes = [
-              { label: 'Code Snippets', rate: avgEngagement(codeSnippetPosts), count: codeSnippetPosts.length },
-              { label: 'Media Posts', rate: avgEngagement(mediaPosts), count: mediaPosts.length },
-              { label: 'Text Posts', rate: avgEngagement(textPosts), count: textPosts.length },
-            ].filter(c => c.count > 0).sort((a, b) => parseFloat(b.rate) - parseFloat(a.rate));
-
-            return (
-              <div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 16 }}>
-                  <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
-                    <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{myPosts.length}</p>
-                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Posts</p>
-                  </div>
-                  <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
-                    <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{engagementRate}%</p>
-                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Engagement Rate</p>
-                  </div>
-                  <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
-                    <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{totalEngagement}</p>
-                    <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Engagement</p>
-                  </div>
-                </div>
-                {contentTypes.length > 0 && (
-                  <div>
-                    <p style={{ fontSize: 12, color: '#536471', marginBottom: 8, fontWeight: 600 }}>Engagement by Content Type</p>
-                    {contentTypes.map(ct => (
-                      <div key={ct.label} style={{
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                        padding: '6px 0', borderBottom: '1px solid #F7F9FA',
-                      }}>
-                        <span style={{ fontSize: 13 }}>{ct.label} ({ct.count})</span>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: '#1D9BF0' }}>{ct.rate}% engagement</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+          ) : (
+            // Server totals only: a per-content-type split would have to sum
+            // the posts' visible counters, which include bot likes/replies.
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
+                <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{metric((o) => o.totalPosts)}</p>
+                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Posts</p>
               </div>
-            );
-          })()}
+              <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
+                <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>
+                  {overview || failed ? formatEngagementRate(overview) : '…'}
+                </p>
+                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Engagement Rate</p>
+              </div>
+              <div style={{ textAlign: 'center', padding: 10, background: '#F7F9FA', borderRadius: 8 }}>
+                <p style={{ fontSize: 18, fontWeight: 800, margin: '0 0 2px' }}>{metric(totalEngagement)}</p>
+                <p style={{ fontSize: 11, color: '#536471', margin: 0 }}>Total Engagement</p>
+              </div>
+            </div>
+          )}
         </CompanySection>
 
         {/* ── COMPANY PROFILE COMPLETENESS ── */}

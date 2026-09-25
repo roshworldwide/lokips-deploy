@@ -5,8 +5,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { BotBadge } from '@/components/BotBadge';
 import { useAuth } from '@/hooks/useAuth';
-import { useReplies, replyContainerKey, type Reply } from '@/contexts/ReplyContext';
+import { useReplies, replyContainerKey, adaptApiReply, type Reply } from '@/contexts/ReplyContext';
 import { fetchReply } from '@/lib/api/replies';
 import { FeedErrorState } from '@/components/feed/FeedStates';
 import { friendlyErrorMessage, isOfflineError } from '@/lib/apiClient';
@@ -114,6 +115,7 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-sm">{reply.authorName || 'User'}</span>
+            <BotBadge isBot={reply.authorIsBot} label={reply.authorBotLabel} />
             <span className="text-xs text-muted-foreground">@{reply.authorHandle || 'user'}</span>
             {isAuthorReply && (
               <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Author</Badge>
@@ -244,25 +246,7 @@ export function PostReplyThread({ postId, postOwnerId, postAuthorHandle, default
     fetchReply(focusReplyId)
       .then((r) => {
         if (cancelled) return;
-        setFocusedReply({
-          id: r.id,
-          postId: r.postId,
-          parentReplyId: r.parentReplyId ?? undefined,
-          userId: r.userId,
-          authorName: r.authorName,
-          authorHandle: r.authorHandle,
-          authorAvatar: r.authorAvatar,
-          content: r.content,
-          timestamp: r.timestamp,
-          likes: r.likes,
-          reposts: r.reposts,
-          shares: 0,
-          repliesCount: r.repliesCount ?? 0,
-          replies: [],
-          isHidden: r.isHidden,
-          hiddenBy: r.hiddenBy ?? undefined,
-          mentionedUsers: r.mentionedUsers,
-        });
+        setFocusedReply(adaptApiReply(r));
       })
       .catch(() => { if (!cancelled) setFocusedReply(null); });
     return () => { cancelled = true; };

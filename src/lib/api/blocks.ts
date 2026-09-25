@@ -11,6 +11,9 @@ export interface BlockedUser {
   username: string;
   avatar: string | null;
   createdAt?: number;
+  /** Present only for bot accounts while the badge is switched on. */
+  isBot?: boolean;
+  botLabel?: string;
 }
 
 export async function blockUserApi(userId: string): Promise<void> {

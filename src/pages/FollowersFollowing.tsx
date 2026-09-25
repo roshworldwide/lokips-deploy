@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { BotBadge } from '@/components/BotBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchUserByUsername } from '@/lib/api/users';
 import { ApiUser } from '@/lib/api/auth';
@@ -26,10 +27,12 @@ interface UserListItem {
   avatar: string | null;
   bio: string;
   isVerified: boolean;
+  isBot?: boolean;
+  botLabel?: string;
 }
 
 interface FollowsListResponse {
-  users: Array<{ id: string; name: string; username: string; avatar: string | null; bio: string; isVerified: boolean }>;
+  users: UserListItem[];
 }
 
 async function fetchFollowers(userId: string): Promise<UserListItem[]> {
@@ -205,6 +208,7 @@ export default function FollowersFollowing() {
           <div className="flex items-center gap-1">
             <span className="font-semibold truncate">{user.name}</span>
             {user.isVerified && <CheckCircle2 className="w-4 h-4 text-[#1D9BF0] flex-shrink-0" />}
+            <BotBadge isBot={user.isBot} label={user.botLabel} />
           </div>
           <p className="text-sm text-muted-foreground">@{user.username}</p>
           {user.bio && <p className="text-sm mt-1 line-clamp-2">{user.bio}</p>}
@@ -249,7 +253,10 @@ export default function FollowersFollowing() {
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="text-xl font-bold">{profileUser.name}</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold">{profileUser.name}</h1>
+              <BotBadge isBot={profileUser.isBot} label={profileUser.botLabel} />
+            </div>
             <p className="text-sm text-muted-foreground">@{profileUser.username}</p>
           </div>
         </div>

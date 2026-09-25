@@ -82,6 +82,9 @@ export interface User {
   // Subscription tier (drives the badge shown next to the name platform-wide)
   subscriptionTier?: 'free' | 'portfolio' | 'bureaucrat';
   subscriptionStartedAt?: number | null;
+  // Automated (bot) account badge — sent only while the badge is switched on
+  isBot?: boolean;
+  botLabel?: string;
   // Onboarding status (populated by the backend `/auth/me` response)
   isOnboarded?: boolean;
   interests?: string[];
@@ -161,6 +164,8 @@ export interface Post {
   authorHandle?: string;
   authorAvatar?: string | null;
   authorSubscriptionTier?: string;
+  authorIsBot?: boolean;
+  authorBotLabel?: string;
   content: string;
   media?: string | string[] | null; // Single media URL or array of URLs
   mediaType?: 'image' | 'video'; // Type of media attached

@@ -40,6 +40,9 @@ export interface ApiUser {
   isHiring: boolean;
   subscriptionTier: 'free' | 'portfolio' | 'bureaucrat';
   subscriptionStartedAt: number | null;
+  /** Present only on bot accounts while the badge is switched on. */
+  isBot?: boolean;
+  botLabel?: string;
   /** Frontend-only field: the original Fastify backend doesn't expose this yet.
    * Always defaults to false. Re-add backend support if private accounts are
    * needed (see Phase 4 deferred items). */

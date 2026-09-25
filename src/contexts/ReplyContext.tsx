@@ -32,6 +32,8 @@ export interface Reply {
   authorName?: string;
   authorHandle?: string;
   authorAvatar?: string | null;
+  authorIsBot?: boolean;
+  authorBotLabel?: string;
   content: string;
   timestamp: string;
   likes: number;
@@ -120,7 +122,7 @@ const EMPTY_STATE: PostThreadState = {
   error: null,
 };
 
-function adaptApiReply(r: ApiReply): Reply {
+export function adaptApiReply(r: ApiReply): Reply {
   return {
     id: r.id,
     postId: r.postId,
@@ -129,6 +131,8 @@ function adaptApiReply(r: ApiReply): Reply {
     authorName: r.authorName,
     authorHandle: r.authorHandle,
     authorAvatar: r.authorAvatar,
+    authorIsBot: r.authorIsBot,
+    authorBotLabel: r.authorBotLabel,
     content: r.content,
     timestamp: r.timestamp,
     likes: r.likes,

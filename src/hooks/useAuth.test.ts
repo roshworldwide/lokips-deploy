@@ -7,7 +7,7 @@ vi.mock('@/lib/api/auth', async (orig) => {
 });
 
 import { fetchMe } from '@/lib/api/auth';
-import { refreshAuthUser } from '@/hooks/useAuth';
+import { adaptApiUser, refreshAuthUser } from '@/hooks/useAuth';
 import { setAuthToken } from '@/lib/apiClient';
 
 const FAKE_USER: Record<string, unknown> = {
@@ -27,5 +27,19 @@ describe('useAuth hydrate dedupe', () => {
     // Three components hydrating at once must produce exactly ONE network call.
     await Promise.all([refreshAuthUser(), refreshAuthUser(), refreshAuthUser()]);
     expect(vi.mocked(fetchMe)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('adaptApiUser bot badge fields', () => {
+  it('keeps isBot / botLabel when the server sends them', () => {
+    const u = adaptApiUser({ ...FAKE_USER, isBot: true, botLabel: 'Automated' } as never);
+    expect(u.isBot).toBe(true);
+    expect(u.botLabel).toBe('Automated');
+  });
+
+  it('leaves them undefined when omitted', () => {
+    const u = adaptApiUser(FAKE_USER as never);
+    expect(u.isBot).toBeUndefined();
+    expect(u.botLabel).toBeUndefined();
   });
 });

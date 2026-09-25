@@ -1,4 +1,5 @@
 // Notification system for Lokips platform
+import type { ApiNotification } from '@/lib/api/notifications';
 
 export interface Notification {
   id: string;
@@ -7,6 +8,8 @@ export interface Notification {
   userName: string;
   userAvatar: string | null;
   userHandle?: string;
+  userIsBot?: boolean;
+  userBotLabel?: string;
   postId?: string | null;
   postPreview?: string | null;
   postImage?: string | null;
@@ -21,6 +24,37 @@ export interface Notification {
   message?: string | null; // Custom message for notifications
   isRead: boolean;
   createdAt: number;
+}
+
+/** Adapt the wire shape to the legacy {@link Notification} that NotificationItem expects. */
+export function toLegacy(n: ApiNotification): Notification {
+  const p = n.payload || {};
+  const get = (k: string) => (p as Record<string, unknown>)[k];
+  return {
+    id: n.id,
+    type: n.type as Notification['type'],
+    userId: (n.actorId ?? (get('userId') as string) ?? '') as string,
+    userName: (get('userName') as string) ?? 'Unknown User',
+    userAvatar: (get('userAvatar') as string | null) ?? null,
+    userHandle: (get('userHandle') as string) ?? '',
+    // Top-level, not payload: the payload is a snapshot from creation time.
+    userIsBot: n.actorIsBot,
+    userBotLabel: n.actorBotLabel,
+    postId: n.postId,
+    postPreview: (get('postPreview') as string | null) ?? null,
+    postImage: (get('postImage') as string | null) ?? null,
+    toolId: n.toolId,
+    toolName: (get('toolName') as string | null) ?? null,
+    commentText: (get('commentText') as string | null) ?? null,
+    messagePreview: (get('messagePreview') as string | null) ?? null,
+    clubId: n.clubId,
+    clubName: (get('clubName') as string | null) ?? null,
+    projectName: (get('projectName') as string | null) ?? null,
+    conversationId: n.conversationId,
+    message: (get('message') as string | null) ?? null,
+    isRead: n.isRead,
+    createdAt: n.createdAt,
+  };
 }
 
 export function createNotification(type: Notification['type'], data: any) {

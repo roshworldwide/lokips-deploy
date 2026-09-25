@@ -28,6 +28,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { SEO } from '@/components/SEO';
+import { BotBadge } from '@/components/BotBadge';
 import { Switch } from '@/components/ui/switch';
 
 // All topics from onboarding
@@ -880,7 +881,10 @@ export default function Settings() {
                             {(user.name || '?')[0]}
                           </div>
                           <div>
-                            <div style={{ fontWeight: 600, color: '#0F1419', fontSize: 15 }}>{user.name}</div>
+                            <div style={{ fontWeight: 600, color: '#0F1419', fontSize: 15 }}>
+                              {user.name}
+                              <BotBadge isBot={user.isBot} label={user.botLabel} tone="light" className="ml-1" />
+                            </div>
                             <div style={{ fontSize: 13, color: '#536471' }}>@{user.username}</div>
                           </div>
                         </div>
@@ -942,7 +946,10 @@ export default function Settings() {
                             {(user.name || '?')[0]}
                           </div>
                           <div>
-                            <div style={{ fontWeight: 600, color: '#0F1419', fontSize: 15 }}>{user.name}</div>
+                            <div style={{ fontWeight: 600, color: '#0F1419', fontSize: 15 }}>
+                              {user.name}
+                              <BotBadge isBot={user.isBot} label={user.botLabel} tone="light" className="ml-1" />
+                            </div>
                             <div style={{ fontSize: 13, color: '#536471' }}>@{user.username}</div>
                           </div>
                         </div>
