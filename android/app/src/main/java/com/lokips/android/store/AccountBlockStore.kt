@@ -15,6 +15,8 @@ data class BlockedAccount(
     val name: String,
     val username: String,
     val avatar: String? = null,
+    /** Resolved bot badge text (see `botBadgeLabel`); null for a human account. */
+    val badgeLabel: String? = null,
 )
 
 /**

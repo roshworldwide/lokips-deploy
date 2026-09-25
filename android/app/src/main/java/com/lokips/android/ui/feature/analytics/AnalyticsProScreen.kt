@@ -80,6 +80,7 @@ private val DashInk = Color(0xFF0F1419)
 
 private val inFmt: NumberFormat = NumberFormat.getInstance(Locale("en", "IN"))
 private fun grp(n: Int): String = inFmt.format(n.toLong())
+private fun grpOrDash(n: Int?): String = n?.let(::grp) ?: "—"
 
 /**
  * Analytics Pro — port of the web `EnhancedDashboard.tsx`. Renders the data-driven
@@ -160,7 +161,7 @@ internal fun AnalyticsProContent(
                 // Overview stat cards
                 if (ui.isCompany) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
+                        StatCard("👁️", "Impressions", grpOrDash(ui.totalImpressions), Modifier.weight(1f))
                         StatCard("👥", "Followers", grp(ui.followerCount), Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -169,8 +170,8 @@ internal fun AnalyticsProContent(
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        StatCard("👁️", "Impressions", grp(ui.totalImpressions), Modifier.weight(1f))
-                        StatCard("♥️", "Likes", grp(ui.totalLikes), Modifier.weight(1f))
+                        StatCard("👁️", "Impressions", grpOrDash(ui.totalImpressions), Modifier.weight(1f))
+                        StatCard("♥️", "Likes", grpOrDash(ui.totalLikes), Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         StatCard("👥", "Followers", grp(ui.followerCount), Modifier.weight(1f))
@@ -255,10 +256,10 @@ private fun UserSections(
     }
 
     DashSection("🔥", "Top Performing Posts") {
-        if (ui.posts.isEmpty()) {
-            SectionEmpty("Publish posts to see performance analytics.")
-        } else {
-            ui.posts.sortedByDescending { it.impressions + it.likes * 3 }.take(5).forEachIndexed { i, p ->
+        when {
+            ui.posts == null -> SectionEmpty("—")
+            ui.posts.isEmpty() -> SectionEmpty("Publish posts to see performance analytics.")
+            else -> ui.posts.take(5).forEachIndexed { i, p ->
                 RankedPostRow(i + 1, p, onClick = { onOpenPost(p.id) })
             }
         }
@@ -292,7 +293,11 @@ private fun UserSections(
     }
 
     DashSection("📊", "Engagement Breakdown") {
-        EngagementBreakdown(ui.totalLikes, ui.totalComments, ui.totalReposts, ui.totalSaves)
+        if (ui.totalLikes != null && ui.totalReplies != null && ui.totalReposts != null) {
+            EngagementBreakdown(ui.totalLikes, ui.totalReplies, ui.totalReposts, ui.totalSaves)
+        } else {
+            SectionEmpty("—")
+        }
     }
 
     DashSection("⏰", "Best Time to Post") {
@@ -335,7 +340,7 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
 
     DashSection("📈", "Brand Visibility") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiniStat("Impressions", grp(ui.totalImpressions), DashBlue, Modifier.weight(1f))
+            MiniStat("Impressions", grpOrDash(ui.totalImpressions), DashBlue, Modifier.weight(1f))
             MiniStat("Profile Views", grp(recentProfileViews.size), DashGreen, Modifier.weight(1f))
             MiniStat("Followers", grp(ui.followerCount), DashPurple, Modifier.weight(1f))
         }
@@ -427,17 +432,15 @@ private fun CompanySections(ui: AnalyticsProViewModel.UiState, recentProfileView
     }
 
     DashSection("📋", "Content Performance") {
-        if (ui.posts.isEmpty()) {
+        if (ui.totalPosts == 0) {
             SectionEmpty("Publish posts to see content performance.")
         } else {
-            val totalEngagement = ui.posts.sumOf { it.likes + it.comments + it.reposts }
-            val totalImp = ui.posts.sumOf { it.impressions }
-            val rate = if (totalImp > 0) totalEngagement * 100.0 / totalImp else 0.0
+            val rate = ui.engagementRate?.let { "${String.format(Locale.US, "%.1f", it)}%" } ?: "—"
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MiniStat("Total Posts", grp(ui.totalPosts), DashInk, Modifier.weight(1f))
-                    MiniStat("Engagement Rate", "${String.format(Locale.US, "%.1f", rate)}%", DashBlue, Modifier.weight(1f))
-                    MiniStat("Total Engagement", grp(totalEngagement), DashGreen, Modifier.weight(1f))
+                    MiniStat("Engagement Rate", rate, DashBlue, Modifier.weight(1f))
+                    MiniStat("Total Engagement", grpOrDash(ui.totalEngagement), DashGreen, Modifier.weight(1f))
                 }
             }
         }
@@ -547,8 +550,8 @@ private fun RankedPostRow(rank: Int, post: AnalyticsProViewModel.PostStat, onCli
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("👁️ ${grp(post.impressions)}", style = LokipsType.sans(12), color = colors.muted)
                 Text("♥️ ${grp(post.likes)}", style = LokipsType.sans(12), color = colors.muted)
-                Text("💬 ${grp(post.comments)}", style = LokipsType.sans(12), color = colors.muted)
-                Text("🔄 ${grp(post.reposts)}", style = LokipsType.sans(12), color = colors.muted)
+                Text("💬 ${grpOrDash(post.replies)}", style = LokipsType.sans(12), color = colors.muted)
+                Text("🔄 ${grpOrDash(post.reposts)}", style = LokipsType.sans(12), color = colors.muted)
             }
         }
     }
@@ -579,16 +582,16 @@ private fun RankBadge(rank: Int, bg: Color) {
 }
 
 @Composable
-private fun EngagementBreakdown(likes: Int, comments: Int, reposts: Int, saves: Int) {
+private fun EngagementBreakdown(likes: Int, replies: Int, reposts: Int, saves: Int) {
     val colors = LokipsTheme.colors
-    val total = likes + comments + reposts + saves
+    val total = likes + replies + reposts + saves
     if (total == 0) {
         SectionEmpty("No engagement data yet.")
         return
     }
     val rows = listOf(
         Triple("Likes", likes, DashPink),
-        Triple("Replies", comments, DashBlue),
+        Triple("Replies", replies, DashBlue),
         Triple("Reposts", reposts, DashGreen),
         Triple("Saves", saves, DashPurple),
     ).filter { it.second > 0 }
@@ -650,7 +653,7 @@ class AnalyticsProViewModel @Inject constructor(
     private val sessionManager: SessionManager,
 ) : ViewModel() {
 
-    data class PostStat(val id: String, val content: String, val impressions: Int, val likes: Int, val comments: Int, val reposts: Int)
+    data class PostStat(val id: String, val content: String, val impressions: Int, val likes: Int, val replies: Int?, val reposts: Int?)
     data class ToolStat(val id: String, val name: String, val likes: Int, val comments: Int)
     data class Bar(val label: String, val count: Int)
     data class CampaignStat(val id: String, val typeName: String, val total: Int, val active: Boolean)
@@ -663,10 +666,15 @@ class AnalyticsProViewModel @Inject constructor(
         val username: String = "",
         val avatar: String? = null,
         val isVerified: Boolean = false,
-        val totalImpressions: Int = 0,
-        val totalLikes: Int = 0,
-        val totalReposts: Int = 0,
-        val totalComments: Int = 0,
+        // Engagement totals come only from /analytics/dashboard, which leaves
+        // bot activity out. Null (shown as a dash) when it couldn't be loaded:
+        // summing the posts' visible counters would count bots back in.
+        val totalImpressions: Int? = null,
+        val totalLikes: Int? = null,
+        val totalReposts: Int? = null,
+        val totalReplies: Int? = null,
+        val totalEngagement: Int? = null,
+        val engagementRate: Double? = null,
         val totalSaves: Int = 0,
         val totalPosts: Int = 0,
         val totalTools: Int = 0,
@@ -675,7 +683,8 @@ class AnalyticsProViewModel @Inject constructor(
         val mutualCount: Int = -1,        // -1 = not available on backend
         val codeSnippets: Int = 0,
         val mediaPosts: Int = 0,
-        val posts: List<PostStat> = emptyList(),
+        /** Dashboard `topPosts` (bot-free counts); null when the dashboard couldn't be loaded. */
+        val posts: List<PostStat>? = null,
         val tools: List<ToolStat> = emptyList(),
         val profileViews: List<ProfileVisit> = emptyList(),
         val profileCompleteness: Int = 0,
@@ -767,10 +776,12 @@ class AnalyticsProViewModel @Inject constructor(
                     username = user.username,
                     avatar = user.avatar,
                     isVerified = user.isVerified,
-                    totalImpressions = overview?.totalImpressions ?: posts.sumOf { p -> p.impressions },
-                    totalLikes = overview?.totalLikes ?: posts.sumOf { p -> p.likes },
-                    totalReposts = overview?.totalReposts ?: posts.sumOf { p -> p.reposts },
-                    totalComments = posts.sumOf { p -> p.comments },
+                    totalImpressions = overview?.totalImpressions,
+                    totalLikes = overview?.totalLikes,
+                    totalReposts = overview?.totalReposts,
+                    totalReplies = overview?.totalReplies,
+                    totalEngagement = overview?.totalEngagement,
+                    engagementRate = overview?.engagementRate,
                     totalSaves = 0,
                     totalPosts = overview?.totalPosts ?: posts.size,
                     totalTools = overview?.totalTools ?: tools.size,
@@ -779,7 +790,7 @@ class AnalyticsProViewModel @Inject constructor(
                     mutualCount = mutual,
                     codeSnippets = 0,
                     mediaPosts = posts.count { p -> p.media.isNotEmpty() },
-                    posts = posts.map { p -> PostStat(p.id, p.content, p.impressions, p.likes, p.comments, p.reposts) },
+                    posts = dashboard?.topPosts?.map { p -> PostStat(p.id, p.content, p.impressions, p.likes, p.replies, p.reposts) },
                     tools = tools.map { t -> ToolStat(t.id, t.name, t.likes, t.comments) },
                     profileViews = profileViews,
                     profileCompleteness = (filled * 100 / fields.size),

@@ -52,6 +52,7 @@ import com.lokips.android.data.model.Conversation
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.app.LocalCurrentUser
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
@@ -268,6 +269,7 @@ private fun ConversationRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                BotBadge(other?.badgeLabel)
                 Box(Modifier.weight(1f))
                 (conv.lastMessage?.createdAt ?: conv.lastMessageAt)?.let { ts ->
                     Text(RelativeTime.short(ts), style = LokipsType.sans(12), color = colors.muted)

@@ -17,14 +17,31 @@ data class AnalyticsDashboard(
         val totalFollowers: Int,
         val totalTools: Int,
         val profileViews: Int,
-    )
+        /** Optional: servers before the bot-free analytics change omit it. */
+        val totalReplies: Int? = null,
+    ) {
+        /**
+         * Likes + replies + reposts as the server counts them, bots excluded.
+         * Null when the server didn't send [totalReplies], so the screen shows a
+         * dash rather than a total that silently leaves replies out.
+         */
+        val totalEngagement: Int?
+            get() = totalReplies?.let { totalLikes + it + totalReposts }
 
+        /** Engagement as a percentage of impressions; 0 with no impressions. */
+        val engagementRate: Double?
+            get() = totalEngagement?.let { if (totalImpressions > 0) it * 100.0 / totalImpressions else 0.0 }
+    }
+
+    /** Likes and replies exclude bots; [replies]/[reposts] are absent on older servers. */
     @Serializable
     data class TopPost(
         val id: String,
         val content: String,
         val likes: Int,
         val impressions: Int,
+        val replies: Int? = null,
+        val reposts: Int? = null,
     )
 }
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -48,6 +49,7 @@ import com.lokips.android.core.network.ApiError
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.UserRepository
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.UserAvatar
@@ -202,8 +204,9 @@ private fun UserRow(user: User, onTap: () -> Unit) {
             UserAvatar(user.name, user.avatar, size = 44.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (user.isVerified) VerifiedBadge(userType = user.type, size = 13.dp)
+                    BotBadge(user.badgeLabel)
                 }
                 Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted)
             }

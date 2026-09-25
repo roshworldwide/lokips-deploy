@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,6 +68,7 @@ import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
 import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -330,7 +332,8 @@ private fun ReelPage(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UserAvatar(reel.authorName, reel.authorAvatar, size = 40.dp, modifier = Modifier.clickable { onOpenProfile() })
                 // Author name only — web deliberately omits the @handle here.
-                Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White)
+                Text(reel.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                BotBadge(reel.authorBadgeLabel, onMedia = true)
                 if (!isCurrentUser) {
                     Spacer(Modifier.size(2.dp))
                     FollowPill(isFollowing, onFollow)

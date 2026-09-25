@@ -61,6 +61,7 @@ import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.NotificationRepository
 import com.lokips.android.store.NotificationStore
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.UserAvatar
@@ -387,7 +388,9 @@ private fun NotificationRow(note: LokipsNotification, onClick: () -> Unit) {
                         style = LokipsType.sans(14, if (note.isRead) FontWeight.Normal else FontWeight.SemiBold),
                         color = colors.ink,
                         maxLines = 2,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    BotBadge(note.actorBadgeLabel)
                 }
                 note.preview?.takeIf { it.isNotEmpty() }?.let { preview ->
                     Text(preview, style = LokipsType.sans(13), color = colors.muted, maxLines = 2)

@@ -69,6 +69,8 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Reply
 import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.ui.app.LocalCurrentUser
+import com.lokips.android.ui.components.AuthorLine
+import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.SubscriptionBadge
@@ -243,6 +245,7 @@ internal fun PostDetailContent(
                                 name = p.authorName,
                                 handle = p.authorHandle,
                                 avatar = p.authorAvatar,
+                                botLabel = p.authorBadgeLabel,
                                 content = p.content,
                                 onOpenHashtag = onOpenHashtag,
                                 onOpenProfile = onOpenProfile,
@@ -254,6 +257,7 @@ internal fun PostDetailContent(
                                 name = anc.authorName,
                                 handle = anc.authorHandle,
                                 avatar = anc.authorAvatar,
+                                botLabel = anc.authorBadgeLabel,
                                 content = anc.content,
                                 onOpenHashtag = onOpenHashtag,
                                 onOpenProfile = onOpenProfile,
@@ -405,8 +409,16 @@ private fun PostHeader(
             )
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(post.authorName, style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink, maxLines = 1)
+                    Text(
+                        post.authorName,
+                        style = LokipsType.sans(18, FontWeight.Bold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     SubscriptionBadge(post.authorSubscriptionTier, size = 16.dp)
+                    BotBadge(post.authorBadgeLabel, fontSize = 11)
                 }
                 Text("@${post.authorHandle}", style = LokipsType.sans(14), color = colors.muted)
             }
@@ -509,13 +521,22 @@ private fun ThreadContinuationRow(
                 UserAvatar(name = post.authorName, imageUrl = post.authorAvatar, size = 40.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(post.authorName, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                AuthorLine {
+                    Text(
+                        post.authorName,
+                        style = LokipsType.sans(15, FontWeight.SemiBold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.shrinkable(),
+                    )
                     SubscriptionBadge(post.authorSubscriptionTier, size = 14.dp)
+                    BotBadge(post.authorBadgeLabel)
                     Text(
                         "@${post.authorHandle}",
                         style = LokipsType.sans(13), color = colors.muted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.shrinkable(),
                     )
                     Text("·", color = colors.muted)
                     Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted)
@@ -568,14 +589,17 @@ private fun ReplyHero(
                 modifier = Modifier.clickable { onOpenProfile(reply.authorHandle) },
             )
             Column(Modifier.weight(1f)) {
-                Text(
-                    reply.authorName,
-                    style = LokipsType.sans(16, FontWeight.Bold),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { onOpenProfile(reply.authorHandle) },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        reply.authorName,
+                        style = LokipsType.sans(16, FontWeight.Bold),
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).clickable { onOpenProfile(reply.authorHandle) },
+                    )
+                    BotBadge(reply.authorBadgeLabel)
+                }
                 Text(
                     "@${reply.authorHandle}",
                     style = LokipsType.sans(14),
@@ -666,6 +690,7 @@ private fun AncestorRow(
     name: String,
     handle: String,
     avatar: String?,
+    botLabel: String?,
     content: String,
     onOpenHashtag: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
@@ -697,9 +722,10 @@ private fun AncestorRow(
             )
         }
         Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
-                Text("@$handle", style = LokipsType.sans(15), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AuthorLine {
+                Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shrinkable())
+                BotBadge(botLabel)
+                Text("@$handle", style = LokipsType.sans(15), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shrinkable())
             }
             // Rich, like every other rendering of a reply body — an ancestor
             // that attached an image used to show its storage URL as text.
