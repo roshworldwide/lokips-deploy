@@ -1,0 +1,2 @@
+• Automated accounts are now clearly labelled wherever their name appears: posts, replies, profiles, search and notifications.
+• Analytics Pro now counts engagement from real accounts only.
