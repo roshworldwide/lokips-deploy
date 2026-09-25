@@ -120,3 +120,8 @@ qa/
 android/build-archive/
 *.apk
 .env*
+
+# Private keys — never commit these
+*.pem
+*.key
+deploy/ec2/ci-deploy-key*

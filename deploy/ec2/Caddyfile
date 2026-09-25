@@ -1,0 +1,33 @@
+# Auto-HTTPS reverse proxy for the Lokips API.
+# Caddy obtains + renews a Let's Encrypt certificate for api.lokips.com
+# automatically (needs ports 80/443 open in the EC2 security group and the
+# A record pointing at this instance's Elastic IP).
+
+api.lokips.com {
+	encode zstd gzip
+
+	# Serve uploaded media straight from the shared volume with long cache
+	# headers, instead of round-tripping through Node for every image.
+	# (Only relevant when S3/Supabase Storage isn't configured — see .env.)
+	handle /uploads/* {
+		header Cache-Control "public, max-age=604800, immutable"
+		root * /srv
+		file_server
+	}
+
+	handle {
+		reverse_proxy backend:4000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
