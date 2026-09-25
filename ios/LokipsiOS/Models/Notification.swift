@@ -11,6 +11,11 @@ struct LokipsNotification: Codable, Identifiable, Hashable, Sendable {
     var payload: Payload?
     var isRead: Bool
     var createdAt: Int64
+    // Resolved by the server when the list is read (not snapshotted in the
+    // payload), so a badge toggle applies to old rows too. Optional because
+    // Codable is synthesized and both are omitted for non-bot actors.
+    var actorIsBot: Bool?
+    var actorBotLabel: String?
 
     struct Payload: Codable, Hashable, Sendable {
         var userName: String?
@@ -25,6 +30,8 @@ struct LokipsNotification: Codable, Identifiable, Hashable, Sendable {
 }
 
 extension LokipsNotification {
+    var actorBotBadgeLabel: String? { BotBadgeText.label(isBot: actorIsBot, label: actorBotLabel) }
+
     var summary: String {
         let actor = payload?.userName ?? "Someone"
         switch type {

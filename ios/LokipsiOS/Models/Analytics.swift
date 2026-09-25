@@ -12,6 +12,8 @@ struct AnalyticsDashboard: Decodable, Sendable {
         let totalFollowers: Int
         let totalTools: Int
         let profileViews: Int
+        /// Optional: servers before the bot-free analytics change omit it.
+        var totalReplies: Int?
     }
 
     struct TopPost: Decodable, Identifiable, Hashable, Sendable {
@@ -19,6 +21,24 @@ struct AnalyticsDashboard: Decodable, Sendable {
         let content: String
         let likes: Int
         let impressions: Int
+        var replies: Int?
+        var reposts: Int?
+    }
+}
+
+extension AnalyticsDashboard.Overview {
+    /// Likes + replies + reposts as the server counts them, bots excluded.
+    /// Nil when the server didn't send `totalReplies`, so the screen shows a
+    /// dash rather than a total that silently leaves replies out.
+    var totalEngagement: Int? {
+        guard let totalReplies else { return nil }
+        return totalLikes + totalReplies + totalReposts
+    }
+
+    /// Engagement as a percentage of impressions; 0 with no impressions.
+    var engagementRate: Double? {
+        guard let totalEngagement else { return nil }
+        return totalImpressions > 0 ? Double(totalEngagement) * 100 / Double(totalImpressions) : 0
     }
 }
 

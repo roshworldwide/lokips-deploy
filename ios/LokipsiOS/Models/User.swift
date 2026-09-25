@@ -75,6 +75,11 @@ struct User: Codable, Identifiable, Hashable, Sendable {
 
     var suggestionReason: String?
 
+    /// Sent only for an automated account while its badge is switched on.
+    /// Views read `botBadgeLabel` rather than these.
+    var isBot: Bool = false
+    var botLabel: String?
+
     enum CodingKeys: String, CodingKey {
         case id, name, username, email, bio, avatar, banner
         case type, isVerified, verifiedAt, isOnboarded, allowMessages
@@ -88,6 +93,7 @@ struct User: Codable, Identifiable, Hashable, Sendable {
         case subscriptionTier, subscriptionStartedAt
         case followers, following, interests, followingList, postsCount
         case suggestionReason
+        case isBot, botLabel
     }
 }
 
@@ -144,6 +150,8 @@ extension User {
         interests = try c.decodeIfPresent([String].self, forKey: .interests) ?? []
         followingList = try c.decodeIfPresent([String].self, forKey: .followingList) ?? []
         suggestionReason = try c.decodeIfPresent(String.self, forKey: .suggestionReason)
+        isBot = try c.decodeIfPresent(Bool.self, forKey: .isBot) ?? false
+        botLabel = try c.decodeIfPresent(String.self, forKey: .botLabel)
     }
 }
 
@@ -156,6 +164,8 @@ extension User {
     var mustVerifyPhone: Bool {
         !phoneVerified && hoursSinceSignup >= 24
     }
+
+    var botBadgeLabel: String? { BotBadgeText.label(isBot: isBot, label: botLabel) }
 }
 
 struct UserStub: Codable, Identifiable, Hashable, Sendable {
@@ -165,6 +175,12 @@ struct UserStub: Codable, Identifiable, Hashable, Sendable {
     var avatar: String?
     var subscriptionTier: SubscriptionTier?
     var lastDeliveredAt: Int64?
+    // Optional: synthesized Decodable would throw on a missing non-optional
+    // key, and the server omits both whenever the account isn't a badged bot.
+    var isBot: Bool?
+    var botLabel: String?
+
+    var botBadgeLabel: String? { BotBadgeText.label(isBot: isBot, label: botLabel) }
 }
 
 struct UserProfileEnvelope: Decodable {

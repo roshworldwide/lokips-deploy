@@ -162,6 +162,7 @@ struct PostCardView: View {
                     .buttonStyle(.plain)
 
                     SubscriptionBadge(tier: post.authorSubscriptionTier, size: 15)
+                    BotBadge(label: post.authorBotBadgeLabel)
 
                     Text("@\(post.authorHandle)")
                         .font(LokipsFont.sans(14))
@@ -419,7 +420,7 @@ struct PostCardView: View {
     }
 
     private func muteAuthor(_ post: Post) {
-        AccountBlockStore.mute(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
+        AccountBlockStore.mute(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar, botBadgeLabel: post.authorBotBadgeLabel))
         Task {
             do {
                 _ = try await BlockService().mute(post.userId)
@@ -437,7 +438,7 @@ struct PostCardView: View {
     }
 
     private func blockAuthor(_ post: Post) {
-        AccountBlockStore.block(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar))
+        AccountBlockStore.block(BlockedAccount(id: post.userId, name: post.authorName, username: post.authorHandle, avatar: post.authorAvatar, botBadgeLabel: post.authorBotBadgeLabel))
         Task {
             do {
                 _ = try await BlockService().block(post.userId)
@@ -504,6 +505,7 @@ struct ReplyComposerTarget: Identifiable, Equatable {
     let authorHandle: String
     let authorAvatar: String?
     let authorTier: SubscriptionTier
+    let authorBotLabel: String?
     let createdAt: Int64
     let content: String
     let mediaURL: String?
@@ -515,6 +517,7 @@ struct ReplyComposerTarget: Identifiable, Equatable {
         authorHandle = post.authorHandle
         authorAvatar = post.authorAvatar
         authorTier = post.authorSubscriptionTier
+        authorBotLabel = post.authorBotBadgeLabel
         createdAt = post.createdAt
         content = post.content
         mediaURL = post.media.first
@@ -527,6 +530,7 @@ struct ReplyComposerTarget: Identifiable, Equatable {
         authorHandle = reply.authorHandle
         authorAvatar = reply.authorAvatar
         authorTier = reply.authorSubscriptionTier ?? .free
+        authorBotLabel = reply.authorBotBadgeLabel
         createdAt = reply.createdAt
         // A reply carries its attachments inline in the content string, so the
         // raw text holds image/video URLs and ``` fences. Quoting it verbatim
@@ -611,6 +615,7 @@ struct PostReplyComposerSheet: View {
                         .foregroundStyle(.lokipsInk)
                         .lineLimit(1)
                     SubscriptionBadge(tier: target.authorTier, size: 14)
+                    BotBadge(label: target.authorBotLabel)
                     Text("@\(target.authorHandle)")
                         .font(LokipsFont.sans(12))
                         .foregroundStyle(.lokipsMuted)
