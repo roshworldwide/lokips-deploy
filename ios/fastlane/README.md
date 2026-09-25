@@ -21,7 +21,7 @@ For _fastlane_ installation instructions, see [Installing _fastlane_](https://do
 [bundle exec] fastlane ios test
 ```
 
-Type-check + build for simulator (used by CI).
+Build + run the unit tests on the simulator. UI tests need the stub backend.
 
 ### ios build
 
@@ -38,14 +38,6 @@ Build a Release IPA locally (no upload).
 ```
 
 Bump build number, archive, upload to TestFlight.
-
-### ios screenshots
-
-```sh
-[bundle exec] fastlane ios screenshots
-```
-
-Capture screenshots for the App Store via Snapshot.
 
 ----
 
