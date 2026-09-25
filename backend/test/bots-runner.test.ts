@@ -270,6 +270,29 @@ describe('§7 guardrails inside the runner', () => {
     expect(log.source_item_id).toBe(item);
   });
 
+  it('§7.4b a post naming someone its source does not name is rejected; names the source gives pass', async () => {
+    const { id } = await personaId('news 2');
+    const src = makeId('bso');
+    await db().prepare('INSERT INTO bot_sources (id, persona_id, kind, url, label, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(src, id, 'rss', 'https://example.com/world.xml', 'BBC News', Date.now());
+    await db()
+      .prepare('INSERT INTO bot_source_items (id, source_id, external_id, title, summary, url, published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(makeId('bsi'), src, 'p1', "Pope warns against 'losing humanity' to AI machines", 'The pontiff delivered the warning in France', 'https://example.com/p1', Date.now() - 60_000, Date.now() - 60_000);
+    llm.script.bot_post = (req) => ({ action: 'post', text: 'Pope Francis warned against losing humanity to AI (BBC News).', source_item_id: req.user.match(/\[id: ([^\]]+)\]/)![1] });
+    llm.script.people_names = () => ({ people: ['Pope Francis'] });
+    const invented = await scheduleRow('news 2', 'post', Date.now() - 2000);
+    await runTick(deps());
+    expect((await logFor(invented))!).toMatchObject({ status: 'rejected', reject_reason: 'unsupported_claim: name not in source: Pope Francis' });
+
+    await db()
+      .prepare('INSERT INTO bot_source_items (id, source_id, external_id, title, summary, url, published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(makeId('bsi'), src, 'p2', 'Pope urges care over AI in speech to French bishops', 'The pontiff spoke on his second day in France', 'https://example.com/p2', Date.now() - 30_000, Date.now() - 30_000);
+    llm.script.bot_post = (req) => ({ action: 'post', text: 'The pontiff urged care over AI on day two in France (BBC News).', source_item_id: req.user.match(/\[id: ([^\]]+)\]/)![1] });
+    llm.script.people_names = () => ({ people: ['the pontiff'] });
+    const sourced = await scheduleRow('news 2', 'post', Date.now() - 1000);
+    await runTick(deps());
+    expect((await logFor(sourced))!.status).toBe('dry_run');
+  });
+
   it('market 1 publishes no figures and no buy calls', async () => {
     llm.script.bot_post = () => ({ action: 'post', text: 'Nifty at 24,500 — buy now before it runs', source_item_id: null });
     const a = await scheduleRow('market 1', 'post', Date.now() - 2000);

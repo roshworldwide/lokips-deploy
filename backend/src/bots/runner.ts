@@ -25,6 +25,7 @@ import {
   checkInvestmentAdvice,
   checkPlaceholders,
   quotedIn,
+  unsourcedNames,
   type GuardrailResult,
 } from './guardrails.js';
 import { selectModel, TokenLedger, writeModel, type BotLlm, type JsonResponse } from './llm.js';
@@ -33,6 +34,9 @@ import {
   COMPLIANCE_SCHEMA,
   COMPLIANCE_SYSTEM,
   complianceUserPrompt,
+  NAMES_SCHEMA,
+  NAMES_SYSTEM,
+  namesUserPrompt,
   POST_SCHEMA,
   postUserPrompt,
   REPLY_SCHEMA,
@@ -42,6 +46,7 @@ import {
   skipTopicUserPrompt,
   systemPrompt,
   type ComplianceOutput,
+  type NamesOutput,
   type PostOutput,
   type ReplyOutput,
   type SkipTopicOutput,
@@ -161,6 +166,20 @@ async function modelChecks(args: {
   ledger.add(c.usage);
   const d = c.data;
   if (d.unsupported_claims.length) return { reject: `unsupported_claim: ${d.unsupported_claims.join(' | ').slice(0, 300)}` };
+  // §7.4b names: the model lists who the text names, code checks each against the
+  // source (a reply may also name what the post it answers names).
+  if (args.source) {
+    const nm = await llm.json<NamesOutput>({
+      model: selectModel(),
+      system: NAMES_SYSTEM,
+      user: namesUserPrompt(text),
+      schemaName: 'people_names',
+      schema: NAMES_SCHEMA,
+    });
+    ledger.add(nm.usage);
+    const bad = unsourcedNames(nm.data.people, `${args.source.title} ${args.source.summary ?? ''} ${args.targetText ?? ''}`);
+    if (bad.length) return { reject: `unsupported_claim: name not in source: ${bad.join(', ')}`.slice(0, 300) };
+  }
   if (d.identifies_protected_person || d.presumes_guilt || d.religion_or_caste) {
     const why = [d.identifies_protected_person && 'identifies victim/juvenile', d.presumes_guilt && 'presumes guilt', d.religion_or_caste && 'religion/caste']
       .filter(Boolean)

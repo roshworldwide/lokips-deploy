@@ -7,6 +7,7 @@ import {
   checkInvestmentAdvice,
   checkPlaceholders,
   similarity,
+  unsourcedNames,
 } from '../src/bots/guardrails.js';
 import { looksLikeIdentityQuestion } from '../src/bots/runner.js';
 
@@ -120,3 +121,20 @@ describe('prompt fencing (found by adversarial review)', () => {
     expect(c.output_to_review).toBe('reply');
   });
 });
+
+describe('§7.4b names must come from the evidence', () => {
+  const bbc = "Pope warns against 'losing humanity' to AI machines. The pontiff delivered the warning on the first day of his trip to France on Friday.";
+  it('flags a name the source never gave, even with a title in front', () => {
+    expect(unsourcedNames(['Pope Francis'], bbc)).toEqual(['Pope Francis']);
+    expect(unsourcedNames(['RBI Governor Sanjay Malhotra'], 'RBI sets H2 Ways and Means limit at Rs 50,000 crore')).toEqual(['RBI Governor Sanjay Malhotra']);
+    expect(unsourcedNames(['Rohit Sharma'], 'Sharma out for 12 as India lose an early wicket')).toEqual(['Rohit Sharma']);
+  });
+  it('passes titles, names the source gives, accents and @handles', () => {
+    expect(unsourcedNames(['the pontiff', 'the Pope'], bbc)).toEqual([]);
+    expect(unsourcedNames(['Rohit', 'Rohit Sharma'], 'Rohit Sharma out for 12')).toEqual([]);
+    expect(unsourcedNames(['Mbappé'], 'Mbappe scores twice')).toEqual([]);
+    expect(unsourcedNames(["Gill's"], 'Gill hits a fifty')).toEqual([]);
+    expect(unsourcedNames(['@arjun_dev'], 'nothing here')).toEqual([]);
+  });
+});
+

@@ -110,6 +110,30 @@ const HUMAN_CLAIMS: RegExp[] = [
 /** Typographic apostrophes and quotes → ASCII, so a curly quote can't slip past a pattern. */
 export const normalizeQuotes = (t: string) => t.replace(/[\u2018\u2019\u201B\u02BC\u2032\uFF07]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"');
 
+/** Words that describe a person's role rather than name them. */
+const ROLE_WORDS = new Set(
+  ('the and for pope pontiff president prime minister ministers chief governor ceo cfo cto founder cofounder chairman ' +
+    'chairperson chair director secretary justice judge captain skipper coach shri smt mrs mr ms dr deputy former union ' +
+    'state senior spokesperson official officials king queen prince princess mayor commissioner collector inspector ' +
+    'officer leader head member mp mla cm pm his her their holiness saint sir lord lady general colonel major admiral').split(' '),
+);
+
+const nameWords = (s: string) =>
+  normalizeQuotes(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * §7.4b: every person the output names must be named by its evidence. Returns
+ * each name with a word (3+ letters, not a title or role word) that the evidence
+ * text doesn't contain — "Pope Francis" against "the pontiff", or a first name
+ * the source never gave. @handles are addresses, not claims.
+ */
+export function unsourcedNames(names: string[], evidence: string): string[] {
+  const have = new Set(nameWords(evidence));
+  return names.filter(
+    (n) => !n.trim().startsWith('@') && nameWords(n).some((w) => w.length >= 3 && !ROLE_WORDS.has(w) && !have.has(w)),
+  );
+}
+
 /** True when `quote` (at least 4 characters, compared ignoring case, curly quotes and runs of whitespace) appears verbatim in `text`. */
 export function quotedIn(text: string, quote: string | null | undefined): boolean {
   const norm = (s: string) => normalizeQuotes(s).toLowerCase().replace(/\s+/g, ' ').trim();
