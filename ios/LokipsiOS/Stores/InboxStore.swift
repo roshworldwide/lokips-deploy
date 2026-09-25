@@ -87,7 +87,7 @@ final class InboxStore {
     }
 }
 
-private struct InboxStoreKey: EnvironmentKey {
+private struct InboxStoreKey: @preconcurrency EnvironmentKey {
     @MainActor static let defaultValue = InboxStore()
 }
 

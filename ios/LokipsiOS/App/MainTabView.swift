@@ -35,7 +35,7 @@ struct MainTabView: View {
                     .transition(.opacity)
                     .onTapGesture { closeDrawer() }
                 NavDrawer(onNavigate: handleDrawer, onClose: closeDrawer)
-                    .frame(width: min(UIScreen.main.bounds.width * 0.85, 320))
+                    .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.85, 320) }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .ignoresSafeArea(edges: .bottom)
                     .simultaneousGesture(

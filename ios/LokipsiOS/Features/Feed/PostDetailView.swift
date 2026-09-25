@@ -1240,12 +1240,12 @@ struct ReplyAttachToolbar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            PhotosPicker(selection: $imageItem, matching: .images, photoLibrary: .shared()) {
-                toolbarIcon("photo", label: "Attach image", enabled: !draft.uploading)
+            PhotosPicker(selection: $imageItem, matching: .images, photoLibrary: .shared()) { [uploading = draft.uploading] in
+                toolbarIcon("photo", label: "Attach image", enabled: !uploading)
             }
             .disabled(draft.uploading)
-            PhotosPicker(selection: $videoItem, matching: .videos, photoLibrary: .shared()) {
-                toolbarIcon("video", label: "Attach video", enabled: !draft.uploading)
+            PhotosPicker(selection: $videoItem, matching: .videos, photoLibrary: .shared()) { [uploading = draft.uploading] in
+                toolbarIcon("video", label: "Attach video", enabled: !uploading)
             }
             .disabled(draft.uploading)
             Button { showCode = true } label: {
@@ -1277,7 +1277,7 @@ struct ReplyAttachToolbar: View {
         }
     }
 
-    private func toolbarIcon(_ name: String, label: String, enabled: Bool = true) -> some View {
+    nonisolated private func toolbarIcon(_ name: String, label: String, enabled: Bool = true) -> some View {
         Image(systemName: name)
             .font(.system(size: 16))
             .foregroundStyle(enabled ? Color.lokipsBlue : Color.lokipsMuted)

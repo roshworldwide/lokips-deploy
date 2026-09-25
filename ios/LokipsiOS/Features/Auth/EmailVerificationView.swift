@@ -29,8 +29,8 @@ struct EmailVerificationView: View {
                 .font(LokipsFont.sans(22, .heavy)).foregroundStyle(.lokipsInk)
                 .padding(.bottom, 4)
 
-            (Text("We sent a 6-digit code to ").foregroundStyle(Color.lokipsMuted)
-             + Text(maskedEmail).foregroundStyle(Color.lokipsInk).bold())
+            Text("We sent a 6-digit code to \(Text(maskedEmail).foregroundStyle(Color.lokipsInk).bold())")
+                .foregroundStyle(Color.lokipsMuted)
                 .font(LokipsFont.sans(14))
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 24)

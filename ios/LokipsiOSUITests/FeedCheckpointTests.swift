@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class FeedCheckpointTests: XCTestCase {
     func test_scrollingTwentyPostsDeepFiresTheTopRefresh() throws {
         let app = XCUIApplication()

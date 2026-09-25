@@ -145,7 +145,7 @@ struct PublishToolView: View {
 
                 formSection("Tool Banner") {
                     fieldLabel("Tool Banner *")
-                    PhotosPicker(selection: $bannerPicker, matching: .images) {
+                    PhotosPicker(selection: $bannerPicker, matching: .images) { [bannerImage] in
                         ZStack {
                             if let bannerImage {
                                 Image(uiImage: bannerImage)

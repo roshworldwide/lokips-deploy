@@ -154,13 +154,13 @@ struct PremiumView: View {
         }
         .sheet(isPresented: $showCreateCompany) {
             NavigationStack {
-                CreateCompanyView { created in
+                CreateCompanyView(onCreated: { created in
                     showCreateCompany = false
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         path.append(MoreRoute.company(created.id))
                     }
-                }
+                })
             }
         }
         .overlay {

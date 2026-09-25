@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class AccountSwitchTests: XCTestCase {
     func test_switchingAccountsLandsOnAWorkingFeed() throws {
         let app = XCUIApplication()

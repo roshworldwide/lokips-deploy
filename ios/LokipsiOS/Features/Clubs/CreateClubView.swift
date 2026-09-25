@@ -299,7 +299,7 @@ struct CreateClubView: View {
 
         labeled("Club Avatar") {
             HStack(spacing: 16) {
-                PhotosPicker(selection: $avatarPicker, matching: .images) {
+                PhotosPicker(selection: $avatarPicker, matching: .images) { [avatarURL, name] in
                     ZStack {
                         if let avatarURL, !avatarURL.isEmpty {
                             UserAvatar(name: name.isEmpty ? "Club" : name, imageURL: avatarURL, size: 64)
@@ -326,7 +326,7 @@ struct CreateClubView: View {
         }
 
         labeled("Banner Image") {
-            PhotosPicker(selection: $bannerPicker, matching: .images) {
+            PhotosPicker(selection: $bannerPicker, matching: .images) { [bannerURL] in
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(Color.lokipsSurface)

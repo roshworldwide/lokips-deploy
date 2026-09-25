@@ -203,7 +203,7 @@ struct ComposePostView: View {
                     PhotosPicker(selection: $pickerItem, matching: .images, photoLibrary: .shared()) {
                         Image(systemName: "photo").font(.system(size: 18)).foregroundStyle(.lokipsBlue)
                     }
-                    PhotosPicker(selection: $videoPickerItem, matching: .videos, photoLibrary: .shared()) {
+                    PhotosPicker(selection: $videoPickerItem, matching: .videos, photoLibrary: .shared()) { [uploadingVideo, uploadedVideoURL] in
                         if uploadingVideo { ProgressView().scaleEffect(0.8) }
                         else {
                             Image(systemName: uploadedVideoURL != nil ? "video.fill" : "video")

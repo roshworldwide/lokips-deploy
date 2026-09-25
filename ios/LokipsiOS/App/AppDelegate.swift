@@ -37,26 +37,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 extension AppDelegate: UNUserNotificationCenterDelegate {
 
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler:
             @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         if let payload = LokipsPushPayload(userInfo: notification.request.content.userInfo) {
-            Task { await Analytics.shared.track(.notificationReceived, ["type": .string(payload.type.rawValue)]) }
+            // @MainActor keeps this queued behind main-actor work already
+            // scheduled (the scene-phase session start), as before these
+            // methods became nonisolated.
+            Task { @MainActor in await Analytics.shared.track(.notificationReceived, ["type": .string(payload.type.rawValue)]) }
         }
         completionHandler([.banner, .list, .sound, .badge])
     }
 
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
         if let payload = LokipsPushPayload(userInfo: userInfo) {
-            Task { await Analytics.shared.track(.notificationOpened, ["type": .string(payload.type.rawValue)]) }
+            // Queued on the main actor so it lands after the session that
+            // AnalyticsLaunch.note(.notif) below starts.
+            Task { @MainActor in await Analytics.shared.track(.notificationOpened, ["type": .string(payload.type.rawValue)]) }
             AnalyticsLaunch.note(.notif)
             NotificationCenter.default.post(
                 name: .lokipsPushTapped,

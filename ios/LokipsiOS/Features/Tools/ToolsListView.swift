@@ -53,7 +53,7 @@ struct ToolsListView: View {
 
     enum SubmitAction: Equatable { case textSearch, askAttachment, ignoreInFlight }
 
-    static func submitAction(hasAttachment: Bool, mediaState: MediaSearchState) -> SubmitAction {
+    nonisolated static func submitAction(hasAttachment: Bool, mediaState: MediaSearchState) -> SubmitAction {
         if mediaState.inFlight { return .ignoreInFlight }
         if hasAttachment { return .askAttachment }
         return .textSearch
@@ -1511,7 +1511,7 @@ struct AIToolCard: View {
         }
     }
 
-    static func host(of website: String?) -> String {
+    nonisolated static func host(of website: String?) -> String {
         guard let website, let url = URL(string: website), let host = url.host else { return "" }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }

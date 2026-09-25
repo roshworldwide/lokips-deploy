@@ -81,7 +81,7 @@ final class NotificationStore {
     }
 }
 
-private struct NotificationStoreKey: EnvironmentKey {
+private struct NotificationStoreKey: @preconcurrency EnvironmentKey {
     @MainActor static let defaultValue = NotificationStore()
 }
 

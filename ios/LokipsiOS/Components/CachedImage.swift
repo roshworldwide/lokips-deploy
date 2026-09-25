@@ -4,9 +4,9 @@ import NukeUI
 
 struct CachedImage<Content: View>: View {
     private let url: URL?
-    private let content: (AsyncImagePhase) -> Content
+    private let content: @MainActor @Sendable (AsyncImagePhase) -> Content
 
-    init(url: URL?, @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
+    nonisolated init(url: URL?, @ViewBuilder content: @escaping @MainActor @Sendable (AsyncImagePhase) -> Content) {
         _ = LokipsImagePipeline.setup
         self.url = url
         self.content = content

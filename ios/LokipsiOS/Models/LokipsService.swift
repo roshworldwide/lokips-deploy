@@ -48,7 +48,7 @@ struct LokipsService: Identifiable, Hashable {
         guard digits.count > 3 else { return digits }
         var out = ""
         let firstGroup = digits.count % 3
-        var chars = Array(digits)
+        let chars = Array(digits)
         var i = 0
         if firstGroup > 0 {
             out += String(chars[0..<firstGroup])

@@ -27,8 +27,9 @@ final class VideosLaunch {
         token = NotificationCenter.default.addObserver(
             forName: .lokipsOpenVideos, object: nil, queue: .main
         ) { [weak self] note in
+            let postId = note.userInfo?["postId"] as? String
             MainActor.assumeIsolated {
-                self?.startPostId = note.userInfo?["postId"] as? String
+                self?.startPostId = postId
             }
         }
     }
@@ -475,24 +476,24 @@ struct ReelPlayer: UIViewRepresentable {
             onErrorChange(false)
             statusObs = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
                 let loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
-                DispatchQueue.main.async { self?.onLoadingChange(loading) }
+                DispatchQueue.main.async { [weak self] in self?.onLoadingChange(loading) }
             }
             itemStatusObs = p.currentItem?.observe(\.status, options: [.new]) { [weak self] item, _ in
                 guard item.status == .failed else { return }
-                DispatchQueue.main.async { self?.onLoadingChange(false); self?.onErrorChange(true) }
+                DispatchQueue.main.async { [weak self] in self?.onLoadingChange(false); self?.onErrorChange(true) }
             }
             timeObs = p.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
             ) { [weak self, weak p] time in
                 guard let duration = p?.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else { return }
-                self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1), duration.seconds)
+                MainActor.assumeIsolated { self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1), duration.seconds) }
             }
             noteTokens.append(NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main
+                forName: AVPlayerItem.didPlayToEndTimeNotification, object: p.currentItem, queue: .main
             ) { [weak p] _ in p?.seek(to: .zero); p?.play() })
             noteTokens.append(NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemFailedToPlayToEndTime, object: p.currentItem, queue: .main
-            ) { [weak self] _ in self?.onLoadingChange(false); self?.onErrorChange(true) })
+                forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: p.currentItem, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.onLoadingChange(false); self?.onErrorChange(true) } })
         }
 
         func teardown() {

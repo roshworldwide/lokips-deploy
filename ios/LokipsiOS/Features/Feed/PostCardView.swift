@@ -636,10 +636,8 @@ struct PostReplyComposerSheet: View {
                         .padding(.top, 4)
                 }
 
-                (Text("Replying to ")
+                Text("Replying to \(Text("@\(target.authorHandle)").foregroundStyle(Color.lokipsBlue))")
                     .foregroundStyle(Color.lokipsMuted)
-                 + Text("@\(target.authorHandle)")
-                    .foregroundStyle(Color.lokipsBlue))
                     .font(LokipsFont.sans(13))
                     .padding(.top, 4)
             }

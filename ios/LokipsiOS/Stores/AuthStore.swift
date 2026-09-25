@@ -386,7 +386,7 @@ extension AuthStore {
     }
 }
 
-private struct AuthStoreKey: EnvironmentKey {
+private struct AuthStoreKey: @preconcurrency EnvironmentKey {
     @MainActor static let defaultValue = AuthStore()
 }
 

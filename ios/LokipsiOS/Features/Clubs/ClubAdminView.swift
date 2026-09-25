@@ -228,8 +228,8 @@ struct ClubAdminView: View {
             Image(systemName: systemImage)
                 .font(.system(size: 16))
                 .foregroundStyle(Color.lokipsBlue)
-            (Text(value).font(LokipsFont.sans(14, .bold))
-                + Text(" \(label)").font(LokipsFont.sans(14)))
+            Text("\(Text(value).font(LokipsFont.sans(14, .bold))) \(label)")
+                .font(LokipsFont.sans(14))
                 .foregroundStyle(.lokipsInk)
         }
     }
@@ -548,7 +548,7 @@ struct ClubAdminView: View {
             .padding(.top, 8)
     }
 
-    private func appearanceButtonLabel(_ label: String) -> some View {
+    nonisolated private func appearanceButtonLabel(_ label: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "square.and.arrow.up")
                 .font(.system(size: 14))

@@ -148,7 +148,7 @@ struct EditProfileView: View {
     }
 
     private var bannerView: some View {
-        PhotosPicker(selection: $bannerPicker, matching: .images) {
+        PhotosPicker(selection: $bannerPicker, matching: .images) { [bannerImage, bannerURL, uploadingBanner] in
             ZStack {
                 Group {
                     if let image = bannerImage {
@@ -171,15 +171,15 @@ struct EditProfileView: View {
                             .background(Color.black.opacity(0.5)).clipShape(Circle())
                         if (bannerURL != nil && !(bannerURL ?? "").isEmpty) || bannerImage != nil {
                             Button {
-                                bannerURL = nil
-                                bannerImage = nil
+                                self.bannerURL = nil
+                                self.bannerImage = nil
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 18)).foregroundStyle(.white)
                                     .frame(width: 40, height: 40)
                                     .background(Color.black.opacity(0.5)).clipShape(Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PlainButtonStyle())
                             .accessibilityLabel("Remove banner")
                         }
                     }
@@ -189,13 +189,13 @@ struct EditProfileView: View {
         .buttonStyle(.plain)
     }
 
-    private var bannerGradient: some View {
+    nonisolated private var bannerGradient: some View {
         LinearGradient(colors: [Color.lokipsBlue.opacity(0.25), Color.lokipsBlue.opacity(0.08)],
                        startPoint: .leading, endPoint: .trailing)
     }
 
     private var avatarView: some View {
-        PhotosPicker(selection: $avatarPicker, matching: .images) {
+        PhotosPicker(selection: $avatarPicker, matching: .images) { [avatarImage, name, avatarURL, uploadingAvatar] in
             ZStack {
                 Group {
                     if let image = avatarImage {

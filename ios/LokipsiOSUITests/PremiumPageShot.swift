@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class PremiumPageShot: XCTestCase {
     private func shot(_ name: String) {
         try? FileManager.default.createDirectory(atPath: "/tmp/premium-shots", withIntermediateDirectories: true)

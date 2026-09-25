@@ -245,7 +245,7 @@ final class FeedStore {
     }
 }
 
-private struct FeedStoreKey: EnvironmentKey {
+private struct FeedStoreKey: @preconcurrency EnvironmentKey {
     @MainActor static let defaultValue = FeedStore()
 }
 

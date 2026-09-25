@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class ScreenshotTour: XCTestCase {
     private let dir = "/tmp/store-shots"
 

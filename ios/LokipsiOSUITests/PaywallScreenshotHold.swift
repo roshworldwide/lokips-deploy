@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class PaywallScreenshotHold: XCTestCase {
     func test_holdPaywall() throws {
         let app = XCUIApplication()

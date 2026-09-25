@@ -32,7 +32,7 @@ actor HTTPClient {
             let (data, response) = try await perform(endpoint)
             return try await decode(T.self, from: data, response: response)
         } catch {
-            await Self.reportAPIError(endpoint, error)
+            await Self.reportAPIError(path: endpoint.path, error)
             throw error
         }
     }
@@ -41,17 +41,17 @@ actor HTTPClient {
         do {
             _ = try await perform(endpoint)
         } catch {
-            await Self.reportAPIError(endpoint, error)
+            await Self.reportAPIError(path: endpoint.path, error)
             throw error
         }
     }
 
-    private static func reportAPIError(_ endpoint: Endpoint, _ error: Error) async {
-        guard !endpoint.path.hasPrefix("/analytics/events") else { return }
+    private static func reportAPIError(path: String, _ error: Error) async {
+        guard !path.hasPrefix("/analytics/events") else { return }
         if error is CancellationError { return }
         if case .network(let urlError) = error as? APIError, urlError.code == .cancelled { return }
         await Analytics.shared.track(.apiError, [
-            "screen": .string(apiErrorScreen(for: endpoint.path)),
+            "screen": .string(apiErrorScreen(for: path)),
             "code": .string(AnalyticsReason.of(error)),
         ])
     }
@@ -116,7 +116,7 @@ actor HTTPClient {
             return try await decode(T.self, from: data, response: response)
         } catch {
             let apiError = (error as? URLError).map(APIError.network) ?? error
-            await Self.reportAPIError(Endpoint(path: path, method: .POST), apiError)
+            await Self.reportAPIError(path: path, apiError)
             throw apiError
         }
     }

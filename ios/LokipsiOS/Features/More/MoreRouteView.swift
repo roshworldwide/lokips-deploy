@@ -17,10 +17,10 @@ struct MoreRouteView: View {
         case .companies:        CompaniesListView(path: $path)
         case .company(let id):  CompanyProfileView(companyId: id, path: $path)
         case .createCompany:
-            CreateCompanyView { created in
+            CreateCompanyView(onCreated: { created in
                 path.removeLast()
                 path.append(MoreRoute.company(created.id))
-            }
+            })
 
         case .ads:              AdsOfficeView(path: $path)
         case .createAd:

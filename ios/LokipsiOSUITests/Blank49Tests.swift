@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class Blank49Tests: XCTestCase {
     private func shot(_ name: String) {
         try? FileManager.default.createDirectory(atPath: "/tmp/blank49", withIntermediateDirectories: true)

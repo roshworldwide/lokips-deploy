@@ -97,7 +97,7 @@ final class PushTokenStore {
     }
 }
 
-private struct PushTokenStoreKey: EnvironmentKey {
+private struct PushTokenStoreKey: @preconcurrency EnvironmentKey {
     @MainActor static let defaultValue = PushTokenStore()
 }
 

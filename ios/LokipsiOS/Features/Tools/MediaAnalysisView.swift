@@ -262,7 +262,7 @@ struct MediaAttachmentChip: View {
         }
     }
 
-    static func size(_ bytes: Int) -> String {
+    nonisolated static func size(_ bytes: Int) -> String {
         let mb = Double(bytes) / (1024 * 1024)
         if mb >= 1 { return String(format: "%.1f MB", mb) }
         return "\(max(1, bytes / 1024)) KB"

@@ -1,9 +1,10 @@
 import XCTest
 
+@MainActor
 final class ScreenshotTests: XCTestCase {
     private let app = XCUIApplication()
 
-    override func setUp() {
+    override func setUp() async throws {
         continueAfterFailure = true
         app.launch()
     }

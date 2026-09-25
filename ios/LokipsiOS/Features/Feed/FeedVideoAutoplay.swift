@@ -43,8 +43,8 @@ final class FeedVideoPlayerController {
     }
 
     private var loopObserver: NSObjectProtocol?
-    private nonisolated(unsafe) var pauseObserver: NSObjectProtocol?
-    private nonisolated(unsafe) var stopObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var pauseObserver: NSObjectProtocol?
+    @ObservationIgnored private nonisolated(unsafe) var stopObserver: NSObjectProtocol?
 
     init() {
         player.volume = 1
@@ -82,7 +82,7 @@ final class FeedVideoPlayerController {
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
         loopObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main
         ) { [weak player] _ in
             player?.seek(to: .zero)
             player?.play()
@@ -127,7 +127,7 @@ struct FeedPlayerLayerView: UIViewRepresentable {
 }
 
 enum PosterFrameCache {
-    private static let cache = NSCache<NSURL, UIImage>()
+    nonisolated(unsafe) private static let cache = NSCache<NSURL, UIImage>()
 
     static func image(for url: URL) async -> UIImage? {
         if let hit = cache.object(forKey: url as NSURL) { return hit }

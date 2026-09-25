@@ -189,7 +189,7 @@ struct CreateCompanyView: View {
     private var brandingBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .bottomLeading) {
-                PhotosPicker(selection: $bannerPicker, matching: .images) {
+                PhotosPicker(selection: $bannerPicker, matching: .images) { [bannerURL] in
                     ZStack {
                         if let bannerURL, !bannerURL.isEmpty, let url = URL(string: bannerURL) {
                             CachedImage(url: url) { phase in
@@ -211,7 +211,7 @@ struct CreateCompanyView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Upload company banner")
 
-                PhotosPicker(selection: $avatarPicker, matching: .images) {
+                PhotosPicker(selection: $avatarPicker, matching: .images) { [companyName, avatarURL] in
                     ZStack {
                         UserAvatar(name: companyName.isEmpty ? "Company" : companyName,
                                    imageURL: avatarURL, size: 64)
@@ -238,7 +238,7 @@ struct CreateCompanyView: View {
         }
     }
 
-    private var bannerPlaceholder: some View {
+    nonisolated private var bannerPlaceholder: some View {
         LinearGradient(
             colors: [Color(hex: 0x7856FF).opacity(0.2), Color(hex: 0x1D9BF0).opacity(0.2)],
             startPoint: .topLeading, endPoint: .bottomTrailing

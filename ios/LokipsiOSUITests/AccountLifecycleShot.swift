@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 final class AccountLifecycleShot: XCTestCase {
     private func shot(_ name: String) {
         try? FileManager.default.createDirectory(atPath: "/tmp/acct", withIntermediateDirectories: true)

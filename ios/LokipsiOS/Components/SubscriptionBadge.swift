@@ -129,8 +129,8 @@ enum TierSealShape {
 }
 
 struct TierPath: Shape {
-    let build: (inout Path) -> Void
-    init(_ build: @escaping (inout Path) -> Void) { self.build = build }
+    let build: @Sendable (inout Path) -> Void
+    init(_ build: @escaping @Sendable (inout Path) -> Void) { self.build = build }
     func path(in rect: CGRect) -> Path {
         var p = Path()
         build(&p)

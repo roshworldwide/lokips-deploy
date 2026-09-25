@@ -1,13 +1,6 @@
 import Foundation
 
 enum RelativeTime {
-    private static let formatter: RelativeDateTimeFormatter = {
-        let f = RelativeDateTimeFormatter()
-        f.unitsStyle = .abbreviated
-        f.dateTimeStyle = .numeric
-        return f
-    }()
-
     static func short(fromUnixMs ms: Int64) -> String {
         let date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
         let interval = -date.timeIntervalSinceNow
