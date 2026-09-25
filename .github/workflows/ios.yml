@@ -14,9 +14,11 @@ on:
 jobs:
   test:
     name: Build + Test
-    runs-on: macos-14
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_15.4.app/Contents/Developer
+    # Xcode 27 / iOS 27 SDK, the toolchain releases are built with. `xcode-27`
+    # is a GitHub public-preview image (actions/runner-images#14404); move to
+    # the GA macOS image once one ships Xcode 27. macos-14 + Xcode 15.4 could
+    # no longer open the project XcodeGen writes, so every run failed.
+    runs-on: xcode-27
     defaults:
       run:
         working-directory: ios
@@ -27,8 +29,14 @@ jobs:
       - name: Show Xcode
         run: xcodebuild -version
 
-      - name: Install xcodegen + xcbeautify
-        run: brew install xcodegen xcbeautify
+      # Same XcodeGen as the release machine, not whatever Homebrew ships.
+      - name: Install XcodeGen 2.45.4 + xcbeautify
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          brew install xcbeautify
 
       - name: Generate Xcode project
         run: xcodegen --quiet
@@ -43,19 +51,22 @@ jobs:
             -project LokipsiOS.xcodeproj \
             -scheme LokipsiOS \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 15,OS=latest' \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build | xcbeautify
 
-      - name: Test
+      # Unit tests only: the UI tests drive a stub backend on localhost:4000
+      # that this job doesn't run.
+      - name: Unit tests
         run: |
           set -o pipefail
           xcodebuild \
             -project LokipsiOS.xcodeproj \
             -scheme LokipsiOS \
             -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone 15,OS=latest' \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+            -only-testing:LokipsiOSTests \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             test | xcbeautify
