@@ -1,0 +1,5 @@
+• Reply to any reply straight from the post: the reply icon on a reply now opens the same reply popup as the feed.
+• Activity now shows just your real activity: follows, messages, reposts, likes, replies and Web Network updates. Promotional alerts no longer pile up there.
+• Refreshed subscription plans, with new benefits and new company pricing.
+• Your profile shows your post count, and polls now work when you open a post.
+• Ready for iOS 27, including a fix for yearly plan prices.
