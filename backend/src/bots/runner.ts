@@ -24,6 +24,7 @@ import {
   checkFormat,
   checkInvestmentAdvice,
   checkPlaceholders,
+  quotedIn,
   type GuardrailResult,
 } from './guardrails.js';
 import { selectModel, TokenLedger, writeModel, type BotLlm, type JsonResponse } from './llm.js';
@@ -36,10 +37,14 @@ import {
   postUserPrompt,
   REPLY_SCHEMA,
   replyUserPrompt,
+  SKIP_TOPIC_SCHEMA,
+  SKIP_TOPIC_SYSTEM,
+  skipTopicUserPrompt,
   systemPrompt,
   type ComplianceOutput,
   type PostOutput,
   type ReplyOutput,
+  type SkipTopicOutput,
   type SourceItemForPrompt,
 } from './prompts.js';
 import { NotABotAccountError, type Publisher } from './publisher.js';
@@ -149,7 +154,7 @@ async function modelChecks(args: {
   const c = await llm.json<ComplianceOutput>({
     model: selectModel(),
     system: COMPLIANCE_SYSTEM,
-    user: complianceUserPrompt({ text, source: args.source, targetText: args.targetText, skipTopics: persona.skipTopics }),
+    user: complianceUserPrompt({ text, source: args.source, targetText: args.targetText }),
     schemaName: 'compliance',
     schema: COMPLIANCE_SCHEMA,
   });
@@ -166,7 +171,19 @@ async function modelChecks(args: {
   if (d.takes_political_side) return { reject: 'political_stance' };
   if (d.investment_advice) return { reject: 'investment_advice' };
   if (d.claims_human) return { reject: 'claims_human' };
-  if (d.skip_topic) return { reject: `skip_topic: ${d.skip_topic}` };
+  // §7.9: one question per skip topic (see SKIP_TOPIC_SYSTEM for why not a list),
+  // and only a quote that is really in the text counts as a yes.
+  for (const topic of persona.skipTopics) {
+    const s = await llm.json<SkipTopicOutput>({
+      model: selectModel(),
+      system: SKIP_TOPIC_SYSTEM,
+      user: skipTopicUserPrompt(topic, text),
+      schemaName: 'skip_topic',
+      schema: SKIP_TOPIC_SCHEMA,
+    });
+    ledger.add(s.usage);
+    if (s.data.is_main_subject && quotedIn(text, s.data.quote)) return { reject: `skip_topic: ${topic}` };
+  }
 
   // §7.10 external neutrality check for politics 1–5 and news 1–2.
   if (persona.politicalRulesApply) {

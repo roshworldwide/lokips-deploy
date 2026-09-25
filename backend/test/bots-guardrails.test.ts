@@ -115,7 +115,7 @@ describe('prompt fencing (found by adversarial review)', () => {
     const lab = labelUserPrompt(['cricket'], ['betting and gambling promotion'], [{ ref: 'p1', text: hostile }]);
     const arr = JSON.parse(lab.slice(lab.indexOf('Posts (JSON):') + 'Posts (JSON):'.length));
     expect(arr).toEqual([{ ref: 'p1', text: hostile }]);
-    const c = JSON.parse(complianceUserPrompt({ text: 'reply', source: null, targetText: hostile, skipTopics: [] }));
+    const c = JSON.parse(complianceUserPrompt({ text: 'reply', source: null, targetText: hostile }));
     expect(c.post_being_replied_to_NOT_EVIDENCE).toBe(hostile);
     expect(c.output_to_review).toBe('reply');
   });

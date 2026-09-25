@@ -83,8 +83,9 @@ export class FakeLlm implements BotLlm {
           takes_political_side: false,
           investment_advice: false,
           claims_human: false,
-          skip_topic: null,
         };
+      case 'skip_topic':
+        return { is_main_subject: false, quote: null };
       case 'india_match_day':
         return { india_playing_today: false, detail: 'fake' };
       default:

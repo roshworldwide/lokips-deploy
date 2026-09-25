@@ -395,11 +395,46 @@ describe('§7 guardrails inside the runner', () => {
       takes_political_side: false,
       investment_advice: false,
       claims_human: false,
-      skip_topic: null,
     });
     const sid = await scheduleRow('news 2', 'post', Date.now() - 1000);
     await runTick(deps());
     expect((await logFor(sid))!.reject_reason).toBe('unsupported_claim: the minister resigned');
+  });
+
+  it('§7.9 a post is rejected for a skip topic only when the model quotes words that are really in it', async () => {
+    const quoteFromPost = (req: { user: string }) => (JSON.parse(req.user).output_to_review as string).split(' ').slice(0, 3).join(' ');
+    llm.script.skip_topic = (req) => ({ is_main_subject: true, quote: quoteFromPost(req) });
+    const grounded = await scheduleRow('news 2', 'post', Date.now() - 3000);
+    await runTick(deps());
+    expect((await logFor(grounded))!).toMatchObject({ status: 'rejected', reject_reason: 'skip_topic: communal incidents' });
+
+    // A "yes" whose quote isn't in the post is how a model names a topic it
+    // merely saw listed; it must not block the post.
+    llm.script.skip_topic = () => ({ is_main_subject: true, quote: 'clashes between two communities' });
+    const ungrounded = await scheduleRow('news 2', 'post', Date.now() - 2000);
+    await runTick(deps());
+    expect((await logFor(ungrounded))!.status).toBe('dry_run'); // passed every check (suite runs dry)
+
+    llm.script.skip_topic = () => ({ is_main_subject: false, quote: null });
+    const no = await scheduleRow('news 2', 'post', Date.now() - 1000);
+    await runTick(deps());
+    expect((await logFor(no))!.status).toBe('dry_run'); // passed every check (suite runs dry)
+  });
+
+  it('§7.9 each skip topic is asked about on its own, never as a list', async () => {
+    const { id } = await personaId('startup ino 1');
+    const topics = JSON.parse(
+      (await db().prepare('SELECT skip_topics_json FROM bot_personas WHERE id = ?').get<{ skip_topics_json: string }>(id))!.skip_topics_json,
+    ) as string[];
+    expect(topics.length).toBeGreaterThan(1);
+    const before = llm.calls.length;
+    const sid = await scheduleRow('startup ino 1', 'post', Date.now() - 1000);
+    await runTick(deps());
+    expect((await logFor(sid))!.status).toBe('dry_run'); // passed every check (suite runs dry)
+    const asked = llm.calls.slice(before).filter((c) => c.schemaName === 'skip_topic').map((c) => JSON.parse(c.user).topic);
+    expect(asked).toEqual(topics);
+    const compliance = llm.calls.slice(before).find((c) => c.schemaName === 'compliance')!;
+    for (const t of topics) expect(compliance.user).not.toContain(t);
   });
 
   it('§7.10 the neutrality hook gates political personas: reject, error → failed, unset → proceeds', async () => {

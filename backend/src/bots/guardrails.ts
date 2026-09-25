@@ -110,6 +110,13 @@ const HUMAN_CLAIMS: RegExp[] = [
 /** Typographic apostrophes and quotes → ASCII, so a curly quote can't slip past a pattern. */
 export const normalizeQuotes = (t: string) => t.replace(/[\u2018\u2019\u201B\u02BC\u2032\uFF07]/g, "'").replace(/[\u201C\u201D\u2033]/g, '"');
 
+/** True when `quote` (at least 4 characters, compared ignoring case, curly quotes and runs of whitespace) appears verbatim in `text`. */
+export function quotedIn(text: string, quote: string | null | undefined): boolean {
+  const norm = (s: string) => normalizeQuotes(s).toLowerCase().replace(/\s+/g, ' ').trim();
+  const q = norm(quote ?? '');
+  return q.length >= 4 && norm(text).includes(q);
+}
+
 export function checkClaimsHuman(text: string): GuardrailResult {
   const norm = normalizeQuotes(text);
   for (const re of HUMAN_CLAIMS) {
