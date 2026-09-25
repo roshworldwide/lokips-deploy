@@ -7,6 +7,7 @@ import { parseBody, parseParams, parseQuery, IdParam } from '../lib/validate.js'
 import { recordAction } from '../lib/campaigns.js';
 import { decodeCursor, encodeCursor } from '../lib/paginate.js';
 import { activeUserSql } from '../lib/accountStatus.js';
+import { actorBotBadge } from '../bots/badge.js';
 
 const ListQuery = z
   .object({
@@ -39,6 +40,7 @@ type NotifRow = {
   payload_json: string;
   is_read: number;
   created_at: number;
+  actor_is_bot: number | null;
 };
 
 const routes: FastifyPluginAsync = async (app) => {
@@ -63,7 +65,11 @@ const routes: FastifyPluginAsync = async (app) => {
     // Notifications FROM a deactivated / pending-deletion account disappear
     // from everyone else's feed — their like on your post stops showing while
     // they are hidden, and reappears if they come back.
-    const sql = `SELECT * FROM notifications
+    // The actor's bot flag is read here, not frozen into payload_json when the
+    // row is written, so the badge follows bot_settings for old rows too.
+    const sql = `SELECT notifications.*,
+               (SELECT ab.is_bot FROM users ab WHERE ab.id = notifications.actor_id) AS actor_is_bot
+        FROM notifications
         WHERE ${where}
           AND (actor_id IS NULL OR EXISTS (
                 SELECT 1 FROM users au
@@ -79,6 +85,7 @@ const routes: FastifyPluginAsync = async (app) => {
         id: r.id,
         type: r.type,
         actorId: r.actor_id,
+        ...actorBotBadge(r.actor_is_bot),
         postId: r.post_id,
         toolId: r.tool_id,
         clubId: r.club_id,

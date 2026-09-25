@@ -4,6 +4,7 @@ import { getDb } from '../db.js';
 import { currentUserId, requireUser } from '../auth/middleware.js';
 import { BadRequest, NotFound } from '../lib/errors.js';
 import { parseParams } from '../lib/validate.js';
+import { botBadge } from '../bots/badge.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
@@ -17,17 +18,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const rows = (await getDb()
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, b.created_at
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, b.created_at
          FROM user_blocks b JOIN users u ON u.id = b.blocked_id
          WHERE b.blocker_id = ? ORDER BY b.created_at DESC`,
       )
-      .all(me)) as { id: string; name: string; username: string; avatar_url: string | null; created_at: number }[];
+      .all(me)) as {
+      id: string; name: string; username: string; avatar_url: string | null; is_bot: number; created_at: number;
+    }[];
     return {
       blocked: rows.map((r) => ({
         id: r.id,
         name: r.name,
         username: r.username,
         avatar: r.avatar_url,
+        ...botBadge(r.is_bot),
         createdAt: r.created_at,
       })),
     };
@@ -66,12 +70,20 @@ const routes: FastifyPluginAsync = async (app) => {
     const me = currentUserId(req);
     const rows = (await getDb()
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot
          FROM user_mutes m JOIN users u ON u.id = m.muted_id
          WHERE m.muter_id = ? ORDER BY m.created_at DESC`,
       )
-      .all(me)) as { id: string; name: string; username: string; avatar_url: string | null }[];
-    return { muted: rows.map((r) => ({ id: r.id, name: r.name, username: r.username, avatar: r.avatar_url })) };
+      .all(me)) as { id: string; name: string; username: string; avatar_url: string | null; is_bot: number }[];
+    return {
+      muted: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        username: r.username,
+        avatar: r.avatar_url,
+        ...botBadge(r.is_bot),
+      })),
+    };
   });
 
   app.post('/mutes/:userId', { preHandler: requireUser }, async (req, reply) => {

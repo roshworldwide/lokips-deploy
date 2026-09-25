@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseBody, parseQuery } from '../lib/validate.js';
+import { humanSql } from '../lib/botFilter.js';
 
 /**
  * `days` bounds every time-bucketed series below. The dashboards offer 7 / 30 /
@@ -85,13 +86,31 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true, accepted: events.length };
   });
 
+  // Likes and replies here come from real accounts only (spec R3): bot
+  // activity must not inflate a creator's analytics, even though the visible
+  // counters on the posts themselves still include it (§15). Clients build
+  // totals and engagement rate from these fields, not from the post counters.
   app.get('/dashboard', { preHandler: requireUser }, async (req) => {
     const userId = currentUserId(req);
     const db = getDb();
     const totalPosts = ((await db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ? AND deleted_at IS NULL').get(userId)) as { c: number }).c;
     const totalLikes = (
       (await db
-        .prepare('SELECT COUNT(*) AS c FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ?')
+        .prepare(
+          `SELECT COUNT(*) AS c FROM post_likes l JOIN posts p ON p.id = l.post_id JOIN users lu ON lu.id = l.user_id
+            WHERE p.user_id = ? AND ${humanSql('lu')}`,
+        )
+        .get(userId)) as { c: number }
+    ).c;
+    // Same set of posts as totalLikes/totalReposts/totalImpressions (clients
+    // add them into one engagement rate), replies the author has not hidden,
+    // minus the bots.
+    const totalReplies = (
+      (await db
+        .prepare(
+          `SELECT COUNT(*) AS c FROM replies r JOIN posts p ON p.id = r.post_id JOIN users ru ON ru.id = r.user_id
+            WHERE p.user_id = ? AND r.is_hidden = 0 AND ${humanSql('ru')}`,
+        )
         .get(userId)) as { c: number }
     ).c;
     const totalReposts = (
@@ -120,12 +139,16 @@ const routes: FastifyPluginAsync = async (app) => {
     const topPostsRows = (await db
       .prepare(
         `SELECT p.id, p.content,
-                (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id) AS likes,
+                (SELECT COUNT(*) FROM post_likes l JOIN users lu ON lu.id = l.user_id
+                  WHERE l.post_id = p.id AND ${humanSql('lu')}) AS likes,
+                (SELECT COUNT(*) FROM replies r JOIN users ru ON ru.id = r.user_id
+                  WHERE r.post_id = p.id AND r.is_hidden = 0 AND ${humanSql('ru')}) AS replies,
+                (SELECT COUNT(*) FROM post_reposts WHERE post_id = p.id) AS reposts,
                 (SELECT COUNT(*) FROM post_impressions WHERE post_id = p.id) AS impressions
          FROM posts p WHERE p.user_id = ? AND p.deleted_at IS NULL
          ORDER BY likes DESC LIMIT 5`,
       )
-      .all(userId)) as { id: string; content: string; likes: number; impressions: number }[];
+      .all(userId)) as { id: string; content: string; likes: number; replies: number; reposts: number; impressions: number }[];
 
     const topToolsRows = (await db
       .prepare(
@@ -140,6 +163,7 @@ const routes: FastifyPluginAsync = async (app) => {
       overview: {
         totalPosts,
         totalLikes,
+        totalReplies,
         totalReposts,
         totalImpressions,
         totalFollowers,
@@ -215,7 +239,8 @@ const routes: FastifyPluginAsync = async (app) => {
    * "Best Time to Post" — when this creator's audience actually engages,
    * bucketed by weekday × hour in UTC. Derived from impressions on the
    * creator's own posts (the largest, least-biased signal available), with
-   * likes counted as a stronger vote.
+   * likes counted as a stronger vote. Bot likes are left out: bots act only in
+   * the evening, which would drag the recommendation there.
    *
    * `sampleSize` lets the client keep its honest "Not enough data yet" state
    * rather than presenting noise as a recommendation.
@@ -238,8 +263,8 @@ const routes: FastifyPluginAsync = async (app) => {
               WHERE p.user_id = ? AND i.ts >= ?
              UNION ALL
              SELECT l.created_at AS ts, 3 AS weight
-               FROM post_likes l JOIN posts p ON p.id = l.post_id
-              WHERE p.user_id = ? AND l.created_at >= ?
+               FROM post_likes l JOIN posts p ON p.id = l.post_id JOIN users lu ON lu.id = l.user_id
+              WHERE p.user_id = ? AND l.created_at >= ? AND ${humanSql('lu')}
            ) e
           GROUP BY dow, hour
           ORDER BY score DESC`,
@@ -279,7 +304,7 @@ const routes: FastifyPluginAsync = async (app) => {
            JOIN tools t ON t.id = v.tool_id
            JOIN users u ON u.id = v.viewer_id
           WHERE t.owner_id = ? AND v.ts >= ? AND v.viewer_id IS NOT NULL AND v.viewer_id <> ?
-            AND u.deleted_at IS NULL
+            AND u.deleted_at IS NULL AND ${humanSql('u')}
           GROUP BY u.id
           ORDER BY views DESC, last_viewed DESC
           LIMIT 50`,

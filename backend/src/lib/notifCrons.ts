@@ -7,6 +7,7 @@
 import { getDb } from '../db.js';
 import { makeId } from './paginate.js';
 import { pushTo } from './pushNotify.js';
+import { humanSql } from './botFilter.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_json, '') ~* '\\.(mp4|mov|m4v|webm|avi)')`;
@@ -14,17 +15,19 @@ const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_jso
 /**
  * Spec §3: "post published + zero engagement in 24h" → once per post.
  * Scanned in a bounded 24h-30h window so a post is only ever picked up once
- * (no extra "already notified" column needed).
+ * (no extra "already notified" column needed). Bot posts are skipped: nobody
+ * reads the nudge, and a night of them would crowd real posts out of the scan.
  */
 export async function runPostLowReachCheck(): Promise<number> {
   const now = Date.now();
   const db = getDb();
   const rows = (await db
     .prepare(
-      `SELECT id, user_id FROM posts p
+      `SELECT p.id, p.user_id FROM posts p JOIN users u ON u.id = p.user_id
         WHERE p.deleted_at IS NULL
           AND p.created_at < ? AND p.created_at > ?
           AND p.likes_count = 0 AND p.replies_count = 0 AND p.reposts_count = 0
+          AND ${humanSql('u')}
         LIMIT 200`,
     )
     .all(now - DAY_MS, now - DAY_MS - 6 * 60 * 60 * 1000)) as Array<{ id: string; user_id: string }>;

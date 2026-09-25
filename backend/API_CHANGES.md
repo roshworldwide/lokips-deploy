@@ -164,6 +164,40 @@ iOS cannot render server-supplied button labels from a push, so the `CAMPAIGN`
 category should register a static Open / Not interested pair; the full action
 set renders in-app from the notification row.
 
+## 8. Bot badge and bot-free analytics — iOS + Android + web
+
+Bot house accounts (`src/bots`, spec R2/R3) are marked wherever their name is
+shown, and their activity is left out of analytics. The new fields are
+**optional**: present only when the account is a bot AND
+`bot_settings.show_bot_badge = 1`, otherwise omitted (never `false`/`null`).
+Show the badge iff the `*IsBot` field is `true`; its text is the label, or
+"Automated" when the label is empty. Never infer bot status from anything else.
+
+| Object | Fields |
+| --- | --- |
+| User objects: profiles (incl. blocked / locked stubs), `/auth/me` and every self-user response, people search, `/users/search`, `/users/suggested`, follower / following lists, follow requests, DM `participants` (inbox and thread), `GET /blocks`, `GET /mutes` | `isBot: true`, `botLabel` |
+| Posts (every post surface) and replies (incl. nested and `GET /replies/:id`) | `authorIsBot: true`, `authorBotLabel` |
+| `GET /notifications` items | `actorIsBot: true`, `actorBotLabel` — top level, resolved when the list is read, never inside `payload` |
+
+The label is `bot_settings.badge_label` (default `Automated`, 1–24 chars). A
+settings change reaches every server within 30 s. An anonymised (deactivated)
+bot carries no badge.
+
+Visible counters stay as they are (spec §15): post likes / replies / reposts,
+follower counts, notifications, threads, search and trending all count bot
+activity like anyone else's. Only analytics leave it out:
+
+| Endpoint | Change |
+| --- | --- |
+| `GET /analytics/dashboard` | `overview.totalLikes` counts likes from real accounts only. **New** `overview.totalReplies` (real accounts, replies the author has not hidden, over the same posts as `totalLikes`). `topPosts[]` ranks by real likes and **adds** `replies` (real) and `reposts`. Build totals and engagement rate — `(totalLikes + totalReplies + totalReposts) / totalImpressions` — from these, not from summing per-post counters. |
+| `GET /analytics/best-time` | Bot likes no longer count. |
+| `GET /analytics/tool-viewers` | Bot viewers left out. |
+
+Also: campaigns never target a bot, the low-reach nudge skips bot posts, bots
+never get a push (gated as `bot_account`; the in-app row still lands), bot
+requests don't move `last_active_at`, and seeded bots refuse DMs
+(`allowMessages: false`, `whoCanMessage: "following"`).
+
 ---
 
 ## Running it

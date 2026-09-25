@@ -26,7 +26,7 @@ vi.mock('../src/db.js', () => ({
     prepare: (sql: string) => ({
       get: async (...a: unknown[]) => {
         const [userId] = a as [string, ...unknown[]];
-        if (sql.includes('FROM users')) return { is_internal: 0, push_muted: 0 };
+        if (sql.includes('FROM users')) return { is_internal: 0, push_muted: 0, is_bot: userId === 'bot1' ? 1 : 0 };
         if (sql.includes('FROM push_log') && sql.includes("NOT IN ('dm', 'unopened_nudge')")) {
           const since = a[1] as number;
           return {
@@ -186,5 +186,14 @@ describe('push pipeline — notification #1..#10', () => {
     vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
     await pushTo('u1', { title: 't', body: 'b', type: 'follow', category: 'follows' });
     expect(evts('push.sent').map((e) => e.type)).toEqual(['like', 'reply', 'repost', 'follow']);
+  });
+
+  it('never pushes to a bot account — gated as bot_account, DMs and transactional included', async () => {
+    for (const category of ['likes', 'dm', 'transactional']) {
+      await pushTo('bot1', { title: 't', body: 'b', type: 'like', category });
+    }
+    expect(h.send).not.toHaveBeenCalled();
+    expect(sentLog()).toHaveLength(0);
+    expect(evts('push.gated').map((e) => e.reason)).toEqual(['bot_account', 'bot_account', 'bot_account']);
   });
 });

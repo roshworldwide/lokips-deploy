@@ -51,6 +51,7 @@ import servicesRoutes from './routes/services.routes.js';
 import trendingRoutes from './routes/trending.routes.js';
 import webNetworkRoutes from './routes/webNetwork.routes.js';
 import { startBotSchedulers } from './bots/scheduler.js';
+import { refreshBotBadge } from './bots/badge.js';
 
 export async function buildServer(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -281,6 +282,11 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   await app.register(
     async (api) => {
+      // Keeps the bot-badge settings the serializers read synchronously fresh
+      // (a no-op until the 30s cache goes stale).
+      api.addHook('onRequest', async () => {
+        await refreshBotBadge();
+      });
       await api.register(authRoutes, { prefix: '/auth' });
       await api.register(accountRoutes, { prefix: '/account' });
       await api.register(usersRoutes, { prefix: '/users' });

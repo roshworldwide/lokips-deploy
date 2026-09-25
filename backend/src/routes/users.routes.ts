@@ -5,6 +5,7 @@ import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../a
 import { NotFound, Forbidden, Unauthorized } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery } from '../lib/validate.js';
 import { publicUser, selfUser, type UserRow } from '../lib/serializers.js';
+import { botBadge } from '../bots/badge.js';
 import { isCvPublished } from '../lib/cvPublished.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
 import { activeUserSql } from '../lib/accountStatus.js';
@@ -441,7 +442,7 @@ const routes: FastifyPluginAsync = async (app) => {
     // "@username has blocked you" screen and nothing else.
     if (await hasBlockedViewer(row.id, viewer)) {
       return {
-        user: { id: row.id, username: row.username, name: row.name, hasBlockedYou: true },
+        user: { id: row.id, username: row.username, name: row.name, hasBlockedYou: true, ...botBadge(row.is_bot) },
         hasBlockedYou: true,
       };
     }
@@ -460,6 +461,7 @@ const routes: FastifyPluginAsync = async (app) => {
             avatar: row.avatar_url,
             isPrivate: true,
             isLocked: true,
+            ...botBadge(row.is_bot),
           },
           isLocked: true,
         };

@@ -6,6 +6,9 @@
  *     get NO usable password: the hash is of a random secret that is
  *     discarded, and the email is on an undeliverable internal domain, so no
  *     reset code can ever reach anyone. They act only through the runner.
+ *     Bots never answer DMs, so messaging is closed on them: allow_messages
+ *     = 0 and who_can_message = 'following' (only people the bot follows —
+ *     bots follow nobody).
  *  2. Inserts the bot_personas row, applying personas.json `defaults` where a
  *     persona doesn't override them (the cricket quotas and market 1's
  *     numbers_mode = 'none' are per-persona overrides).
@@ -133,12 +136,17 @@ export async function seedPersonas(input: unknown, opts: { update?: boolean; now
         await db
           .prepare(
             `INSERT INTO users (id, name, username, email, password_hash, bio, is_onboarded, email_verified, email_verified_at,
-                                type, joined_date, created_at, updated_at, is_bot)
-             VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, 'individual', ?, ?, ?, 1)`,
+                                type, joined_date, created_at, updated_at, is_bot, allow_messages, who_can_message)
+             VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, 'individual', ?, ?, ?, 1, 0, 'following')`,
           )
           .run(userId, p.display_name, username, `${username}@${BOT_EMAIL_DOMAIN}`, passwordHash, p.bio, now, new Date(now).toISOString(), now, now);
       } else if (opts.update) {
-        await db.prepare('UPDATE users SET name = ?, bio = ?, updated_at = ? WHERE id = ?').run(p.display_name, p.bio, now, userId);
+        await db
+          .prepare(
+            `UPDATE users SET name = ?, bio = ?, allow_messages = 0, who_can_message = 'following', updated_at = ?
+              WHERE id = ?`,
+          )
+          .run(p.display_name, p.bio, now, userId);
       }
 
       const fields = {

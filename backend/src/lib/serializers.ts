@@ -3,6 +3,7 @@
  * The frontend types live in src/lib/index.ts and src/hooks/useAuth.ts;
  * keep these in sync if you rename anything there.
  */
+import { authorBotBadge, botBadge } from '../bots/badge.js';
 
 export type UserRow = {
   id: string;
@@ -41,6 +42,8 @@ export type UserRow = {
   status?: 'active' | 'deactivated' | 'pending_deletion';
   deactivated_at?: number | null;
   deletion_scheduled_at?: number | null;
+  // bots/schema.ts — house accounts run by src/bots.
+  is_bot?: number;
 };
 
 /** Parse a JSON string column into a string[], never throwing on bad data. */
@@ -118,6 +121,8 @@ export function publicUser(row: UserRow, extra: UserExtras = {}): Record<string,
     postsCount: extra.postsCount ?? 0,
     interests: extra.interests ?? [],
     followingList: extra.followingList ?? [],
+    // Spec R2: `isBot` / `botLabel`, present only on a badged bot account.
+    ...botBadge(row.is_bot),
   };
 }
 
@@ -174,7 +179,7 @@ export type PollShape = {
 
 export function publicPost(
   row: PostRow,
-  author: { name: string; username: string; avatar: string | null; subscriptionTier?: string } | null,
+  author: { name: string; username: string; avatar: string | null; subscriptionTier?: string; isBot?: number } | null,
   counts: { likes: number; reposts: number; comments: number; shares: number; impressions: number },
   state: { isLiked: boolean; isReposted: boolean; isSaved: boolean } = {
     isLiked: false,
@@ -190,6 +195,7 @@ export function publicPost(
     authorHandle: author?.username ?? 'unknown',
     authorAvatar: author?.avatar ?? null,
     authorSubscriptionTier: author?.subscriptionTier ?? 'free',
+    ...authorBotBadge(author?.isBot),
     content: row.content,
     media: safeParse<unknown[]>(row.media_json) ?? [],
     mediaType: row.media_type,

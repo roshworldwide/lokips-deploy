@@ -8,6 +8,7 @@ import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
 import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
 import { notifyEngagement } from '../lib/engagementPush.js';
+import { authorBotBadge } from '../bots/badge.js';
 
 const CreateReplyBody = z
   .object({
@@ -51,23 +52,25 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
   // Comments by a deactivated / pending-deletion author STAY VISIBLE but are
   // anonymised: removing them would leave holes mid-thread and silently rewrite
   // conversations other people are part of. The name must not leak and must not
-  // link anywhere, so `isAuthorUnavailable` tells clients to render it plain.
+  // link anywhere, so `isAuthorUnavailable` tells clients to render it plain
+  // (and an anonymised bot carries no badge either).
   const authors = new Map<
     string,
-    { name: string; username: string; avatar: string | null; unavailable: boolean }
+    { name: string; username: string; avatar: string | null; unavailable: boolean; isBot: boolean }
   >();
   if (userIds.length) {
     const ph = userIds.map(() => '?').join(',');
     for (const a of (await db
-      .prepare(`SELECT id, name, username, avatar_url, status FROM users WHERE id IN (${ph})`)
+      .prepare(`SELECT id, name, username, avatar_url, status, is_bot FROM users WHERE id IN (${ph})`)
       .all(...userIds)) as
-      | { id: string; name: string; username: string; avatar_url: string | null; status: string | null }[]) {
+      | { id: string; name: string; username: string; avatar_url: string | null; status: string | null; is_bot: number }[]) {
       const hidden = isHiddenStatus(a.status);
       authors.set(a.id, {
         name: hidden ? 'Deactivated User' : a.name,
         username: hidden ? '' : a.username,
         avatar: hidden ? null : a.avatar_url,
         unavailable: hidden,
+        isBot: !hidden && a.is_bot === 1,
       });
     }
   }
@@ -128,6 +131,7 @@ async function decorateReplies(rows: ReplyRow[], viewerId: string | null) {
       // Deactivated / pending-deletion author: the comment stays, the identity
       // does not. Clients render the name unlinked when this is true.
       isAuthorUnavailable: author?.unavailable ?? false,
+      ...authorBotBadge(author?.isBot),
       content: r.content,
       mentionedUsers: JSON.parse(r.mentioned_users_json) as string[],
       isHidden: !!r.is_hidden,
