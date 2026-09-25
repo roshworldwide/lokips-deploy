@@ -79,6 +79,19 @@ final class SubscriptionStore {
         LokipsProduct.id(for: tier, yearly: yearly).flatMap { products[$0] }
     }
 
+    /// The product's price as a number. Use this, not `product.price`: on
+    /// iOS 27.0 StoreKit truncates `price` at the thousands separator
+    /// (₹5,499.00 comes back as 5) while `displayPrice` stays right — seen
+    /// with local StoreKit configurations; production is unconfirmed. When
+    /// the two disagree, trust the value parsed back from `displayPrice`.
+    nonisolated static func amount(of product: Product) -> Decimal {
+        if let parsed = try? product.priceFormatStyle.parseStrategy.parse(product.displayPrice),
+           parsed != product.price {
+            return parsed
+        }
+        return product.price
+    }
+
     func purchase(tier: SubscriptionTier, yearly: Bool) async -> PurchaseOutcome {
         guard let id = LokipsProduct.id(for: tier, yearly: yearly) else {
             return .failed("This plan can't be purchased.")
@@ -204,7 +217,7 @@ final class SubscriptionStore {
     #endif
 }
 
-private struct SubscriptionStoreKey: EnvironmentKey {
+private struct SubscriptionStoreKey: @preconcurrency EnvironmentKey {
     @MainActor static let defaultValue = SubscriptionStore()
 }
 

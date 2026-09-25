@@ -86,7 +86,9 @@ final class SubscriptionStoreTests: XCTestCase {
         for (tier, yearly, price) in expected {
             let product = try XCTUnwrap(store.product(for: tier, yearly: yearly),
                                         "\(tier) yearly=\(yearly) missing")
-            XCTAssertEqual(product.price, price)
+            // amount(of:), not product.price: iOS 27.0 StoreKit truncates
+            // `price` at the thousands separator (5499 -> 5).
+            XCTAssertEqual(SubscriptionStore.amount(of: product), price)
             XCTAssertFalse(product.displayPrice.isEmpty)
             let period = try XCTUnwrap(product.subscription?.subscriptionPeriod,
                                        "\(product.id) must be auto-renewable")

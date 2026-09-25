@@ -670,7 +670,7 @@ struct PremiumView: View {
         if subscriptionType == "individual",
            let product = subscriptionStore.product(for: tier, yearly: yearly) {
             if yearly {
-                return (product.price / 12)
+                return (SubscriptionStore.amount(of: product) / 12)
                     .formatted(product.priceFormatStyle.precision(.fractionLength(0)))
             }
             return product.displayPrice
@@ -776,7 +776,7 @@ struct PremiumView: View {
             let product = subscriptionStore.product(for: tier, yearly: yearly)
             await Analytics.shared.track(.subscriptionStarted, [
                 "plan": .string(tier.rawValue),
-                "amount": .double(NSDecimalNumber(decimal: product?.price ?? 0).doubleValue),
+                "amount": .double(NSDecimalNumber(decimal: product.map(SubscriptionStore.amount(of:)) ?? 0).doubleValue),
                 "period": .string(yearly ? "yearly" : "monthly"),
             ])
             await load()
