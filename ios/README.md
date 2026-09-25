@@ -20,8 +20,9 @@ xcodegen
 open LokipsiOS.xcodeproj
 ```
 
-That's it. SPM packages (Nuke, KeychainAccess, swift-collections)
-resolve on first open. ⌘R runs against the iPhone 15 simulator.
+That's it. SPM packages (Nuke, KeychainAccess) resolve on first open, at the
+exact versions pinned in `project.yml`. Needs Xcode 27; ⌘R runs on any iPhone
+simulator (iOS 17+).
 
 The Debug scheme targets `http://localhost:4000/api/v1`. Make sure the
 backend is running locally (`cd backend && npm run dev`) before signing
@@ -34,13 +35,18 @@ cd ios
 
 # Build (no signing required — for CI)
 xcodebuild -project LokipsiOS.xcodeproj -scheme LokipsiOS \
-  -destination 'platform=iOS Simulator,name=iPhone 15' \
+  -destination 'generic/platform=iOS Simulator' \
   CODE_SIGNING_ALLOWED=NO build
 
-# Run unit tests
+# Run unit tests (UI tests need the stub backend, see LokipsiOSUITests)
 xcodebuild -project LokipsiOS.xcodeproj -scheme LokipsiOS \
-  -destination 'platform=iOS Simulator,name=iPhone 15' \
-  CODE_SIGNING_ALLOWED=NO test
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -only-testing:LokipsiOSTests CODE_SIGNING_ALLOWED=NO test
+
+# Check the app can load on the oldest installed iOS simulator runtime, i.e.
+# it imports no OS symbol newer than that (fastlane build/beta run this). Keep
+# an iOS 26.x runtime installed; see the script header for what it can't cover.
+python3 tools/check_os_imports.py path/to/Lokips.app
 
 # Or via fastlane
 bundle exec fastlane test
@@ -168,10 +174,10 @@ Use this as a pre-submission gate. Each item is reachable from this repo.
 
 ### Before pressing "Submit for Review" in App Store Connect (manual)
 - [ ] **Replace placeholder app icon** with final branding (`AppIcon.appiconset/`)
-- [ ] **Replace placeholder logo** (`Assets.xcassets/Lokips-Logo.imageset/`)
+- [ ] **Replace placeholder logo** (`Assets.xcassets/LokipsLogo.imageset/`)
 - [ ] **Production API URL** — update `project.yml` → `API_BASE_URL.Release` to real prod host
 - [ ] **Privacy nutrition labels** in App Store Connect — must match `PrivacyInfo.xcprivacy`
-- [ ] **Screenshots** — 6.7", 6.5", 5.5" iPhone + iPad sizes (use `fastlane screenshots`)
+- [ ] **Screenshots** — 6.7", 6.5", 5.5" iPhone + iPad sizes (the `ScreenshotTour` UI test writes PNGs to `/tmp/store-shots`)
 - [ ] **Description, keywords, category** in App Store Connect
 - [ ] **TestFlight smoke run** — sign up fresh user, complete onboarding, post, like, send DM
 - [ ] **Real device push verification** — actual `.p8` key in backend; verify on lock screen

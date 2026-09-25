@@ -2,18 +2,30 @@ require "shellwords"
 
 default_platform(:ios)
 
+# Fails the lane if the archived app strongly imports an OS symbol that the
+# oldest installed simulator runtime lacks, i.e. the build would die in dyld
+# on older iPhones. swift-collections 1.7.0 + Xcode 27 did exactly that
+# (_swift_initBorrow is iOS 27-only) and nothing else in the build noticed.
+def check_os_imports!
+  app = File.join(lane_context[SharedValues::XCODEBUILD_ARCHIVE], "Products/Applications/Lokips.app")
+  # Lanes run inside fastlane/ (hence before_all's `cd ..`); __dir__ is just "."
+  # in a Fastfile, so spell the path relative to that.
+  sh("python3", "../tools/check_os_imports.py", app)
+end
+
 platform :ios do
 
   before_all do
     sh("cd .. && xcodegen --quiet") rescue nil
   end
 
-  desc "Type-check + build for simulator (used by CI)."
+  desc "Build + run the unit tests on the simulator. UI tests need the stub backend."
   lane :test do
     run_tests(
       project: "LokipsiOS.xcodeproj",
       scheme: "LokipsiOS",
-      devices: ["iPhone 15"],
+      devices: ["iPhone 17"],
+      only_testing: ["LokipsiOSTests"],
       clean: true,
       code_coverage: true,
     )
@@ -30,6 +42,7 @@ platform :ios do
       silent: true,
       clean: true,
     )
+    check_os_imports!
   end
 
   desc "Bump build number, archive, upload to TestFlight."
@@ -81,27 +94,13 @@ platform :ios do
         "DEVELOPMENT_TEAM=#{ENV.fetch('DEVELOPMENT_TEAM')}",
       ].shelljoin,
     )
+    check_os_imports!
 
     upload_to_testflight(
       api_key: api_key,
       skip_waiting_for_build_processing: true,
       changelog: "Internal build " \
                  "#{Time.now.utc.strftime("%Y-%m-%d %H:%M UTC")}",
-    )
-  end
-
-  desc "Capture screenshots for the App Store via Snapshot."
-  lane :screenshots do
-    capture_screenshots(
-      project: "LokipsiOS.xcodeproj",
-      scheme: "LokipsiOS",
-      devices: [
-        "iPhone 15 Pro Max",
-        "iPhone 15",
-        "iPad Pro (12.9-inch) (6th generation)",
-      ],
-      languages: ["en-US"],
-      clear_previous_screenshots: true,
     )
   end
 end

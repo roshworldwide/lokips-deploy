@@ -33,16 +33,19 @@ settings:
       ONLY_ACTIVE_ARCH: NO
       API_BASE_URL: https://api.lokips.com/api/v1
 
+# Exact versions: LokipsiOS.xcodeproj (and so Package.resolved) is gitignored,
+# so a range here lets a fresh clone silently build different code. That
+# happened with swift-collections 1.7.0 (unused, since removed): built with
+# Xcode 27 it strongly imports _swift_initBorrow, which only iOS 27 has, and
+# the app died in dyld on every older iPhone. Bump deliberately, then run
+# tools/check_os_imports.py on the build.
 packages:
   Nuke:
     url: https://github.com/kean/Nuke
-    from: "12.0.0"
+    exactVersion: "12.9.0"
   KeychainAccess:
     url: https://github.com/kishikawakatsumi/KeychainAccess
-    from: "4.2.0"
-  Collections:
-    url: https://github.com/apple/swift-collections
-    from: "1.0.0"
+    exactVersion: "4.2.2"
 
 targets:
   LokipsiOS:
@@ -123,8 +126,6 @@ targets:
       - package: Nuke
         product: NukeUI
       - package: KeychainAccess
-      - package: Collections
-        product: Collections
 
   LokipsiOSTests:
     type: bundle.unit-test
