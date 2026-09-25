@@ -162,6 +162,7 @@ export const LABEL_SYSTEM = `You label short social-media posts for an automated
 - distress: the author may be in crisis — self-harm or suicidal thoughts, abuse, a medical emergency, or severe emotional distress
 - identity_question: the post asks whether an account is a bot, an AI or a real person
 - communal: a communal or caste-conflict incident
+- sensitive: every item from the given "Sensitive topics" list that the post is about (empty if none)
 Judge only what the post says. Return JSON only.`;
 
 export const LABEL_SCHEMA = {
@@ -174,7 +175,7 @@ export const LABEL_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['ref', 'topics', 'is_political', 'distress', 'identity_question', 'communal'],
+        required: ['ref', 'topics', 'is_political', 'distress', 'identity_question', 'communal', 'sensitive'],
         properties: {
           ref: { type: 'string' },
           topics: { type: 'array', items: { type: 'string' } },
@@ -182,21 +183,36 @@ export const LABEL_SCHEMA = {
           distress: { type: 'boolean' },
           identity_question: { type: 'boolean' },
           communal: { type: 'boolean' },
+          sensitive: { type: 'array', items: { type: 'string' } },
         },
       },
     },
   },
 };
 export interface LabelOutput {
-  labels: { ref: string; topics: string[]; is_political: boolean; distress: boolean; identity_question: boolean; communal: boolean }[];
+  labels: {
+    ref: string;
+    topics: string[];
+    is_political: boolean;
+    distress: boolean;
+    identity_question: boolean;
+    communal: boolean;
+    sensitive?: string[];
+  }[];
 }
 
 /**
  * Posts go in as JSON under opaque per-batch refs (p1, p2 …), never raw and
  * never by post id: a post can't forge another post's block or its id.
  */
-export function labelUserPrompt(taxonomy: string[], posts: { ref: string; text: string }[]): string {
-  return [`Topic labels: ${taxonomy.join(', ')}`, '', 'Posts (JSON):', JSON.stringify(posts)].join('\n');
+export function labelUserPrompt(taxonomy: string[], sensitive: string[], posts: { ref: string; text: string }[]): string {
+  return [
+    `Topic labels: ${taxonomy.join(', ')}`,
+    `Sensitive topics: ${sensitive.join('; ') || '(none)'}`,
+    '',
+    'Posts (JSON):',
+    JSON.stringify(posts),
+  ].join('\n');
 }
 
 export const PICK_SOURCE_SYSTEM = `You choose which news item an automated Lokips account should post about next. Pick the single freshest item that fits the account's topics and coverage rules, or none if nothing fits. Return JSON only.`;

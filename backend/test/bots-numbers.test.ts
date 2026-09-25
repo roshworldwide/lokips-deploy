@@ -46,8 +46,12 @@ describe('source_only', () => {
   it('reads numbers as typed tokens', () => {
     const kinds = (t: string) => tokenizeNumbers(t).map((x) => `${x.kind}:${x.value}`);
     expect(kinds('India 287/4 after 50 overs, Kohli 112')).toEqual(['ratio:287/4', 'over:50', 'plain:112']);
-    expect(kinds('45 for 3 at 7:30 in the 3rd T20I')).toEqual(['ratio:45/3', 'time:7:30', 'ordinal:3', 'plain:20']);
-    expect(kinds('Rs 1,200 crore, up 8.50 per cent, $2.5 and 500 rupees')).toEqual(['money:₹1200', 'pct:8.5', 'money:$2.5', 'money:₹500']);
+    expect(kinds('45 for 3 at 7:30 in the 3rd T20I')).toEqual(['ratio:45/3', 'time:7:30', 'ordinal:3', 'name:t20i']);
+    expect(kinds('Rs 1,200 crore, up 8.50 per cent, $2.5 and 500 rupees')).toEqual(['money:₹1200 crore', 'pct:8.5', 'money:$2.5', 'money:₹500']);
+    expect(kinds('U19 side, IPL2026, 5G, Nifty 50, Section 144, 50K users')).toEqual([
+      'name:u19', 'name:ipl2026', 'name:5g', 'name:nifty50', 'name:section144', 'qty:50 thousand',
+    ]);
+    expect(kinds('India ४५/३, ２８７/４, 𝟒𝟓/𝟑')).toEqual(['ratio:45/3', 'ratio:287/4', 'ratio:45/3']); // every script's digits
     expect(kinds('Towers 5')).toEqual(['plain:5']); // "rs" inside a word is not a rupee sign
   });
 
@@ -60,6 +64,31 @@ describe('source_only', () => {
     ['a plain number taken from an ordinal', 'Three wickets, 3 in all', 'Rohit out in the 3rd over'],
   ])('rejects %s', (_label, text, source) => {
     expect(checkNumbers({ text, mode: 'source_only', sourceText: source }).ok).toBe(false);
+  });
+
+  // Found by the recheck audit (2026-09-25).
+  it.each([
+    ['a margin taken from "T20I"', 'India won by 20 runs', 'India vs WI, 3rd T20I: India win toss'],
+    ['a figure taken from "U19"', '19 wickets fell', 'India U19 squad named'],
+    ["a figure taken from the source's label", 'Raised 42 crore', 'Startup raises seed round\nInc42'],
+    ['a figure taken from an index name', '50 runs off the last over', 'Nifty 50 closes higher'],
+    ['a million turned into a billion', 'Funding of $5 billion', 'Startup raises $5 million'],
+    ['lakh turned into crore', '₹500 crore deal', 'A ₹500 lakh deal'],
+    ['a bare number given a magnitude', '50K users', 'Now has 50 users'],
+    ['non-Latin digits with no source', 'India ४५/३', null],
+    ['fullwidth digits', 'India ２８７/４', 'Toss news'],
+    ['a swapped score hidden by extra spaces', 'India 45  /  3', 'Bumrah takes 3/45'],
+    ['a swapped score behind an em dash', 'India 45 — 3', 'Bumrah takes 3/45'],
+  ])('rejects %s', (_label, text, source) => {
+    expect(checkNumbers({ text, mode: 'source_only', sourceText: source }).ok).toBe(false);
+  });
+
+  it('still accepts names, scripts and magnitudes that match the source', () => {
+    const ok = (text: string, source: string) => checkNumbers({ text, mode: 'source_only', sourceText: source }).ok;
+    expect(ok('A ₹1,200 crore deal (Mint)', 'Firm signs Rs 1,200 crore deal')).toBe(true);
+    expect(ok('3rd T20I tonight', 'Preview: 3rd T20I at Rajkot')).toBe(true);
+    expect(ok('India ४५/३', 'India 45/3 at lunch')).toBe(true);
+    expect(ok('Raised $5 million (Inc42)', 'Startup raises $5 mn\nInc42')).toBe(true);
   });
 
   it('accepts the same figure in a different but equivalent notation', () => {

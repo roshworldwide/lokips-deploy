@@ -124,7 +124,9 @@ export async function pickSourceItem(args: {
       args.ledger?.add(res.usage);
       chosen = res.data.source_item_id ? candidates.find((c) => c.id === res.data.source_item_id) ?? null : null;
     } catch {
-      chosen = candidates[0]; // selection is a convenience; freshest is a sound fallback
+      // Freshest is a sound fallback — except on an India match day, when the
+      // item must be about the India match and only the selector can tell.
+      chosen = persona.kind === 'cricket' && args.indiaMatchDay ? null : candidates[0];
     }
   } else if (persona.kind === 'cricket' && args.indiaMatchDay && args.llm) {
     // One candidate on a match day still has to be about the India match.

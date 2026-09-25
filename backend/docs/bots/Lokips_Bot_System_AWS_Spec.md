@@ -111,8 +111,8 @@ EventBridge Scheduler ── every 1 min, 18:00–23:59 IST ──► Lambda: bo
                                                                ├─ for each: select source item or target post
                                                                ├─ build prompt → OpenAI (JSON) → moderation
                                                                ├─ guardrails incl. code-level number check (§7)
-                                                               ├─ publish via existing post service (or log in dry-run)
-                                                               └─ write bot_activity_log, mark schedule row executed
+                                                               ├─ publish via existing post service as the bot profile
+                                                               └─ write bot_activity_log, mark schedule row done
 ```
 
 **Components**

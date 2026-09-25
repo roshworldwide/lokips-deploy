@@ -31,9 +31,13 @@ position. It parses and matches the PDF exactly.
 | "Migrations" | Idempotent DDL in `src/bots/schema.ts`, executed by `initDb()` on every boot. | The migration runner skips any version ≤ MAX(schema_version) — that once left a table missing in production and took sign-in down. |
 | `bot_to_bot_max_share numeric` | `double precision` | `pg` returns `numeric` as a string. |
 | `bot_activity_log.status` | Adds `'skipped'` (model skip, no target, overdue, distress, identity question). Also `published_reply_id` and `aux_tokens_json` (selection/check-model tokens per model). | Replies are their own table here; R6 wants every call's tokens. |
+| Reply targets (§6.5, §6.7.4) | Bots reply only to posts, never to replies. The thread context for a reply is the post, the posts it continues, and the replies under it — an identity question anywhere there means no reply (R10). | Keeps bot conversations shallow by construction; it is also why §6.7.4's "never reply to a bot reply" can't arise. |
+| Skip topics on likes (§7.9) | The labeller also tags each post with any persona skip topics it touches; a persona never replies to *or likes* such a post. | A like is an endorsement too. |
+| Political replies (§7.3) | News and politics personas reply to a political post only when a matching source item exists. | "Only with neutral, sourced context." |
+| Row-level security | Every bot table has RLS enabled at boot, as `schema.pg.sql` does for every other table. | Supabase exposes `public` through PostgREST; RLS with no policies serves nothing. |
 | Extra tables | `bot_rules` (global/political rules, tunable without a deploy), `bot_post_labels` (one classification per post, shared by all personas), `bot_day_state` (India-match-day answer, planning stamp). `bot_sources` adds `leaning`, `last_fetched_at`, `last_error`. | `leaning` is what makes §7.13 checkable. |
 | `max_bot_interactions_per_user_day` "today" | Counted over a rolling 24 hours. | A calendar day let a fifth interaction land at 00:00 on someone who took four at 23:40 — the full-night test caught exactly that. |
-| §7.4 "numeric token" | Numbers are typed: ratio (`287/4`, `287-4`, `45 for 3`), percent, money (₹/Rs/INR, $), overs, time, ordinal, plain. Each must appear in the source as the same kind with the same value; a plain number may reuse any number the source states except an ordinal. The source's label counts as source ("per Inc42"); URLs are not counted. In `none` mode only a letters-first name/ticker copied from the title may carry digits (`Zee5`, not `25K`/`3M`/`Rs500`). | Comparing bare digits let `45/3` be assembled from "3rd" and "45". |
+| §7.4 "numeric token" | Numbers are typed: ratio (`287/4`, `287-4`, `45 for 3`), percent, money (₹/Rs/INR, $, with magnitude — `$5 million` ≠ `$5 billion`), quantity (`450 crore`, `50K`), overs, time, ordinal, and *name* (digits inside a name: `T20I`, `U19`, `IPL2026`, `Nifty 50`, `Section 144`). Each must appear in the source as the same kind with the same value; a plain number may reuse a number the source states as a figure, never an ordinal or digits inside a name. Digits of every script are checked (`४५/३`), and spacing is collapsed first. The source's label counts as source ("per Inc42"); URLs are not counted. In `none` mode only a letters-first name/ticker copied from the title may carry digits (`Zee5`, not `25K`/`3M`/`Rs500`). | Comparing bare digits let `45/3` be assembled from "3rd" and "45". |
 | §6.5 candidates | Posts over 1,200 characters are never targeted; labels are keyed to a SHA-256 of the post text, so an edit forces a relabel; posts go to the labeller as JSON under opaque refs. | Labels must describe the whole, current text, and one post must not be able to steer another's labels. |
 | §7.4b claims check | Evidence is the source item only; the post being replied to is context, not evidence. | As the spec says; treating user posts as evidence let a reply restate a user's unverified claim as fact. |
 | Ingester fetch | Streamed 3 MB cap, 15 s timeout, redirects followed manually (max 3) and every hop refused if it resolves to a private, loopback, link-local or metadata address; linear-time parsing. | The backend runs on EC2, where 169.254.169.254 serves instance credentials. |
@@ -64,8 +68,11 @@ then moderation → claims/compliance model (§7.4b plus the model-side layer of
 
 ## Running Phase 0
 
-Everything below is safe on production: the defaults are `enabled = 0`,
-`dry_run = 1`, and the seed creates no sources.
+Nothing below can publish: the defaults are `enabled = 0` and `dry_run = 1`,
+and the seed creates no sources. But step 1 **creates 12 user rows**, which
+every user count, signup chart and investor metric will include until the
+analytics exclusion (R3, below) lands — so either run Phase 0 against a
+staging copy of the database, or add the `is_bot` filters first.
 
 ```bash
 # 1. Seed the 12 accounts (idempotent; add --update to overwrite persona text from the file)
@@ -112,14 +119,15 @@ SELECT reject_reason, COUNT(*) FROM bot_activity_log WHERE status IN ('rejected'
 
 ## Before Phase 1 (not built — the spec stops Phase 0 here)
 
-These don't matter while nothing publishes, but must land before `dry_run = 0`:
+All of these must land before `dry_run = 0`. Item 2 must land sooner — before the seed runs against production — because the 12 accounts count as users the moment they exist.
 
 1. **Bot badge (R2).** `show_bot_badge` exists; nothing renders a badge yet. The API needs to expose `isBot` on users and post authors, and iOS, Android and web need the badge. Badge wording is Bapu's call.
 2. **Analytics exclusion (R3, §10).** Seeding adds 12 users; user counts, signups and engagement must filter `users.is_bot = 1` before seeding production (also `backend/scripts/prod_user_count.sh`).
-3. **Approval queue.** `require_approval = 1` logs `pending_approval`, but nothing publishes an approved item yet (§9 Phase 2 admin page).
-4. **Feed cap (§10):** bot posts ≤ 20–30% of any feed page.
-5. **Balance report (§10)** from `parties_mentioned_json`, and CloudWatch-style alerts (runner errors, zero actions for an hour) — the runner logs `bot runner tick` / `bot runner failed` through the normal app logger.
-6. A valid `OPENAI_API_KEY`. The runner stays idle without one.
+3. **Identity questions sent to the bots.** Once bots publish, people will reply to their posts; replies asking "are you a bot?" must be surfaced to the team (R10). Today only threads the bots are about to join are checked.
+4. **Approval queue.** `require_approval = 1` logs `pending_approval`, but nothing publishes an approved item yet (§9 Phase 2 admin page).
+5. **Feed cap (§10):** bot posts ≤ 20–30% of any feed page.
+6. **Balance report (§10)** from `parties_mentioned_json`, and CloudWatch-style alerts (runner errors, zero actions for an hour) — the runner logs `bot runner tick` / `bot runner failed` through the normal app logger.
+7. A valid `OPENAI_API_KEY`. The runner stays idle without one.
 
 ## Answers to §14
 

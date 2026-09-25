@@ -180,10 +180,13 @@ CREATE TABLE IF NOT EXISTS bot_post_labels (
   identity_question integer NOT NULL DEFAULT 0,
   communal          integer NOT NULL DEFAULT 0,
   moderation_flagged integer NOT NULL DEFAULT 0,
+  -- which personas' skip_topics the post touches (§7.9, for likes too)
+  sensitive_json    text NOT NULL DEFAULT '[]',
   model             text,
   created_at        bigint NOT NULL
 );
 ALTER TABLE bot_post_labels ADD COLUMN IF NOT EXISTS content_sha text;
+ALTER TABLE bot_post_labels ADD COLUMN IF NOT EXISTS sensitive_json text NOT NULL DEFAULT '[]';
 
 -- Per IST day: India-match-day detection (§6.6) and when the night was planned.
 CREATE TABLE IF NOT EXISTS bot_day_state (
@@ -193,4 +196,17 @@ CREATE TABLE IF NOT EXISTS bot_day_state (
   detected_at        bigint,
   planned_at         bigint
 );
+
+-- Supabase hardening, as schema.pg.sql does for every public table: RLS with
+-- no policies means the auto-exposed PostgREST API serves nothing from these
+-- (the backend's role bypasses RLS). schema.pg.sql's own loop runs BEFORE
+-- these tables exist on the first boot, so they need it here.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['bot_personas','bot_rules','bot_sources','bot_source_items','bot_source_item_usage',
+                           'bot_schedule','bot_settings','bot_activity_log','bot_post_labels','bot_day_state'] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;
 `;

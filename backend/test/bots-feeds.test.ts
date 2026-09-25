@@ -78,3 +78,20 @@ describe('ingester hardening', () => {
     await expect(httpFetcher('file:///etc/passwd')).rejects.toThrow(/scheme/);
   });
 });
+
+// Found by the recheck audit (2026-09-25): IPv4 hidden inside IPv6 literals.
+describe('SSRF guard — IPv6 embeddings', () => {
+  it.each([
+    '::ffff:a9fe:a9fe', '::ffff:127.0.0.1', '::ffff:7f00:1', '::a9fe:a9fe', '::127.0.0.1', '64:ff9b::a9fe:a9fe',
+    '64:ff9b::10.0.0.1', '2002:a9fe:a9fe::1', '2001:0:4136:e378::1', 'fec0::1', 'ff02::1', '::', '198.18.0.1', '0.0.0.0',
+  ])('treats %s as non-public', (ip) => expect(isNonPublicAddress(ip)).toBe(true));
+  it('keeps public IPv6 and public embedded IPv4 reachable', () => {
+    for (const ip of ['2a00:1450:4001:80b::200e', '::ffff:8.8.8.8', '64:ff9b::808:808']) expect(isNonPublicAddress(ip)).toBe(false);
+  });
+  it.each(['http://[::ffff:169.254.169.254]/latest/', 'http://[::ffff:127.0.0.1]:4000/', 'http://2852039166/', 'http://0xa9fea9fe/'])(
+    'refuses %s',
+    async (u) => {
+      await expect(httpFetcher(u)).rejects.toThrow(/non-public/);
+    },
+  );
+});

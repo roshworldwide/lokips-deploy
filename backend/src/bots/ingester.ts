@@ -21,19 +21,69 @@ export type FeedFetcher = (url: string) => Promise<string>;
 
 const MAX_REDIRECTS = 3;
 
-/** Private, loopback, link-local (incl. the 169.254.169.254 metadata service), CGNAT, multicast. */
-export function isNonPublicAddress(ip: string): boolean {
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split('.').map(Number);
-    return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
-    );
+function v4NonPublic(o: number[]): boolean {
+  const [a, b] = o;
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && o[2] === 0) || (a === 198 && (b === 18 || b === 19))
+  );
+}
+
+/** Eight 16-bit groups of an IPv6 address (handles "::" and a trailing dotted IPv4), or null. */
+export function ipv6Groups(ip: string): number[] | null {
+  let s = ip.toLowerCase().split('%')[0];
+  let v4: number[] = [];
+  const m = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (m) {
+    const o = m[2].split('.').map(Number);
+    if (o.some((x) => x > 255)) return null;
+    v4 = [(o[0] << 8) | o[1], (o[2] << 8) | o[3]];
+    s = m[1].endsWith('::') ? m[1] : m[1].slice(0, -1);
   }
-  const x = ip.toLowerCase();
-  return x === '::' || x === '::1' || x.startsWith('fc') || x.startsWith('fd') || /^fe[89ab]/.test(x) || x.startsWith('ff');
+  const parts = s.split('::');
+  if (parts.length > 2) return null;
+  const nums = (x: string) => (x ? x.split(':').map((h) => (/^[0-9a-f]{1,4}$/.test(h) ? parseInt(h, 16) : NaN)) : []);
+  const head = nums(parts[0]);
+  const tail = parts.length === 2 ? nums(parts[1]) : [];
+  const need = 8 - v4.length;
+  let groups: number[];
+  if (parts.length === 2) {
+    const fill = need - head.length - tail.length;
+    if (fill < 0) return null;
+    groups = [...head, ...Array<number>(fill).fill(0), ...tail];
+  } else {
+    if (head.length !== need) return null;
+    groups = head;
+  }
+  const all = [...groups, ...v4];
+  return all.length === 8 && all.every((n) => Number.isInteger(n) && n >= 0 && n <= 0xffff) ? all : null;
+}
+
+const embeddedV4 = (hi: number, lo: number) => [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff];
+
+/**
+ * Private, loopback, link-local (incl. the 169.254.169.254 metadata service),
+ * CGNAT, multicast and reserved addresses — including IPv4 hidden inside IPv6
+ * (mapped ::ffff:a.b.c.d in either notation, compatible ::a.b.c.d, NAT64
+ * 64:ff9b::/96, 6to4 2002::/16) and Teredo, which can't be checked, so it is refused.
+ */
+export function isNonPublicAddress(ip: string): boolean {
+  if (isIP(ip) === 4) return v4NonPublic(ip.split('.').map(Number));
+  const g = ipv6Groups(ip);
+  if (!g) return true; // unparseable → refuse
+  const zero = (from: number, to: number) => g.slice(from, to).every((x) => x === 0);
+  if (zero(0, 8)) return true; // ::
+  if (zero(0, 7) && g[7] === 1) return true; // ::1
+  if (zero(0, 5) && g[5] === 0xffff) return v4NonPublic(embeddedV4(g[6], g[7])); // mapped
+  if (zero(0, 6)) return v4NonPublic(embeddedV4(g[6], g[7])); // compatible
+  if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return v4NonPublic(embeddedV4(g[6], g[7])); // NAT64
+  if (g[0] === 0x64 && g[1] === 0xff9b) return true; // local-use NAT64
+  if (g[0] === 0x2002) return v4NonPublic(embeddedV4(g[1], g[2])); // 6to4
+  if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo
+  if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // documentation
+  if (g[0] === 0x0100 && zero(1, 4)) return true; // discard-only 100::/64
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0 || (g[0] & 0xff00) === 0xff00;
 }
 
 /**

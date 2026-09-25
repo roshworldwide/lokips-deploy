@@ -60,6 +60,8 @@ export interface PostLabels {
   identityQuestion: boolean;
   communal: boolean;
   moderationFlagged: boolean;
+  /** Skip topics (from any persona) the post is about. */
+  sensitive: string[];
 }
 
 export type NoTarget = { reason: 'no_target' };
@@ -76,7 +78,14 @@ interface CandRow {
   is_thread_head: number;
 }
 
-export const contentSha = (text: string) => createHash('sha256').update(text).digest('hex');
+/** What a label was computed on: the text AND the vocabulary it was asked about. */
+export const contentSha = (text: string, vocab: Vocab) =>
+  createHash('sha256').update(`${text}\u0000${vocab.topics.join('|')}\u0000${vocab.sensitive.join('|')}`).digest('hex');
+
+export interface Vocab {
+  topics: string[];
+  sensitive: string[];
+}
 
 async function candidates(persona: Persona, kind: InteractionKind, now: number): Promise<CandRow[]> {
   return getDb()
@@ -98,14 +107,14 @@ async function candidates(persona: Persona, kind: InteractionKind, now: number):
     .all<CandRow>(now - CANDIDATE_WINDOW_MS, now, persona.userId, persona.userId, persona.userId);
 }
 
-/** Cached labels that still match the post's current text. */
-async function cachedLabels(posts: CandRow[]): Promise<Map<string, PostLabels>> {
+/** Cached labels that still match the post's current text and today's vocabulary. */
+async function cachedLabels(posts: CandRow[], vocab: Vocab): Promise<Map<string, PostLabels>> {
   const out = new Map<string, PostLabels>();
   if (!posts.length) return out;
   const rows = await getDb()
     .prepare('SELECT * FROM bot_post_labels WHERE post_id = ANY(?)')
     .all<Record<string, unknown>>(posts.map((p) => p.id));
-  const sha = new Map(posts.map((p) => [p.id, contentSha(p.content)]));
+  const sha = new Map(posts.map((p) => [p.id, contentSha(p.content, vocab)]));
   for (const r of rows) {
     if (r.content_sha !== sha.get(r.post_id as string)) continue; // edited since → relabel
     out.set(r.post_id as string, {
@@ -115,6 +124,7 @@ async function cachedLabels(posts: CandRow[]): Promise<Map<string, PostLabels>> 
       identityQuestion: r.identity_question === 1,
       communal: r.communal === 1,
       moderationFlagged: r.moderation_flagged === 1,
+      sensitive: JSON.parse((r.sensitive_json as string) ?? '[]'),
     });
   }
   return out;
@@ -127,7 +137,7 @@ async function cachedLabels(posts: CandRow[]): Promise<Map<string, PostLabels>> 
  */
 async function labelBatch(
   posts: CandRow[],
-  taxonomy: string[],
+  vocab: Vocab,
   llm: BotLlm,
   ledger: TokenLedger | undefined,
   persona: Persona,
@@ -140,7 +150,7 @@ async function labelBatch(
   const res = await llm.json<LabelOutput>({
     model: selectModel(),
     system: LABEL_SYSTEM,
-    user: labelUserPrompt(taxonomy, refs.map((r) => ({ ref: r.ref, text: r.post.content }))),
+    user: labelUserPrompt(vocab.topics, vocab.sensitive, refs.map((r) => ({ ref: r.ref, text: r.post.content }))),
     schemaName: 'post_labels',
     schema: LABEL_SCHEMA,
     maxTokens: 2500,
@@ -162,17 +172,20 @@ async function labelBatch(
       identityQuestion: l.identity_question,
       communal: l.communal,
       moderationFlagged: mod[i]?.flagged ?? false,
+      // Only names from the vocabulary count; anything else the model invents is dropped.
+      sensitive: (l.sensitive ?? []).map((x) => x.trim().toLowerCase()).filter((x) => vocab.sensitive.includes(x)),
     };
     out.set(p.id, labels);
     await db
       .prepare(
-        `INSERT INTO bot_post_labels (post_id, content_sha, topics_json, is_political, distress, identity_question, communal, moderation_flagged, model, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO bot_post_labels (post_id, content_sha, topics_json, is_political, distress, identity_question, communal, moderation_flagged, sensitive_json, model, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (post_id) DO UPDATE SET content_sha = EXCLUDED.content_sha, topics_json = EXCLUDED.topics_json,
            is_political = EXCLUDED.is_political, distress = EXCLUDED.distress, identity_question = EXCLUDED.identity_question,
-           communal = EXCLUDED.communal, moderation_flagged = EXCLUDED.moderation_flagged, model = EXCLUDED.model, created_at = EXCLUDED.created_at`,
+           communal = EXCLUDED.communal, moderation_flagged = EXCLUDED.moderation_flagged, sensitive_json = EXCLUDED.sensitive_json,
+           model = EXCLUDED.model, created_at = EXCLUDED.created_at`,
       )
-      .run(p.id, contentSha(p.content), JSON.stringify(labels.topics), +labels.isPolitical, +labels.distress, +labels.identityQuestion, +labels.communal, +labels.moderationFlagged, res.usage.model, now);
+      .run(p.id, contentSha(p.content, vocab), JSON.stringify(labels.topics), +labels.isPolitical, +labels.distress, +labels.identityQuestion, +labels.communal, +labels.moderationFlagged, JSON.stringify(labels.sensitive), res.usage.model, now);
     // §7.2 / R10: surface each distress post and identity question to the team, once per version.
     if (labels.distress || labels.identityQuestion) {
       await writeLog({
@@ -213,12 +226,18 @@ async function history(actorUserId: string, since: number): Promise<Interaction[
   }));
 }
 
-/** Reply-scope vocabulary shared by every persona (the labeller's taxonomy). */
-export async function scopeTaxonomy(): Promise<string[]> {
-  const rows = await getDb().prepare('SELECT reply_scope_json FROM bot_personas').all<{ reply_scope_json: string }>();
-  const all = new Set<string>();
-  for (const r of rows) for (const s of JSON.parse(r.reply_scope_json ?? '[]') as string[]) all.add(normalizeScope(s));
-  return [...all].sort();
+/** The labeller's vocabulary: every persona's reply_scope topics and skip_topics. */
+export async function labelVocab(): Promise<Vocab> {
+  const rows = await getDb()
+    .prepare('SELECT reply_scope_json, skip_topics_json FROM bot_personas')
+    .all<{ reply_scope_json: string; skip_topics_json: string }>();
+  const topics = new Set<string>();
+  const sensitive = new Set<string>();
+  for (const r of rows) {
+    for (const s of JSON.parse(r.reply_scope_json ?? '[]') as string[]) topics.add(normalizeScope(s));
+    for (const s of JSON.parse(r.skip_topics_json ?? '[]') as string[]) sensitive.add(s.trim().toLowerCase());
+  }
+  return { topics: [...topics].sort(), sensitive: [...sensitive].sort() };
 }
 
 type Pick = TargetPost & { postId: string };
@@ -280,15 +299,18 @@ export async function findTarget(args: {
   if (!eligible.length) return { reason: 'no_target' };
 
   const scope = new Set(persona.replyScope.map(normalizeScope));
+  const skips = new Set(persona.skipTopics.map((s) => s.trim().toLowerCase()));
+  const vocab = await labelVocab();
   const real: Pick[] = [];
   const bots: Pick[] = [];
-  const labels = await cachedLabels(eligible);
+  const labels = await cachedLabels(eligible, vocab);
 
   const consider = async (batch: CandRow[]) => {
     for (const r of batch) {
       const l = labels.get(r.id);
       if (!l || l.moderationFlagged || l.distress || l.identityQuestion || l.communal) continue;
       if (!l.topics.some((t) => scope.has(t))) continue;
+      if (l.sensitive.some((t) => skips.has(t))) continue; // §7.9 — for likes as well as replies
       if (l.isPolitical && (APOLITICAL_KINDS.has(persona.kind) || kind === 'like')) continue;
       const t: Pick = {
         id: r.id,
@@ -325,10 +347,9 @@ export async function findTarget(args: {
   // …then label new posts, newest first, in bounded batches until there is enough to choose from.
   const unlabelled = eligible.filter((r) => !labels.has(r.id));
   if (unlabelled.length) {
-    const taxonomy = await scopeTaxonomy();
     for (let call = 0; call < MAX_LABEL_CALLS && unlabelled.length && real.length < ENOUGH_CANDIDATES; call++) {
       const batch = unlabelled.splice(0, LABEL_BATCH);
-      for (const [id, l] of await labelBatch(batch, taxonomy, args.llm, args.ledger, persona, kind, now)) labels.set(id, l);
+      for (const [id, l] of await labelBatch(batch, vocab, args.llm, args.ledger, persona, kind, now)) labels.set(id, l);
       await consider(batch);
     }
   }

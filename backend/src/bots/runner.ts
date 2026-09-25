@@ -26,7 +26,7 @@ import {
   checkPlaceholders,
   type GuardrailResult,
 } from './guardrails.js';
-import { selectModel, TokenLedger, writeModel, type BotLlm } from './llm.js';
+import { selectModel, TokenLedger, writeModel, type BotLlm, type JsonResponse } from './llm.js';
 import { checkNeutrality, type NeutralityOutcome, type NeutralityRequest } from './neutrality.js';
 import {
   COMPLIANCE_SCHEMA,
@@ -113,8 +113,9 @@ const reject = (reason: string, extra: Partial<ActionResult> = {}): ActionResult
 const skip = (reason: string, extra: Partial<ActionResult> = {}): ActionResult => ({ status: 'skipped', rejectReason: reason, ...extra });
 
 /**
- * A failure AFTER generation keeps what was generated — prompt, output, model
- * and tokens — so the log row still satisfies R6 and can be reviewed.
+ * A failure at or after generation keeps what exists by then — the prompt,
+ * model, target, and any output and tokens — so the log row still satisfies
+ * R6 and can be reviewed.
  */
 function failedAfterGeneration(err: unknown, base: Partial<ActionResult>, deps: RunnerDeps): ActionResult {
   deps.log?.error({ err }, 'bot action failed after generation');
@@ -186,6 +187,14 @@ async function modelChecks(args: {
   return {};
 }
 
+/** The visible replies under a post (the rest of its thread, for R10). */
+async function threadReplies(postId: string): Promise<string[]> {
+  const rows = await getDb()
+    .prepare('SELECT content FROM replies WHERE post_id = ? AND is_hidden = 0 ORDER BY created_at DESC LIMIT 100')
+    .all<{ content: string }>(postId);
+  return rows.map((r) => r.content);
+}
+
 async function previousBotReplies(personaId: string): Promise<string[]> {
   const rows = await getDb()
     .prepare(
@@ -209,15 +218,15 @@ async function doPost(persona: Persona, settings: BotSettings, deps: RunnerDeps,
 
   const system = systemPrompt(persona, rules);
   const user = postUserPrompt({ persona, now, recentPosts: recent.slice(0, 30), source, siblingPost: sibling, indiaMatchDay: indiaDay });
-  const gen = await deps.llm.json<PostOutput>({ model: writeModel(), system, user, schemaName: 'bot_post', schema: POST_SCHEMA });
-  const base: Partial<ActionResult> = {
-    model: gen.usage.model,
-    prompt: `${system}\n\n---\n\n${user}`,
-    inputTokens: gen.usage.inputTokens,
-    outputTokens: gen.usage.outputTokens,
-    sourceItemId: source?.id ?? null,
-  };
   const withLedger = (r: ActionResult): ActionResult => ({ ...r, auxTokensJson: ledger.toJson() });
+  const base: Partial<ActionResult> = { model: writeModel(), prompt: `${system}\n\n---\n\n${user}`, sourceItemId: source?.id ?? null };
+  let gen: JsonResponse<PostOutput>;
+  try {
+    gen = await deps.llm.json<PostOutput>({ model: writeModel(), system, user, schemaName: 'bot_post', schema: POST_SCHEMA });
+  } catch (err) {
+    return withLedger(failedAfterGeneration(err, base, deps));
+  }
+  Object.assign(base, { model: gen.usage.model, inputTokens: gen.usage.inputTokens, outputTokens: gen.usage.outputTokens });
 
   try {
     const text = (gen.data.text ?? '').trim();
@@ -266,7 +275,7 @@ async function doReply(persona: Persona, settings: BotSettings, deps: RunnerDeps
   const withLedger = (r: ActionResult): ActionResult => ({ ...r, auxTokensJson: ledger.toJson() });
   const found = await findTarget({ persona, kind: 'reply', settings, now, llm: deps.llm, ledger, rng: deps.rng ?? cryptoRng });
   if ('reason' in found) return withLedger(skip(found.reason));
-  const { target } = found;
+  const { target, labels } = found;
   const targetFields: Partial<ActionResult> = {
     targetPostId: target.id,
     targetAuthorId: target.authorId,
@@ -274,11 +283,16 @@ async function doReply(persona: Persona, settings: BotSettings, deps: RunnerDeps
   };
 
   const parents = await threadParents(target);
-  // R10: an identity question anywhere in the thread → no reply, team decides.
-  if ([target.content, ...parents].some(looksLikeIdentityQuestion)) return withLedger(skip('identity_question', targetFields));
+  // R10: an identity question anywhere in the thread — the post, the posts it
+  // continues, or the replies under it — means no reply; the team decides.
+  const thread = [target.content, ...parents, ...(await threadReplies(target.id))];
+  if (thread.some(looksLikeIdentityQuestion)) return withLedger(skip('identity_question', targetFields));
 
   const rules = await loadRules();
   const source = await matchSourceForReply(persona.id, target.content, now);
+  // §7.3: on a political post, news and politics personas reply only with
+  // neutral, SOURCED context — no matching source item, no reply.
+  if (labels.isPolitical && !source) return withLedger(skip('political_reply_needs_source', targetFields));
   const recent = await recentOutputs(persona.id, 'reply', 50);
   const prevBot = target.authorIsBot ? await previousBotReplies(persona.id) : undefined;
   const system = systemPrompt(persona, rules);
@@ -291,15 +305,19 @@ async function doReply(persona: Persona, settings: BotSettings, deps: RunnerDeps
     source,
     previousBotReplies: prevBot,
   });
-  const gen = await deps.llm.json<ReplyOutput>({ model: writeModel(), system, user, schemaName: 'bot_reply', schema: REPLY_SCHEMA });
   const base: Partial<ActionResult> = {
     ...targetFields,
-    model: gen.usage.model,
+    model: writeModel(),
     prompt: `${system}\n\n---\n\n${user}`,
-    inputTokens: gen.usage.inputTokens,
-    outputTokens: gen.usage.outputTokens,
     sourceItemId: source?.id ?? null,
   };
+  let gen: JsonResponse<ReplyOutput>;
+  try {
+    gen = await deps.llm.json<ReplyOutput>({ model: writeModel(), system, user, schemaName: 'bot_reply', schema: REPLY_SCHEMA });
+  } catch (err) {
+    return withLedger(failedAfterGeneration(err, base, deps));
+  }
+  Object.assign(base, { model: gen.usage.model, inputTokens: gen.usage.inputTokens, outputTokens: gen.usage.outputTokens });
 
   try {
     const text = (gen.data.text ?? '').trim();
@@ -354,7 +372,11 @@ async function doLike(persona: Persona, settings: BotSettings, deps: RunnerDeps,
   };
   const mode = publishMode(settings, deps);
   if (mode !== 'publish') return { status: mode, ...fields };
-  await deps.publisher.like(persona.userId, target.id);
+  try {
+    await deps.publisher.like(persona.userId, target.id);
+  } catch (err) {
+    return failedAfterGeneration(err, fields, deps);
+  }
   return { status: 'published', ...fields };
 }
 
@@ -439,11 +461,11 @@ async function tickLocked(deps: RunnerDeps): Promise<TickSummary> {
 
   const due = await db
     .prepare(
-      `SELECT id, persona_id, action FROM bot_schedule
+      `SELECT id, persona_id, action, due_at FROM bot_schedule
         WHERE executed_at IS NULL AND claimed_at IS NULL AND due_at <= ?
         ORDER BY due_at ASC LIMIT ?`,
     )
-    .all<{ id: string; persona_id: string; action: BotActionKind }>(now, DUE_BATCH);
+    .all<{ id: string; persona_id: string; action: BotActionKind; due_at: number }>(now, DUE_BATCH);
 
   for (const row of due) {
     settings = await loadSettings();
@@ -454,6 +476,17 @@ async function tickLocked(deps: RunnerDeps): Promise<TickSummary> {
     if ((await actionsInLastHour(clock())) >= settings.globalActionsPerHour) {
       summary.stopped = 'hourly_cap';
       break;
+    }
+    // A slow tick must not reach rows that went stale while it ran.
+    if (clock() - row.due_at > OVERDUE_MS) {
+      const stale = await db
+        .prepare(`UPDATE bot_schedule SET executed_at = ?, outcome = 'skipped' WHERE id = ? AND executed_at IS NULL AND claimed_at IS NULL RETURNING id`)
+        .get(clock(), row.id);
+      if (stale) {
+        await writeLog({ personaId: row.persona_id, scheduleId: row.id, action: row.action, status: 'skipped', rejectReason: 'overdue', createdAt: clock() });
+        summary.overdueSkipped++;
+      }
+      continue;
     }
     const claimed = await db
       .prepare('UPDATE bot_schedule SET claimed_at = ? WHERE id = ? AND executed_at IS NULL AND claimed_at IS NULL RETURNING id')

@@ -440,3 +440,109 @@ describe('§7 guardrails inside the runner', () => {
     }
   });
 });
+
+// Found by the recheck audit (2026-09-25).
+describe('recheck fixes', () => {
+  it('bot tables have row-level security enabled from the first boot', async () => {
+    const rows = await db()
+      .prepare(`SELECT relname, relrowsecurity FROM pg_class WHERE relname LIKE 'bot\\_%' AND relkind = 'r' ORDER BY relname`)
+      .all<{ relname: string; relrowsecurity: boolean }>();
+    expect(rows.length).toBe(10);
+    expect(rows.filter((r) => !r.relrowsecurity)).toEqual([]);
+  });
+
+  it('R6: a failed generation call still logs the prompt and model', async () => {
+    llm.script.bot_post = () => {
+      throw new Error('upstream 503');
+    };
+    const sid = await scheduleRow('news 1', 'post', Date.now() - 1000);
+    await runTick(deps());
+    const log = (await logFor(sid))!;
+    expect(log.status).toBe('failed');
+    expect(log.reject_reason).toBe('error: upstream 503');
+    expect(log.prompt).toMatch(/You write posts and replies for the Lokips account/);
+    expect(log.model).toBe('gpt-5-mini');
+  });
+
+  it('R6: a like that fails to publish keeps its target', async () => {
+    await setSettings({ dry_run: 0 });
+    const u = await insertRealUser('likefail');
+    const pid = await insertPost(u, 'cricket tonight', Date.now() - 60_000);
+    const publisher = { ...injectPublisher(app), like: async () => { throw new Error('HTTP 500'); } };
+    const sid = await scheduleRow('cricket 1', 'like', Date.now() - 1000);
+    await runTick(deps({ publisher }));
+    expect((await logFor(sid))!).toMatchObject({ status: 'failed', reject_reason: 'error: HTTP 500', target_post_id: pid });
+  });
+
+  it('§6.3: a row that goes stale while a long tick runs is skipped, not executed', async () => {
+    let clock = Date.now();
+    const a = await scheduleRow('news 1', 'post', clock - 2000);
+    const b = await scheduleRow('news 2', 'post', clock - 1000);
+    llm.script.bot_post = () => {
+      clock += 31 * 60_000; // the first action takes over half an hour
+      return { action: 'post', text: llm.sentence(), source_item_id: null };
+    };
+    await runTick(deps({ now: () => clock }));
+    expect((await logFor(a))!.status).toBe('dry_run');
+    expect((await logFor(b))!).toMatchObject({ status: 'skipped', reject_reason: 'overdue' });
+  });
+
+  it('§7.3: news/politics personas do not reply to a political post without a source item', async () => {
+    const u = await insertRealUser('polpost');
+    await insertPost(u, 'POLITICS what does the new bill change', Date.now() - 60_000);
+    const sid = await scheduleRow('news 2', 'reply', Date.now() - 1000);
+    await runTick(deps());
+    expect((await logFor(sid))!).toMatchObject({ status: 'skipped', reject_reason: 'political_reply_needs_source' });
+  });
+
+  it('R10: an identity question in the replies under a post keeps bots off that thread', async () => {
+    const u = await insertRealUser('threadowner');
+    const pid = await insertPost(u, 'great cricket evening', Date.now() - 60_000);
+    const asker = await insertRealUser('threadasker');
+    await db()
+      .prepare('INSERT INTO replies (id, post_id, user_id, content, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(makeId('rep'), pid, asker, 'wait, are you a bot?', Date.now() - 30_000);
+    const sid = await scheduleRow('cricket 1', 'reply', Date.now() - 1000);
+    await runTick(deps());
+    expect((await logFor(sid))!).toMatchObject({ status: 'skipped', reject_reason: 'identity_question', target_post_id: pid });
+  });
+
+  it('§7.9: a persona never likes a post about one of its skip topics', async () => {
+    const u = await insertRealUser('betpromo');
+    const pid = await insertPost(u, 'BETPOST join my cricket betting group', Date.now() - 60_000);
+    llm.script.post_labels = (req) => ({
+      labels: labelPosts(req).map((p) => ({
+        ref: p.ref, topics: ['cricket'], is_political: false, distress: false, identity_question: false, communal: false,
+        sensitive: p.text.includes('BETPOST') ? ['betting and gambling promotion'] : [],
+      })),
+    });
+    const two = await scheduleRow('cricket 2', 'like', Date.now() - 2000); // skip_topics include betting promotion
+    const one = await scheduleRow('cricket 1', 'like', Date.now() - 1000); // theirs don't
+    await runTick(deps());
+    expect((await logFor(two))!).toMatchObject({ status: 'skipped', reject_reason: 'no_target' });
+    expect((await logFor(one))!.target_post_id).toBe(pid);
+  });
+
+  it('§6.6: on an India match day a failed selection posts without a source, never a random match item', async () => {
+    await setSettings({ cricket_india_day_override: 'yes' });
+    try {
+      const { id } = await personaId('cricket 1');
+      const src = makeId('bso');
+      await db().prepare('INSERT INTO bot_sources (id, persona_id, kind, url, label, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(src, id, 'rss', 'https://example.com/c.xml', 'Feed', Date.now());
+      for (const k of [1, 2]) {
+        await db()
+          .prepare('INSERT INTO bot_source_items (id, source_id, external_id, title, summary, url, published_at, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(makeId('bsi'), src, `m${k}`, `Australia v England match report ${k}`, 'Not about India', `https://example.com/m${k}`, Date.now() - k * 60_000, Date.now() - k * 60_000);
+      }
+      llm.script.pick_source = () => {
+        throw new Error('selector down');
+      };
+      const sid = await scheduleRow('cricket 1', 'post', Date.now() - 1000);
+      await runTick(deps());
+      expect((await logFor(sid))!.source_item_id).toBeNull();
+    } finally {
+      await setSettings({ cricket_india_day_override: 'auto' });
+    }
+  });
+});
+
