@@ -392,11 +392,13 @@ async function gate(userId: string, payload: PushPayload, now: number): Promise<
   const db = getDb();
   const blocked = (reason: string): Gate => ({ category, blocked: reason });
 
-  const user = (await db.prepare('SELECT is_internal, push_muted FROM users WHERE id = ?').get(userId)) as
-    | { is_internal: number | boolean; push_muted: number | boolean }
+  const user = (await db.prepare('SELECT is_internal, push_muted, is_bot FROM users WHERE id = ?').get(userId)) as
+    | { is_internal: number | boolean; push_muted: number | boolean; is_bot?: number | boolean }
     | undefined;
   if (!user) return blocked('no_user');
   if (user.is_internal) return blocked('internal_account');
+  // Bots have no devices; the in-app row still lands like anyone else's.
+  if (user.is_bot) return blocked('bot_account');
   if (user.push_muted) return blocked('push_muted');
 
   if (category === 'transactional') return { category, blocked: null }; // bypasses everything else

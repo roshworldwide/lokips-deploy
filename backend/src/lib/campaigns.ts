@@ -3,6 +3,7 @@ import { getDb } from '../db.js';
 import { makeId } from './paginate.js';
 import { pushTo, type PushCategory } from './pushNotify.js';
 import { activeUserSql } from './accountStatus.js';
+import { humanSql } from './botFilter.js';
 import { istHour } from './istTime.js';
 
 /**
@@ -634,7 +635,8 @@ function render(text: string, subject: string | null): string | null {
 /**
  * Everyone this campaign is for right now, already through the three global
  * gates. Oldest account first, so a backlog drains fairly rather than starving
- * the same tail on every sweep.
+ * the same tail on every sweep. Bot accounts are never an audience: they
+ * would take sends and, never opening one, drag down the A/B open rates.
  */
 async function candidates(c: Campaign, now: number): Promise<Candidate[]> {
   const sub = (c.subject ?? 'NULL').split('{now}').join(String(now));
@@ -657,6 +659,7 @@ async function candidates(c: Campaign, now: number): Promise<Candidate[]> {
      WHERE ${activeUserSql('u')}
        AND u.deleted_at IS NULL
        AND u.campaign_push = 1
+       AND ${humanSql('u')}
        AND u.created_at < ${now - SETTLE_IN_MS}
        AND NOT EXISTS (SELECT 1 FROM campaign_sends cs
                         WHERE cs.user_id = u.id AND cs.sent_at > ${now - GLOBAL_GAP_MS})

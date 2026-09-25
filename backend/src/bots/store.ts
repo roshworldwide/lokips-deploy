@@ -45,6 +45,7 @@ export interface BotSettings {
   dryRun: boolean;
   requireApproval: boolean;
   showBotBadge: boolean;
+  badgeLabel: string;
   politicalPause: boolean;
   globalActionsPerHour: number;
   botToBotMaxShare: number;
@@ -53,6 +54,9 @@ export interface BotSettings {
   maxBotInteractionsPerUserDay: number;
   cricketIndiaDayOverride: 'auto' | 'yes' | 'no';
 }
+
+/** bot_settings.badge_label's schema default, and the fallback for a blank one. */
+export const DEFAULT_BOT_BADGE_LABEL = 'Automated';
 
 export interface BotRules {
   global: string[];
@@ -135,6 +139,8 @@ export async function loadSettings(): Promise<BotSettings> {
     dryRun: n('dry_run', 1) === 1,
     requireApproval: n('require_approval', 0) === 1,
     showBotBadge: n('show_bot_badge', 1) === 1,
+    badgeLabel:
+      typeof r?.badge_label === 'string' && r.badge_label.trim() ? r.badge_label.trim() : DEFAULT_BOT_BADGE_LABEL,
     politicalPause: n('political_pause', 0) === 1,
     globalActionsPerHour: n('global_actions_per_hour', 150),
     botToBotMaxShare: n('bot_to_bot_max_share', 0.15),

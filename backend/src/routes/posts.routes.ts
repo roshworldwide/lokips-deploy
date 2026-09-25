@@ -246,17 +246,21 @@ async function loadCounts(postIds: string[]): Promise<Map<string, Counts>> {
 }
 
 async function loadAuthors(userIds: string[]) {
-  const map = new Map<string, { name: string; username: string; avatar: string | null; subscriptionTier: string }>();
+  const map = new Map<
+    string,
+    { name: string; username: string; avatar: string | null; subscriptionTier: string; isBot: number }
+  >();
   if (userIds.length === 0) return map;
   const ph = userIds.map(() => '?').join(',');
   const rows = (await getDb()
-    .prepare(`SELECT id, name, username, avatar_url, subscription_tier FROM users WHERE id IN (${ph})`)
+    .prepare(`SELECT id, name, username, avatar_url, subscription_tier, is_bot FROM users WHERE id IN (${ph})`)
     .all(...userIds)) as {
     id: string;
     name: string;
     username: string;
     avatar_url: string | null;
     subscription_tier: string;
+    is_bot: number;
   }[];
   for (const r of rows)
     map.set(r.id, {
@@ -264,6 +268,7 @@ async function loadAuthors(userIds: string[]) {
       username: r.username,
       avatar: r.avatar_url,
       subscriptionTier: r.subscription_tier,
+      isBot: r.is_bot,
     });
   return map;
 }

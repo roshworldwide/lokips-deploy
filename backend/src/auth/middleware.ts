@@ -16,12 +16,15 @@ const LAST_ACTIVE_THROTTLE_MS = 60 * 60 * 1000;
  * ponytail: throttle is a flat 1h window with no per-user memoization, so a
  * user right at the boundary can occasionally get two writes an hour apart —
  * harmless for a dormancy signal measured in days.
+ * Bot accounts (every runner action is an authenticated request) never bump
+ * it, so any activity figure built on last_active_at stays human (spec R3).
  */
 function bumpLastActive(userId: string): void {
   const now = Date.now();
   void getDb()
     .prepare(
-      `UPDATE users SET last_active_at = ? WHERE id = ? AND (last_active_at IS NULL OR last_active_at < ?)`,
+      `UPDATE users SET last_active_at = ?
+        WHERE id = ? AND is_bot = 0 AND (last_active_at IS NULL OR last_active_at < ?)`,
     )
     .run(now, userId, now - LAST_ACTIVE_THROTTLE_MS)
     .catch(() => {});

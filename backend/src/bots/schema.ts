@@ -12,7 +12,9 @@
  * took sign-in down. Everything here is idempotent (IF NOT EXISTS / ON CONFLICT).
  *
  * No route exposes these tables — they are readable and writable only by the
- * backend and by admins with database access (spec §4, "Access").
+ * backend and by admins with database access (spec §4, "Access"). The one
+ * exception is derived: show_bot_badge / badge_label decide the isBot /
+ * botLabel fields the serializers add to bot accounts (bots/badge.ts).
  */
 export const BOT_SCHEMA_SQL = `
 -- 4.1 Flag bot accounts. The runner refuses to act as any user without it.
@@ -123,6 +125,10 @@ CREATE TABLE IF NOT EXISTS bot_settings (
   dry_run                           integer NOT NULL DEFAULT 1,
   require_approval                  integer NOT NULL DEFAULT 0,
   show_bot_badge                    integer NOT NULL DEFAULT 1,
+  -- R2: the badge text. Wording is the product's call; kept short so it never
+  -- crowds the display name out of a row.
+  badge_label                       text NOT NULL DEFAULT 'Automated'
+                                      CHECK (char_length(badge_label) BETWEEN 1 AND 24),
   political_pause                   integer NOT NULL DEFAULT 0,
   global_actions_per_hour           integer NOT NULL DEFAULT 150,
   bot_to_bot_max_share              double precision NOT NULL DEFAULT 0.15,
@@ -133,6 +139,8 @@ CREATE TABLE IF NOT EXISTS bot_settings (
                                       CHECK (cricket_india_day_override IN ('auto','yes','no')),
   updated_at                        bigint NOT NULL DEFAULT 0
 );
+ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS badge_label text NOT NULL DEFAULT 'Automated'
+  CHECK (char_length(badge_label) BETWEEN 1 AND 24);
 INSERT INTO bot_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 
 -- 4.7 Every action, including skips and rejects. status adds 'skipped' to the
