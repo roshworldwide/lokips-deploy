@@ -89,7 +89,8 @@ docker compose -f deploy/docker-compose.prod.yml exec -T backend node dist/bots/
 docker compose -f deploy/docker-compose.prod.yml exec -T backend node dist/bots/cli.js sample --out /tmp/bots-sample.md
 docker compose -f deploy/docker-compose.prod.yml cp backend:/tmp/bots-sample.md ./bots-sample.md
 
-# 5. Start the dry-run night (schedulers begin planning at 17:45 IST)
+# 5. Start the dry run (schedulers plan each day at 00:05 IST; bots act 08:00–23:59).
+#    Edits to a persona's window, quotas or gaps take effect from the next 00:05 plan.
 #    UPDATE bot_settings SET enabled = 1, dry_run = 1, updated_at = <now ms> WHERE id = 1;
 ```
 

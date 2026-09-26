@@ -6,7 +6,7 @@
  *
  *   ingester  every 5 min; each source is fetched every 15 (5 for cricket
  *             feeds on an India match day)
- *   planner   every 5 min; plans tonight once, at or after 17:45 IST
+ *   planner   every 5 min; plans the day once, at or after 00:05 IST
  *   runner    every 1 min; executes due rows
  *
  * Asia/Kolkata timing is computed in code (IST has no DST). Overlap across

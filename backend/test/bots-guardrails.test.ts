@@ -6,6 +6,9 @@ import {
   checkFormat,
   checkInvestmentAdvice,
   checkPlaceholders,
+  dropDigitHashtags,
+  ensureHashtag,
+  POST_MAX_CHARS,
   similarity,
   unsourcedNames,
 } from '../src/bots/guardrails.js';
@@ -17,9 +20,25 @@ describe('§7.8 format', () => {
     expect(checkFormat('a'.repeat(281), { action: 'reply' }).reason).toBe('too_long');
     expect(checkFormat(`${'a'.repeat(279)}🇮🇳`, { action: 'reply' }).ok).toBe(true);
   });
-  it('allows at most two hashtags', () => {
-    expect(checkFormat('Great knock #INDvAUS #Cricket', { action: 'post' }).ok).toBe(true);
-    expect(checkFormat('Great knock #INDvAUS #Cricket #Kohli', { action: 'post' }).reason).toBe('too_many_hashtags');
+  it('allows at most two hashtags in a reply, three in a post (its own two plus the category tag)', () => {
+    expect(checkFormat('Great knock #INDvAUS #Cricket', { action: 'reply' }).ok).toBe(true);
+    expect(checkFormat('Great knock #INDvAUS #Cricket #Kohli', { action: 'reply' }).reason).toBe('too_many_hashtags');
+    expect(checkFormat('Great knock #INDvAUS #Kohli #cricket', { action: 'post' }).ok).toBe(true);
+    expect(checkFormat('Great knock #INDvAUS #Kohli #Rohit #cricket', { action: 'post' }).reason).toBe('too_many_hashtags');
+  });
+  it('ensureHashtag adds the category tag once, in any case, and never past the length limit', () => {
+    expect(ensureHashtag('Monsoon reaches Kerala (IMD).', '#news')).toBe('Monsoon reaches Kerala (IMD). #news');
+    expect(ensureHashtag('Monsoon reaches Kerala (IMD). #Kerala', '#news')).toBe('Monsoon reaches Kerala (IMD). #Kerala #news');
+    expect(ensureHashtag('Monsoon update #News #Kerala', '#news')).toBe('Monsoon update #News #Kerala');
+    expect(ensureHashtag('Read the #newsletter', '#news')).toBe('Read the #newsletter #news');
+    const full = 'a'.repeat(POST_MAX_CHARS - 2);
+    expect(ensureHashtag(full, '#news')).toBe(full);
+  });
+  it('dropDigitHashtags removes tags with digits and leaves the body, and other tags, alone', () => {
+    expect(dropDigitHashtags('Kohli hits 82 (ESPNcricinfo) #IPL2026 #cricket')).toBe('Kohli hits 82 (ESPNcricinfo) #cricket');
+    expect(dropDigitHashtags('Budget day #Budget2026')).toBe('Budget day');
+    expect(dropDigitHashtags('Line one #T20\nLine two #cricket')).toBe('Line one\nLine two #cricket');
+    expect(dropDigitHashtags('Room 5#B stays, #India stays')).toBe('Room 5#B stays, #India stays');
   });
   it('allows no link except the source URL', () => {
     const src = 'https://www.espncricinfo.com/story/india-win-toss-123';
@@ -135,6 +154,12 @@ describe('§7.4b names must come from the evidence', () => {
     expect(unsourcedNames(['Mbappé'], 'Mbappe scores twice')).toEqual([]);
     expect(unsourcedNames(["Gill's"], 'Gill hits a fifty')).toEqual([]);
     expect(unsourcedNames(['@arjun_dev'], 'nothing here')).toEqual([]);
+  });
+  it('reads a CamelCase hashtag as the name it spells', () => {
+    expect(unsourcedNames(['#ViratKohli'], 'Virat Kohli hits a century')).toEqual([]);
+    expect(unsourcedNames(['ViratKohli'], 'Virat Kohli hits a century')).toEqual([]);
+    expect(unsourcedNames(['#PMModi'], 'Modi inaugurates the new terminal')).toEqual([]);
+    expect(unsourcedNames(['#ViratKohli'], 'Sharma out for 12')).toEqual(['#ViratKohli']);
   });
 });
 

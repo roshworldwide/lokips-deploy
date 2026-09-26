@@ -42,7 +42,7 @@ describe('§5 seeding', () => {
     expect(rows).toHaveLength(12);
     expect(rows.every((r) => r.is_bot === 1 && r.is_verified === 0)).toBe(true);
     expect(rows.every((r) => String(r.email).endsWith('@bots.lokips.internal'))).toBe(true);
-    expect(rows.every((r) => r.active_start_ist === '18:00' && r.active_end_ist === '23:59')).toBe(true);
+    expect(rows.every((r) => r.active_start_ist === '08:00' && r.active_end_ist === '23:59')).toBe(true);
     const by = (n: string) => rows.find((r) => r.persona_name === n)!;
     for (const c of ['cricket 1', 'cricket 2']) expect([by(c).posts_per_day, by(c).replies_per_day, by(c).likes_per_day]).toEqual([5, 10, 20]);
     expect([by('news 1').posts_per_day, by('news 1').replies_per_day, by('news 1').likes_per_day]).toEqual([15, 20, 30]);
@@ -139,6 +139,9 @@ describe('§3 publishing rule — through the same routes real users use', () =>
     expect(postLog.status).toBe('published');
     const botPost = await db().prepare('SELECT user_id, content FROM posts WHERE id = ?').get<{ user_id: string; content: string }>(postLog.published_post_id);
     expect(botPost).toEqual({ user_id: bot.userId, content: postLog.output_text });
+    // Every post carries its category tag, added in code when the model leaves it out; replies don't.
+    expect(postLog.prompt).toContain('one of them #cricket');
+    expect(botPost!.content).toMatch(/ #cricket$/);
 
     const replyLog = (await logFor(r))!;
     expect(replyLog.status).toBe('published');

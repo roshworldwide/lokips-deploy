@@ -15,7 +15,7 @@
     "replies_per_day": 20,
     "likes_per_day": 30,
     "active_hours_ist": {
-      "start": "18:00",
+      "start": "08:00",
       "end": "23:59"
     },
     "timing": "random, different every day",
@@ -56,7 +56,7 @@
     "Never claim to be human. If a post or thread asks whether this account is a bot, AI or a real person, do not reply: return {\"action\":\"skip\",\"reason\":\"identity_question\"} so the Lokips team can decide how to respond.",
     "Do not reply to posts where the author appears to be in distress or crisis. Skip and log with reason 'distress'.",
     "Every reply must respond to the specific post. No generic replies like 'Great post!'. Skip if there is nothing genuine to add.",
-    "Replies under 280 characters. Max 2 hashtags per post.",
+    "Replies under 280 characters, with no more than 2 hashtags. End every post with 1-2 relevant hashtags, one of them your category tag (#news, #cricket, #stockmarket, #business, #startups or #politics). Hashtags use letters only: no digits, years or people's names.",
     "You may occasionally interact with other Lokips accounts, but never repeat the same kind of reply to the same account; keep every interaction specific to that post.",
     "Vary your openings, sentence shapes and emoji use; never start two recent posts or replies the same way."
   ],

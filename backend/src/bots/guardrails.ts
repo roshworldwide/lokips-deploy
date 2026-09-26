@@ -8,6 +8,8 @@
 export const POST_MAX_CHARS = 5000;
 export const REPLY_MAX_CHARS = 280;
 export const MAX_HASHTAGS = 2;
+/** A post's own hashtags plus its category tag (KIND_HASHTAG). */
+export const MAX_POST_HASHTAGS = 3;
 
 export type GuardrailReason =
   | 'too_long'
@@ -46,6 +48,31 @@ const HASHTAG_RE = /(^|[^\p{L}\p{Nd}_])#[\p{L}\p{Nd}_]+/gu;
 
 const trimUrl = (u: string) => u.replace(/[.,;:!?)\]]+$/, '').replace(/\/$/, '').toLowerCase();
 
+/**
+ * `text` without hashtags that contain a digit (#IPL2026, #Top10). The number
+ * check would reject the whole post over a tag; the body's figures stay checked.
+ */
+export function dropDigitHashtags(text: string): string {
+  return text
+    .replace(/(^|[^\p{L}\p{Nd}_])#[\p{L}\p{Nd}_]*\p{Nd}[\p{L}\p{Nd}_]*/gu, '$1')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * `text` with `tag` (e.g. "#news") at the end unless it already has it, in any
+ * case. Left as it is when the tag would push it past the post length limit.
+ */
+export function ensureHashtag(text: string, tag: string): string {
+  const t = text.trim();
+  const want = tag.toLowerCase();
+  const has = (t.match(HASHTAG_RE) ?? []).some((m) => m.slice(m.indexOf('#')).toLowerCase() === want);
+  if (has) return t;
+  const tagged = `${t} ${tag}`;
+  return visibleLength(tagged) > POST_MAX_CHARS ? t : tagged;
+}
+
 /** §7.8: length, hashtags, and no links except the source item's URL. */
 export function checkFormat(
   text: string,
@@ -57,7 +84,8 @@ export function checkFormat(
   const len = visibleLength(t);
   if (len > max) return fail('too_long', `${len} > ${max}`);
   const tags = t.match(HASHTAG_RE) ?? [];
-  if (tags.length > MAX_HASHTAGS) return fail('too_many_hashtags', `${tags.length} hashtags`);
+  const maxTags = opts.action === 'post' ? MAX_POST_HASHTAGS : MAX_HASHTAGS;
+  if (tags.length > maxTags) return fail('too_many_hashtags', `${tags.length} hashtags`);
   const allowed = opts.sourceUrl ? trimUrl(opts.sourceUrl) : null;
   for (const u of t.match(URL_RE) ?? []) {
     const norm = trimUrl(u);
@@ -118,8 +146,15 @@ const ROLE_WORDS = new Set(
     'officer leader head member mp mla cm pm his her their holiness saint sir lord lady general colonel major admiral').split(' '),
 );
 
+// CamelCase is split first, so a hashtag like #ViratKohli reads as "Virat Kohli" (and #PMModi as "PM Modi").
 const nameWords = (s: string) =>
-  normalizeQuotes(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+  normalizeQuotes(s)
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /**
  * §7.4b: every person the output names must be named by its evidence. Returns

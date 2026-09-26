@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS bot_personas (
   posts_per_day          integer NOT NULL DEFAULT 15,
   replies_per_day        integer NOT NULL DEFAULT 20,
   likes_per_day          integer NOT NULL DEFAULT 30,
-  active_start_ist       text NOT NULL DEFAULT '18:00',
+  active_start_ist       text NOT NULL DEFAULT '08:00',
   active_end_ist         text NOT NULL DEFAULT '23:59',
   min_gap_post_minutes   integer NOT NULL DEFAULT 12,
   min_gap_any_minutes    integer NOT NULL DEFAULT 3,

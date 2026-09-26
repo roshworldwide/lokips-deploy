@@ -24,6 +24,8 @@ import {
   checkFormat,
   checkInvestmentAdvice,
   checkPlaceholders,
+  dropDigitHashtags,
+  ensureHashtag,
   quotedIn,
   unsourcedNames,
   type GuardrailResult,
@@ -57,6 +59,7 @@ import { cryptoRng, type Rng } from './rng.js';
 import { indiaMatchDay, matchSourceForReply, pickSourceItem, politicalSourceMixOk, siblingPostOnStory } from './sources.js';
 import {
   ACTED,
+  KIND_HASHTAG,
   loadPersona,
   loadRules,
   loadSettings,
@@ -265,8 +268,10 @@ async function doPost(persona: Persona, settings: BotSettings, deps: RunnerDeps,
   Object.assign(base, { model: gen.usage.model, inputTokens: gen.usage.inputTokens, outputTokens: gen.usage.outputTokens });
 
   try {
-    const text = (gen.data.text ?? '').trim();
-    if (gen.data.action === 'skip' || !text) return withLedger(skip('model_skip', base));
+    const raw = (gen.data.text ?? '').trim();
+    if (gen.data.action === 'skip' || !raw) return withLedger(skip('model_skip', base));
+    // Every post carries its category tag (#news, #cricket, ...); every check below sees the final text.
+    const text = ensureHashtag(dropDigitHashtags(raw), KIND_HASHTAG[persona.kind]);
     base.outputText = text;
 
     // Only the item actually offered counts as attached; a model that cites

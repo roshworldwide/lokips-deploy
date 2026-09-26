@@ -3,7 +3,7 @@
  * Persona text and rules come from the database, so Bapu can tune them
  * without a deploy; only the scaffolding lives here.
  */
-import type { BotRules, Persona } from './store.js';
+import { KIND_HASHTAG, type BotRules, type Persona } from './store.js';
 import { formatIst } from './time.js';
 
 export interface SourceItemForPrompt {
@@ -71,6 +71,9 @@ export function postUserPrompt(args: {
   if (args.siblingPost) {
     lines.push("Another Lokips account already posted on this item — don't repeat its wording or angle:", args.siblingPost);
   }
+  lines.push(
+    `End the post with 1–2 relevant hashtags, one of them ${KIND_HASHTAG[p.kind]}. Hashtags use letters only: no digits, years or people's names.`,
+  );
   lines.push('', 'Write one post. JSON: {"action":"post"|"skip","text":string,"source_item_id":string|null}');
   return lines.join('\n');
 }

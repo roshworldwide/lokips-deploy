@@ -176,8 +176,12 @@ export function planPersonaNight(input: PersonaPlanInput, rng: Rng = cryptoRng):
 
 // ─── Database side ──────────────────────────────────────────────────────────
 
-/** Tonight is planned at 17:45 IST (spec §3). */
-export const PLAN_AT_IST = '17:45';
+/**
+ * The day is planned just after midnight IST, before any persona's active
+ * window opens (08:00 by default). The spec's 17:45 (§3) only fitted its
+ * original 18:00–23:59 window.
+ */
+export const PLAN_AT_IST = '00:05';
 const PLANNER_LOCK_KEY = 7_424_0924;
 
 export interface PlanNightSummary {

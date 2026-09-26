@@ -8,6 +8,16 @@ import { makeId } from '../lib/paginate.js';
 
 export type PersonaKind = 'cricket' | 'news' | 'market' | 'business' | 'startup' | 'politics';
 
+/** The category hashtag every post of a persona kind carries (runner.ts adds it when the model leaves it out). */
+export const KIND_HASHTAG: Record<PersonaKind, string> = {
+  cricket: '#cricket',
+  news: '#news',
+  market: '#stockmarket',
+  business: '#business',
+  startup: '#startups',
+  politics: '#politics',
+};
+
 export interface Persona {
   id: string;
   userId: string;

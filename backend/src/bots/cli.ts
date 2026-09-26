@@ -10,7 +10,7 @@
  *   seed [--file <path>] [--update]     load personas.json (stdin when no --file)
  *   add-source --persona "<name>" --url <url> --label <label> [--kind rss|api] [--leaning <l>]
  *   ingest [--force]                    fetch due sources now
- *   plan [--date YYYY-MM-DD] [--force]  plan a night (default: tonight, even before 17:45)
+ *   plan [--date YYYY-MM-DD] [--force]  plan a day (default: today, even before 00:05)
  *   tick                                one runner cycle (respects bot_settings)
  *   status                              settings, personas, sources, tonight's schedule, last 24h of the log
  *   sample [--personas "a,b"] [--out <file>]
