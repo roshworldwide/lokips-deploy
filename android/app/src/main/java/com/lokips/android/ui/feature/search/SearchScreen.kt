@@ -59,7 +59,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -78,7 +77,6 @@ import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.SearchRepository
 import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.ui.app.LocalFeedStore
-import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
@@ -378,9 +376,8 @@ private fun SearchSuggestions(
                     UserAvatar(name = u.name, imageUrl = u.avatar, size = 38.dp)
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(u.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(u.name, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
                             if (u.isVerified) VerifiedBadge(size = 13.dp)
-                            BotBadge(u.badgeLabel)
                         }
                         Text("@${u.username}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                         if (u.bio.isNotBlank()) {
@@ -913,9 +910,8 @@ private fun UserRow(
             UserAvatar(user.name, user.avatar, size = 42.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
                     if (user.isVerified) VerifiedBadge(userType = user.type, size = 14.dp)
-                    BotBadge(user.badgeLabel)
                 }
                 Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted)
                 if (user.bio.isNotEmpty()) {

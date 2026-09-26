@@ -60,7 +60,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
@@ -75,8 +74,6 @@ import androidx.compose.foundation.Canvas
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.Post
 import com.lokips.android.ui.app.LocalCurrentUser
-import com.lokips.android.ui.components.AuthorLine
-import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -219,10 +216,12 @@ internal fun XReplyModal(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
-                        AuthorLine(spacing = 6.dp) {
-                            Text(post.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shrinkable())
-                            BotBadge(post.authorBadgeLabel)
-                            Text("@${post.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shrinkable())
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(post.authorName, style = LokipsType.sans(14, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
+                            Text("@${post.authorHandle}", style = LokipsType.sans(12), color = colors.muted, maxLines = 1)
                             Text("·", color = colors.muted)
                             Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(12), color = colors.muted)
                         }

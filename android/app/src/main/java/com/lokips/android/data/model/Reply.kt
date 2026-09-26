@@ -33,14 +33,7 @@ data class Reply(
     val isLiked: Boolean = false,
     val isReposted: Boolean = false,
     val isSaved: Boolean = false,
-
-    /** Only sent (as true) when the author is a bot whose badge is switched on. */
-    val authorIsBot: Boolean = false,
-    val authorBotLabel: String? = null,
-) {
-    val authorBadgeLabel: String?
-        get() = botBadgeLabel(authorIsBot, authorBotLabel)
-}
+)
 
 @Serializable
 data class ReplyListEnvelope(

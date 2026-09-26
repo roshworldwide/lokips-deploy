@@ -53,7 +53,6 @@ import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
-import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.PostCardSkeleton
 import com.lokips.android.ui.components.UserAvatar
@@ -380,10 +379,7 @@ private fun PersonRow(
         ) {
             UserAvatar(user.name, user.avatar, size = 44.dp)
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    BotBadge(user.badgeLabel)
-                }
+                Text(user.name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("@${user.username}", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
                 if (user.bio.isNotBlank()) {
                     Text(user.bio, style = LokipsType.sans(13), color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)

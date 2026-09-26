@@ -54,8 +54,6 @@ import com.lokips.android.store.BlockedAccount
 import com.lokips.android.ui.app.LocalAccountBlockStore
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.app.LocalFeedStore
-import com.lokips.android.ui.components.AuthorLine
-import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.HashtagText
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.SubscriptionBadge
@@ -339,18 +337,17 @@ private fun Header(
             modifier = Modifier.clickable(noRipple, null) { onOpenProfile(post.authorHandle) },
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            AuthorLine {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = post.authorName,
                     style = LokipsType.sans(15, FontWeight.Bold),
                     color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.shrinkable().clickable(noRipple, null) { onOpenProfile(post.authorHandle) },
+                    modifier = Modifier.weight(1f, fill = false).clickable(noRipple, null) { onOpenProfile(post.authorHandle) },
                 )
                 SubscriptionBadge(post.authorSubscriptionTier, size = 15.dp)
-                BotBadge(post.authorBadgeLabel)
-                Text("@${post.authorHandle}", style = LokipsType.sans(14), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.shrinkable())
+                Text("@${post.authorHandle}", style = LokipsType.sans(14), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("·", color = colors.muted.copy(alpha = 0.5f))
                 Text(RelativeTime.short(post.createdAt), style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
             }
@@ -447,7 +444,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     onClick = {
                         open = false
                         actionsVm?.muteUser(post.userId)
-                        blockStore.mute(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar, post.authorBadgeLabel))
+                        blockStore.mute(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar))
                         store.remove(post.id)
                         toast.show("You won't see posts from @${post.authorHandle}")
                     },
@@ -457,7 +454,7 @@ private fun MeatballMenu(post: Post, actionsVm: PostCardActionsViewModel?) {
                     onClick = {
                         open = false
                         actionsVm?.blockUser(post.userId)
-                        blockStore.block(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar, post.authorBadgeLabel))
+                        blockStore.block(BlockedAccount(post.userId, post.authorName, post.authorHandle, post.authorAvatar))
                         store.remove(post.id)
                         toast.show("Blocked @${post.authorHandle}")
                     },

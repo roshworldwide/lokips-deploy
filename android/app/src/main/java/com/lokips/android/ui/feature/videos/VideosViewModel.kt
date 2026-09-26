@@ -38,7 +38,6 @@ data class VideoReel(
     val liked: Boolean,
     val reposted: Boolean,
     val postId: String?,
-    val authorBadgeLabel: String? = null,
 )
 
 /**
@@ -178,6 +177,5 @@ private fun Post.toReel(url: String) = VideoReel(
     liked = isLiked,
     reposted = isReposted,
     postId = id,
-    authorBadgeLabel = authorBadgeLabel,
 )
 

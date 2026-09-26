@@ -15,7 +15,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lokips.android.data.model.UserType
-import com.lokips.android.ui.components.BotBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.theme.LokipsTheme
@@ -30,7 +29,6 @@ fun UserRow(
     onClick: () -> Unit,
     isVerified: Boolean = false,
     bio: String? = null,
-    botLabel: String? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val colors = LokipsTheme.colors
@@ -43,9 +41,8 @@ fun UserRow(
             UserAvatar(name, avatar, size = 44.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(name, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink, maxLines = 1)
                     if (isVerified) VerifiedBadge(UserType.INDIVIDUAL, size = 14.dp)
-                    BotBadge(botLabel)
                 }
                 Text("@$username", style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
                 if (!bio.isNullOrBlank()) {
