@@ -132,13 +132,13 @@ export async function loadPersonas(opts: { activeOnly?: boolean } = {}): Promise
 
 export async function loadSettings(): Promise<BotSettings> {
   const r = await getDb().prepare('SELECT * FROM bot_settings WHERE id = 1').get<Record<string, unknown>>();
-  // A missing row reads as the schema defaults: disabled, dry run.
+  // A missing row reads as the schema defaults: disabled, dry run, no badge.
   const n = (k: string, d: number) => (typeof r?.[k] === 'number' ? (r[k] as number) : d);
   return {
     enabled: n('enabled', 0) === 1,
     dryRun: n('dry_run', 1) === 1,
     requireApproval: n('require_approval', 0) === 1,
-    showBotBadge: n('show_bot_badge', 1) === 1,
+    showBotBadge: n('show_bot_badge', 0) === 1,
     badgeLabel:
       typeof r?.badge_label === 'string' && r.badge_label.trim() ? r.badge_label.trim() : DEFAULT_BOT_BADGE_LABEL,
     politicalPause: n('political_pause', 0) === 1,

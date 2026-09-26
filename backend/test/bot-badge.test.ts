@@ -50,12 +50,24 @@ afterAll(async () => {
   await app.close();
 });
 
+describe('the badge ships switched off', () => {
+  it('leaves a bot looking like any other account until show_bot_badge is turned on', async () => {
+    const row = await getDb().prepare('SELECT show_bot_badge FROM bot_settings WHERE id = 1').get<Json>();
+    expect(row?.show_bot_badge).toBe(0);
+    await refreshBotBadge(true);
+    const user = (await get(`/users/${bot.user.username}`, human)).user;
+    expect(user).not.toHaveProperty('isBot');
+    expect(user).not.toHaveProperty('botLabel');
+  });
+});
+
 describe('R2 bot badge — every payload a bot can appear in', () => {
   let humanPost: string;
   let botPost: string;
   let conversationId: string;
 
   beforeAll(async () => {
+    await settings({ show_bot_badge: 1 });
     humanPost = await createPost(human, 'Chai and a test match, the perfect Sunday');
     botPost = await createPost(bot, 'Scorecard update zebracrossing from the desk');
     await post(`/posts/${humanPost}/like`, bot);

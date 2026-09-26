@@ -124,9 +124,10 @@ CREATE TABLE IF NOT EXISTS bot_settings (
   enabled                           integer NOT NULL DEFAULT 0,
   dry_run                           integer NOT NULL DEFAULT 1,
   require_approval                  integer NOT NULL DEFAULT 0,
-  show_bot_badge                    integer NOT NULL DEFAULT 1,
-  -- R2: the badge text. Wording is the product's call; kept short so it never
-  -- crowds the display name out of a row.
+  -- R2: off by default — the product shows bot accounts like any other
+  -- account. The badge text below is the product's call; kept short so it
+  -- never crowds the display name out of a row.
+  show_bot_badge                    integer NOT NULL DEFAULT 0,
   badge_label                       text NOT NULL DEFAULT 'Automated'
                                       CHECK (char_length(badge_label) BETWEEN 1 AND 24),
   political_pause                   integer NOT NULL DEFAULT 0,

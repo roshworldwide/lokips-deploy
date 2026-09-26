@@ -10,14 +10,14 @@
  * /api/v1 (server.ts) refreshes: one single-row query per instance per TTL, a
  * no-op while fresh. A toggle reaches every instance within TTL_MS. On a read
  * failure the last known state stays; before the first read it is the schema
- * default (shown, "Automated"), so a failure never hides the badge.
+ * default (hidden), so a failure never shows the badge.
  */
 import { outsideTransaction } from '../db.js';
 import { DEFAULT_BOT_BADGE_LABEL, loadSettings } from './store.js';
 
 const TTL_MS = 30_000;
 
-let state = { show: true, label: DEFAULT_BOT_BADGE_LABEL };
+let state = { show: false, label: DEFAULT_BOT_BADGE_LABEL };
 let loadedAt = 0;
 let inflight: Promise<void> | null = null;
 
