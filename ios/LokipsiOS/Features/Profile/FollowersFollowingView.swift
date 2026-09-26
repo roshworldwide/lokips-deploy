@@ -83,11 +83,8 @@ struct FollowersFollowingView: View {
             ToolbarItem(placement: .principal) {
                 if let owner = profileUser {
                     VStack(spacing: 0) {
-                        HStack(spacing: 4) {
-                            Text(owner.name)
-                                .font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                            BotBadge(label: owner.botBadgeLabel)
-                        }
+                        Text(owner.name)
+                            .font(LokipsFont.sans(16, .bold)).foregroundStyle(.lokipsInk).lineLimit(1)
                         Text("@\(owner.username)")
                             .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
                     }
@@ -221,7 +218,6 @@ struct FollowersFollowingView: View {
                                     VerifiedBadge(userType: user.type, size: 14)
                                 }
                                 SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                                BotBadge(label: user.botBadgeLabel)
                             }
                             Text("@\(user.username)")
                                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)

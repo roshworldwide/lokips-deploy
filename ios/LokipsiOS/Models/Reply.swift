@@ -9,8 +9,6 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     let authorHandle: String
     var authorAvatar: String?
     var authorSubscriptionTier: SubscriptionTier?
-    var authorIsBot: Bool = false
-    var authorBotLabel: String?
 
     var content: String
     var mentionedUsers: [String]
@@ -32,7 +30,6 @@ struct Reply: Codable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, postId, parentReplyId, userId
         case authorName, authorHandle, authorAvatar, authorSubscriptionTier
-        case authorIsBot, authorBotLabel
         case content, mentionedUsers, isHidden, hiddenBy
         case timestamp, createdAt
         case likes, reposts, repliesCount, saves
@@ -51,8 +48,6 @@ extension Reply {
         authorHandle = try c.decode(String.self, forKey: .authorHandle)
         authorAvatar = try c.decodeIfPresent(String.self, forKey: .authorAvatar)
         authorSubscriptionTier = try c.decodeIfPresent(SubscriptionTier.self, forKey: .authorSubscriptionTier)
-        authorIsBot = try c.decodeIfPresent(Bool.self, forKey: .authorIsBot) ?? false
-        authorBotLabel = try c.decodeIfPresent(String.self, forKey: .authorBotLabel)
         content = try c.decode(String.self, forKey: .content)
         mentionedUsers = try c.decodeIfPresent([String].self, forKey: .mentionedUsers) ?? []
         isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
@@ -67,10 +62,6 @@ extension Reply {
         isReposted = try c.decodeIfPresent(Bool.self, forKey: .isReposted) ?? false
         isSaved = try c.decodeIfPresent(Bool.self, forKey: .isSaved) ?? false
     }
-}
-
-extension Reply {
-    var authorBotBadgeLabel: String? { BotBadgeText.label(isBot: authorIsBot, label: authorBotLabel) }
 }
 
 extension Reply {

@@ -51,8 +51,6 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(user.subscriptionTier, .free)
         XCTAssertFalse(user.phoneVerified)
         XCTAssertTrue(user.mustVerifyPhone)
-        XCTAssertFalse(user.isBot)
-        XCTAssertNil(user.botBadgeLabel)
     }
 
     func test_decodingPost_andAdjustmentHelpers() throws {
@@ -88,8 +86,6 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(post.likes, 5)
         XCTAssertEqual(post.hashtags, ["world"])
         XCTAssertEqual(post.replySettings.permission, .everyone)
-        XCTAssertFalse(post.authorIsBot)
-        XCTAssertNil(post.authorBotBadgeLabel)
 
         let liked = post.adjustingLikes(by: 1)
         XCTAssertEqual(liked.likes, 6)
@@ -121,8 +117,6 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(note.summary, "Alice liked your post")
         XCTAssertEqual(note.preview, "Hello world")
         XCTAssertEqual(note.iconName, "heart.fill")
-        XCTAssertNil(note.actorIsBot)
-        XCTAssertNil(note.actorBotBadgeLabel)
     }
 
     func test_decodingAnalyticsDashboard_botFreeTotals() throws {

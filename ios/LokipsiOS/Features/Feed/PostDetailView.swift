@@ -104,7 +104,6 @@ struct PostDetailView: View {
                             name: p.authorName,
                             handle: p.authorHandle,
                             avatar: p.authorAvatar,
-                            botLabel: p.authorBotBadgeLabel,
                             content: p.content
                         ) {
                             path.append(ReplyThreadRoute(postId: postId, replyId: ""))
@@ -114,7 +113,6 @@ struct PostDetailView: View {
                                 name: anc.authorName,
                                 handle: anc.authorHandle,
                                 avatar: anc.authorAvatar,
-                                botLabel: anc.authorBotBadgeLabel,
                                 content: anc.content
                             ) {
                                 path.append(ReplyThreadRoute(postId: postId, replyId: anc.id))
@@ -188,7 +186,6 @@ struct PostDetailView: View {
                             .foregroundStyle(.lokipsInk)
                             .lineLimit(1)
                         SubscriptionBadge(tier: p.authorSubscriptionTier, size: 16)
-                        BotBadge(label: p.authorBotBadgeLabel, size: 11)
                     }
                     Text("@\(p.authorHandle)")
                         .font(LokipsFont.sans(14))
@@ -336,7 +333,6 @@ struct PostDetailView: View {
                         .foregroundStyle(.lokipsInk)
                         .lineLimit(1)
                     SubscriptionBadge(tier: segment.authorSubscriptionTier, size: 14)
-                    BotBadge(label: segment.authorBotBadgeLabel)
                     Text("@\(segment.authorHandle)")
                         .font(LokipsFont.sans(14))
                         .foregroundStyle(.lokipsMuted)
@@ -394,7 +390,6 @@ struct PostDetailView: View {
         name: String,
         handle: String,
         avatar: String?,
-        botLabel: String?,
         content: String,
         onTap: @escaping () -> Void
     ) -> some View {
@@ -407,7 +402,6 @@ struct PostDetailView: View {
                             .font(LokipsFont.sans(15, .semibold))
                             .foregroundStyle(.lokipsInk)
                             .lineLimit(1)
-                        BotBadge(label: botLabel)
                         Text("@\(handle)")
                             .font(LokipsFont.sans(15))
                             .foregroundStyle(.lokipsMuted)
@@ -840,7 +834,6 @@ private struct ReplyHeroView: View {
                         if let tier = reply.authorSubscriptionTier {
                             SubscriptionBadge(tier: tier, size: 14)
                         }
-                        BotBadge(label: reply.authorBotBadgeLabel)
                     }
                     Text("@\(reply.authorHandle)")
                         .font(LokipsFont.sans(14))
@@ -1024,7 +1017,6 @@ private struct ReplyRowView: View {
             if let tier = reply.authorSubscriptionTier {
                 SubscriptionBadge(tier: tier, size: 12)
             }
-            BotBadge(label: reply.authorBotBadgeLabel)
             if isAuthor {
                 Text("Author")
                     .font(LokipsFont.sans(10, .semibold))

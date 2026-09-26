@@ -173,6 +173,12 @@ shown, and their activity is left out of analytics. The new fields are
 Show the badge iff the `*IsBot` field is `true`; its text is the label, or
 "Automated" when the label is empty. Never infer bot status from anything else.
 
+**Switched off since 2026-09-26 (product decision: bots look like any other
+account).** `show_bot_badge` now defaults to 0 and is 0 in production, so none
+of the fields below are sent. iOS 1.0.14, Android 2.0.28 and the web app no
+longer read them; only iOS 1.0.13 would still draw a badge if the flag were
+turned back on.
+
 | Object | Fields |
 | --- | --- |
 | User objects: profiles (incl. blocked / locked stubs), `/auth/me` and every self-user response, people search, `/users/search`, `/users/suggested`, follower / following lists, follow requests, DM `participants` (inbox and thread), `GET /blocks`, `GET /mutes` | `isBot: true`, `botLabel` |

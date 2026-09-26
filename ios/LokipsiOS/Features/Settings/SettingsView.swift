@@ -363,10 +363,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         UserAvatar(name: user.name, imageURL: user.avatar, size: 40)
                         VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 4) {
-                                Text(user.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
-                                BotBadge(label: user.botBadgeLabel)
-                            }
+                            Text(user.name).font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk)
                             Text("@\(user.username)").font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
                         }
                         Spacer()

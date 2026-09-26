@@ -418,7 +418,6 @@ struct SearchView: View {
                                             .foregroundStyle(.lokipsInk).lineLimit(1)
                                         if u.isVerified { VerifiedBadge(userType: u.type, size: 13) }
                                         SubscriptionBadge(tier: u.subscriptionTier, size: 12)
-                                        BotBadge(label: u.botBadgeLabel)
                                     }
                                     Text("@\(u.username)")
                                         .font(LokipsFont.sans(12)).foregroundStyle(.lokipsMuted).lineLimit(1)
@@ -486,7 +485,6 @@ struct SearchView: View {
                                     .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
                                 if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
                                 SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                                BotBadge(label: user.botBadgeLabel)
                             }
                             Text("@\(user.username)")
                                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)

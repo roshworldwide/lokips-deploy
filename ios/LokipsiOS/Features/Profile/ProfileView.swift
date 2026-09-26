@@ -250,7 +250,6 @@ struct ProfileView: View {
                 } else if isSelf {
                     verifyPill
                 }
-                BotBadge(label: user.botBadgeLabel, size: 11)
             }
             Text("@\(user.username)")
                 .font(LokipsFont.sans(15))
@@ -912,7 +911,7 @@ struct ProfileView: View {
         profileUser?.blockedByMe = true
         do {
             _ = try await blockService.block(user.id)
-            AccountBlockStore.block(BlockedAccount(id: user.id, name: user.name, username: user.username, avatar: user.avatar, botBadgeLabel: user.botBadgeLabel))
+            AccountBlockStore.block(BlockedAccount(id: user.id, name: user.name, username: user.username, avatar: user.avatar))
             ProfileCache.invalidate(user.username)
             if let updated = profileUser { ProfileCache.store(updated) }
             ToastCenter.shared.show("Blocked @\(user.username)", systemImage: "hand.raised.fill", tint: .lokipsBlue)

@@ -224,7 +224,6 @@ struct NotificationsView: View {
                         if let avatar = note.payload?.userAvatar, let actorName = note.payload?.userName {
                             UserAvatar(name: actorName, imageURL: avatar, size: 22)
                         }
-                        BotBadge(label: note.actorBotBadgeLabel)
                         Text(note.summary)
                             .font(LokipsFont.sans(14, note.isRead ? .regular : .semibold))
                             .foregroundStyle(.lokipsInk)

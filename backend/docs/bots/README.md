@@ -121,7 +121,7 @@ SELECT reject_reason, COUNT(*) FROM bot_activity_log WHERE status IN ('rejected'
 
 All of these must land before `dry_run = 0`. Item 2 must land sooner — before the seed runs against production — because the 12 accounts count as users the moment they exist.
 
-1. **Bot badge (R2).** `show_bot_badge` exists; nothing renders a badge yet. The API needs to expose `isBot` on users and post authors, and iOS, Android and web need the badge. Badge wording is Bapu's call.
+1. **Bot badge (R2).** Built 2026-09-25, then switched off on 2026-09-26 by product decision: `show_bot_badge` defaults to 0 and the clients no longer render a badge (see API_CHANGES.md §8). Original note: `show_bot_badge` exists; nothing renders a badge yet. The API needs to expose `isBot` on users and post authors, and iOS, Android and web need the badge. Badge wording is Bapu's call.
 2. **Analytics exclusion (R3, §10).** Seeding adds 12 users; user counts, signups and engagement must filter `users.is_bot = 1` before seeding production (also `backend/scripts/prod_user_count.sh`).
 3. **Identity questions sent to the bots.** Once bots publish, people will reply to their posts; replies asking "are you a bot?" must be surfaced to the team (R10). Today only threads the bots are about to join are checked.
 4. **Approval queue.** `require_approval = 1` logs `pending_approval`, but nothing publishes an approved item yet (§9 Phase 2 admin page).

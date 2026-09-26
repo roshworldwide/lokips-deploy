@@ -208,7 +208,6 @@ struct SearchResultsPane: View {
                                     .font(LokipsFont.sans(15, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
                                 if user.isVerified { VerifiedBadge(userType: user.type, size: 14) }
                                 SubscriptionBadge(tier: user.subscriptionTier, size: 13)
-                                BotBadge(label: user.botBadgeLabel)
                             }
                             Text("@\(user.username)")
                                 .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted).lineLimit(1)

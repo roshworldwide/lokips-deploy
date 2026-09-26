@@ -76,7 +76,6 @@ struct NewMessageView: View {
                                     HStack(spacing: 4) {
                                         Text(user.name).font(LokipsFont.sans(15, .semibold))
                                         if user.isVerified { VerifiedBadge(userType: user.type, size: 13) }
-                                        BotBadge(label: user.botBadgeLabel)
                                     }
                                     Text("@\(user.username)").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
                                 }
