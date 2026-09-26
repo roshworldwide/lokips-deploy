@@ -7,7 +7,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { Post } from '@/lib/index';
 import { getRelativeTime } from '@/lib/index';
 import { cn } from '@/lib/utils';
-import { BotBadge } from '@/components/BotBadge';
 import { useComposerMedia } from '@/components/composer/useComposerMedia';
 import { ComposerAttachments, ComposerToolbar } from '@/components/composer/ComposerMedia';
 import { buildReplyContent } from '@/lib/composer/attachments';
@@ -98,9 +97,7 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
     id: post.userId,
     name: authorName,
     username: authorHandle,
-    avatar: authorAvatar,
-    isBot: post.authorIsBot,
-    botLabel: post.authorBotLabel,
+    avatar: authorAvatar
   };
   const characterLimit = 280;
   const remainingChars = characterLimit - replyContent.length;
@@ -337,7 +334,6 @@ export function XReplyModal({ isOpen, onClose, post, onReplySubmit }: XReplyModa
                 <div className="flex-1 min-w-0 pb-3">
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="font-semibold text-sm">{author?.name || 'User'}</span>
-                    <BotBadge isBot={author.isBot} label={author.botLabel} />
                     <span className="text-xs text-muted-foreground">@{author?.username || 'user'}</span>
                     <span className="text-xs text-muted-foreground">·</span>
                     <span className="text-xs text-muted-foreground">

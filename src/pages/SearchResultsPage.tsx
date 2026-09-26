@@ -3,7 +3,6 @@ import { Search, ArrowLeft, Users, Hash, Globe } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/UserAvatar';
-import { BotBadge } from '@/components/BotBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { PostCard, AIToolCard } from '@/components/Cards';
 import { Button } from '@/components/ui/button';
@@ -163,7 +162,6 @@ const SearchResultsPage: React.FC = () => {
                           <span className="text-white text-xs">✓</span>
                         </div>
                       )}
-                      <BotBadge isBot={account.isBot} label={account.botLabel} />
                     </div>
                     <p className="text-sm text-muted-foreground">@{account.username}</p>
                     {account.bio && <p className="text-sm mt-1 line-clamp-2">{account.bio}</p>}
@@ -259,7 +257,6 @@ const SearchResultsPage: React.FC = () => {
                       <span className="text-white text-xs">✓</span>
                     </div>
                   )}
-                  <BotBadge isBot={user.isBot} label={user.botLabel} />
                 </div>
                 <p className="text-sm text-muted-foreground truncate">@{user.username}</p>
                 <p className="text-xs text-muted-foreground truncate">{user.bio}</p>

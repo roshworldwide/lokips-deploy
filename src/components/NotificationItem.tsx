@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { BotBadge } from '@/components/BotBadge';
 import { Notification, getTimeAgo } from '@/lib/notifications';
 import { acceptCollaboration, rejectCollaboration } from '@/lib/api/tools';
 
@@ -383,7 +382,6 @@ export function NotificationItem({ notification, onClick }: NotificationItemProp
 
           <p className="text-sm leading-tight">
             <span className="font-semibold">{notification.userName || 'Unknown User'}</span>
-            <BotBadge isBot={notification.userIsBot} label={notification.userBotLabel} className="ml-1" />
             {' '}
             {notification.message
               ? notification.message.replace(notification.userName || '', '').trim()

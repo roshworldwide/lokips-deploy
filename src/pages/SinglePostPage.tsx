@@ -4,7 +4,6 @@ import { ArrowLeft, Calendar, Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/UserAvatar';
 import { Badge } from '@/components/ui/badge';
-import { BotBadge } from '@/components/BotBadge';
 import { SEO } from '@/components/SEO';
 import { PostReplyThread } from '@/components/PostReplyThread';
 import { UniversalPostActions } from '@/components/UniversalPostActions';
@@ -145,7 +144,6 @@ export default function SinglePostPage() {
                   <h3 className="font-bold text-lg hover:underline cursor-pointer">
                     {post.authorName || 'Unknown User'}
                   </h3>
-                  <BotBadge isBot={post.authorIsBot} label={post.authorBotLabel} />
                 </div>
                 <p className="text-sm text-muted-foreground">@{post.authorHandle || 'unknown'}</p>
               </div>

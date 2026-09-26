@@ -69,7 +69,6 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { MeatballMenu } from '@/components/MeatballMenu';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
-import { BotBadge } from '@/components/BotBadge';
 import { CodeSnippetBlock } from '@/components/CodeSnippet';
 
 // Utility function to render text with clickable hashtags, @mentions, and inline code (backticks)
@@ -1060,14 +1059,14 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                     e.stopPropagation();
                     navigate(`/profile/${author?.username}`);
                   }}
-                  className="text-left font-bold text-sm leading-tight min-w-0 truncate hover:underline"
+                  className="text-left font-bold text-sm leading-tight flex-shrink-0 hover:underline"
+                  style={{ maxWidth: 'fit-content' }}
                 >
                   {author?.name}
                 </button>
                 {(() => { const t = normalizeTier((post as any).authorSubscriptionTier) ?? getUserSubscriptionTier(post.userId || ""); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
                 {isUserVerified(post.userId) && <VerifiedBadge size={14} />}
-                <BotBadge isBot={post.authorIsBot} label={post.authorBotLabel} className="mx-0.5" />
-                <span className="text-muted-foreground text-sm leading-tight min-w-0 truncate">@{author?.username}</span>
+                <span className="text-muted-foreground text-sm leading-tight flex-shrink-0">@{author?.username}</span>
                 <span className="text-muted-foreground/50 flex-shrink-0">·</span>
                 <span className="text-muted-foreground text-sm flex-shrink-0">{getRelativeTime(post.timestamp)}</span>
                 

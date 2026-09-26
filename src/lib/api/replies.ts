@@ -8,9 +8,6 @@ export interface ApiReply {
   authorName: string;
   authorHandle: string;
   authorAvatar: string | null;
-  /** Present only for bot authors while the badge is on. */
-  authorIsBot?: boolean;
-  authorBotLabel?: string;
   content: string;
   mentionedUsers: string[];
   isHidden: boolean;

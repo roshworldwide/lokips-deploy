@@ -5,7 +5,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { BotBadge } from '@/components/BotBadge';
 import { useAuth } from '@/hooks/useAuth';
 import { useReplies, replyContainerKey, adaptApiReply, type Reply } from '@/contexts/ReplyContext';
 import { fetchReply } from '@/lib/api/replies';
@@ -115,7 +114,6 @@ const ReplyNode: React.FC<ReplyNodeProps> = ({ reply, postId, postOwnerId, conta
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-sm">{reply.authorName || 'User'}</span>
-            <BotBadge isBot={reply.authorIsBot} label={reply.authorBotLabel} />
             <span className="text-xs text-muted-foreground">@{reply.authorHandle || 'user'}</span>
             {isAuthorReply && (
               <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Author</Badge>

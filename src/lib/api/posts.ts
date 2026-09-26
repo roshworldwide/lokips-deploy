@@ -8,9 +8,6 @@ export interface ApiPost {
   authorHandle: string;
   authorAvatar: string | null;
   authorSubscriptionTier?: string;
-  /** Present only for bot authors while the badge is on. */
-  authorIsBot?: boolean;
-  authorBotLabel?: string;
   content: string;
   media: string[];
   mediaType: 'image' | 'video' | null;
@@ -71,8 +68,6 @@ export function adaptApiPost(p: ApiPost): Post {
     authorHandle: p.authorHandle,
     authorAvatar: p.authorAvatar,
     authorSubscriptionTier: p.authorSubscriptionTier,
-    authorIsBot: p.authorIsBot,
-    authorBotLabel: p.authorBotLabel,
     content: p.content,
     media,
     mediaType: p.mediaType ?? undefined,

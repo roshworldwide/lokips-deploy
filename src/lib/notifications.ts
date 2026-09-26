@@ -8,8 +8,6 @@ export interface Notification {
   userName: string;
   userAvatar: string | null;
   userHandle?: string;
-  userIsBot?: boolean;
-  userBotLabel?: string;
   postId?: string | null;
   postPreview?: string | null;
   postImage?: string | null;
@@ -37,9 +35,6 @@ export function toLegacy(n: ApiNotification): Notification {
     userName: (get('userName') as string) ?? 'Unknown User',
     userAvatar: (get('userAvatar') as string | null) ?? null,
     userHandle: (get('userHandle') as string) ?? '',
-    // Top-level, not payload: the payload is a snapshot from creation time.
-    userIsBot: n.actorIsBot,
-    userBotLabel: n.actorBotLabel,
     postId: n.postId,
     postPreview: (get('postPreview') as string | null) ?? null,
     postImage: (get('postImage') as string | null) ?? null,

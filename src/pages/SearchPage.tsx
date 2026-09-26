@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { TrendingTopics } from '@/components/TrendingTopics';
 import { UserAvatar } from '@/components/UserAvatar';
-import { BotBadge } from '@/components/BotBadge';
 import { User as UserType } from '@/lib/followSystem';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -26,8 +25,6 @@ interface SearchUser {
   followers: number;
   isVerified: boolean;
   isFollowing: boolean;
-  isBot?: boolean;
-  botLabel?: string;
 }
 
 type SearchTab = 'trending' | 'news' | 'people';
@@ -153,8 +150,6 @@ const SearchPage: React.FC = () => {
             followers: adapted.followers ?? 0,
             isVerified: adapted.isVerified,
             isFollowing: false,
-            isBot: adapted.isBot,
-            botLabel: adapted.botLabel,
           };
         });
         const posts: Post[] = (results.posts ?? []).map(adaptApiPost);
@@ -322,7 +317,6 @@ const SearchPage: React.FC = () => {
                             <span className="text-white text-xs">✓</span>
                           </div>
                         )}
-                        <BotBadge isBot={user.isBot} label={user.botLabel} />
                       </div>
                       <Button 
                         variant={user.isFollowing ? "outline" : "default"}
@@ -557,7 +551,6 @@ const SearchPage: React.FC = () => {
                                   <span className="text-white text-xs">✓</span>
                                 </div>
                               )}
-                              <BotBadge isBot={user.isBot} label={user.botLabel} />
                             </div>
                             <p className="text-sm text-muted-foreground truncate">@{user.username}</p>
                             {user.bio && <p className="text-xs text-muted-foreground truncate mt-1">{user.bio}</p>}
@@ -593,9 +586,8 @@ const SearchPage: React.FC = () => {
                               />
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1">
-                                  <span className="font-medium text-sm truncate">{post.authorName || 'User'}</span>
-                                  <BotBadge isBot={post.authorIsBot} label={post.authorBotLabel} />
-                                  <span className="text-muted-foreground text-sm truncate">@{post.authorHandle || 'user'}</span>
+                                  <span className="font-medium text-sm">{post.authorName || 'User'}</span>
+                                  <span className="text-muted-foreground text-sm">@{post.authorHandle || 'user'}</span>
                                 </div>
                               </div>
                             </div>

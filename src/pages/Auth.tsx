@@ -10,7 +10,6 @@ import { apiErrorMessage } from '@/lib/apiClient';
 import { fetchMe } from '@/lib/api/auth';
 import { checkIdentifierExists } from '@/lib/api/auth';
 import { searchUsers } from '@/lib/api/users';
-import { BotBadge } from '@/components/BotBadge';
 import {
   completeOnboarding,
   requestPasswordReset,
@@ -142,7 +141,7 @@ export default function Auth() {
   const [onboardingStep, setOnboardingStep] = useState(1);
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [followedUsers, setFollowedUsers] = useState<string[]>([]);
-  const [suggestedUsers, setSuggestedUsers] = useState<{ id: string; name: string; username: string; bio: string; avatar?: string | null; isBot?: boolean; botLabel?: string }[]>([]);
+  const [suggestedUsers, setSuggestedUsers] = useState<{ id: string; name: string; username: string; bio: string; avatar?: string | null }[]>([]);
 
   // Pull a fresh list of suggested accounts the moment the user enters step 2.
   useEffect(() => {
@@ -154,7 +153,7 @@ export default function Auth() {
         if (cancelled) return;
         const filtered = users
           .filter((u) => u.id !== currentAuthUser?.id)
-          .map((u) => ({ id: u.id, name: u.name, username: u.username, bio: u.bio, avatar: u.avatar, isBot: u.isBot, botLabel: u.botLabel }));
+          .map((u) => ({ id: u.id, name: u.name, username: u.username, bio: u.bio, avatar: u.avatar }));
         setSuggestedUsers(filtered);
       } catch (err) {
         console.warn('[onboarding] failed to fetch suggested users:', err);
@@ -620,11 +619,8 @@ export default function Auth() {
                   }}>
                           {user.name?.charAt(0) || 'U'}
                         </div>
-                        <div className="text-left min-w-0">
-                          <div className="flex items-center gap-1 min-w-0">
-                            <span className="font-semibold text-[#0F1419] truncate">{user.name}</span>
-                            <BotBadge isBot={user.isBot} label={user.botLabel} tone="light" />
-                          </div>
+                        <div className="text-left">
+                          <div className="font-semibold text-[#0F1419]">{user.name}</div>
                           <div className="text-sm text-[#536471]">@{user.username}</div>
                           {user.bio && <div className="text-sm text-[#536471]">{user.bio}</div>}
                         </div>

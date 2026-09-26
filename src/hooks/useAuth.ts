@@ -75,8 +75,6 @@ export function adaptApiUser(u: ApiUser): User {
     // Subscription tier — drives the badge next to the name everywhere. (Issue 9.)
     subscriptionTier: u.subscriptionTier,
     subscriptionStartedAt: u.subscriptionStartedAt,
-    isBot: u.isBot,
-    botLabel: u.botLabel,
     isOnboarded: u.isOnboarded,
     interests: u.interests,
     followingList: u.followingList,

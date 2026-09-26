@@ -23,7 +23,6 @@ import { ComposerAttachments, ComposerToolbar } from '@/components/composer/Comp
 import { buildReplyContent } from '@/lib/composer/attachments';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { VerifiedBadge, isUserVerified, SubscriptionBadge, getUserSubscriptionTier, normalizeTier } from '@/components/VerifiedBadge';
-import { BotBadge } from '@/components/BotBadge';
 
 interface InlinePostDetailProps {
   post: Post;
@@ -221,7 +220,6 @@ export function InlinePostDetail({
               {/* Reply Header */}
               <div className="flex items-center gap-1 mb-1 min-w-0">
                 <span className="font-medium text-xs sm:text-sm truncate flex-shrink-0">{replyAuthor?.name || 'User'}</span>
-                <BotBadge isBot={reply.authorIsBot} label={reply.authorBotLabel} />
                 <span className="text-xs text-muted-foreground truncate flex-1 min-w-0">@{replyAuthor?.username || 'user'}</span>
                 {isAuthorReply && (
                   <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
@@ -400,7 +398,6 @@ export function InlinePostDetail({
                         <span className="font-semibold text-sm sm:text-base flex-shrink-0">{threadAuthor?.name || 'User'}</span>
                         {(() => { const t = normalizeTier((threadPost as any).authorSubscriptionTier) ?? getUserSubscriptionTier(threadPost.userId || ''); return t ? <SubscriptionBadge tier={t} size={13} /> : null; })()}
                         {isUserVerified(threadPost.userId) && <VerifiedBadge size={14} />}
-                        <BotBadge isBot={threadPost.authorIsBot} label={threadPost.authorBotLabel} className="ml-1" />
                         <span className="text-muted-foreground text-sm ml-1 flex-shrink-0">@{threadAuthor?.username || 'user'}</span>
                       </div>
                       
