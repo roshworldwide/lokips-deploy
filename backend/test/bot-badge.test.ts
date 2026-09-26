@@ -218,24 +218,26 @@ describe('R2 bot badge — every payload a bot can appear in', () => {
 });
 
 describe('seeded bots never take DMs', () => {
-  it('closes messaging on insert, and again on --update', async () => {
+  it('closes messaging on insert, and again on --update, with the setting a person would use', async () => {
     await seedPersonas(PERSONAS_JSON);
     const bots = await getDb()
-      .prepare("SELECT id, allow_messages, who_can_message FROM users WHERE email LIKE '%@bots.lokips.internal'")
-      .all<{ id: string; allow_messages: number; who_can_message: string }>();
+      .prepare("SELECT id, username, allow_messages, who_can_message FROM users WHERE email LIKE '%@bots.lokips.internal'")
+      .all<{ id: string; username: string; allow_messages: number; who_can_message: string }>();
     expect(bots).toHaveLength(12);
-    expect(bots.every((b) => b.allow_messages === 0 && b.who_can_message === 'following')).toBe(true);
+    expect(bots.every((b) => b.allow_messages === 1 && b.who_can_message === 'following')).toBe(true);
 
+    // Refused exactly like a person on "People you follow" — bots follow nobody.
     const dm = await app.inject({ method: 'POST', url: `${BASE}/conversations`, headers: human.auth, payload: { targetUserId: bots[0].id } });
     expect(dm.statusCode).toBe(403);
+    expect(dm.json().message).toBe(`@${bots[0].username} doesn't allow messages from everyone`);
 
     // A bot seeded before this rule (or opened up by hand) is closed by --update.
-    await getDb().prepare("UPDATE users SET allow_messages = 1, who_can_message = 'everyone' WHERE id = ?").run(bots[0].id);
+    await getDb().prepare("UPDATE users SET allow_messages = 0, who_can_message = 'everyone' WHERE id = ?").run(bots[0].id);
     await seedPersonas(PERSONAS_JSON, { update: true });
     const again = await getDb()
       .prepare('SELECT allow_messages, who_can_message FROM users WHERE id = ?')
       .get<{ allow_messages: number; who_can_message: string }>(bots[0].id);
-    expect(again).toEqual({ allow_messages: 0, who_can_message: 'following' });
+    expect(again).toEqual({ allow_messages: 1, who_can_message: 'following' });
   });
 });
 
