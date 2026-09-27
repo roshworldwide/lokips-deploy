@@ -1,0 +1,69 @@
+# Vercel edge layer — `middleware.ts`, `api/`, `lib/`
+
+**Last verified:** 2026-09-27 · Vercel Edge Runtime + `@vercel/og`
+
+Twelve files, ~600 lines, that sit **in front of** the web SPA. Small but easy to
+misfile: these are not part of `src/`, they don't run in the browser, and they
+are the only server-side code that deploys to Vercel.
+
+```
+middleware.ts        edge middleware — runs on every request
+api/og/{post,profile,tool,club}.ts   serverless: render a 1200×630 PNG card
+lib/og/{api,bots,card,logo,meta-html,respond}.ts   shared helpers
+lib/mobile/device.ts                 phone detection
+```
+
+## What it does
+
+### 1. Real link previews for crawlers
+
+The app is a client-rendered SPA, so a pasted profile or post link would show
+the generic static card from `index.html` in WhatsApp, iMessage, X, LinkedIn,
+Slack, and Discord. `middleware.ts` fixes that: it detects crawler User-Agents
+via `lib/og/bots.ts`, fetches the real entity from the backend
+(`lib/og/api.ts`), and returns a server-rendered meta document
+(`lib/og/meta-html.ts`) pointing at an `api/og/*` image. Cached 300s browser /
+3600s CDN, with a generic fallback when the entity doesn't resolve.
+
+Real browsers are never touched — `isBot()` is a synchronous, no-I/O check that
+returns immediately for ~99.9% of traffic.
+
+> **There is deliberately no `matcher` config.** Vercel compiles `matcher`
+> through path-to-regexp, which doesn't reliably handle the `/@:rest*` shape
+> (a literal `@` glued straight onto a param with no `/`) — the same matcher
+> limitation that `src/components/HandleRedirects.tsx` works around in React
+> Router v6. Running on every request was measured as cheaper than shipping an
+> unverified matcher against production traffic. **Don't add one** without
+> testing the `/@handle` route specifically.
+
+### 2. Phone redirect
+
+`lib/mobile/device.ts` detects phone User-Agents and redirects them toward the
+native app rather than the desktop web UI. Escape hatch: `?desktop=1` once,
+remembered in a cookie. API paths and subresources are exempt.
+
+## Gotchas
+
+- **A stale comment in `middleware.ts:23` says the app is a HashRouter.** It
+  isn't — `src/App.tsx:249` uses `BrowserRouter`. The surrounding reasoning
+  (an SPA can't render per-URL server-side, so preview detection must be
+  UA-based) still holds; only the router name is wrong.
+- **These files are outside `src/` and outside `tsconfig.app.json`'s `include`.**
+  `npm run typecheck` does **not** check them. They're covered by
+  `tsconfig.node.json`. A type error here won't fail the web typecheck.
+- **They import with `.js` extensions** (`./lib/og/bots.js`) because the edge
+  runtime resolves ESM at runtime. That's correct, not a mistake to "fix".
+- **`.vercelignore` decides what ships.** It excludes `backend/`, `ios/`,
+  `android/`, `deploy/`, `supabase/`, and `docs/` — only the Vite build plus
+  `api/og` deploys. If you add a root directory that Vercel shouldn't upload,
+  add it there.
+- `vercel.json` holds the SPA rewrites and the security headers, including a CSP
+  whose allowlist covers Razorpay, Unsplash, Supabase, and S3. Adding a
+  third-party script or image host means editing that CSP.
+- **No overlap with `backend/`.** This tier only *reads* from the API to build
+  cards. Don't add business logic here; it belongs in Fastify.
+
+## Related
+
+[web.md](web.md) for the SPA this wraps · [deploy.md](deploy.md) for the backend's
+separate (non-Vercel) deployment.
