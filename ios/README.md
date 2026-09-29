@@ -111,9 +111,11 @@ ios/
 
 ## Feature parity (v1 complete)
 
-Every web feature is implemented on iOS. The five bottom tabs
-(Social / Search / Messages / Activity / Profile) cover the daily-driver
-flows; everything else hangs off the Profile tab's "More" menu.
+Every web feature is implemented on iOS except Clubs, which was removed from
+iOS. Navigation runs through the sidebar (the avatar at top left, or an
+edge swipe). The Social landing page also shows a lower nav bar —
+Home · Search · Videos · Messages · Profile — where Home opens the sidebar;
+every other screen hides it.
 
 | Surface | Status |
 |---|---|
@@ -121,10 +123,10 @@ flows; everything else hangs off the Profile tab's "More" menu.
 | Social feed — For You / Following / Trending, infinite scroll, optimistic engagement | ✅ |
 | Post detail with threaded replies | ✅ |
 | Profile — view, edit, follow, message, followers/following list | ✅ |
-| Search — debounced 300 ms across People / Posts / Tags / Tools / Clubs | ✅ |
+| Search — debounced 300 ms across People / Posts / Tags / Tools | ✅ |
 | Messages — inbox + conversation with image attachments + reply-to | ✅ |
 | Notifications — filter chips, infinite scroll, mark-read, badge | ✅ |
-| Clubs — list, detail, create, join, post inside, admin (approve, promote) | ✅ |
+| Clubs — removed from iOS (29 Sep 2026); the backend API is unchanged | — |
 | Tools / Services — list, detail, publish, like/save/comment/report, collaborate | ✅ |
 | Companies — list (mine), profile, create, edit | ✅ |
 | Innovation — list, create, save toggle | ✅ |

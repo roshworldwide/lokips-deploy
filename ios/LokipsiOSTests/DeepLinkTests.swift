@@ -38,11 +38,11 @@ final class DeepLinkTests: XCTestCase {
         XCTAssertEqual(parse("https://lokips.com/@bob#bio"), .profile("bob"))
     }
 
-    func test_clubLinks() {
-        XCTAssertEqual(parse("https://www.lokips.com/club/clb_abc"), .club("clb_abc"))
-        XCTAssertEqual(parse("https://lokips.com/club/some-slug/"), .club("some-slug"))
+    // iOS has no Clubs screen, so club links aren't routed (they stay on the website).
+    func test_clubLinksAreNoLongerRouted() {
+        XCTAssertNil(parse("https://www.lokips.com/club/clb_abc"))
+        XCTAssertNil(parse("https://lokips.com/club/some-slug/"))
         XCTAssertNil(parse("https://lokips.com/club"))
-        XCTAssertNil(parse("https://lokips.com/club/"))
     }
 
     func test_unhandledPathsFallThroughToTheBrowser() {

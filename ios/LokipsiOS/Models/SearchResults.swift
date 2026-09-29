@@ -6,21 +6,6 @@ struct SearchResults: Decodable, Sendable {
     var hashtag: String?
     var hashtagPosts: [Post]?
     var tools: [Tool]?
-    var clubs: [SearchClub]?
-}
-
-struct SearchClub: Decodable, Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    let slug: String?
-    var description: String?
-    var category: String?
-    var avatarUrl: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, slug, description, category
-        case avatarUrl = "avatar_url"
-    }
 }
 
 struct TrendingTopic: Decodable, Identifiable, Hashable, Sendable {
@@ -47,7 +32,6 @@ enum SearchScope: String, CaseIterable, Sendable {
     case posts
     case hashtags
     case tools
-    case clubs
 
     var label: String {
         switch self {
@@ -56,7 +40,6 @@ enum SearchScope: String, CaseIterable, Sendable {
         case .posts:    return "Posts"
         case .hashtags: return "Tags"
         case .tools:    return "Tools"
-        case .clubs:    return "Clubs"
         }
     }
 }

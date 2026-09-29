@@ -13,7 +13,6 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     var mediaType: PostMediaType?
     var hashtags: [String]
 
-    var clubId: String?
     var threadId: String?
     var parentId: String?
     var isThreadHead: Bool
@@ -41,7 +40,7 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
         case id, userId, authorName, authorHandle, authorAvatar
         case authorSubscriptionTier
         case content, media, mediaType, hashtags
-        case clubId, threadId, parentId, isThreadHead
+        case threadId, parentId, isThreadHead
         case replySettings, timestamp, createdAt
         case likes, reposts, comments, shares, impressions
         case isLiked, isReposted, isSaved
@@ -62,7 +61,6 @@ extension Post {
         media = try c.decode([String].self, forKey: .media)
         mediaType = try c.decodeIfPresent(PostMediaType.self, forKey: .mediaType)
         hashtags = try c.decode([String].self, forKey: .hashtags)
-        clubId = try c.decodeIfPresent(String.self, forKey: .clubId)
         threadId = try c.decodeIfPresent(String.self, forKey: .threadId)
         parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
         isThreadHead = try c.decodeIfPresent(Bool.self, forKey: .isThreadHead) ?? false
@@ -128,7 +126,6 @@ struct CreatePostPayload: Encodable {
     var content: String
     var media: [String]?
     var mediaType: PostMediaType?
-    var clubId: String?
     var threadId: String?
     var parentId: String?
     var isThreadHead: Bool?

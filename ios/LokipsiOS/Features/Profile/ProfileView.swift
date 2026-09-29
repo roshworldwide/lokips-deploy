@@ -13,7 +13,7 @@ struct ProfileView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     enum ProfileTab: String, CaseIterable {
-        case posts, projects, reposts, clubs, about
+        case posts, projects, reposts, about
     }
 
     private enum ProjectsSub { case live, offline }
@@ -32,8 +32,6 @@ struct ProfileView: View {
     @State private var loadedProjects = false
     @State private var reposts: [Post] = []
     @State private var loadedReposts = false
-    @State private var clubs: [Club] = []
-    @State private var loadedClubs = false
 
     @State private var followState: FollowState = .notFollowing
     @State private var followersCount: Int = 0
@@ -54,7 +52,6 @@ struct ProfileView: View {
     private let postService = PostService()
     private let messageService = MessageService()
     private let toolService = ToolService()
-    private let clubService = ClubService()
     private let blockService = BlockService()
 
     private var isSelf: Bool { profileUser != nil && profileUser?.id == authStore.user?.id }
@@ -182,7 +179,6 @@ struct ProfileView: View {
         case .posts: postsSection(for: user)
         case .projects: projectsSection(for: user)
         case .reposts: repostsSection(for: user)
-        case .clubs: clubsSection(for: user)
         case .about: aboutSection(for: user)
         }
     }
@@ -192,7 +188,7 @@ struct ProfileView: View {
             Text("You have blocked @\(user.username)")
                 .font(LokipsFont.sans(17, .bold))
                 .foregroundStyle(.lokipsInk)
-            Text("Their posts, tools, clubs and reposts are hidden while they're blocked.")
+            Text("Their posts, tools and reposts are hidden while they're blocked.")
                 .font(LokipsFont.sans(13))
                 .foregroundStyle(.lokipsMuted)
                 .multilineTextAlignment(.center)
@@ -461,7 +457,6 @@ struct ProfileView: View {
         case .posts: return "Posts"
         case .projects: return "Projects"
         case .reposts: return "Reposts"
-        case .clubs: return "Clubs"
         case .about: return "About Us"
         }
     }
@@ -472,7 +467,6 @@ struct ProfileView: View {
         switch tab {
         case .projects: Task { await loadProjects(for: user.id) }
         case .reposts: Task { await loadReposts(for: user.id) }
-        case .clubs: Task { await loadClubs(for: user.id) }
         case .posts, .about: break
         }
     }
@@ -657,36 +651,6 @@ struct ProfileView: View {
         .task { await loadReposts(for: user.id) }
     }
 
-    @ViewBuilder
-    private func clubsSection(for user: User) -> some View {
-        Group {
-            if clubs.isEmpty {
-                EmptyStateView(systemImage: "person.3", title: "No clubs joined yet.",
-                               message: "Clubs they've joined will show up here.")
-                    .padding(.top, 32)
-            } else {
-                ForEach(clubs) { club in
-                    Button { path.append(MoreRoute.club(club.id)) } label: {
-                        HStack(spacing: 12) {
-                            UserAvatar(name: club.name, imageURL: club.avatar, size: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(club.name).font(LokipsFont.sans(16, .semibold)).foregroundStyle(.lokipsInk).lineLimit(1)
-                                Text("\(club.memberCount) member\(club.memberCount == 1 ? "" : "s")")
-                                    .font(LokipsFont.sans(13)).foregroundStyle(.lokipsMuted)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(.lokipsMuted)
-                        }
-                        .padding(16).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Divider().overlay(Color.lokipsBorder)
-                }
-            }
-        }
-        .task { await loadClubs(for: user.id) }
-    }
-
     private func aboutSection(for user: User) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("About Us").font(LokipsFont.sans(20, .semibold)).foregroundStyle(.lokipsInk)
@@ -725,7 +689,6 @@ struct ProfileView: View {
         if !force, profileUser != nil { return }
         loadedProjects = false
         loadedReposts = false
-        loadedClubs = false
         if !force, let entry = ProfileCache.cached(username) {
             profileUser = entry.user
             Task { await revalidateProfile() }
@@ -814,12 +777,6 @@ struct ProfileView: View {
         feedStore.cache(fetched)
         var seen = Set<String>()
         reposts = fetched.filter { seen.insert($0.id).inserted }
-    }
-
-    private func loadClubs(for userId: String) async {
-        guard !loadedClubs else { return }
-        loadedClubs = true
-        clubs = (try? await clubService.clubsByMember(userId)) ?? []
     }
 
     private func verify() async {

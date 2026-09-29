@@ -6,7 +6,6 @@ struct LokipsNotification: Codable, Identifiable, Hashable, Sendable {
     var actorId: String?
     var postId: String?
     var toolId: String?
-    var clubId: String?
     var conversationId: String?
     var payload: Payload?
     var isRead: Bool

@@ -8,6 +8,16 @@ struct FeedTabView: View {
     var openDrawer: () -> Void = {}
     var unreadNotifications: Int = 0
     var openNotifications: () -> Void = {}
+    var unreadMessages: Int = 0
+    var openSearch: () -> Void = {}
+    var openMessages: () -> Void = {}
+    var openProfile: () -> Void = {}
+    /// The drawer is open over this page: the feed leaves the accessibility
+    /// tree (set here, inside the NavigationStack — the modifier doesn't cross
+    /// into a hosted tab). VoiceOver focus is kept inside the drawer by its
+    /// .isModal trait (MainTabView), which also covers the lower nav bar and
+    /// compose button that the dim layer blocks for touch.
+    var behindDrawer: Bool = false
 
     private let feedKind: PostService.FeedKind = .forYou
 
@@ -46,6 +56,17 @@ struct FeedTabView: View {
                 feedList
             }
             .overlay(alignment: .bottomTrailing) { composeFAB }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                LowerNavBar(
+                    unreadMessages: unreadMessages,
+                    openDrawer: openDrawer,
+                    openSearch: openSearch,
+                    openVideos: { path.append(MoreRoute.videos) },
+                    openMessages: openMessages,
+                    openProfile: openProfile
+                )
+            }
+            .accessibilityHidden(behindDrawer)
             .task { await Analytics.shared.track(.feedViewed, ["source": .string(feedKind.analyticsSource)]) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -116,6 +137,8 @@ struct FeedTabView: View {
                         .font(.system(size: 18))
                         .foregroundStyle(.lokipsMuted)
                 }
+                .accessibilityLabel("Search")
+                .accessibilityIdentifier("feed-header-search")
                 .padding(.trailing, 12)
             }
         }
@@ -139,8 +162,10 @@ struct FeedTabView: View {
         Button {
             showCompose = true
         } label: {
+            // A fixed-size glyph: it sits in a fixed 56 pt circle, so it must not
+            // grow with Dynamic Type (at the accessibility sizes it overflowed).
             Image(systemName: "plus")
-                .font(LokipsFont.sans(24, .semibold))
+                .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 56, height: 56)
                 .background(Color.lokipsBlue)

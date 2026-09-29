@@ -555,8 +555,8 @@ struct PremiumView: View {
         let feature, free, portfolio, bureaucrat: String
     }
 
-    // Compare rows per Blank 60.pdf (24 Sep 2026). Company = individual + the
-    // Corporate View row.
+    // Compare rows per Blank 60.pdf (24 Sep 2026), minus its club-ownership
+    // row: iOS no longer has Clubs. Company = individual + the Corporate View row.
     private static let compareIndividual: [CompareRow] = [
         .init(feature: "Visibility", free: "Standard", portfolio: "Increased", bureaucrat: "Highest"),
         .init(feature: "Ads", free: "Shown", portfolio: "None on social feed", bureaucrat: "None on Lokips"),
@@ -565,7 +565,6 @@ struct PremiumView: View {
         .init(feature: "RPM", free: "Basic", portfolio: "+5%", bureaucrat: "+10%"),
         .init(feature: "Payout speed", free: "Standard", portfolio: "Standard", bureaucrat: "Faster"),
         .init(feature: "Web Network tool uploads", free: "1", portfolio: "6", bureaucrat: "Unlimited"),
-        .init(feature: "Club ownerships", free: "—", portfolio: "5", bureaucrat: "Unlimited"),
         .init(feature: "Developer help bookings", free: "—", portfolio: "10% off", bureaucrat: "20% off"),
         .init(feature: "Reply visibility", free: "Standard", portfolio: "Boosted", bureaucrat: "Boosted"),
         .init(feature: "Ad credits", free: "—", portfolio: "Up to ₹2,000", bureaucrat: "Up to ₹5,000"),
@@ -697,8 +696,9 @@ struct PremiumView: View {
         tier.rawValue.capitalized
     }
 
-    // Tier bullets per Blank 60.pdf (24 Sep 2026). Company lists are the
-    // individual ones plus one Corporate View discount on the paid tiers.
+    // Tier bullets per Blank 60.pdf (24 Sep 2026), minus the club-ownership
+    // bullets (no Clubs on iOS). Company lists are the individual ones plus
+    // one Corporate View discount on the paid tiers.
     private static let basicFeatures: [String] = [
         "Standard visibility",
         "Basic RPM",
@@ -714,7 +714,6 @@ struct PremiumView: View {
         "5% higher RPM",
         "Standard payout speed",
         "6 Web Network tool uploads",
-        "5 club ownerships",
         "10% off developer help bookings",
         "Boosted reply visibility on social feed",
         "Up to ₹2,000 ad credits",
@@ -729,7 +728,6 @@ struct PremiumView: View {
         "10% higher RPM",
         "Faster payouts",
         "Unlimited Web Network tool uploads",
-        "Unlimited club ownerships",
         "20% off developer help bookings",
         "Boosted reply visibility on social feed",
         "Up to ₹5,000 ad credits",

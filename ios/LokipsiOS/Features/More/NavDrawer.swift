@@ -25,7 +25,7 @@ struct NavDrawer: View {
     private var items: [(icon: String, label: String, action: DrawerAction)] {
         [
             ("person.2",                 "Social",            .section(.social)),
-            ("play.rectangle",           "Videos",            .more(.videos)),
+            ("play.square.stack",        "Videos",            .more(.videos)),
             ("globe",                    "Web Network",       .more(.tools)),
             ("bubble.left",              "Messages",          .section(.messages)),
             ("person",                   "Profile",           .section(.profile)),
@@ -38,7 +38,6 @@ struct NavDrawer: View {
 
     private var moreItems: [(icon: String, label: String, action: DrawerAction)] {
         [
-            ("person.3",            "Clubs",       .more(.clubs)),
             ("megaphone",           "Ads Office",  .more(.ads)),
             ("chart.bar",           "Dashboard",   .more(.analyticsPro)),
             ("indianrupeesign.square", "Revenue",  .more(.revenueAnalytics)),

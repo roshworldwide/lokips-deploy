@@ -18,8 +18,4 @@ enum ShareLinks {
     static func tool(_ idOrSlug: String) -> URL {
         base.appendingPathComponent("tool").appendingPathComponent(idOrSlug)
     }
-
-    static func club(_ idOrSlug: String) -> URL {
-        base.appendingPathComponent("club").appendingPathComponent(idOrSlug)
-    }
 }
