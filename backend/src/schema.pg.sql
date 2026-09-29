@@ -956,6 +956,136 @@ CREATE TABLE IF NOT EXISTS post_poll_votes (
 );
 CREATE INDEX IF NOT EXISTS idx_post_poll_votes_post ON post_poll_votes(post_id);
 
+-- ─── L.TOPICS + PSEUDONYMOUS OPINIONS (migrations 044, 045) ──────────────────
+-- Two tables with deliberately opposite privacy models.
+--
+-- `topics.creator_id` IS public — L.Topics are attributed to their creator and
+-- listed on that creator's profile.
+--
+-- `opinions.author_id` is NEVER public. It exists so the author can find their
+-- own opinions ("My Opinions"), delete them, and be rate-limited. The only
+-- serializer for an opinion is `publicOpinion()` in lib/serializers.ts and it
+-- omits the author entirely.
+--
+-- What IS published on an opinion is the author's Opinion ID
+-- (`users.opinion_handle`, migration 045) — a stable pseudonym, so opinions by the
+-- same account are linkable to each other but not to a name. That only holds
+-- while nothing pairs an Opinion ID with its account: it lives in `selfUser()`
+-- and must never reach `publicUser()` or any profile/search response. A leak is
+-- retroactive — it attributes every opinion the account has already written,
+-- and there is no migration back from that.
+-- See docs in 044_topics_opinions.ts and 045_user_opinion_handle.ts.
+
+-- Mirrored from migration 045 so a fresh database has the column even if the
+-- version gate is bypassed. `seed.ts` resets `schema_version` to 1, and the
+-- auth_throttle incident documented above is what happens when a column exists
+-- only in a migration. Order matters: function, column, unique index, then the
+-- DEFAULT — the index must precede any backfill or the collision probe in
+-- gen_opinion_handle() degrades to a sequential scan per row.
+CREATE OR REPLACE FUNCTION gen_opinion_handle() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  alphabet constant text := '0123456789abcdefghijklmnopqrstuvwxyz';
+  candidate text;
+  i int;
+BEGIN
+  LOOP
+    candidate := 'opinion';
+    FOR i IN 1..6 LOOP
+      candidate := candidate || substr(alphabet, 1 + floor(random() * 36)::int, 1);
+    END LOOP;
+    EXIT WHEN NOT EXISTS (SELECT 1 FROM users WHERE opinion_handle = candidate);
+  END LOOP;
+  RETURN candidate;
+END;
+$$;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS opinion_handle text;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_opinion_handle ON users(opinion_handle);
+ALTER TABLE users ALTER COLUMN opinion_handle SET DEFAULT gen_opinion_handle();
+CREATE TABLE IF NOT EXISTS topics (
+  id             text PRIMARY KEY,
+  creator_id     text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title          text NOT NULL,
+  description    text NOT NULL DEFAULT '',
+  category       text,
+  opinions_count integer NOT NULL DEFAULT 0,
+  created_at     bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_topics_creator ON topics(creator_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_topics_created ON topics(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS opinions (
+  id             text PRIMARY KEY,
+  topic_id       text NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
+  author_id      text NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- PRIVATE
+  body           text NOT NULL,
+  agree_count    integer NOT NULL DEFAULT 0,
+  disagree_count integer NOT NULL DEFAULT 0,
+  created_at     bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_opinions_topic ON opinions(topic_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_opinions_author ON opinions(author_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS opinion_votes (
+  opinion_id text     NOT NULL REFERENCES opinions(id) ON DELETE CASCADE,
+  user_id    text     NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  value      smallint NOT NULL CHECK (value IN (-1, 1)),
+  voted_at   bigint   NOT NULL,
+  PRIMARY KEY (opinion_id, user_id)
+);
+
+-- Denormalized counters, same convention as the posts.*_count triggers above.
+CREATE OR REPLACE FUNCTION fn_topic_opinions_count() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    UPDATE topics SET opinions_count = opinions_count + 1 WHERE id = NEW.topic_id;
+  ELSIF (TG_OP = 'DELETE') THEN
+    UPDATE topics SET opinions_count = GREATEST(0, opinions_count - 1) WHERE id = OLD.topic_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DO $do$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_topic_opinions_count' AND NOT tgisinternal) THEN
+    CREATE TRIGGER trg_topic_opinions_count AFTER INSERT OR DELETE ON opinions FOR EACH ROW EXECUTE FUNCTION fn_topic_opinions_count();
+  END IF;
+END
+$do$;
+
+-- Also handles UPDATE, unlike the post counters: flipping agree→disagree
+-- updates the existing (opinion_id, user_id) row rather than replacing it.
+CREATE OR REPLACE FUNCTION fn_opinion_vote_counts() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_OP = 'INSERT') THEN
+    IF (NEW.value = 1) THEN
+      UPDATE opinions SET agree_count = agree_count + 1 WHERE id = NEW.opinion_id;
+    ELSE
+      UPDATE opinions SET disagree_count = disagree_count + 1 WHERE id = NEW.opinion_id;
+    END IF;
+  ELSIF (TG_OP = 'DELETE') THEN
+    IF (OLD.value = 1) THEN
+      UPDATE opinions SET agree_count = GREATEST(0, agree_count - 1) WHERE id = OLD.opinion_id;
+    ELSE
+      UPDATE opinions SET disagree_count = GREATEST(0, disagree_count - 1) WHERE id = OLD.opinion_id;
+    END IF;
+  ELSIF (TG_OP = 'UPDATE' AND OLD.value <> NEW.value) THEN
+    IF (NEW.value = 1) THEN
+      UPDATE opinions SET agree_count = agree_count + 1, disagree_count = GREATEST(0, disagree_count - 1) WHERE id = NEW.opinion_id;
+    ELSE
+      UPDATE opinions SET disagree_count = disagree_count + 1, agree_count = GREATEST(0, agree_count - 1) WHERE id = NEW.opinion_id;
+    END IF;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DO $do$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_opinion_vote_counts' AND NOT tgisinternal) THEN
+    CREATE TRIGGER trg_opinion_vote_counts AFTER INSERT OR UPDATE OR DELETE ON opinion_votes FOR EACH ROW EXECUTE FUNCTION fn_opinion_vote_counts();
+  END IF;
+END
+$do$;
+
 -- ─── SCHEMA VERSION SEED ─────────────────────────────────────────────────────
 -- Mark the DB as already at the latest version (1 baseline + migrations 2..16)
 -- so the app's migration runner sees nothing to apply. applied_at is 0 because

@@ -7,7 +7,7 @@ const HELP_CATEGORIES = [
   { id: 'account', icon: '👤', label: 'Account & Profile' },
   { id: 'feed', icon: '📱', label: 'Feed & Posts' },
   { id: 'tools', icon: '🔧', label: 'AI Tools & Publishing' },
-  { id: 'clubs', icon: '🏛️', label: 'Clubs' },
+  { id: 'opinions', icon: '💭', label: 'Opinions & L.Topics' },
   { id: 'messages', icon: '✉️', label: 'Messages' },
   { id: 'privacy', icon: '🔒', label: 'Privacy & Safety' },
   { id: 'billing', icon: '💰', label: 'Finance & Billing' },
@@ -16,10 +16,10 @@ const HELP_CATEGORIES = [
 // All FAQs
 const ALL_FAQS = [
   // Getting Started
-  { category: 'getting-started', question: 'What is Lokips?', answer: 'Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, join clubs, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt.' },
+  { category: 'getting-started', question: 'What is Lokips?', answer: 'Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, start L.Topics, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt.' },
   { category: 'getting-started', question: 'How do I create an account?', answer: 'Click "Sign Up" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you\'re interested in and following some accounts. Your personalized feed will be ready immediately.' },
-  { category: 'getting-started', question: 'How do I navigate the platform?', answer: 'Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Clubs (communities), Web Network (AI tools marketplace), Messages (DMs), Profile, and more.' },
-  { category: 'getting-started', question: 'Is Lokips free to use?', answer: 'Yes! Lokips is free to use. You can post, browse tools, join clubs, and message others at no cost. Some premium features may be introduced in the future.' },
+  { category: 'getting-started', question: 'How do I navigate the platform?', answer: 'Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Opinions (L.Topics), Web Network (AI tools marketplace), Messages (DMs), Profile, and more.' },
+  { category: 'getting-started', question: 'Is Lokips free to use?', answer: 'Yes! Lokips is free to use. You can post, browse tools, share opinions, and message others at no cost. Some premium features may be introduced in the future.' },
   
   // Account & Profile
   { category: 'account', question: 'How do I edit my profile?', answer: 'Go to your Profile page and click "Edit Profile". You can change your display name, bio, profile picture, banner image, and other details.' },
@@ -44,11 +44,14 @@ const ALL_FAQS = [
   { category: 'tools', question: 'How does the smart search work?', answer: 'The Web Network search understands natural language. Type tool names for instant results, or describe what you need (like "I need text to speech tools") and the platform finds matching tools.' },
   { category: 'tools', question: 'Can I monetize my tools?', answer: 'Yes! When publishing a tool, you can set a price and add your subscription URL. Users who click "Purchase" are redirected to your payment page.' },
   
-  // Clubs
-  { category: 'clubs', question: 'What are clubs?', answer: 'Clubs are community groups where people with shared interests can post, discuss, and collaborate. Think of them as focused forums or Discord servers within Lokips.' },
-  { category: 'clubs', question: 'How do I create a club?', answer: 'Go to the Clubs page and click "Create Club". Fill in the name, description, category, and rules. You can make it public (anyone can join) or private (approval required).' },
-  { category: 'clubs', question: 'How do I manage my club?', answer: 'As a club owner, click "Manage" on your club page. You can manage members, approve join requests, post announcements, review reported posts, and update settings.' },
-  { category: 'clubs', question: 'Can I post in clubs?', answer: 'Yes! Each club has its own mini-composer. Posts in clubs are visible only to club members and don\'t appear in the main Social feed.' },
+  // Opinions & L.Topics
+  { category: 'opinions', question: 'What is an L.Topic?', answer: 'An L.Topic is a question or prompt you put to the community. Your name is shown on it, and it appears on your profile under the L.Topics tab. Anyone can reply to it with an opinion.' },
+  { category: 'opinions', question: 'How do I create an L.Topic?', answer: 'Go to Opinions and click "Create L.Topic". Give it a title, optionally add some context and a category, and it goes live immediately.' },
+  { category: 'opinions', question: 'Are opinions anonymous?', answer: 'Your name, username and avatar are never attached to an opinion, and nobody — including the person who created the topic — can look up who wrote one. But opinions are not fully anonymous: each one shows your Opinion ID, which is the same every time you post. Anyone reading two of your opinions can tell they came from the same person, even across different topics. Keep that in mind if you write something that, combined with your other opinions, would identify you.' },
+  { category: 'opinions', question: 'What is my Opinion ID?', answer: 'It\'s a permanent handle like "opinion7k2xq9m4rt" that Lokips generates for your account automatically — every account has one, including accounts created before the feature existed. It appears on every opinion you post. It is not shown on your profile and is not linked to your username anywhere.' },
+  { category: 'opinions', question: 'Where can I see the opinions I\'ve written?', answer: 'Go to Opinions and open the "My Opinions" tab. Only you can see that list, and it shows your own Opinion ID at the top. Your opinions never appear on your profile.' },
+  { category: 'opinions', question: 'Can I delete an opinion I wrote?', answer: 'Yes. Open "My Opinions" and delete it from there. Deleting is permanent.' },
+  { category: 'opinions', question: 'What happened to Clubs?', answer: 'Clubs are no longer part of the Lokips website. The L.Topics tab on your profile has taken their place.' },
   
   // Messages
   { category: 'messages', question: 'How do I send a direct message?', answer: 'Go to Messages from the sidebar. Click the "+" button, search for a user, and start chatting. You can also start a DM from someone\'s profile page.' },

@@ -1,8 +1,8 @@
 # Lokips — working agreement
 
-Lokips is a creator-economy super-app: an X-style social feed + clubs + an
-AI-tools marketplace + ads + premium/payouts, served to four clients from one
-backend. ~349k lines across 15 sub-projects in this monorepo.
+Lokips is a creator-economy super-app: an X-style social feed + L.Topics/Opinions
++ an AI-tools marketplace + ads + premium/payouts, served to four clients from
+one backend. ~349k lines across 15 sub-projects in this monorepo.
 
 ## The context rule
 
@@ -84,6 +84,18 @@ These break quietly — no compiler error, no failing test. Verify against
   a Promise. A missing `await` yields a truthy Promise object instead of a row,
   so `if (row)` passes and the bug surfaces far away. ~429 call sites rely on
   this discipline.
+- **Opinions are pseudonymous; never pair an Opinion ID with an account.** Each
+  opinion is published with its author's `users.opinion_handle` (migration 045) — a
+  stable per-account handle — and never with `author_id`, a username or an
+  avatar. That pseudonym is worth something only while the mapping back to an
+  account stays server-side: `opinion_handle` appears in `selfUser()` and must never
+  reach `publicUser()`, a profile, search, follower or mention response, and no
+  endpoint may list a given user's opinions or put an opinion count on a
+  profile. One leak is retroactive and total — it attributes every opinion that
+  account has already written, and you cannot un-publish an association a client
+  has cached. UI copy must say "pseudonymous", not "anonymous": the ID repeats
+  across every opinion a person writes. L.Topics are the opposite — attributed
+  on purpose, shown on the creator's profile.
 - **One JSON contract, four clients.** Web, iOS, and Android all consume
   `/api/v1`. A response-shape change is a breaking change for two shipped mobile
   apps that cannot be redeployed with the web app. Change serializers additively.

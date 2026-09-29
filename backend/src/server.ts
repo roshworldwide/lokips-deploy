@@ -39,6 +39,7 @@ import analyticsRoutes from './routes/analytics.routes.js';
 import premiumRoutes from './routes/premium.routes.js';
 import supportRoutes from './routes/support.routes.js';
 import innovationRoutes from './routes/innovation.routes.js';
+import opinionsRoutes from './routes/opinions.routes.js';
 import uploadsRoutes from './routes/uploads.routes.js';
 import mediaRoutes from './routes/media.routes.js';
 import professionalRoutes from './routes/professional.routes.js';
@@ -306,6 +307,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(premiumRoutes, { prefix: '/premium' });
       await api.register(supportRoutes, { prefix: '/support' });
       await api.register(innovationRoutes, { prefix: '/innovation' });
+      await api.register(opinionsRoutes); // mounts /topics + /opinions
       await api.register(uploadsRoutes, { prefix: '/uploads' });
       await api.register(mediaRoutes); // GET /media/<key> — S3 media via presigned redirect
       await api.register(professionalRoutes, { prefix: '/professional' });

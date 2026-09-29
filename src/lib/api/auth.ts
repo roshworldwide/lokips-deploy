@@ -49,6 +49,15 @@ export interface ApiUser {
   following: number;
   interests: string[];
   followingList: string[];
+  /**
+   * The pseudonym this account's opinions are published under (`opinion` + 6
+   * alphanumerics). Optional because the server sends it only on the *owner's*
+   * own record (`selfUser`); `publicUser` omits it, so it is always undefined
+   * for anybody else's profile. That asymmetry is load-bearing — showing an
+   * Opinion ID next to a username attributes every opinion that account has
+   * ever written.
+   */
+  opinionId?: string | null;
 }
 
 export interface AuthResponse {

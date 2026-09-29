@@ -24,7 +24,7 @@ loudly rather than silently calling localhost.
 | Path | Contents |
 |---|---|
 | `src/App.tsx` | Router, provider stack, auth guards — the whole app's spine |
-| `src/pages/` | 42 page components |
+| `src/pages/` | 38 page components |
 | `src/components/` | ~103 components; subdirs `ui/` (shadcn), `composer/`, `feed/` |
 | `src/contexts/` | 9 React contexts — the real state layer |
 | `src/lib/api/` | 21 typed API modules, one per backend area |
@@ -46,6 +46,13 @@ it's the landing page. Guards, all in `App.tsx`:
 - `ProtectedRoute` (`:112`) — requires a session
 - `SubscriberRoute` (`:125`) — tier gate (Portfolio/Bureaucrat) on `/dashboard`
   and `/revenue-analytics`
+
+**Clubs was removed from the web app (2026-09-27)** and replaced by the Opinions
+section. `/clubs`, `/clubs/create` and `/club/:id` now redirect to `/opinions`
+rather than 404, because shared links and bookmarks are still out there; the
+Profile tab `?tab=clubs` maps to `?tab=topics` for the same reason
+(`Profile.tsx:67`). **Clubs is still live on iOS and Android**, and the backend
+club routes and tables are untouched — do not delete them.
 
 Authenticated routes render inside `XLayout`. Vanity URLs (`/u/:username`,
 `/@:username`) resolve through `src/components/HandleRedirects.tsx` — note the
@@ -98,6 +105,34 @@ reaching for a new pattern.
 Coverage is thin relative to 42 pages and ~103 components: no tests on the
 contexts, and no integration test for login → feed or post creation. Adding one
 alongside a change in those areas is worth more than a unit test on a helper.
+
+## Opinions / L.Topics
+
+Two surfaces, one shared card, opposite privacy models:
+
+| Surface | Shows |
+|---|---|
+| `pages/Opinions.tsx` | Tab 1 — the L.Topics feed. Tab 2 — "My Opinions" |
+| `pages/TopicDetail.tsx` | One topic (attributed) + its opinions (anonymous) |
+| Profile → L.Topics tab | That user's topics, via `GET /topics?creator=<handle>` |
+
+- **`components/TopicCard.tsx` is the only L.Topic card.** The Opinions feed and
+  the profile tab both render it — that's what keeps them identical, rather than
+  two copies that drift. The profile passes `hideCreator`.
+- **Opinions are pseudonymous, not anonymous.** Each renders the author's
+  Opinion ID (`opinion` + 6 alphanumerics, stable per account), so two opinions
+  with the same ID visibly came from one person. **Copy must say so** — calling
+  it "anonymous" is a promise the feature doesn't keep.
+- **Never render an Opinion ID next to a username.** `ApiOpinion` carries no
+  account, and `User.opinionId` is populated *only* for the signed-in user
+  (`publicUser` omits it server-side, so it is undefined on every other
+  profile). Pairing the two attributes every opinion that account has written.
+  `components/OpinionCard.tsx` has no avatar/name prop by design.
+- **Opinions never render on a profile**, and the backend exposes no per-user
+  opinion listing. "My Opinions" (`GET /opinions/mine`) is the only list of one
+  person's opinions and is gated to that person. See `lib/api/opinions.ts`.
+- `useMyOpinions(enabled)` only fetches once its tab is opened, so the private
+  request never fires for someone just browsing topics.
 
 ## Gotchas
 

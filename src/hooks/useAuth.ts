@@ -76,6 +76,9 @@ export function adaptApiUser(u: ApiUser): User {
     subscriptionTier: u.subscriptionTier,
     subscriptionStartedAt: u.subscriptionStartedAt,
     isOnboarded: u.isOnboarded,
+    // Present only on your own record — `publicUser` omits it, so this stays
+    // undefined for every other profile. Never render it beside a username.
+    opinionId: u.opinionId ?? undefined,
     interests: u.interests,
     followingList: u.followingList,
   };

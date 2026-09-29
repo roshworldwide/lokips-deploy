@@ -82,7 +82,8 @@ job.** Scaling horizontally needs this addressed first.
 | Auth & account | `auth` (692 lines — signup/OTP, login, reset, verify, onboarding), `account` (deactivate, 31-day grace delete) |
 | Social graph | `follows` (incl. private-account requests), `blocks` (+ mutes) |
 | Content | `posts` (964), `replies`, `interactions`, `trending` |
-| Communities | `clubs` (837 — CRUD, moderation, membership) |
+| Communities | `clubs` (837 — CRUD, moderation, membership). **Mobile-only as of 2026-09-27** — the web app dropped Clubs; iOS/Android still use these routes, so they must keep working |
+| Opinions | `opinions` (282 — mounts `/topics` *and* `/opinions`, registered with no prefix). L.Topics are attributed; opinions are **pseudonymous** (Opinion ID, never an account). **Read the serializer doc before touching it** |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
 | Messaging | `messages`, `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
@@ -96,13 +97,21 @@ Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`043` in
+migrations 001–016 already baked in. Migrations `017`–`045` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
-65 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
+68 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
 `club_members`, `tools`, `conversations`, `messages`, `notifications`, `orders`,
-`payouts`, `banking_details`. Engagement lives in side tables (`post_likes`,
+`payouts`, `banking_details`. Migration 044 adds `topics`, `opinions`,
+`opinion_votes`; 045 adds `users.opinion_handle` (backfilled, UNIQUE, with a
+`gen_opinion_handle()` DEFAULT so every insert path gets one).
+
+> **Name collision:** `opinion_votes.opinion_id` is a foreign key to
+> `opinions(id)`. `users.opinion_handle` is a user's public pseudonym. They are
+> unrelated — which is exactly why the user column is *not* called `opinion_id`.
+
+Engagement lives in side tables (`post_likes`,
 `post_reposts`, `post_saves`, `post_shares`, `post_impressions`) with
 **trigger-maintained denormalised counters on `posts`** — so writing to `posts.
 likes_count` directly desynchronises it. Same pattern for `tools.views_count`
@@ -159,6 +168,22 @@ Each has a dev impl (logs to stdout) and a real one, chosen by the matching
 - **Uploads:** extension allowlist for inline-safe types; everything else is
   forced to `application/octet-stream` + attachment + `nosniff`, served under a
   sandbox CSP (`server.ts:257`).
+- **Opinion pseudonymity is a one-way door.** Opinions carry the author's
+  `users.opinion_handle` (migration 045) — `opinion` + 6 alphanumerics, stable per
+  account — and never `author_id`, a username or an avatar. `publicOpinion()` in
+  `lib/serializers.ts` is the *only* serializer for an opinion.
+  The pseudonym protects anyone only while these hold:
+  - `opinion_handle` is in `selfUser()` and **nowhere else** — never `publicUser()`,
+    never a profile/search/follower/mention payload.
+  - No "opinions by user X" endpoint, no opinion count on a profile — either
+    lets a caller correlate a named account with pseudonymous text.
+  - `OPINION_SELECT` in `opinions.routes.ts` joins `users` for `opinion_handle`
+    **only**. Widening that select list is the likeliest way to leak identity.
+
+  A breach is retroactive and total: it attributes every opinion the account has
+  already written, and you cannot un-publish what a client has cached.
+  `isMine`/`myVote` are safe — computed per-viewer against the caller's own id.
+  `/opinions/mine` is the sole route to your own and is gated to you.
 - **Known debt:** `premium.routes.ts:95` — Apple IAP JWS is decoded and
   **trusted without verifying the signature chain**, relying on device-side
   StoreKit. Marked `HARDENING TODO`. This is a real revenue risk.
@@ -182,7 +207,12 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 
 ## Tests
 
-40 files in `backend/test/`, Vitest + `app.inject()`.
+41 files in `backend/test/`, Vitest + `app.inject()`.
+
+`test/opinions.test.ts` pins the anonymity contract — it asserts that no opinion
+response carries an author under any key, for any viewer, and that the author's
+id/handle appears nowhere in the serialized body. Those assertions are the
+invariant, not a snapshot: if they fail, fix the code, don't update the test.
 
 They run against a **real Postgres**, not an in-memory DB. `test/helpers.ts`
 calls `resetSchema()` (`DROP SCHEMA CASCADE`, reapply `schema.pg.sql` + all

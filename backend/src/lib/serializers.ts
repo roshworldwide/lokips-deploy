@@ -44,6 +44,9 @@ export type UserRow = {
   deletion_scheduled_at?: number | null;
   // bots/schema.ts — house accounts run by src/bots.
   is_bot?: number;
+  // migration 045 — the pseudonym this account writes opinions under.
+  // Owner-visible only: `selfUser()` exposes it, `publicUser()` must not.
+  opinion_handle?: string;
 };
 
 /** Parse a JSON string column into a string[], never throwing on bad data. */
@@ -144,6 +147,15 @@ export function selfUser(row: UserRow, extra: UserExtras = {}): Record<string, u
     // Defaults on: existing accounts predate the column and have never been
     // asked, and the column itself defaults to 1.
     campaignNotifications: (row as { campaign_push?: number }).campaign_push !== 0,
+    // migration 045 — the pseudonym this account's opinions carry.
+    //
+    // **This belongs to `selfUser()` and must never be added to
+    // `publicUser()`**, nor to any search / follower / mention / profile
+    // response. The pseudonym only protects anyone while the mapping from
+    // Opinion ID back to account stays server-side: publish it once next to a
+    // username and every opinion that account has ever written becomes
+    // attributable by name, retroactively and permanently.
+    opinionId: row.opinion_handle ?? null,
   };
 }
 
@@ -234,6 +246,110 @@ function pollFromRow(row: PostRow): PollShape | null {
   const options = safeParse<string[]>(row.poll_json ?? null);
   if (!options || options.length < 2) return null;
   return { options, votes: options.map(() => 0), totalVotes: 0, myVote: null };
+}
+
+// ─── L.TOPICS + ANONYMOUS OPINIONS (migration 044) ───────────────────────────
+
+export type TopicRow = {
+  id: string;
+  creator_id: string;
+  title: string;
+  description: string;
+  category: string | null;
+  opinions_count: number;
+  created_at: number;
+};
+
+/**
+ * An L.Topic. The creator is public and deliberately so — topics are attributed
+ * and are listed on the creator's profile. This is the opposite of an opinion.
+ */
+export function publicTopic(
+  row: TopicRow,
+  creator: { id: string; name: string; username: string; avatar: string | null; isVerified?: boolean } | null,
+): Record<string, unknown> {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    opinionsCount: row.opinions_count,
+    createdAt: row.created_at,
+    creator: creator
+      ? {
+          id: creator.id,
+          name: creator.name,
+          username: creator.username,
+          avatar: creator.avatar,
+          isVerified: creator.isVerified ?? false,
+        }
+      : null,
+  };
+}
+
+export type OpinionRow = {
+  id: string;
+  topic_id: string;
+  /** PRIVATE — the real account. Must not appear in the returned object. */
+  author_id: string;
+  body: string;
+  agree_count: number;
+  disagree_count: number;
+  created_at: number;
+  /**
+   * The author's Opinion ID, from `JOIN users u ON u.id = o.author_id`.
+   * This one IS published — it is the pseudonym, not the identity.
+   */
+  author_opinion_handle?: string | null;
+};
+
+/**
+ * An opinion, as any client is allowed to see it.
+ *
+ * **Opinions are pseudonymous, not anonymous** (migration 045). Each one
+ * carries its author's stable Opinion ID — `opinion` + 6 alphanumerics — so a
+ * reader can tell that two opinions came from the same person, in any topic,
+ * forever. What this serializer still withholds is the *identity* behind that
+ * pseudonym: no user id, no username, no name, no avatar, no bot badge.
+ * `OpinionRow.author_id` is read from the database and deliberately dropped.
+ *
+ * The whole scheme rests on one rule, and this is the file that has to hold it:
+ *
+ *   **Nothing may publish an Opinion ID next to the account it belongs to.**
+ *
+ * `users.opinion_handle` is exposed by `selfUser()` — the owner's own record —
+ * and nowhere else. It is absent from `publicUser()` and must stay absent from
+ * every profile, search, follower and mention response. A single leak is
+ * retroactive and total: it does not expose one opinion, it attributes every
+ * opinion that account has ever written, including ones posted before the leak.
+ * You cannot un-publish an association a client has already seen and cached.
+ *
+ * For the same reason there is still no "opinions by user X" endpoint and no
+ * opinion count on a profile — either would let a caller correlate a named
+ * account with a body of pseudonymous text without ever seeing the ID itself.
+ * `GET /opinions/mine` is the sole way to reach your own, gated to you.
+ *
+ * `isMine` and `myVote` are viewer-relative: computed against the caller's own
+ * id, they say something to *you* about your own row and reveal nothing to
+ * anyone else.
+ */
+export function publicOpinion(
+  row: OpinionRow,
+  state: { isMine?: boolean; myVote?: -1 | 1 | null } = {},
+): Record<string, unknown> {
+  return {
+    id: row.id,
+    topicId: row.topic_id,
+    body: row.body,
+    agreeCount: row.agree_count,
+    disagreeCount: row.disagree_count,
+    createdAt: row.created_at,
+    // The pseudonym — published. Never `author_id`, which is the real account.
+    opinionId: row.author_opinion_handle ?? null,
+    // Viewer-relative only — see the doc comment.
+    isMine: state.isMine ?? false,
+    myVote: state.myVote ?? null,
+  };
 }
 
 export function safeParse<T>(json: string | null): T | null {

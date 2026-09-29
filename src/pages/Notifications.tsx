@@ -268,7 +268,9 @@ export default function Notifications() {
         navigate('/messages');
         break;
       case 'club_post':
-        if (legacy.clubId) navigate(`/clubs/${legacy.clubId}`);
+        // Clubs were removed from the web app. The backend still emits this
+        // notification for the mobile apps, so old rows can still arrive here —
+        // there is nowhere to send them, so it's a no-op rather than a 404.
         break;
     }
   }

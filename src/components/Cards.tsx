@@ -790,10 +790,8 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
     isFollowing: false,
   };
   
-  // Check if this is a club post and we're on a profile page
-  const isClubPost = post.isClubPost === true && post.clubName && post.clubId;
   const isOnProfilePage = location.pathname.includes('/profile');
-  
+
   // The API-supplied `post` props are the source of truth for counts and
   // viewer-specific isLiked/isReposted flags. (The legacy localStorage
   // lookup that used to live here returned stale `likes: 0` entries and
@@ -1070,22 +1068,9 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                 <span className="text-muted-foreground/50 flex-shrink-0">·</span>
                 <span className="text-muted-foreground text-sm flex-shrink-0">{getRelativeTime(post.timestamp)}</span>
                 
-                {/* Club Tag - Only show on profile pages for club posts */}
-                {isClubPost && isOnProfilePage && (
-                  <>
-                    <span className="text-muted-foreground/50 flex-shrink-0">·</span>
-                    <span
-                      className="club-post-tag"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        navigate(`/club/${post.clubId}`);
-                      }}
-                    >
-                      👥 {post.clubName}
-                    </span>
-                  </>
-                )}
+                {/* The club tag was removed with Clubs (web). `post.clubId` is
+                    still sent by the API for the mobile apps, and the feed
+                    filters those posts out — see PostDistributionContext. */}
               </div>
             </div>
           </div>

@@ -4,13 +4,19 @@
 
 ## What Lokips is
 
-A creator-economy super-app: X-style social feed, clubs, an AI-tools
+A creator-economy super-app: X-style social feed, L.Topics/Opinions, an AI-tools
 marketplace ("Web Network"), ads, and premium subscriptions with creator
 payouts. Owned by LENN CHARTERED PRIVATE LIMITED. India-first — pricing is INR,
 payments are Razorpay, SMS is MSG91 with DLT templates.
 
 Four clients, one API. The web SPA, the iOS app, and the Android app are
 independent codebases that all speak to the same Fastify backend at `/api/v1`.
+
+> **Clubs is web-removed, mobile-live (2026-09-27).** The web app dropped Clubs
+> for the Opinions section; iOS and Android still ship it and still call
+> `/api/v1/clubs`. The backend routes and tables stay. A surface existing on one
+> client and not another is now a normal state here — check before assuming a
+> feature is dead just because the web app has no page for it.
 
 ## Scale
 

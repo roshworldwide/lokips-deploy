@@ -25,9 +25,8 @@ import { ToolInteractionsProvider } from "@/contexts/ToolInteractionsContext";
 import Social from "@/pages/Social";
 const Home = lazy(() => import("@/pages/Home"));
 const Marketplace = lazy(() => import("@/pages/Marketplace"));
-const Clubs = lazy(() => import("@/pages/Clubs"));
-const CreateClub = lazy(() => import("@/pages/CreateClub"));
-const ClubDetail = lazy(() => import("@/pages/ClubDetail"));
+const Opinions = lazy(() => import("@/pages/Opinions"));
+const TopicDetail = lazy(() => import("@/pages/TopicDetail"));
 const Profile = lazy(() => import("@/pages/Profile"));
 import { useAuth } from "@/hooks/useAuth";
 
@@ -271,9 +270,13 @@ const App = () => {
                   <Route path={ROUTE_PATHS.HOME} element={<ProtectedRoute><Social /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.SOCIAL} element={<ProtectedRoute><Social /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.VIDEOS} element={<ProtectedRoute><Videos /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.CLUBS} element={<ProtectedRoute><Clubs /></ProtectedRoute>} />
-                  <Route path="/clubs/create" element={<ProtectedRoute><CreateClub /></ProtectedRoute>} />
-                  <Route path={ROUTE_PATHS.CLUB_DETAIL} element={<ProtectedRoute><ClubDetail /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.OPINIONS} element={<ProtectedRoute><Opinions /></ProtectedRoute>} />
+                  <Route path={ROUTE_PATHS.TOPIC_DETAIL} element={<ProtectedRoute><TopicDetail /></ProtectedRoute>} />
+                  {/* Clubs was removed from the web app; L.Topics replaced it.
+                      These keep old links and bookmarks from 404ing. */}
+                  <Route path="/clubs" element={<Navigate to={ROUTE_PATHS.OPINIONS} replace />} />
+                  <Route path="/clubs/create" element={<Navigate to={ROUTE_PATHS.OPINIONS} replace />} />
+                  <Route path="/club/:id" element={<Navigate to={ROUTE_PATHS.OPINIONS} replace />} />
                   <Route path={ROUTE_PATHS.AI_NETWORK} element={<ProtectedRoute><Marketplace /></ProtectedRoute>} />
                   <Route path={ROUTE_PATHS.MARKETPLACE} element={<Navigate to={ROUTE_PATHS.AI_NETWORK} replace />} />
                   <Route path="/profile" element={<ProtectedRoute><ProfileRedirect /></ProtectedRoute>} />

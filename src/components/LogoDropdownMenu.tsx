@@ -241,7 +241,7 @@ export function LogoDropdownMenu({ isOpen, onClose, onShowPublishOptions }: Logo
                               className="absolute bottom-full left-0 mb-2 w-64 bg-background border border-border rounded-xl shadow-2xl overflow-hidden z-50"
                             >
                               {[
-                                { label: 'Clubs', path: '/clubs', icon: null },
+                                { label: 'Saved', path: '/saved', icon: null },
                                 { label: 'Ads Office', path: '/ads-office', icon: null },
                                 // { label: 'Innovation', path: '/innovation' }, // temporarily hidden
                                 { label: 'Dashboard', path: '/dashboard', icon: IndianRupee },

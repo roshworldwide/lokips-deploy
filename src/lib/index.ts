@@ -7,8 +7,8 @@ export const ROUTE_PATHS = {
   HOME: '/', // Main page - Web Network (formerly Marketplace)
   SOCIAL: '/social',
   VIDEOS: '/videos',
-  CLUBS: '/clubs',
-  CLUB_DETAIL: '/club/:id',
+  OPINIONS: '/opinions',
+  TOPIC_DETAIL: '/topic/:id',
   AI_NETWORK: '/ai-network', // New Web Network route
   MARKETPLACE: '/marketplace', // Redirect to AI_NETWORK for backward compatibility
   PROFILE: '/profile/:username',
@@ -84,6 +84,12 @@ export interface User {
   subscriptionStartedAt?: number | null;
   // Onboarding status (populated by the backend `/auth/me` response)
   isOnboarded?: boolean;
+  /**
+   * The pseudonym this account's opinions carry. Set only on the signed-in
+   * user's own record; always undefined for anyone else's profile, because the
+   * server omits it from `publicUser`. Do not render it next to a username.
+   */
+  opinionId?: string;
   interests?: string[];
   followingList?: string[];
 }

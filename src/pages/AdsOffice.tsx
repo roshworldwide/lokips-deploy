@@ -71,7 +71,10 @@ function StepTypeSelect({
     { id: 'social_feed',    name: 'Social Feed' },
     { id: 'web_network',    name: 'Web Network' },
     { id: 'videos',         name: 'Ads in Videos' },
-    { id: 'clubs',          name: 'Clubs' },
+    // 'clubs' is no longer offerable — Clubs was removed from the web app.
+    // CPM_CONFIG and TYPE_NAMES deliberately keep their `clubs` entries so
+    // campaigns already bought against it still price and label correctly in
+    // history and invoices.
     { id: 'finance_office', name: 'Finance Office' },
     { id: 'profile',        name: 'Profile Enrichment' },
   ];
