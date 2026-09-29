@@ -67,9 +67,6 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
     case resumeParseFailed              = "resume_parse_failed"
     case zadranQuerySent                = "zadran_query_sent"
 
-    case clubOpened                     = "club_opened"
-    case clubJoined                     = "club_joined"
-    case clubPostCreated                = "club_post_created"
     case adImpression                   = "ad_impression"
     case adClicked                      = "ad_clicked"
     case toolPromoted                   = "tool_promoted"
@@ -108,7 +105,6 @@ enum AnalyticsEvent: String, CaseIterable, Sendable {
              .searchResultClicked,
              .profileViewed, .corporateViewOpened, .resumeUploaded,
              .resumeParseSucceeded, .resumeParseFailed, .zadranQuerySent,
-             .clubOpened, .clubJoined, .clubPostCreated,
              .adImpression, .adClicked, .toolPromoted,
              .creatorEligibilityReached, .payoutRequested:
             return .p1

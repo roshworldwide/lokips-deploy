@@ -38,13 +38,6 @@ final class LiveDecodeTests: XCTestCase {
         let tools = try decoder.decode(ToolListEnvelope.self, from: try await get("/tools?limit=10"))
         XCTAssertFalse(tools.tools.isEmpty, "seed should publish tools")
         if let t = tools.tools.first { await decode("toolDetail", ToolEnvelope.self, "/tools/\(t.id)") }
-
-        let clubs = try decoder.decode(ClubListEnvelope.self, from: try await get("/clubs"))
-        if let c = clubs.clubs.first {
-            await decode("clubDetail", ClubEnvelope.self, "/clubs/\(c.id)")
-            await decode("clubPosts", PostListEnvelope.self, "/clubs/\(c.id)/posts")
-        }
-
     }
 
     private func decode<T: Decodable>(_ name: String, _ type: T.Type, _ path: String) async {

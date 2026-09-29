@@ -3,6 +3,8 @@ import Foundation
 enum UserType: String, Codable, CaseIterable, Sendable {
     case individual
     case company
+    /// Decode-only. iOS no longer has Clubs, but the server's `users.type`
+    /// still allows it, and dropping the case would fail the whole User decode.
     case club
 }
 
@@ -84,26 +86,18 @@ enum NotificationType: String, Codable, Sendable {
     }
 }
 
-enum ClubRole: String, Codable, Sendable {
-    case member
-    case admin
-    case owner
-}
-
-enum ClubMemberStatus: String, Codable, Sendable {
-    case active
-    case pending
-    case banned
-    case declined
-}
-
 enum AdCampaignType: String, Codable, CaseIterable, Sendable {
     case socialFeed = "social_feed"
     case webNetwork = "web_network"
     case videos
+    /// Decode-only. iOS no longer has Clubs, so it can't create this type,
+    /// but campaigns made earlier or on another platform still arrive here.
     case clubs
     case financeOffice = "finance_office"
     case profile
+
+    /// Placements the campaign wizard offers.
+    static let creatable: [AdCampaignType] = allCases.filter { $0 != .clubs }
 }
 
 enum AdGoal: String, Codable, CaseIterable, Sendable {

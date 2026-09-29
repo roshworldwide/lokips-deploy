@@ -388,7 +388,6 @@ final class MediaAnalysisTests: XCTestCase {
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/tools/tool_m1abc_9f8e7d6c5b4a"), "/tools/:id")
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/tools/ai-builders-guild"), "/tools/:id")
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/tools/canva"), "/tools/:id")
-        XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/clubs/the-late-night-club/members"), "/clubs/:id/members")
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/users/rosh"), "/users/:id")
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/users/me"), "/users/me")
         XCTAssertEqual(HTTPClient.apiErrorScreen(for: "/tools/saved"), "/tools/saved")

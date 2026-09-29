@@ -119,6 +119,18 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(note.iconName, "heart.fill")
     }
 
+    // iOS has no Clubs, but the server still sends club-typed users and Clubs
+    // ad campaigns. Both must keep decoding; the ad wizard just stops offering it.
+    func test_clubValuesFromTheServerStillDecode() throws {
+        let campaign = """
+        { "id": "ad_1", "ownerId": "usr_abc", "type": "clubs", "amount": 800,
+          "durationDays": 1, "status": "active", "createdAt": 1700000000000 }
+        """
+        XCTAssertEqual(try decoder.decode(AdCampaign.self, from: Data(campaign.utf8)).type, .clubs)
+        XCTAssertFalse(AdCampaignType.creatable.contains(.clubs))
+        XCTAssertEqual(try decoder.decode([UserType].self, from: Data(#"["club"]"#.utf8)), [.club])
+    }
+
     func test_decodingAnalyticsDashboard_botFreeTotals() throws {
         let json = """
         {

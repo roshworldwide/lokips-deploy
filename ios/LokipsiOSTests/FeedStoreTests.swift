@@ -101,7 +101,6 @@ final class FeedStoreTests: XCTestCase {
             media: [],
             mediaType: nil,
             hashtags: [],
-            clubId: nil,
             threadId: nil,
             parentId: nil,
             isThreadHead: true,

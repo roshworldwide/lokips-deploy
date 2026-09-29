@@ -28,7 +28,6 @@ final class AnalyticsSpecTests: XCTestCase {
         "search_result_clicked",
         "profile_viewed", "corporate_view_opened", "resume_uploaded",
         "resume_parse_succeeded", "resume_parse_failed", "zadran_query_sent",
-        "club_opened", "club_joined", "club_post_created",
         "ad_impression", "ad_clicked", "tool_promoted",
         "creator_eligibility_reached", "payout_requested",
     ]
@@ -68,8 +67,8 @@ final class AnalyticsSpecTests: XCTestCase {
 
     func test_eventCountMatchesTheSpec() {
         XCTAssertEqual(specP0.count, 47)
-        XCTAssertEqual(specP1.count, 18)
+        XCTAssertEqual(specP1.count, 15)
         XCTAssertEqual(specP2.count, 5)
-        XCTAssertEqual(AnalyticsEvent.allCases.count, 70)
+        XCTAssertEqual(AnalyticsEvent.allCases.count, 67)
     }
 }

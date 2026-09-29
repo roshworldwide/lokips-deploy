@@ -11,7 +11,6 @@ private let helpCategories: [HelpCategory] = [
     HelpCategory(id: "account", icon: "👤", label: "Account & Profile"),
     HelpCategory(id: "feed", icon: "📱", label: "Feed & Posts"),
     HelpCategory(id: "tools", icon: "🔧", label: "AI Tools & Publishing"),
-    HelpCategory(id: "clubs", icon: "🏛️", label: "Clubs"),
     HelpCategory(id: "messages", icon: "✉️", label: "Messages"),
     HelpCategory(id: "privacy", icon: "🔒", label: "Privacy & Safety"),
     HelpCategory(id: "billing", icon: "💰", label: "Finance & Billing"),
@@ -25,10 +24,10 @@ private struct Faq: Identifiable {
 }
 
 private let allFaqs: [Faq] = [
-    Faq(category: "getting-started", question: "What is Lokips?", answer: "Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, join clubs, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt."),
+    Faq(category: "getting-started", question: "What is Lokips?", answer: "Lokips is a social + tech networking platform where you can micro-blog, upload AI tools, models, and projects, and collaborate with developers and creators. Think of it as X.com meets GitHub meets Product Hunt."),
     Faq(category: "getting-started", question: "How do I create an account?", answer: "Click \"Sign Up\" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you're interested in and following some accounts. Your personalized feed will be ready immediately."),
-    Faq(category: "getting-started", question: "How do I navigate the platform?", answer: "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Clubs (communities), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
-    Faq(category: "getting-started", question: "Is Lokips free to use?", answer: "Yes! Lokips is free to use. You can post, browse tools, join clubs, and message others at no cost. Some premium features may be introduced in the future."),
+    Faq(category: "getting-started", question: "How do I navigate the platform?", answer: "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
+    Faq(category: "getting-started", question: "Is Lokips free to use?", answer: "Yes! Lokips is free to use. You can post, browse tools, and message others at no cost. Some premium features may be introduced in the future."),
     Faq(category: "account", question: "How do I edit my profile?", answer: "Go to your Profile page and click \"Edit Profile\". You can change your display name, bio, profile picture, banner image, and other details."),
     Faq(category: "account", question: "How do I change my username?", answer: "Go to Settings & Privacy → Account → Username → Edit. Your username must be unique and can contain letters, numbers, and underscores."),
     Faq(category: "account", question: "How do I change my password?", answer: "Go to Settings & Privacy → Account → Password → Change. You'll need to enter your current password and then your new password twice."),
@@ -46,10 +45,6 @@ private let allFaqs: [Faq] = [
     Faq(category: "tools", question: "How do I find AI tools?", answer: "Go to Web Network from the sidebar. Browse by category, search by keyword, or use the voice/image search features. Featured tools appear at the top."),
     Faq(category: "tools", question: "How does the smart search work?", answer: "The Web Network search understands natural language. Type tool names for instant results, or describe what you need (like \"I need text to speech tools\") and the platform finds matching tools."),
     Faq(category: "tools", question: "Can I monetize my tools?", answer: "Yes! When publishing a tool, you can set a price and add your subscription URL. Users who click \"Purchase\" are redirected to your payment page."),
-    Faq(category: "clubs", question: "What are clubs?", answer: "Clubs are community groups where people with shared interests can post, discuss, and collaborate. Think of them as focused forums or Discord servers within Lokips."),
-    Faq(category: "clubs", question: "How do I create a club?", answer: "Go to the Clubs page and click \"Create Club\". Fill in the name, description, category, and rules. You can make it public (anyone can join) or private (approval required)."),
-    Faq(category: "clubs", question: "How do I manage my club?", answer: "As a club owner, click \"Manage\" on your club page. You can manage members, approve join requests, post announcements, review reported posts, and update settings."),
-    Faq(category: "clubs", question: "Can I post in clubs?", answer: "Yes! Each club has its own mini-composer. Posts in clubs are visible only to club members and don't appear in the main Social feed."),
     Faq(category: "messages", question: "How do I send a direct message?", answer: "Go to Messages from the sidebar. Click the \"+\" button, search for a user, and start chatting. You can also start a DM from someone's profile page."),
     Faq(category: "messages", question: "Can I send images and files in messages?", answer: "Yes! Click the \"+\" button in the chat input to attach photos, videos, documents, or share your location."),
     Faq(category: "messages", question: "How do I reply to a specific message?", answer: "Double-tap (or long-press on mobile) on any message to reply to it. Your reply will show a reference to the original message."),

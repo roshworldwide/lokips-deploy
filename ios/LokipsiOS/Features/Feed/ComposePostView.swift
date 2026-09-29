@@ -11,10 +11,6 @@ struct ComposePostView: View {
     @Environment(\.feedStore) private var feedStore
     @Environment(\.authStore) private var authStore
 
-    var clubId: String?
-
-    var onPosted: ((Post) -> Void)?
-
     private struct ThreadPost: Identifiable {
         let id = UUID()
         var content: String = ""
@@ -566,7 +562,6 @@ struct ComposePostView: View {
             content: trimmed,
             media: media,
             mediaType: mediaType,
-            clubId: clubId,
             isThreadHead: threadContents.isEmpty ? nil : true,
             replyPermission: replyPermission,
             scheduledAt: scheduledAt,
@@ -577,16 +572,12 @@ struct ComposePostView: View {
             let post = try await postService.create(payload)
             let postType: String = mediaType == .video ? "video" : (mediaType == .image ? "image" : "text")
             await Analytics.shared.track(.postCreated, ["type": .string(postType)])
-            if let clubId {
-                await Analytics.shared.track(.clubPostCreated, ["club_id": .string(clubId)])
-            }
 
             let threadId = post.threadId ?? post.id
             var parentId = post.id
             for content in threadContents {
                 let next = try? await postService.create(CreatePostPayload(
                     content: content,
-                    clubId: clubId,
                     threadId: threadId,
                     parentId: parentId,
                     isThreadHead: false,
@@ -596,11 +587,10 @@ struct ComposePostView: View {
                 if let next { parentId = next.id }
             }
 
-            if clubId == nil && scheduledAt == nil {
+            if scheduledAt == nil {
                 feedStore.prepend(post)
                 NotificationCenter.default.post(name: .lokipsPostCreated, object: nil, userInfo: ["post": post])
             }
-            onPosted?(post)
             if let scheduledAt {
                 ToastCenter.shared.show("Scheduled for \(formatScheduledAt(scheduledAt))", systemImage: "calendar", tint: .lokipsBlue)
             } else {

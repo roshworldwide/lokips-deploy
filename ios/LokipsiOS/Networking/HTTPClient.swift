@@ -58,12 +58,12 @@ actor HTTPClient {
 
     nonisolated static func apiErrorScreen(for path: String) -> String {
         let segments = path.split(separator: "/").map(String.init)
-        let literal: Set<String> = ["collaborations", "collaborators", "by-member", "saved", "search", "suggested", "me"]
+        let literal: Set<String> = ["collaborations", "collaborators", "saved", "search", "suggested", "me"]
         var out: [String] = []
         for (i, s) in segments.enumerated() {
             let minted = s.contains("_") || s.rangeOfCharacter(from: .decimalDigits) != nil
             let longWord = i > 0 && s.count > 12 && !s.contains("-") && !literal.contains(s)
-            let slugSlot = i == 1 && ["tools", "clubs", "users"].contains(segments[0]) && !literal.contains(s)
+            let slugSlot = i == 1 && ["tools", "users"].contains(segments[0]) && !literal.contains(s)
             let hashtag = i > 0 && segments[i - 1] == "by-hashtag"
             out.append(minted || longWord || slugSlot || hashtag ? ":id" : s)
         }

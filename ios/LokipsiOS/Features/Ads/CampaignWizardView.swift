@@ -8,14 +8,15 @@ private struct Cpm {
     let max: Int
 }
 
+// `.clubs` is decode-only and never offered here (AdCampaignType.creatable),
+// so the switches below fold it into an existing arm just to stay exhaustive.
 private func cpmFor(_ type: AdCampaignType) -> Cpm {
     switch type {
     case .socialFeed: return Cpm(rate: 55, min: 800, max: 1400)
     case .webNetwork: return Cpm(rate: 95, min: 800, max: 1400)
     case .videos: return Cpm(rate: 170, min: 800, max: 1000)
-    case .clubs: return Cpm(rate: 40, min: 800, max: 1400)
     case .financeOffice: return Cpm(rate: 200, min: 800, max: 1000)
-    case .profile: return Cpm(rate: 55, min: 800, max: 1400)
+    case .profile, .clubs: return Cpm(rate: 55, min: 800, max: 1400)
     }
 }
 
@@ -74,7 +75,6 @@ struct CampaignWizardView: View {
     private let adService = AdService()
     private let postService = PostService()
     private let toolService = ToolService()
-    private let clubService = ClubService()
 
     private var isWebNetwork: Bool { type == .webNetwork }
     private var isBoost: Bool {
@@ -176,7 +176,7 @@ struct CampaignWizardView: View {
                 .font(LokipsFont.sans(14))
                 .foregroundStyle(.lokipsMuted)
             Spacer().frame(height: 4)
-            ForEach(AdCampaignType.allCases, id: \.self) { t in
+            ForEach(AdCampaignType.creatable, id: \.self) { t in
                 Button {
                     type = t
                     subType = nil
@@ -428,9 +428,8 @@ struct CampaignWizardView: View {
         case .socialFeed: return "Select a post to promote"
         case .webNetwork: return "Select a tool/project to promote"
         case .videos: return "Select a media post for your ad"
-        case .clubs: return "Select a club to promote"
         case .financeOffice: return "Select a funding listing to promote"
-        case .profile: return ""
+        case .profile, .clubs: return ""
         }
     }
 
@@ -449,11 +448,9 @@ struct CampaignWizardView: View {
             }
         case .videos:
             return "Your photo or video will appear as an ad between user videos. Users can skip after a few seconds — just like major platforms."
-        case .clubs:
-            return "Your club will appear at the top of the Clubs page — in relevant categories and on the homepage. Get more members and visibility."
         case .financeOffice:
             return "Your funding listing will appear at the top of the Finance Office page — visible to potential investors before anything else."
-        case .profile:
+        case .profile, .clubs:
             return ""
         }
     }
@@ -463,9 +460,8 @@ struct CampaignWizardView: View {
         case .socialFeed: return "You need to publish posts on Social Feed first."
         case .webNetwork: return "You need to publish tools/projects on Web Network first."
         case .videos: return "You need to post photos or videos on Social Feed first."
-        case .clubs: return "You need to create a club first."
         case .financeOffice: return "You need to create a fundraising listing in Finance Office first."
-        case .profile: return ""
+        case .profile, .clubs: return ""
         }
     }
 
@@ -942,9 +938,9 @@ struct CampaignWizardView: View {
         case .socialFeed: return "Social Feed"
         case .webNetwork: return "Web Network"
         case .videos: return "Ads in Videos"
-        case .clubs: return "Clubs"
         case .financeOffice: return "Finance Office"
         case .profile: return "Profile Enrichment"
+        case .clubs: return ""
         }
     }
 
@@ -1018,21 +1014,7 @@ struct CampaignWizardView: View {
                     thumb: t.image
                 )
             }
-        case .clubs:
-            if let uid {
-                let clubs = (try? await clubService.clubsByMember(uid)) ?? []
-                items = clubs.map { c in
-                    ContentItem(
-                        id: c.id,
-                        name: c.name,
-                        desc: c.category ?? String(c.description.prefix(60)),
-                        thumb: c.avatar
-                    )
-                }
-            }
-        case .financeOffice:
-            items = []
-        case .profile:
+        case .financeOffice, .profile, .clubs:
             items = []
         }
         content = ContentState(loading: false, loaded: true, items: items)

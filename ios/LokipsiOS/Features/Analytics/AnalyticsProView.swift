@@ -96,7 +96,6 @@ private struct AnalyticsProContent: View {
     @State private var ui = UiState()
     @State private var timeRange = 7
     @State private var showCompose = false
-    @State private var showCreateClub = false
     @State private var showEditProfile = false
 
     private let analyticsService = AnalyticsService()
@@ -161,14 +160,6 @@ private struct AnalyticsProContent: View {
         .refreshable { await load() }
         .sheet(isPresented: $showCompose) {
             NavigationStack { ComposePostView() }
-        }
-        .sheet(isPresented: $showCreateClub) {
-            NavigationStack {
-                CreateClubView(onCreated: { club in
-                    showCreateClub = false
-                    path.append(MoreRoute.club(club.id))
-                })
-            }
         }
         .sheet(isPresented: $showEditProfile) {
             NavigationStack { EditProfileView() }
@@ -717,7 +708,6 @@ private struct AnalyticsProContent: View {
             : [
                 ("✏️", "New Post", { showCompose = true }),
                 ("🔧", "Publish Tool", { path.append(MoreRoute.publishTool) }),
-                ("👥", "Create Club", { showCreateClub = true }),
                 ("👤", "Edit Profile", { showEditProfile = true }),
                 ("💰", "Raise Funds", { path.append(MoreRoute.premium) }),
                 ("💬", "Messages", { NotificationCenter.default.post(name: .lokipsOpenConversation, object: nil) }),

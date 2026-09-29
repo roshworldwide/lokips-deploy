@@ -28,7 +28,6 @@ struct VerifiedBadge: View {
     HStack(spacing: 12) {
         VerifiedBadge(userType: .individual, size: 18)
         VerifiedBadge(userType: .company, size: 18)
-        VerifiedBadge(userType: .club, size: 18)
     }
     .padding()
 }

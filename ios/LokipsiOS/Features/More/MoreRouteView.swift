@@ -6,10 +6,6 @@ struct MoreRouteView: View {
 
     var body: some View {
         switch route {
-        case .clubs:            ClubsListView(path: $path)
-        case .club(let id):     ClubDetailView(clubId: id, path: $path)
-        case .clubAdmin(let id): ClubAdminView(clubId: id, path: $path)
-
         case .tools:            ToolsListView(path: $path)
         case .tool(let id):     ToolDetailView(toolId: id, path: $path)
         case .publishTool:      PublishToolView()

@@ -11,6 +11,9 @@ struct MainTabView: View {
     @State private var profilePath = NavigationPath()
     @State private var drawerOpen = false
 
+    // The system tab bar stays hidden app-wide; the Social landing page draws
+    // its own LowerNavBar (Home opens this drawer), and every other screen
+    // navigates through the drawer.
     private let showBottomTabBar = false
     private var tabBarVisibility: Visibility { showBottomTabBar ? .visible : .hidden }
 
@@ -35,6 +38,8 @@ struct MainTabView: View {
                     .transition(.opacity)
                     .onTapGesture { closeDrawer() }
                 NavDrawer(onNavigate: handleDrawer, onClose: closeDrawer)
+                    .accessibilityAddTraits(.isModal)
+                    .accessibilityAction(.escape) { closeDrawer() }
                     .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.85, 320) }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .ignoresSafeArea(edges: .bottom)
@@ -66,7 +71,6 @@ struct MainTabView: View {
         case .post(let id):        profilePath.append(FeedTabView.Route.post(id))
         case .profile(let handle): profilePath.append(FeedTabView.Route.profile(handle))
         case .tool(let id):        profilePath.append(MoreRoute.tool(id))
-        case .club(let id):        profilePath.append(MoreRoute.club(id))
         }
     }
 
@@ -76,6 +80,14 @@ struct MainTabView: View {
                 openDrawer: { withAnimation(.snappy(duration: 0.25)) { drawerOpen = true } },
                 unreadNotifications: notificationStore.unreadCount,
                 openNotifications: { selection = .activity },
+                unreadMessages: inboxStore.totalUnread,
+                openSearch: { selection = .search },
+                openMessages: { selection = .messages },
+                openProfile: {
+                    profilePath = NavigationPath()
+                    selection = .profile
+                },
+                behindDrawer: drawerOpen,
                 path: $homePath
             )
             .toolbar(tabBarVisibility, for: .tabBar)
@@ -127,9 +139,15 @@ struct MainTabView: View {
         closeDrawer()
         switch action {
         case .section(let tab):
+            // Drawer rows are top-level: "Social" always lands on the feed
+            // itself (and so its lower nav bar), "Profile" on your own profile,
+            // not on whatever was pushed there.
+            if tab == .social { homePath = NavigationPath() }
+            if tab == .profile { profilePath = NavigationPath() }
             selection = tab
         case .more(let route):
             selection = .social
+            homePath = NavigationPath()
             homePath.append(route)
         case .comingSoon(let name):
             ToastCenter.shared.show("\(name) is coming soon", systemImage: "clock")

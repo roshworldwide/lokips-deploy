@@ -1,10 +1,6 @@
 import Foundation
 
 enum MoreRoute: Hashable {
-    case clubs
-    case club(String)
-    case clubAdmin(String)
-
     case tools
     case tool(String)
     case publishTool

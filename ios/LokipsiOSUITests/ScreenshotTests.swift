@@ -341,9 +341,8 @@ final class ScreenshotTests: XCTestCase {
         drawerTap("Profile")
         drawerTap("Social")
 
-        let add = app.buttons["Add"].firstMatch
+        let add = app.buttons["Compose post"].firstMatch
         if add.waitForExistence(timeout: 3) { add.tap() }
-        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.92)).tap() }
         sleep(1)
         let editor = app.textViews.firstMatch.waitForExistence(timeout: 4)
             ? app.textViews.firstMatch : app.textFields.firstMatch
@@ -477,9 +476,8 @@ final class ScreenshotTests: XCTestCase {
     func test_captureBatchFixes() {
         loginQA()
         sleep(1); snap("FIX-0-social-discover")
-        let add = app.buttons["Add"].firstMatch
+        let add = app.buttons["Compose post"].firstMatch
         if add.waitForExistence(timeout: 4) { add.tap() }
-        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.92)).tap() }
         sleep(2); snap("FIX-1-composer")
         app.swipeDown(velocity: .fast); sleep(1)
         if app.buttons["Web Network"].firstMatch.waitForExistence(timeout: 4) {
