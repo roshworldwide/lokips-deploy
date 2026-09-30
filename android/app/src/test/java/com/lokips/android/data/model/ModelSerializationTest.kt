@@ -99,4 +99,28 @@ class ModelSerializationTest {
         val raw = """{"overview":{"totalPosts":1,"totalLikes":1,"totalReplies":0,"totalReposts":0,"totalImpressions":0,"totalFollowers":0,"totalTools":0,"profileViews":0},"topPosts":[]}"""
         assertEquals(0.0, json.decodeFromString<AnalyticsDashboard>(raw).overview.engagementRate!!, 0.0)
     }
+
+    @Test fun opinion_topic_detail_decodes_without_author_identity() {
+        val raw = """
+          {"topic":{"id":"ltp_1","title":"Remote work?","body":null,"createdAt":1,"opinionsCount":1,
+                    "creator":{"id":"u1","name":"Alice","username":"alice","avatar":null,"isVerified":true}},
+           "opinions":[{"id":"opn_1","topicId":"ltp_1","body":"Love it","createdAt":2,"opinionId":"opinion7k2m9x","isMine":false}],
+           "nextCursor":null}
+        """.trimIndent()
+        val d = json.decodeFromString<LTopicDetailEnvelope>(raw)
+        assertEquals("alice", d.topic.creator.username)
+        assertEquals("opinion7k2m9x", d.opinions.single().opinionId)
+        assertFalse(d.opinions.single().isMine)
+        assertNull(d.opinions.single().topic)
+    }
+
+    @Test fun my_opinions_carry_their_topic_and_self_user_gets_opinion_id() {
+        val mine = json.decodeFromString<MyOpinionsEnvelope>(
+            """{"opinionId":"opinionabc123","opinions":[{"id":"o","topicId":"t","body":"b","createdAt":1,"opinionId":"opinionabc123","isMine":true,"topic":{"id":"t","title":"T"}}],"nextCursor":"c"}""",
+        )
+        assertEquals("T", mine.opinions.single().topic?.title)
+        assertEquals("c", mine.nextCursor)
+        val user = json.decodeFromString<User>("""{"id":"u","name":"N","username":"n","opinionId":"opinionabc123"}""")
+        assertEquals("opinionabc123", user.opinionId)
+    }
 }

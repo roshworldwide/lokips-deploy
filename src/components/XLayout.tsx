@@ -405,12 +405,12 @@ export function XLayout({ children }: XLayoutProps) {
                         >
                           <button
                             onClick={() => {
-                              navigate('/clubs');
+                              navigate(ROUTE_PATHS.SAVED);
                               setShowMoreMenu(false);
                             }}
                             className="flex items-center gap-3 px-4 py-3 hover:bg-accent/50 transition-colors w-full text-left"
                           >
-                            <span className="text-xl">Clubs</span>
+                            <span className="text-xl">Saved</span>
                           </button>
                           <button
                             onClick={() => {

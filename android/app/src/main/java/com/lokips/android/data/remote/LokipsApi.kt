@@ -1,5 +1,13 @@
 package com.lokips.android.data.remote
 
+import com.lokips.android.data.model.CreateLTopicPayload
+import com.lokips.android.data.model.CreateOpinionPayload
+import com.lokips.android.data.model.LTopicDetailEnvelope
+import com.lokips.android.data.model.LTopicEnvelope
+import com.lokips.android.data.model.LTopicListEnvelope
+import com.lokips.android.data.model.MyOpinionsEnvelope
+import com.lokips.android.data.model.OpinionEnvelope
+import com.lokips.android.data.model.ReportOpinionPayload
 import com.lokips.android.data.model.OkResponse
 import com.lokips.android.data.model.AccountLifecycleActionPayload
 import com.lokips.android.data.model.AdCampaignEnvelope
@@ -9,16 +17,12 @@ import com.lokips.android.data.model.AnalyticsDashboard
 import com.lokips.android.data.model.AuthResponse
 import com.lokips.android.data.model.BankingEnvelope
 import com.lokips.android.data.model.BlockedListResponse
-import com.lokips.android.data.model.ClubEnvelope
-import com.lokips.android.data.model.ClubListEnvelope
-import com.lokips.android.data.model.ClubMemberListEnvelope
 import com.lokips.android.data.model.CollabRequestResponse
 import com.lokips.android.data.model.CompanyEnvelope
 import com.lokips.android.data.model.CompanyListResponse
 import com.lokips.android.data.model.ConversationListEnvelope
 import com.lokips.android.data.model.CountResponse
 import com.lokips.android.data.model.CreateAdCampaignPayload
-import com.lokips.android.data.model.CreateClubPayload
 import com.lokips.android.data.model.CreateCompanyPayload
 import com.lokips.android.data.model.CreateInnovationIdeaPayload
 import com.lokips.android.data.model.CreatePostPayload
@@ -37,7 +41,6 @@ import com.lokips.android.data.model.IsLikedResponse
 import com.lokips.android.data.model.IsMutedResponse
 import com.lokips.android.data.model.IsRepostedResponse
 import com.lokips.android.data.model.IsSavedResponse
-import com.lokips.android.data.model.JoinClubResponse
 import com.lokips.android.data.model.MessageEnvelope
 import com.lokips.android.data.model.MessageListEnvelope
 import com.lokips.android.data.model.MutedListResponse
@@ -62,7 +65,6 @@ import com.lokips.android.data.model.ToolVersionEnvelope
 import com.lokips.android.data.model.ToolVersionsEnvelope
 import com.lokips.android.data.model.ToggleSavedResponse
 import com.lokips.android.data.model.UpdateAdCampaignPayload
-import com.lokips.android.data.model.UpdateClubPayload
 import com.lokips.android.data.model.UpdateCompanyPayload
 import com.lokips.android.data.model.UpdatePostPayload
 import com.lokips.android.data.model.UpdateProfilePayload
@@ -580,162 +582,38 @@ interface LokipsApi {
     ): Response<Unit>
 
     // ----------------------------------------------------------------------
-    // Clubs (ClubService.swift)
+    // Opinions — L.Topics + anonymous opinions (backend opinions.routes.ts)
     // ----------------------------------------------------------------------
 
-    @GET("clubs")
-    suspend fun listClubs(
-        @Query("category") category: String?,
-        @Query("q") query: String?,
-        @Query("limit") limit: Int,
-    ): ClubListEnvelope
+    @GET("opinions/topics")
+    suspend fun listLTopics(
+        @Query("userId") userId: String? = null,
+        @Query("cursor") cursor: String? = null,
+    ): LTopicListEnvelope
 
-    @GET("clubs/by-member/{userId}")
-    suspend fun clubsByMember(@Path("userId") userId: String): ClubListEnvelope
+    @POST("opinions/topics")
+    suspend fun createLTopic(@Body body: CreateLTopicPayload): LTopicEnvelope
 
-    @POST("clubs")
-    suspend fun createClub(@Body body: CreateClubPayload): ClubEnvelope
-
-    @GET("clubs/{idOrSlug}")
-    suspend fun fetchClub(@Path("idOrSlug") idOrSlug: String): ClubEnvelope
-
-    @PATCH("clubs/{id}")
-    suspend fun updateClub(
+    @GET("opinions/topics/{id}")
+    suspend fun fetchLTopic(
         @Path("id") id: String,
-        @Body body: UpdateClubPayload,
-    ): ClubEnvelope
+        @Query("cursor") cursor: String? = null,
+    ): LTopicDetailEnvelope
 
-    @POST("clubs/{id}/join")
-    suspend fun joinClub(@Path("id") id: String): JoinClubResponse
+    @DELETE("opinions/topics/{id}")
+    suspend fun deleteLTopic(@Path("id") id: String): Response<Unit>
 
-    @POST("clubs/{id}/leave")
-    suspend fun leaveClub(@Path("id") id: String): Response<Unit>
+    @POST("opinions/topics/{id}/opinions")
+    suspend fun postOpinion(@Path("id") topicId: String, @Body body: CreateOpinionPayload): OpinionEnvelope
 
-    @GET("clubs/{id}/members")
-    suspend fun clubMembers(@Path("id") id: String): ClubMemberListEnvelope
+    @GET("opinions/me")
+    suspend fun myOpinions(@Query("cursor") cursor: String? = null): MyOpinionsEnvelope
 
-    @POST("clubs/{clubId}/members/{userId}/approve")
-    suspend fun approveClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
+    @DELETE("opinions/{id}")
+    suspend fun deleteOpinion(@Path("id") id: String): Response<Unit>
 
-    // Marks a pending join request 'declined' (the user may re-request later).
-    @POST("clubs/{clubId}/members/{userId}/deny")
-    suspend fun denyClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
-
-    @POST("clubs/{clubId}/members/{userId}/admin")
-    suspend fun promoteClubMemberToAdmin(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
-
-    @GET("clubs/{id}/posts")
-    suspend fun clubPosts(@Path("id") id: String): PostListEnvelope
-
-    @POST("clubs/{clubId}/posts/{postId}/report")
-    suspend fun reportClubPost(
-        @Path("clubId") clubId: String,
-        @Path("postId") postId: String,
-        @Body body: com.lokips.android.data.model.ReportBody,
-    ): Response<Unit>
-
-    /** Live "is this club name free" — the CreateClub form's inline check. */
-    @GET("clubs/availability")
-    suspend fun clubNameAvailability(
-        @Query("name") name: String,
-    ): com.lokips.android.data.model.ClubAvailability
-
-    // ── Club moderation (owner/admin) ──────────────────────────────────────
-    // Every call below replaced a client-side placeholder: the old screen
-    // mutated its own list and told the admin it had worked, so two admins
-    // never saw the same club and nothing survived a reload.
-
-    /** Kick an active member. They may re-join; use ban to prevent that. */
-    @DELETE("clubs/{clubId}/members/{userId}")
-    suspend fun removeClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
-
-    @POST("clubs/{clubId}/members/{userId}/ban")
-    suspend fun banClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-        @Body body: com.lokips.android.data.model.ClubBanPayload,
-    ): Response<Unit>
-
-    @DELETE("clubs/{clubId}/members/{userId}/ban")
-    suspend fun unbanClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
-
-    @POST("clubs/{clubId}/members/{userId}/mute")
-    suspend fun muteClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-        @Body body: com.lokips.android.data.model.ClubMutePayload,
-    ): Response<Unit>
-
-    @DELETE("clubs/{clubId}/members/{userId}/mute")
-    suspend fun unmuteClubMember(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
-
-    /** Demote an admin back to member (owner only). */
-    @DELETE("clubs/{clubId}/members/{userId}/admin")
-    suspend fun demoteClubAdmin(
-        @Path("clubId") clubId: String,
-        @Path("userId") userId: String,
-    ): Response<Unit>
-
-    /** Hand the club to another active member (owner only). */
-    @POST("clubs/{id}/transfer")
-    suspend fun transferClubOwnership(
-        @Path("id") id: String,
-        @Body body: com.lokips.android.data.model.ClubTransferPayload,
-    ): Response<Unit>
-
-    /** Owner only; soft-deletes the club's posts too. */
-    @DELETE("clubs/{id}")
-    suspend fun deleteClub(@Path("id") id: String): Response<Unit>
-
-    @GET("clubs/{id}/announcements")
-    suspend fun clubAnnouncements(
-        @Path("id") id: String,
-    ): com.lokips.android.data.model.ClubAnnouncementListEnvelope
-
-    @POST("clubs/{id}/announcements")
-    suspend fun postClubAnnouncement(
-        @Path("id") id: String,
-        @Body body: com.lokips.android.data.model.ClubAnnouncementPayload,
-    ): com.lokips.android.data.model.ClubAnnouncementEnvelope
-
-    @DELETE("clubs/{clubId}/announcements/{announcementId}")
-    suspend fun deleteClubAnnouncement(
-        @Path("clubId") clubId: String,
-        @Path("announcementId") announcementId: String,
-    ): Response<Unit>
-
-    /** The admin Reports tab. `status` is open | resolved | all. */
-    @GET("clubs/{id}/reports")
-    suspend fun clubReports(
-        @Path("id") id: String,
-        @Query("status") status: String,
-        @Query("limit") limit: Int,
-    ): com.lokips.android.data.model.ClubReportListEnvelope
-
-    @POST("clubs/{clubId}/reports/{postId}/resolve")
-    suspend fun resolveClubReport(
-        @Path("clubId") clubId: String,
-        @Path("postId") postId: String,
-        @Body body: com.lokips.android.data.model.ResolveClubReportPayload,
-    ): Response<Unit>
+    @POST("opinions/{id}/report")
+    suspend fun reportOpinion(@Path("id") id: String, @Body body: ReportOpinionPayload): Response<Unit>
 
     // ----------------------------------------------------------------------
     // Companies (CompanyService.swift)

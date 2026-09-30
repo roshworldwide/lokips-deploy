@@ -59,7 +59,6 @@ import com.lokips.android.data.model.AdCampaignType
 import com.lokips.android.data.model.CreateAdCampaignPayload
 import com.lokips.android.data.model.PostMediaType
 import com.lokips.android.data.repository.AdRepository
-import com.lokips.android.data.repository.ClubRepository
 import com.lokips.android.core.payments.userMessage
 import com.lokips.android.data.repository.PaymentsRepository
 import com.lokips.android.data.repository.PostRepository
@@ -406,7 +405,8 @@ private fun TypeStep(onSelect: (AdCampaignType) -> Unit) {
         Text("Where do you want to advertise?", style = LokipsType.sans(18, FontWeight.Bold), color = colors.ink)
         Text("Choose a placement for your campaign.", style = LokipsType.sans(14), color = colors.muted)
         Spacer(Modifier.height(4.dp))
-        AdCampaignType.entries.forEach { t ->
+        // Clubs is retired on Android/web (the enum stays so existing campaigns decode).
+        AdCampaignType.entries.filter { it != AdCampaignType.CLUBS }.forEach { t ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1038,7 +1038,6 @@ class CampaignWizardViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val postRepository: PostRepository,
     private val toolRepository: ToolRepository,
-    private val clubRepository: ClubRepository,
     private val sessionManager: SessionManager,
     private val haptics: Haptics,
 ) : ViewModel() {
@@ -1105,17 +1104,7 @@ class CampaignWizardViewModel @Inject constructor(
                                 )
                             }
                     }
-                    AdCampaignType.CLUBS -> {
-                        if (uid == null) emptyList()
-                        else clubRepository.clubsByMember(uid).map { c ->
-                            ContentItem(
-                                id = c.id,
-                                name = c.name,
-                                desc = c.category ?: c.description.take(60),
-                                thumb = c.avatar,
-                            )
-                        }
-                    }
+                    AdCampaignType.CLUBS -> emptyList()
                     // No Android data source for funding listings — renders the
                     // "No content found" empty state (see report backendGaps).
                     AdCampaignType.FINANCE_OFFICE -> emptyList()

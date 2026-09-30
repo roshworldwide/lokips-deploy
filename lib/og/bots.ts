@@ -10,7 +10,7 @@
  * (see src/components/SEO.tsx, which edits tags via useEffect — too late for
  * a crawler to see), every shared link previewed as the same generic
  * "Lokips - Web Network Social Platform" card, never the actual profile/post/
- * tool/club.
+ * tool.
  *
  * middleware.ts uses isBot() to detect these crawlers by User-Agent and,
  * ONLY for them, serve a small pre-rendered HTML document with the real

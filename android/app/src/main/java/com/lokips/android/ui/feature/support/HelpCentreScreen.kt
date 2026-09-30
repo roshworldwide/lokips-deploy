@@ -57,7 +57,7 @@ private val HELP_CATEGORIES = listOf(
     HelpCategory("account", "👤", "Account & Profile"),
     HelpCategory("feed", "📱", "Feed & Posts"),
     HelpCategory("tools", "🔧", "AI Tools & Publishing"),
-    HelpCategory("clubs", "🏛️", "Clubs"),
+    HelpCategory("opinions", "💬", "Opinions"),
     HelpCategory("messages", "✉️", "Messages"),
     HelpCategory("privacy", "🔒", "Privacy & Safety"),
     HelpCategory("billing", "💰", "Finance & Billing"),
@@ -75,9 +75,9 @@ private data class Faq(val category: String, val question: String, val answer: S
 
 private val ALL_FAQS = listOf(
     // Getting Started
-    Faq("getting-started", "What is Lokips?", "Lokips is a networking and project management platform where you can upload your projects and AI tools to the Web Network, collaborate with others on projects, micro-blog on the social feed, get instant Dev Consultation help, and join clubs."),
+    Faq("getting-started", "What is Lokips?", "Lokips is a networking and project management platform where you can upload your projects and AI tools to the Web Network, collaborate with others on projects, micro-blog on the social feed, get instant Dev Consultation help, and share anonymous opinions."),
     Faq("getting-started", "How do I create an account?", "Click \"Sign Up\" on the auth page. Enter your name, username, and password. Then complete the onboarding by selecting topics you're interested in and following some accounts. Your personalized feed will be ready immediately."),
-    Faq("getting-started", "How do I navigate the platform?", "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Clubs (communities), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
+    Faq("getting-started", "How do I navigate the platform?", "Use the sidebar (desktop) or bottom navigation bar (mobile). The main sections are: Social (feed), Opinions (anonymous opinions on L.Topics), Web Network (AI tools marketplace), Messages (DMs), Profile, and more."),
     Faq("getting-started", "Is Lokips free to use?", "Yes, Lokips is free to use. However, premium subscriptions give you a different experience than basic free users — like better monetisation, earlier monetisation eligibility, increased visibility, and other perks."),
     // Account & Profile
     Faq("account", "How do I edit my profile?", "Go to your Profile page and click \"Edit Profile\". You can change your display name, bio, profile picture, banner image, and other details."),
@@ -106,12 +106,10 @@ private val ALL_FAQS = listOf(
     Faq("tools", "Can someone upload my tool as their own?", "No. Lokips has strict rules on copyrighted content — copied tools uploaded for impression revenue are traced and removed from the network, and the accounts responsible are permanently banned without notice."),
     Faq("tools", "How do I request collaboration on someone's tool or project?", "Go to the tool/project in Web Network or on the user's profile, click \"Request Collaboration\", write a short message about how you can contribute, and send the request. The owner is notified and can accept or reject it."),
     Faq("tools", "Can I collaborate on private projects?", "Yes. If a project is uploaded as private, only approved followers can request access, and they can collaborate once the owner approves."),
-    // Clubs
-    Faq("clubs", "What are clubs?", "Clubs are community groups where people with shared interests can post, discuss, and collaborate. Think of them as focused forums or Discord servers within Lokips."),
-    Faq("clubs", "How do I create a club?", "Go to Clubs and click the \"+\" icon at the top right. You can create either a private club (only approved members can join) or a public club (anybody can join)."),
-    Faq("clubs", "How do I join a club?", "Go to More → Clubs, browse the list of public clubs, and tap Join. For private clubs, send a join request which the admin can approve."),
-    Faq("clubs", "How do I manage my club?", "As a club owner, click \"Manage\" on your club page. You can manage members, approve join requests, post announcements, review reported posts, and update settings."),
-    Faq("clubs", "Can I post in clubs?", "Yes! Each club has its own mini-composer. Posts in clubs are visible only to club members and don't appear in the main Social feed."),
+    // Opinions
+    Faq("opinions", "What are Opinions and L.Topics?", "An L.Topic is a question or subject anyone can start from Opinions. Others answer it with opinions, which are anonymous. L.Topics you create are shown on your profile; your opinions are not."),
+    Faq("opinions", "What is my Opinion ID?", "Every account gets an Opinion ID like opinion7k2m9x. Your opinions are shown under it instead of your name. You can see yours at the top of the Opinions screen."),
+    Faq("opinions", "Where can I see my opinions?", "Open Opinions and switch to the \"My opinions\" tab. It is the only place your opinions are listed together, and only you can see it."),
     // Messages
     Faq("messages", "How do I send a direct message?", "Go to Messages from the sidebar. Click the \"+\" button, search for a user, and start chatting. You can also start a DM from someone's profile page."),
     Faq("messages", "Can I send images and files in messages?", "Yes! Click the \"+\" button in the chat input to attach photos, videos, documents, or share your location."),
@@ -130,7 +128,7 @@ private val ALL_FAQS = listOf(
     Faq("billing", "How do I check my revenue and request a payout?", "Go to More → Revenue to see all your earnings from tools, videos, and post impressions. Once eligible, you can request monthly payouts directly from this section."),
     Faq("billing", "What is the Dashboard?", "The Dashboard gives you detailed analytics about your account performance — post reach, engagement, tool impressions, follower growth, and other insights. Dashboard access is a premium feature available only to Lokips subscribers."),
     Faq("billing", "What is Ads Office?", "Ads Office lets you create and run promotional campaigns on Lokips to reach more users. Go to More → Ads Office to set up campaigns, target an audience, and set a budget. Campaigns can be created on desktop and tracked via the app."),
-    Faq("billing", "Why should I buy a subscription at Lokips?", "Subscriptions unlock the best experience on the platform — more club ownerships (unlimited on Bureaucrat), higher reach, more RPM for revenue sharing, discounts on developer help bookings, ad credits, an ad-free social feed, and Dashboard analytics access. Subscribers also get a Crown badge shown next to their name across the platform."),
+    Faq("billing", "Why should I buy a subscription at Lokips?", "Subscriptions unlock the best experience on the platform — higher reach, more RPM for revenue sharing, discounts on developer help bookings, ad credits, an ad-free social feed, and Dashboard analytics access. Subscribers also get a Crown badge shown next to their name across the platform."),
     Faq("billing", "What does high RPM mean for subscribers?", "Lokips subscribers earn a higher revenue per million ad impressions — up to 10% higher depending on subscription tier — than normal users, and get quicker access to revenue sharing since their eligibility lock is lower."),
     Faq("billing", "Can I contact Lokips support via call?", "Call support is available only to Lokips subscribers. Buy a subscription from the Executive Room to get priority call support."),
     Faq("billing", "What is the startup consultation service?", "Lokips' startup consultation service provides guidance, audits, and compliance support — from funding guidance to startup growth consultation."),

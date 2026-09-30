@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
@@ -47,14 +48,12 @@ import com.lokips.android.core.navigation.ServicesListRoute
 import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.core.navigation.CampaignAnalyticsRoute
 import com.lokips.android.core.navigation.CampaignWizardRoute
-import com.lokips.android.core.navigation.ClubAdminRoute
-import com.lokips.android.core.navigation.ClubDetailRoute
-import com.lokips.android.core.navigation.ClubsRoute
+import com.lokips.android.core.navigation.LTopicRoute
+import com.lokips.android.core.navigation.OpinionsRoute
 import com.lokips.android.core.navigation.CompaniesRoute
 import com.lokips.android.core.navigation.CompanyProfileRoute
 import com.lokips.android.core.navigation.CreateCompanyRoute
 import com.lokips.android.core.navigation.EditCompanyRoute
-import com.lokips.android.core.navigation.CreateClubRoute
 import com.lokips.android.core.navigation.ComposeRoute
 import com.lokips.android.core.navigation.ConversationRoute
 import com.lokips.android.core.navigation.EditProfileRoute
@@ -102,7 +101,6 @@ import com.lokips.android.ui.feature.profile.FollowTab
 import com.lokips.android.ui.feature.profile.FollowersFollowingScreen
 import com.lokips.android.ui.feature.profile.ProfileScreen
 import com.lokips.android.ui.feature.profile.ProfileViewsScreen
-import com.lokips.android.ui.feature.clubs.ClubAdminScreen
 import com.lokips.android.ui.feature.ads.AdsOfficeScreen
 import com.lokips.android.ui.feature.ads.CampaignAnalyticsScreen
 import com.lokips.android.ui.feature.ads.CampaignWizardScreen
@@ -125,9 +123,8 @@ import com.lokips.android.ui.feature.premium.PremiumScreen
 import com.lokips.android.ui.feature.companies.CompanyProfileScreen
 import com.lokips.android.ui.feature.companies.CreateCompanyScreen
 import com.lokips.android.ui.feature.companies.EditCompanyScreen
-import com.lokips.android.ui.feature.clubs.ClubDetailScreen
-import com.lokips.android.ui.feature.clubs.ClubsListScreen
-import com.lokips.android.ui.feature.clubs.CreateClubScreen
+import com.lokips.android.ui.feature.opinions.LTopicDetailScreen
+import com.lokips.android.ui.feature.opinions.OpinionsScreen
 import com.lokips.android.ui.feature.search.SearchScreen
 import com.lokips.android.ui.feature.tools.ManageProjectsScreen
 import com.lokips.android.ui.feature.tools.PublishToolScreen
@@ -223,9 +220,13 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         NavHost(
             navController = nav,
             startDestination = SocialRoute,
-            // statusBarsPadding keeps every screen's top bar (avatar, logo, bell)
-            // below the system status bar now that MainActivity draws edge-to-edge.
-            modifier = Modifier.fillMaxSize().background(LokipsTheme.colors.background).statusBarsPadding(),
+            // statusBarsPadding/navigationBarsPadding keep every screen's top bar
+            // (avatar, logo, bell) and bottom content (buttons, dialogs) clear of
+            // the system status/gesture bars now that MainActivity draws
+            // edge-to-edge. One choke point so no individual screen has to
+            // remember to pad itself.
+            modifier = Modifier.fillMaxSize().background(LokipsTheme.colors.background)
+                .statusBarsPadding().navigationBarsPadding(),
         ) {
             // ── Feed (Phase 1) ──
             composable<SocialRoute> {
@@ -380,40 +381,15 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                 CollaborationScreen(toolId = e.toRoute<CollaborationRoute>().toolId, onBack = { nav.popBackStack() })
             }
 
-            // ── Clubs (Phase 3) ──
-            composable<ClubsRoute> {
-                ClubsListScreen(
-                    onOpenClub = { nav.navigate(ClubDetailRoute(it)) },
-                    onCreateClub = { nav.navigate(CreateClubRoute) },
-                    onManageClub = { nav.navigate(ClubAdminRoute(it)) },
+            // ── Opinions: L.Topics + anonymous opinions (replaced Clubs) ──
+            composable<OpinionsRoute> {
+                OpinionsScreen(
+                    onOpenTopic = { nav.navigate(LTopicRoute(it)) },
                     onOpenDrawer = { openDrawer() },
                 )
             }
-            composable<ClubDetailRoute> { e ->
-                ClubDetailScreen(
-                    idOrSlug = e.toRoute<ClubDetailRoute>().idOrSlug,
-                    onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                    onOpenAdmin = { nav.navigate(ClubAdminRoute(it)) },
-                    onOpenPost = { nav.navigate(PostDetailRoute(it)) },
-                    onComposeInClub = { clubId -> nav.navigate(ComposeRoute(clubId)) },
-                )
-            }
-            composable<CreateClubRoute> {
-                CreateClubScreen(
-                    onBack = { nav.popBackStack() },
-                    onCreated = { club ->
-                        nav.popBackStack()
-                        nav.navigate(ClubDetailRoute(club.id))
-                    },
-                )
-            }
-            composable<ClubAdminRoute> { e ->
-                ClubAdminScreen(
-                    clubId = e.toRoute<ClubAdminRoute>().clubId,
-                    onBack = { nav.popBackStack() },
-                    onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
-                )
+            composable<LTopicRoute> { e ->
+                LTopicDetailScreen(topicId = e.toRoute<LTopicRoute>().topicId, onBack = { nav.popBackStack() })
             }
 
             // ── Misc (Phase 4) ──
@@ -493,7 +469,6 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onNewPost = { nav.navigate(ComposeRoute()) },
                     onPublishTool = { nav.navigate(PublishToolRoute) },
-                    onCreateClub = { nav.navigate(CreateClubRoute) },
                     onEditProfile = { nav.navigate(EditProfileRoute) },
                     onRaiseFunds = { nav.navigate(PremiumRoute) },
                     onMessages = { nav.navigate(MessagesRoute) },
@@ -547,9 +522,9 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
         // NavHost so it covers the app; SessionManager saves the new account to
         // MultiAccountStore on success, which is what feeds the switcher above.
         if (addAccountMode != null) {
-            // statusBarsPadding: this overlay sits OUTSIDE the NavHost, so it needs
-            // the same status-bar inset the NavHost applies to every other screen.
-            Box(Modifier.fillMaxSize().background(LokipsTheme.colors.background).statusBarsPadding()) {
+            // This overlay sits OUTSIDE the NavHost, so it needs the same
+            // status/navigation-bar insets the NavHost applies to every other screen.
+            Box(Modifier.fillMaxSize().background(LokipsTheme.colors.background).statusBarsPadding().navigationBarsPadding()) {
                 if (addAccountMode == "signup") {
                     SignupScreen(onClose = { addAccountMode = null })
                 } else {
@@ -591,6 +566,7 @@ private fun profileDestination(
         onOpenPublishTool = { nav.navigate(PublishToolRoute) },
         onOpenBlockedSettings = { nav.navigate(SettingsRoute(section = "blocked")) },
         onOpenVideo = { nav.navigate(VideosRoute(startPostId = it)) },
+        onOpenLTopic = { nav.navigate(LTopicRoute(it)) },
         onOpenDrawer = onOpenDrawer,
         onBack = onBack,
     )

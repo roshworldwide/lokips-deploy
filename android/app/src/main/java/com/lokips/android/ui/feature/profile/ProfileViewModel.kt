@@ -3,12 +3,12 @@ package com.lokips.android.ui.feature.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.network.ApiError
-import com.lokips.android.data.model.Club
+import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.BlockRepository
-import com.lokips.android.data.repository.ClubRepository
+import com.lokips.android.data.repository.OpinionRepository
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.MessageRepository
 import com.lokips.android.data.repository.PostRepository
@@ -30,16 +30,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class ProfileTab { POSTS, PROJECTS, REPOSTS, CLUBS, ABOUT }
+enum class ProfileTab { POSTS, PROJECTS, REPOSTS, LTOPICS, ABOUT }
 
-/** User profile — port of iOS `ProfileView` (header + Posts/Projects/Reposts/Clubs). */
+/** User profile — port of iOS `ProfileView` (header + Posts/Projects/Reposts/L.Topics). */
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     val feedStore: FeedStore,
     private val userRepository: UserRepository,
     private val postRepository: PostRepository,
     private val toolRepository: ToolRepository,
-    private val clubRepository: ClubRepository,
+    private val opinionRepository: OpinionRepository,
     private val followRepository: FollowRepository,
     private val messageRepository: MessageRepository,
     private val blockRepository: BlockRepository,
@@ -61,8 +61,9 @@ class ProfileViewModel @Inject constructor(
         val loadedReposts: Boolean = false,
         val projects: List<Tool> = emptyList(),
         val loadedProjects: Boolean = false,
-        val clubs: List<Club> = emptyList(),
-        val loadedClubs: Boolean = false,
+        /** L.Topics this user created. Their (anonymous) opinions never show on a profile. */
+        val ltopics: List<LTopic> = emptyList(),
+        val loadedLTopics: Boolean = false,
         val isFollowing: Boolean = false,
         val followersCount: Int = 0,
         val followPending: Boolean = false,
@@ -144,7 +145,7 @@ class ProfileViewModel @Inject constructor(
                 isLoadingPosts = false,
                 repostIds = emptyList(), loadedReposts = false,
                 projects = emptyList(), loadedProjects = false,
-                clubs = emptyList(), loadedClubs = false,
+                ltopics = emptyList(), loadedLTopics = false,
             )
         }
         // Fresh hit with its posts: the screen is already complete, stay off the network.
@@ -250,7 +251,7 @@ class ProfileViewModel @Inject constructor(
         when (tab) {
             ProfileTab.PROJECTS -> loadProjects(userId)
             ProfileTab.REPOSTS -> loadReposts(userId)
-            ProfileTab.CLUBS -> loadClubs(userId)
+            ProfileTab.LTOPICS -> loadLTopics(userId)
             ProfileTab.POSTS, ProfileTab.ABOUT -> Unit
         }
     }
@@ -274,12 +275,12 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    private fun loadClubs(userId: String) {
-        if (_ui.value.loadedClubs) return
-        _ui.update { it.copy(loadedClubs = true) }
+    private fun loadLTopics(userId: String) {
+        if (_ui.value.loadedLTopics) return
+        _ui.update { it.copy(loadedLTopics = true) }
         viewModelScope.launch {
-            val fetched = runCatching { clubRepository.clubsByMember(userId) }.getOrDefault(emptyList())
-            _ui.update { it.copy(clubs = fetched) }
+            val fetched = runCatching { opinionRepository.topics(userId = userId).topics }.getOrDefault(emptyList())
+            _ui.update { it.copy(ltopics = fetched) }
         }
     }
 

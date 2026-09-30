@@ -96,7 +96,6 @@ fun AnalyticsProScreen(
     onOpenPost: (String) -> Unit = {},
     onNewPost: () -> Unit = {},
     onPublishTool: () -> Unit = {},
-    onCreateClub: () -> Unit = {},
     onEditProfile: () -> Unit = {},
     onRaiseFunds: () -> Unit = {},
     onMessages: () -> Unit = {},
@@ -106,7 +105,7 @@ fun AnalyticsProScreen(
     LaunchedEffect(Unit) { vm.load() }
     val ui by vm.ui.collectAsStateWithLifecycle()
     var timeRange by remember { mutableIntStateOf(7) }
-    val quick = QuickActions(onNewPost, onPublishTool, onCreateClub, onEditProfile, onRaiseFunds, onMessages, onCreateAd)
+    val quick = QuickActions(onNewPost, onPublishTool, onEditProfile, onRaiseFunds, onMessages, onCreateAd)
 
     AnalyticsProContent(
         ui = ui,
@@ -121,7 +120,6 @@ fun AnalyticsProScreen(
 internal data class QuickActions(
     val onNewPost: () -> Unit = {},
     val onPublishTool: () -> Unit = {},
-    val onCreateClub: () -> Unit = {},
     val onEditProfile: () -> Unit = {},
     val onRaiseFunds: () -> Unit = {},
     val onMessages: () -> Unit = {},
@@ -619,11 +617,11 @@ private fun QuickActionsRow(isCompany: Boolean, quick: QuickActions) {
         "🔧" to quick.onPublishTool, "✏️" to quick.onNewPost,
         "💰" to quick.onRaiseFunds, "📢" to quick.onCreateAd, "🏢" to quick.onEditProfile,
     ) else listOf(
-        "✏️" to quick.onNewPost, "🔧" to quick.onPublishTool, "👥" to quick.onCreateClub,
+        "✏️" to quick.onNewPost, "🔧" to quick.onPublishTool,
         "👤" to quick.onEditProfile, "💰" to quick.onRaiseFunds, "💬" to quick.onMessages,
     )
     val labels = if (isCompany) listOf("Publish Tool", "New Post", "Raise Funds", "Create Ad", "Edit Profile")
-    else listOf("New Post", "Publish Tool", "Create Club", "Edit Profile", "Raise Funds", "Messages")
+    else listOf("New Post", "Publish Tool", "Edit Profile", "Raise Funds", "Messages")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("QUICK ACTIONS", style = LokipsType.sans(11, FontWeight.Medium), color = colors.muted)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

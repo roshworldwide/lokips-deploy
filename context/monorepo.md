@@ -1,0 +1,120 @@
+# Monorepo — cross-cutting context
+
+**Last verified:** 2026-09-27 · **Read this before any other context file.**
+
+## What Lokips is
+
+A creator-economy super-app: X-style social feed, anonymous Opinions on
+L.Topics, clubs (iOS only since 2026-09-30), an AI-tools marketplace ("Web
+Network"), ads, and premium subscriptions with creator payouts. Owned by LENN
+CHARTERED PRIVATE LIMITED. India-first — pricing is INR, payments are Razorpay,
+SMS is MSG91 with DLT templates.
+
+Four clients, one API. The web SPA, the iOS app, and the Android app are
+independent codebases that all speak to the same Fastify backend at `/api/v1`.
+
+## Scale
+
+| Sub-project | Stack | Size |
+|---|---|---|
+| `src/` | React 18 + Vite + TS + Tailwind v4 + shadcn | 277 files, ~76k lines |
+| `backend/` | Fastify 4 + Postgres + Zod + JWT | 120 files, ~24k lines, 31 route modules |
+| `ios/` | SwiftUI (iOS 17), XcodeGen, Fastlane | 197 Swift files, ~40k lines |
+| `android/` | Kotlin + Compose + Hilt | 278 Kotlin files, 66 test files |
+| `middleware.ts` + `api/` + `lib/` | Vercel edge functions | 12 files, ~600 lines |
+| 6 satellite sites | static HTML or standalone Vite apps | ~390 files |
+
+Total ~349k lines, 1,667 tracked files.
+
+## The shared contract
+
+Everything below is the thing most likely to bite you, because it spans
+sub-projects that don't share a compiler.
+
+- **Base URL:** `/api/v1`. Web reads `VITE_API_URL`; iOS reads `API_BASE_URL`
+  per build config; Android has its own base URL constant.
+- **Auth:** JWT, `Authorization: Bearer <token>`, 60-day expiry. The token
+  embeds a session id (`sid`) checked against the `sessions` table on every
+  request, so logout revokes server-side and immediately.
+- **Token storage:** web → `localStorage['lokips_token']`; iOS → Keychain;
+  Android → `TokenStore`. Each client clears it on 401.
+- **Serialization:** the backend owns the JSON shape
+  (`backend/src/lib/serializers.ts`): snake_case rows → camelCase JSON, with
+  `publicUser` vs `selfUser` deciding whether contact fields are exposed.
+
+> **Change responses additively.** iOS and Android are shipped binaries on
+> user devices. A renamed or removed field breaks them for everyone who hasn't
+> updated, and you cannot roll them back the way you can a web deploy. Add new
+> fields; deprecate old ones over a release cycle.
+
+## Feature flags
+
+All default **off**, all live in `backend/src/env.ts`. A flag that's off means
+the routes are never registered, so the endpoint 404s rather than erroring.
+
+| Flag | Effect when off |
+|---|---|
+| `WORK_ENABLED` | Jobs/Work is hidden — routes unregistered (`server.ts:302`), search bucket skipped, job credits disabled. **Being sunset (2026-09-12); rows retained pending sign-off.** |
+| `PAYMENTS_ENABLED` | A dev payment provider auto-confirms every order **free**. Deploying production without Razorpay keys logs an error but does **not** block boot. |
+| `SMS_ENABLED` | Phone OTPs log to stdout instead of sending |
+| `EMAIL_ENABLED` | Verification/reset emails log to stdout instead of sending |
+| `MAINTENANCE_MODE` | (on) every route except `/health` returns 503 |
+
+Optional AI keys: `OPENAI_API_KEY` (search answers, `gpt-5-mini`; résumé
+parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
+`grok-4.3`). Each degrades gracefully when unset — no key, no network call.
+**The LLM provider here is OpenAI and xAI, not Anthropic.**
+
+## Conventions
+
+- **TypeScript is loose.** `tsconfig.app.json` sets `strict: false` (though
+  `noImplicitAny: true`). Don't assume null-safety is enforced; the root
+  `tsconfig.json` is solution-style with `files: []`, so its compiler options
+  do **not** apply to `src/`.
+- **Validation:** Zod everywhere on the backend, `.strict()` so unknown fields
+  are rejected rather than ignored.
+- **Tests:** Vitest on both web and backend. Backend tests hit a **real
+  Postgres** and reset the schema per file.
+- **Package managers are mixed.** The root has `package-lock.json`,
+  `pnpm-lock.yaml`, *and* declares `packageManager: pnpm@11.20.0`; CI uses
+  `npm ci`. Follow CI (npm) at the root unless a sub-project has only a pnpm
+  lockfile. Don't add a third.
+- **Comment style:** this codebase writes unusually thorough "why" comments
+  (see `backend/src/db.ts`, `middleware.ts`, `downloads.lokips.com/config.js`).
+  Match that when you touch non-obvious code.
+
+## Repo-wide gotchas
+
+- **`README.md` is materially wrong** about the database, the router, and the
+  deploy topology. The table of specific errors is in
+  [`../CLAUDE.md`](../CLAUDE.md). Don't trust it; don't cite it.
+- **Backend CI does not actually test.** `.github/workflows/ci.yml:26` runs
+  `npm test` with **no Postgres service container**, while
+  `backend/vitest.config.ts` points at `localhost:5432/lokips_test`. 40 backend
+  test files almost certainly fail to connect. The step is still labelled
+  "in-memory DB" — a leftover from the SQLite era. See [deploy.md](deploy.md).
+- **`supabase/` at the root is dead** — edge-function stubs, excluded by
+  `.vercelignore`, referenced by nothing. Ironic, given Supabase *is* the
+  live database; the name is the only thing connecting them.
+- **Two parallel deploy configs** (`deploy/` and `deploy/ec2/`) each with their
+  own Caddyfile, compose file, and smoke script. `deploy/ec2/` is the one CI
+  uses. See [deploy.md](deploy.md).
+- **Version numbers are independent and diverged:** Android `2.0.28`, iOS
+  `1.0.14`, downloads page advertises `1.0.19`. Don't assume they track.
+- **The 5.7 MB PDF at the root is real input, not clutter.** `Tools Data Base 90
+  CATEGRY , 1020..pdf` is the source catalogue (~1020 tools, 90 categories) for
+  the marketplace, consumed by `backend/scripts/parse-tools.ts` →
+  `import-tools.ts`. Don't delete it.
+- **`stanhartley.com/` is the founder's personal site**, not part of the
+  product. It just lives here.
+
+## Where truth lives
+
+| Question | Authority |
+|---|---|
+| What the API returns | `backend/src/lib/serializers.ts` + the route file |
+| What config is required | `backend/src/env.ts` |
+| What the schema is | `backend/src/schema.pg.sql` + `backend/src/migrations/` |
+| What deploys to Vercel | `.vercelignore` + `vercel.json` |
+| Long-form backend reference | `docs/BACKEND-DOCS.md` |
+| Anything in `docs/legacy/` | Historical — ignore |

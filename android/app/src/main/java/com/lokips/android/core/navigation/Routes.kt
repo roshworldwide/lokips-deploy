@@ -36,9 +36,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object PublishToolRoute
 @Serializable data class EditToolRoute(val id: String)
 @Serializable data class CollaborationRoute(val toolId: String)
-@Serializable data class ClubDetailRoute(val idOrSlug: String)
-@Serializable data object CreateClubRoute
-@Serializable data class ClubAdminRoute(val clubId: String)
+@Serializable data class LTopicRoute(val topicId: String)
 @Serializable data object CampaignWizardRoute
 @Serializable data class CampaignAnalyticsRoute(val campaignId: String)
 @Serializable data object BankingDetailsRoute
@@ -62,7 +60,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ConversationRoute(val conversationId: String)
 
 // "More" destinations (iOS MoreRoute)
-@Serializable data object ClubsRoute
+@Serializable data object OpinionsRoute
 @Serializable data object ToolsRoute
 @Serializable data object InnovationRoute
 @Serializable data object ManageProjectsRoute

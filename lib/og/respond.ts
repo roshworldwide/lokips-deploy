@@ -4,7 +4,7 @@ import { buildEntityCard, buildFallbackCard, OG_IMAGE_SIZE } from './card.js';
 
 /**
  * Renders the 1200×630 PNG for an /api/og/* endpoint. `entity` is whatever
- * fetchProfile/fetchPost/fetchTool/fetchClub (lib/og/api.ts) returned — null
+ * fetchProfile/fetchPost/fetchTool (lib/og/api.ts) returned — null
  * means "not found, private, or the backend didn't respond", in which case
  * this still returns 200 with a generic branded Lokips card rather than a
  * broken-image icon in the wild on someone's shared link.

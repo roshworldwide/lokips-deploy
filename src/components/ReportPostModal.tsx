@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/hooks/useAuth';
 import { reportPost } from '@/lib/api/posts';
 import { apiErrorMessage } from '@/lib/apiClient';
 import type { Post } from '@/lib/index';
@@ -14,8 +13,7 @@ interface ReportPostModalProps {
   onClose: () => void;
 }
 
-export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostModalProps) {
-  const { user } = useAuth();
+export function ReportPostModal({ post, isOpen, onClose }: ReportPostModalProps) {
   const { toast } = useToast();
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
@@ -41,67 +39,20 @@ export function ReportPostModal({ post, author, isOpen, onClose }: ReportPostMod
       return;
     }
 
-    const clubId = post.clubId;
-
-    // Ordinary (non-club) posts go to the Lokips moderation team via the API.
-    // This path used to bail out with "Cannot report a non-club post", which
-    // is why Report Post appeared to do nothing outside clubs.
-    if (!clubId) {
-      setSubmitting(true);
-      try {
-        await reportPost(post.id, reason, notes || undefined);
-        toast({
-          title: 'Report submitted',
-          description: 'Thanks — the Lokips team will review this post.',
-        });
-        onClose();
-      } catch (e) {
-        toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    const report = {
-      id: 'report-' + Date.now(),
-      postId: post.id,
-      postContent: post.content,
-      postAuthorName: author?.name || 'Unknown',
-      postAuthorHandle: author?.username ? `@${author.username}` : '@unknown',
-      reportedBy: user?.name || 'Anonymous',
-      reportedByHandle: user?.username ? `@${user.username}` : '@anonymous',
-      reason: reason,
-      notes: notes || '',
-      clubId: clubId,
-      createdAt: Date.now(),
-      status: 'pending',
-    };
-
-    const existing = JSON.parse(localStorage.getItem(`club_reports_${clubId}`) || '[]');
-    
-    // Check if already reported by this user
-    const alreadyReported = existing.some((r: any) => r.postId === post.id && r.reportedByHandle === (user?.username ? `@${user.username}` : '@anonymous'));
-    
-    if (alreadyReported) {
+    // Reports go to the Lokips moderation team via the API.
+    setSubmitting(true);
+    try {
+      await reportPost(post.id, reason, notes || undefined);
       toast({
-        title: "Already reported",
-        description: "You have already reported this post.",
-        variant: "destructive"
+        title: 'Report submitted',
+        description: 'Thanks — the Lokips team will review this post.',
       });
       onClose();
-      return;
+    } catch (e) {
+      toast({ title: 'Error', description: apiErrorMessage(e), variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
     }
-
-    existing.unshift(report);
-    localStorage.setItem(`club_reports_${clubId}`, JSON.stringify(existing));
-
-    toast({
-      title: "Report submitted",
-      description: "Admin will review it.",
-    });
-    
-    onClose();
   };
 
   return (

@@ -79,6 +79,11 @@ class ComposePostScreenshotTest {
                         onClearSchedule = {},
                         onSetLocation = {},
                         onClearLocation = {},
+                        onTogglePoll = {},
+                        onAddPollOption = {},
+                        onRemovePollOption = {},
+                        onUpdatePollOption = { _, _ -> },
+                        onRemovePoll = {},
                         onPickImage = {},
                         onPickVideo = {},
                     )

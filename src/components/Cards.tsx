@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { updateTool, recordToolView } from '@/lib/api/tools';
 import { logImpression } from '@/lib/api/posts';
 import { useToolInteractions } from '@/contexts/ToolInteractionsContext';
@@ -673,7 +673,6 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
   const { getReplyCount } = useReplies();
   const { deletePost } = usePostDistribution();
   const navigate = useNavigate();
-  const location = useLocation();
   // Use author fields from post if available, otherwise lookup
   const postAny = post as any;
   // If this post belongs to the signed-in user, prefer their live profile data
@@ -790,9 +789,6 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
     isFollowing: false,
   };
   
-  // Check if this is a club post and we're on a profile page
-  const isClubPost = post.isClubPost === true && post.clubName && post.clubId;
-  const isOnProfilePage = location.pathname.includes('/profile');
   
   // The API-supplied `post` props are the source of truth for counts and
   // viewer-specific isLiked/isReposted flags. (The legacy localStorage
@@ -1070,22 +1066,6 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                 <span className="text-muted-foreground/50 flex-shrink-0">·</span>
                 <span className="text-muted-foreground text-sm flex-shrink-0">{getRelativeTime(post.timestamp)}</span>
                 
-                {/* Club Tag - Only show on profile pages for club posts */}
-                {isClubPost && isOnProfilePage && (
-                  <>
-                    <span className="text-muted-foreground/50 flex-shrink-0">·</span>
-                    <span
-                      className="club-post-tag"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        navigate(`/club/${post.clubId}`);
-                      }}
-                    >
-                      👥 {post.clubName}
-                    </span>
-                  </>
-                )}
               </div>
             </div>
           </div>

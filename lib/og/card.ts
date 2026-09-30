@@ -113,7 +113,7 @@ function Avatar(entity: OgEntity, rounded: boolean) {
   );
 }
 
-/** The 1200×630 preview card for a real entity (profile/post/tool/club). */
+/** The 1200×630 preview card for a real entity (profile/post/tool). */
 export function buildEntityCard(entity: OgEntity) {
   const rounded = entity.kind === 'profile';
   return h(

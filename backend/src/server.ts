@@ -31,6 +31,7 @@ import interactionsRoutes from './routes/interactions.routes.js';
 import messagesRoutes from './routes/messages.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import clubsRoutes from './routes/clubs.routes.js';
+import opinionsRoutes from './routes/opinions.routes.js';
 import toolsRoutes from './routes/tools.routes.js';
 import jobsRoutes from './routes/jobs.routes.js';
 import companiesRoutes from './routes/companies.routes.js';
@@ -298,6 +299,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       await api.register(messagesRoutes);
       await api.register(notificationsRoutes, { prefix: '/notifications' });
       await api.register(clubsRoutes, { prefix: '/clubs' });
+      await api.register(opinionsRoutes, { prefix: '/opinions' });
       await api.register(toolsRoutes, { prefix: '/tools' });
       if (env.WORK_ENABLED) await api.register(jobsRoutes);
       await api.register(companiesRoutes, { prefix: '/companies' });

@@ -71,7 +71,6 @@ function StepTypeSelect({
     { id: 'social_feed',    name: 'Social Feed' },
     { id: 'web_network',    name: 'Web Network' },
     { id: 'videos',         name: 'Ads in Videos' },
-    { id: 'clubs',          name: 'Clubs' },
     { id: 'finance_office', name: 'Finance Office' },
     { id: 'profile',        name: 'Profile Enrichment' },
   ];
