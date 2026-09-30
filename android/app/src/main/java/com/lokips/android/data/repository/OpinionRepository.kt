@@ -8,6 +8,10 @@ import com.lokips.android.data.model.LTopicDetailEnvelope
 import com.lokips.android.data.model.LTopicListEnvelope
 import com.lokips.android.data.model.MyOpinionsEnvelope
 import com.lokips.android.data.model.Opinion
+import com.lokips.android.data.model.OpinionSavePayload
+import com.lokips.android.data.model.OpinionViews
+import com.lokips.android.data.model.OpinionViewsPayload
+import com.lokips.android.data.model.OpinionVotePayload
 import com.lokips.android.data.model.ReportOpinionPayload
 import com.lokips.android.data.remote.LokipsApi
 import kotlinx.serialization.json.Json
@@ -26,21 +30,35 @@ class OpinionRepository @Inject constructor(
     suspend fun topics(userId: String? = null, cursor: String? = null): LTopicListEnvelope =
         apiCall(json) { api.listLTopics(userId = userId, cursor = cursor) }
 
-    suspend fun create(title: String, body: String?): LTopic =
-        apiCall(json) { api.createLTopic(CreateLTopicPayload(title, body?.takeIf { it.isNotBlank() })).topic }
+    suspend fun slugAvailable(slug: String): Boolean =
+        apiCall(json) { api.ltopicSlugAvailable(slug).available }
 
-    suspend fun topic(id: String, cursor: String? = null): LTopicDetailEnvelope =
-        apiCall(json) { api.fetchLTopic(id, cursor) }
+    suspend fun create(slug: String, description: String, logo: String?): LTopic =
+        apiCall(json) { api.createLTopic(CreateLTopicPayload(slug, description, logo)).topic }
 
-    suspend fun deleteTopic(id: String) {
-        apiCall(json) { api.deleteLTopic(id).orThrow() }
+    suspend fun topic(idOrSlug: String, cursor: String? = null, focus: String? = null): LTopicDetailEnvelope =
+        apiCall(json) { api.fetchLTopic(idOrSlug, cursor, focus) }
+
+    suspend fun saveTopic(id: String, saved: Boolean) {
+        apiCall(json) { api.saveLTopic(id, OpinionSavePayload(saved)).orThrow() }
     }
 
-    suspend fun post(topicId: String, body: String): Opinion =
-        apiCall(json) { api.postOpinion(topicId, CreateOpinionPayload(body)).opinion }
+    suspend fun post(topicId: String, text: String, avatarSeed: String): Opinion =
+        apiCall(json) { api.postOpinion(topicId, CreateOpinionPayload(text, avatarSeed)).opinion }
 
     suspend fun mine(cursor: String? = null): MyOpinionsEnvelope =
         apiCall(json) { api.myOpinions(cursor) }
+
+    suspend fun recordViews(topicIds: List<String>, opinionIds: List<String>): OpinionViews =
+        apiCall(json) { api.recordOpinionViews(OpinionViewsPayload(topicIds, opinionIds)) }
+
+    /** [dir]: "up", "down", or null to clear. */
+    suspend fun vote(id: String, dir: String?): Opinion =
+        apiCall(json) { api.voteOpinion(id, OpinionVotePayload(dir)).opinion }
+
+    suspend fun save(id: String, saved: Boolean) {
+        apiCall(json) { api.saveOpinion(id, OpinionSavePayload(saved)).orThrow() }
+    }
 
     suspend fun delete(id: String) {
         apiCall(json) { api.deleteOpinion(id).orThrow() }

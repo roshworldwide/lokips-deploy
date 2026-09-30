@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Public
@@ -71,6 +70,7 @@ import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.HashtagText
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.SubscriptionBadge
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
@@ -288,7 +288,7 @@ internal fun PostDetailContent(
                         }
                         ui.replies.isEmpty() -> item {
                             EmptyStateView(
-                                icon = Icons.AutoMirrored.Outlined.Comment,
+                                icon = LokipsIcons.Reply,
                                 title = "Be the first to reply.",
                             )
                         }
@@ -626,7 +626,7 @@ private fun ReplyHero(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Action(Icons.AutoMirrored.Outlined.Comment, reply.repliesCount, colors.muted, 18.dp, 13, "Reply") {}
+            Action(LokipsIcons.Reply, reply.repliesCount, colors.muted, 18.dp, 13, "Reply") {}
             Action(
                 icon = Icons.Filled.Repeat,
                 count = reply.reposts,

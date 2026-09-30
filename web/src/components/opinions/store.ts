@@ -1,0 +1,349 @@
+import { create } from 'zustand';
+import { apiErrorMessage } from '@/lib/apiClient';
+import {
+  createLTopic,
+  deleteOpinion,
+  fetchLTopic,
+  fetchLTopics,
+  fetchMyOpinions,
+  postOpinion,
+  recordOpinionViews,
+  reportOpinion,
+  saveLTopic,
+  saveOpinion,
+  voteOpinion,
+  type ApiLTopic,
+  type ApiOpinion,
+} from '@/lib/api/opinions';
+
+/**
+ * Opinions client state. Topics and opinions are kept in id-keyed maps so a
+ * vote / save / view / new-opinion count updates every screen showing that
+ * item (home grid, thread, My Opinions, the profile "L.Topics" tab) at once.
+ *
+ * zustand v5: select raw slices only (maps, id arrays, primitives) and derive
+ * lists with useMemo in the component — a selector that builds a new array
+ * re-renders forever.
+ */
+
+type Thread = { ids: string[]; cursor: string | null };
+
+type OpinionsState = {
+  viewer: { opinionId: string; handle: string } | null;
+  topics: Record<string, ApiLTopic>;
+  opinions: Record<string, ApiOpinion>;
+  homeIds: string[];
+  homeCursor: string | null;
+  homeLoaded: boolean;
+  threads: Record<string, Thread>;
+  mineIds: string[];
+  mineCursor: string | null;
+  mineLoaded: boolean;
+  composeTopicId: string | null;
+  toast: string | null;
+
+  putTopics: (list: ApiLTopic[]) => void;
+  loadHome: (more?: boolean) => Promise<void>;
+  loadMine: (more?: boolean) => Promise<void>;
+  /** Resolves the topic by slug (or id) and loads its first page of opinions. */
+  loadThread: (slug: string, focus?: string) => Promise<ApiLTopic>;
+  loadMoreThread: (topicId: string) => Promise<void>;
+  createTopic: (slug: string, description: string, logo: string | null) => Promise<ApiLTopic>;
+  postOpinion: (topicId: string, text: string, avatarSeed: string) => Promise<ApiOpinion | null>;
+  vote: (id: string, dir: 'up' | 'down') => void;
+  toggleSaveOpinion: (id: string) => void;
+  toggleSaveTopic: (id: string) => void;
+  removeOpinion: (id: string) => void;
+  report: (id: string) => void;
+  share: (path: string) => void;
+  openCompose: (topicId: string) => void;
+  closeCompose: () => void;
+  showToast: (message: string) => void;
+  clearToast: () => void;
+};
+
+const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.id, x]));
+const uniq = (ids: string[]) => [...new Set(ids)];
+
+/**
+ * Only `/opinions/me` rows carry `topic`; a thread page or a vote response
+ * returns the same opinion without it. Keep the one we already have, or the
+ * My Opinions card loses its header.
+ */
+function mergeOpinions(map: Record<string, ApiOpinion>, list: ApiOpinion[]): Record<string, ApiOpinion> {
+  const next = { ...map };
+  for (const o of list) next[o.id] = o.topic ? o : { ...o, topic: map[o.id]?.topic };
+  return next;
+}
+
+export const scoreOf = (o: ApiOpinion) => o.upvotes - o.downvotes;
+
+/** Thread order: best score first, then newest. */
+export const byScore = (a: ApiOpinion, b: ApiOpinion) => scoreOf(b) - scoreOf(a) || b.createdAt - a.createdAt;
+
+export const useOpinions = create<OpinionsState>((set, get) => ({
+  viewer: null,
+  topics: {},
+  opinions: {},
+  homeIds: [],
+  homeCursor: null,
+  homeLoaded: false,
+  threads: {},
+  mineIds: [],
+  mineCursor: null,
+  mineLoaded: false,
+  composeTopicId: null,
+  toast: null,
+
+  putTopics: (list) => set((s) => ({ topics: { ...s.topics, ...byId(list) } })),
+
+  loadHome: async (more = false) => {
+    const r = await fetchLTopics({ cursor: more ? get().homeCursor ?? undefined : undefined });
+    set((s) => ({
+      topics: { ...s.topics, ...byId(r.topics) },
+      homeIds: uniq([...(more ? s.homeIds : []), ...r.topics.map((t) => t.id)]),
+      homeCursor: r.nextCursor,
+      homeLoaded: true,
+    }));
+  },
+
+  loadMine: async (more = false) => {
+    const r = await fetchMyOpinions(more ? get().mineCursor ?? undefined : undefined);
+    set((s) => ({
+      viewer: { opinionId: r.opinionId, handle: r.handle },
+      opinions: mergeOpinions(s.opinions, r.opinions),
+      mineIds: uniq([...(more ? s.mineIds : []), ...r.opinions.map((o) => o.id)]),
+      mineCursor: r.nextCursor,
+      mineLoaded: true,
+    }));
+  },
+
+  loadThread: async (slug, focus) => {
+    const r = await fetchLTopic(slug, { focus });
+    const list = r.focus ? [...r.opinions, r.focus] : r.opinions;
+    set((s) => ({
+      topics: { ...s.topics, [r.topic.id]: r.topic },
+      opinions: mergeOpinions(s.opinions, list),
+      threads: { ...s.threads, [r.topic.id]: { ids: uniq(list.map((o) => o.id)), cursor: r.nextCursor } },
+    }));
+    return r.topic;
+  },
+
+  loadMoreThread: async (topicId) => {
+    const thread = get().threads[topicId];
+    if (!thread?.cursor) return;
+    const r = await fetchLTopic(topicId, { cursor: thread.cursor });
+    set((s) => ({
+      opinions: mergeOpinions(s.opinions, r.opinions),
+      threads: {
+        ...s.threads,
+        [topicId]: { ids: uniq([...thread.ids, ...r.opinions.map((o) => o.id)]), cursor: r.nextCursor },
+      },
+    }));
+  },
+
+  createTopic: async (slug, description, logo) => {
+    const topic = await createLTopic({ slug, description, logo });
+    set((s) => ({
+      topics: { ...s.topics, [topic.id]: topic },
+      homeIds: [topic.id, ...s.homeIds],
+      toast: 'Topic created',
+    }));
+    return topic;
+  },
+
+  postOpinion: async (topicId, text, avatarSeed) => {
+    try {
+      const posted = await postOpinion(topicId, text, avatarSeed);
+      let opinion = posted;
+      set((s) => {
+        const topic = s.topics[topicId];
+        const thread = s.threads[topicId];
+        if (topic) {
+          opinion = {
+            ...posted,
+            topic: { id: topic.id, slug: topic.slug, name: topic.name, description: topic.description },
+          };
+        }
+        return {
+          opinions: { ...s.opinions, [opinion.id]: opinion },
+          topics: topic ? { ...s.topics, [topicId]: { ...topic, opinionCount: topic.opinionCount + 1 } } : s.topics,
+          threads: thread ? { ...s.threads, [topicId]: { ...thread, ids: [opinion.id, ...thread.ids] } } : s.threads,
+          mineIds: s.mineLoaded ? [opinion.id, ...s.mineIds] : s.mineIds,
+          composeTopicId: null,
+          toast: 'Opinion posted',
+        };
+      });
+      return opinion;
+    } catch (e) {
+      set({ toast: apiErrorMessage(e) });
+      return null;
+    }
+  },
+
+  vote: (id, dir) => {
+    const before = get().opinions[id];
+    if (!before) return;
+    const next = before.myVote === dir ? null : dir;
+    // Optimistic: move the viewer's one vote, then reconcile with the server.
+    const optimistic: ApiOpinion = {
+      ...before,
+      myVote: next,
+      upvotes: before.upvotes - (before.myVote === 'up' ? 1 : 0) + (next === 'up' ? 1 : 0),
+      downvotes: before.downvotes - (before.myVote === 'down' ? 1 : 0) + (next === 'down' ? 1 : 0),
+    };
+    set((s) => ({ opinions: { ...s.opinions, [id]: optimistic } }));
+    voteOpinion(id, next).then(
+      (fresh) => set((s) => ({ opinions: mergeOpinions(s.opinions, [fresh]) })),
+      (e) => set((s) => ({ opinions: { ...s.opinions, [id]: before }, toast: apiErrorMessage(e) })),
+    );
+  },
+
+  toggleSaveOpinion: (id) => {
+    const before = get().opinions[id];
+    if (!before) return;
+    set((s) => ({ opinions: { ...s.opinions, [id]: { ...before, isSaved: !before.isSaved } } }));
+    saveOpinion(id, !before.isSaved).catch((e) =>
+      set((s) => ({ opinions: { ...s.opinions, [id]: before }, toast: apiErrorMessage(e) })),
+    );
+  },
+
+  toggleSaveTopic: (id) => {
+    const before = get().topics[id];
+    if (!before) return;
+    set((s) => ({ topics: { ...s.topics, [id]: { ...before, isSaved: !before.isSaved } } }));
+    saveLTopic(id, !before.isSaved).catch((e) =>
+      set((s) => ({ topics: { ...s.topics, [id]: before }, toast: apiErrorMessage(e) })),
+    );
+  },
+
+  removeOpinion: (id) => {
+    const opinion = get().opinions[id];
+    if (!opinion) return;
+    deleteOpinion(id).then(
+      () =>
+        set((s) => {
+          const topic = s.topics[opinion.topicId];
+          const thread = s.threads[opinion.topicId];
+          return {
+            topics: topic
+              ? { ...s.topics, [topic.id]: { ...topic, opinionCount: Math.max(0, topic.opinionCount - 1) } }
+              : s.topics,
+            threads: thread
+              ? { ...s.threads, [opinion.topicId]: { ...thread, ids: thread.ids.filter((x) => x !== id) } }
+              : s.threads,
+            mineIds: s.mineIds.filter((x) => x !== id),
+            toast: 'Opinion deleted',
+          };
+        }),
+      (e) => set({ toast: apiErrorMessage(e) }),
+    );
+  },
+
+  report: (id) => {
+    reportOpinion(id, 'inappropriate').then(
+      () => set({ toast: 'Reported. Thanks for letting us know.' }),
+      (e) => set({ toast: apiErrorMessage(e) }),
+    );
+  },
+
+  share: (path) => {
+    const url = `${window.location.origin}${path}`;
+    const done = (toast: string) => set({ toast });
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).then(
+        () => done('Link copied'),
+        () => done("Couldn't copy link"),
+      );
+    } else {
+      done("Couldn't copy link");
+    }
+  },
+
+  openCompose: (topicId) => set({ composeTopicId: topicId }),
+  closeCompose: () => set({ composeTopicId: null }),
+  showToast: (toast) => set({ toast }),
+  clearToast: () => set({ toast: null }),
+}));
+
+// ── View counting ────────────────────────────────────────────────────────────
+// Cards report themselves once per page session when they scroll into view;
+// the batch goes out every 1.5s. The server only counts one view per viewer
+// per hour, so this is purely about not sending the same id twice.
+const seen = new Set<string>();
+const pending = { topicIds: new Set<string>(), opinionIds: new Set<string>() };
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function queueView(kind: 'topic' | 'opinion', id: string) {
+  const key = `${kind}:${id}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  (kind === 'topic' ? pending.topicIds : pending.opinionIds).add(id);
+  flushTimer ??= setTimeout(flushViews, 1500);
+}
+
+function flushViews() {
+  flushTimer = null;
+  const body = { topicIds: [...pending.topicIds], opinionIds: [...pending.opinionIds] };
+  pending.topicIds.clear();
+  pending.opinionIds.clear();
+  if (!body.topicIds.length && !body.opinionIds.length) return;
+  recordOpinionViews(body).then(
+    (r) =>
+      useOpinions.setState((s) => {
+        const topics = { ...s.topics };
+        for (const [id, views] of Object.entries(r.topics)) if (topics[id]) topics[id] = { ...topics[id], views };
+        const opinions = { ...s.opinions };
+        for (const [id, views] of Object.entries(r.opinions))
+          if (opinions[id]) opinions[id] = { ...opinions[id], views };
+        return { topics, opinions };
+      }),
+    () => undefined, // a lost view count isn't worth an error toast
+  );
+}
+
+// ── Display helpers (ported from the Opinions prototype) ─────────────────────
+const PALETTE = ['#1D9BF0', '#F91880', '#00BA7C', '#FFD400', '#7856FF', '#FF7A00', '#F4212E'] as const;
+
+/** Deterministic solid / gradient fill for the anonymous "bt" avatar. */
+export function avatarBackground(seed: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h >>>= 0;
+  const at = (shift: number) => PALETTE[(h >>> shift) % PALETTE.length];
+  const a = at(0);
+  let b = at(3);
+  if (b === a) b = PALETTE[(PALETTE.indexOf(a) + 1) % PALETTE.length];
+  let c = at(6);
+  if (c === a || c === b) c = PALETTE[(PALETTE.indexOf(b) + 2) % PALETTE.length];
+  const mode = h % 3;
+  if (mode === 0) return a;
+  if (mode === 1) return `linear-gradient(45deg, ${a}, ${b})`;
+  return `linear-gradient(45deg, ${a}, ${b}, ${c})`;
+}
+
+export const formatCount = (n: number) => n.toLocaleString('en-US');
+
+export const topicLetter = (name: string) => (name.replace(/^L\./, '')[0] ?? 'L').toUpperCase();
+
+export function formatAgo(ts: number, now = Date.now()): string {
+  const min = Math.floor(Math.max(0, now - ts) / 60_000);
+  if (min < 1) return 'Just now';
+  if (min < 60) return min === 1 ? '1 minute ago' : `${min} minutes ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return hr === 1 ? '1 hour ago' : `${hr} hours ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return day === 1 ? '1 day ago' : `${day} days ago`;
+  const week = Math.floor(day / 7);
+  if (week < 5) return week === 1 ? '1 week ago' : `${week} weeks ago`;
+  const month = Math.floor(day / 30);
+  return month <= 1 ? '1 month ago' : `${month} months ago`;
+}
+
+export const topicCreatedLabel = (ts: number) => `Created ${formatAgo(ts)}`;
+
+export const topicPath = (slug: string) => `/opinions/${encodeURIComponent(slug)}`;
+export const opinionPath = (slug: string, id: string) => `${topicPath(slug)}/${encodeURIComponent(id)}`;

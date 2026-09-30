@@ -3,43 +3,51 @@ package com.lokips.android.data.model
 import kotlinx.serialization.Serializable
 
 /**
- * Mirrors `backend/src/routes/opinions.routes.ts`. An [LTopic] is public (its
- * creator is shown and it lists on their profile); an [Opinion] is anonymous —
- * the author is only ever their [Opinion.opinionId] pseudonym.
+ * Mirrors `backend/src/routes/opinions.routes.ts`. An [LTopic] (`L.<slug>`)
+ * is public and permanent — its creator's handle is shown and it lists on
+ * their profile. An [Opinion] is anonymous: the author is only ever their
+ * [Opinion.authorOpinionId] pseudonym; [Opinion.myVote] / [Opinion.isSaved] /
+ * [Opinion.isMine] are the VIEWER's own state.
  */
 @Serializable
 data class LTopic(
     val id: String,
-    val title: String,
-    val body: String? = null,
-    val createdAt: Long,
-    val opinionsCount: Int = 0,
-    val creator: LTopicCreator,
-)
-
-@Serializable
-data class LTopicCreator(
-    val id: String,
+    val slug: String,
+    /** `L.<slug>` */
     val name: String,
-    val username: String,
-    val avatar: String? = null,
-    val isVerified: Boolean = false,
+    val description: String,
+    /** A small `data:image/...;base64,` URL, or null for the gradient letter mark. */
+    val logo: String? = null,
+    val createdAt: Long,
+    val opinionCount: Int = 0,
+    val views: Int = 0,
+    val creatorHandle: String = "",
+    val isSaved: Boolean = false,
 )
 
 @Serializable
 data class Opinion(
     val id: String,
     val topicId: String,
-    val body: String,
+    val authorOpinionId: String,
+    val text: String,
+    val avatarSeed: String,
+    val upvotes: Int = 0,
+    val downvotes: Int = 0,
+    val views: Int = 0,
     val createdAt: Long,
-    val opinionId: String,
+    /** "up", "down" or null. */
+    val myVote: String? = null,
+    val isSaved: Boolean = false,
     val isMine: Boolean = false,
-    /** Present on "My opinions" rows only. */
+    /** Present on "My Opinions" rows only. */
     val topic: OpinionTopicRef? = null,
-)
+) {
+    val score: Int get() = upvotes - downvotes
+}
 
 @Serializable
-data class OpinionTopicRef(val id: String, val title: String)
+data class OpinionTopicRef(val id: String, val slug: String, val name: String, val description: String)
 
 @Serializable
 data class LTopicListEnvelope(val topics: List<LTopic>, val nextCursor: String? = null)
@@ -48,19 +56,44 @@ data class LTopicListEnvelope(val topics: List<LTopic>, val nextCursor: String? 
 data class LTopicEnvelope(val topic: LTopic)
 
 @Serializable
-data class LTopicDetailEnvelope(val topic: LTopic, val opinions: List<Opinion>, val nextCursor: String? = null)
+data class LTopicDetailEnvelope(
+    val topic: LTopic,
+    val opinions: List<Opinion>,
+    val nextCursor: String? = null,
+    val focus: Opinion? = null,
+)
 
 @Serializable
 data class OpinionEnvelope(val opinion: Opinion)
 
 @Serializable
-data class MyOpinionsEnvelope(val opinionId: String, val opinions: List<Opinion>, val nextCursor: String? = null)
+data class MyOpinionsEnvelope(
+    val opinionId: String,
+    val handle: String,
+    val opinions: List<Opinion>,
+    val nextCursor: String? = null,
+)
 
 @Serializable
-data class CreateLTopicPayload(val title: String, val body: String? = null)
+data class SlugAvailability(val available: Boolean, val valid: Boolean)
 
 @Serializable
-data class CreateOpinionPayload(val body: String)
+data class OpinionViews(val topics: Map<String, Int> = emptyMap(), val opinions: Map<String, Int> = emptyMap())
+
+@Serializable
+data class CreateLTopicPayload(val slug: String, val description: String, val logo: String? = null)
+
+@Serializable
+data class CreateOpinionPayload(val text: String, val avatarSeed: String)
+
+@Serializable
+data class OpinionVotePayload(val dir: String?)
+
+@Serializable
+data class OpinionSavePayload(val saved: Boolean)
+
+@Serializable
+data class OpinionViewsPayload(val topicIds: List<String>, val opinionIds: List<String>)
 
 @Serializable
 data class ReportOpinionPayload(val reason: String)

@@ -1,10 +1,12 @@
-# Vercel edge layer — `middleware.ts`, `api/`, `lib/`
+# Vercel edge layer — `web/middleware.ts`, `web/api/`, `web/lib/`
 
 **Last verified:** 2026-09-27 · Vercel Edge Runtime + `@vercel/og`
 
 Eleven files, ~570 lines, that sit **in front of** the web SPA. Small but easy to
 misfile: these are not part of `src/`, they don't run in the browser, and they
-are the only server-side code that deploys to Vercel.
+are the only server-side code that deploys to Vercel. They live in `web/` next
+to the SPA because Vercel requires `middleware.ts` and `api/` at the project's
+Root Directory, which is `web/`. **Paths in this file are relative to `web/`.**
 
 ```
 middleware.ts        edge middleware — runs on every request
@@ -53,10 +55,9 @@ remembered in a cookie. API paths and subresources are exempt.
   `tsconfig.node.json`. A type error here won't fail the web typecheck.
 - **They import with `.js` extensions** (`./lib/og/bots.js`) because the edge
   runtime resolves ESM at runtime. That's correct, not a mistake to "fix".
-- **`.vercelignore` decides what ships.** It excludes `backend/`, `ios/`,
-  `android/`, `deploy/`, `supabase/`, and `docs/` — only the Vite build plus
-  `api/og` deploys. If you add a root directory that Vercel shouldn't upload,
-  add it there.
+- **The Vercel project's Root Directory is `web/`** (a dashboard setting, not in
+  the repo), so nothing outside `web/` is uploaded. `.vercelignore` only trims
+  local scratch inside `web/` (`dist/`, `node_modules/`, `examples/`).
 - `vercel.json` holds the SPA rewrites and the security headers, including a CSP
   whose allowlist covers Razorpay, Unsplash, Supabase, and S3. Adding a
   third-party script or image host means editing that CSP.

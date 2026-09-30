@@ -62,6 +62,12 @@ object ShareLinks {
     /** A user's public profile page. */
     fun profile(username: String): String = "$BASE/@$username"
 
+    /** An L.Topic's opinion thread (web `/opinions/:slug`). Copied, not shared — web parity. */
+    fun opinionTopic(slug: String): String = "$BASE/opinions/$slug"
+
+    /** One opinion inside its thread (web `/opinions/:slug/:opinionId`). */
+    fun opinion(slug: String, opinionId: String): String = "$BASE/opinions/$slug/$opinionId"
+
     /** Tool share copy — fixed template (client spec 2026-08-14). */
     fun toolMessage(name: String, tagline: String, id: String): String =
         "I just discovered this tool on Lokips:\n\n" +

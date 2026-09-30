@@ -17,11 +17,11 @@ independent codebases that all speak to the same Fastify backend at `/api/v1`.
 
 | Sub-project | Stack | Size |
 |---|---|---|
-| `src/` | React 18 + Vite + TS + Tailwind v4 + shadcn | 277 files, ~76k lines |
+| `web/` (app in `web/src/`) | React 18 + Vite + TS + Tailwind v4 + shadcn | 277 files, ~76k lines |
 | `backend/` | Fastify 4 + Postgres + Zod + JWT | 120 files, ~24k lines, 31 route modules |
 | `ios/` | SwiftUI (iOS 17), XcodeGen, Fastlane | 197 Swift files, ~40k lines |
 | `android/` | Kotlin + Compose + Hilt | 278 Kotlin files, 66 test files |
-| `middleware.ts` + `api/` + `lib/` | Vercel edge functions | 12 files, ~600 lines |
+| `web/middleware.ts` + `web/api/` + `web/lib/` | Vercel edge functions | 12 files, ~600 lines |
 | 6 satellite sites | static HTML or standalone Vite apps | ~390 files |
 
 Total ~349k lines, 1,667 tracked files.
@@ -67,20 +67,20 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 
 ## Conventions
 
-- **TypeScript is loose.** `tsconfig.app.json` sets `strict: false` (though
-  `noImplicitAny: true`). Don't assume null-safety is enforced; the root
-  `tsconfig.json` is solution-style with `files: []`, so its compiler options
-  do **not** apply to `src/`.
+- **TypeScript is loose.** `web/tsconfig.app.json` sets `strict: false` (though
+  `noImplicitAny: true`). Don't assume null-safety is enforced; `web/tsconfig.json`
+  is solution-style with `files: []`, so its compiler options do **not** apply
+  to `web/src/`.
 - **Validation:** Zod everywhere on the backend, `.strict()` so unknown fields
   are rejected rather than ignored.
 - **Tests:** Vitest on both web and backend. Backend tests hit a **real
   Postgres** and reset the schema per file.
-- **Package managers are mixed.** The root has `package-lock.json`,
-  `pnpm-lock.yaml`, *and* declares `packageManager: pnpm@11.20.0`; CI uses
-  `npm ci`. Follow CI (npm) at the root unless a sub-project has only a pnpm
-  lockfile. Don't add a third.
+- **Package managers are mixed.** `web/package.json` declares
+  `packageManager: pnpm@11.20.0` but ships only a `package-lock.json`, and CI
+  uses `npm ci`. Follow CI (npm) unless a sub-project has only a pnpm
+  lockfile. Don't add a third. The repo root has no `package.json`.
 - **Comment style:** this codebase writes unusually thorough "why" comments
-  (see `backend/src/db.ts`, `middleware.ts`, `downloads.lokips.com/config.js`).
+  (see `backend/src/db.ts`, `web/middleware.ts`, `downloads.lokips.com/config.js`).
   Match that when you touch non-obvious code.
 
 ## Repo-wide gotchas
@@ -88,14 +88,12 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 - **`README.md` is materially wrong** about the database, the router, and the
   deploy topology. The table of specific errors is in
   [`../CLAUDE.md`](../CLAUDE.md). Don't trust it; don't cite it.
-- **Backend CI does not actually test.** `.github/workflows/ci.yml:26` runs
-  `npm test` with **no Postgres service container**, while
-  `backend/vitest.config.ts` points at `localhost:5432/lokips_test`. 40 backend
-  test files almost certainly fail to connect. The step is still labelled
-  "in-memory DB" — a leftover from the SQLite era. See [deploy.md](deploy.md).
-- **`supabase/` at the root is dead** — edge-function stubs, excluded by
-  `.vercelignore`, referenced by nothing. Ironic, given Supabase *is* the
-  live database; the name is the only thing connecting them.
+- **Backend CI tests against a Postgres service container** (added
+  2026-09-30; previously it had none and every test failed to connect). See
+  [deploy.md](deploy.md).
+- **`supabase/` at the root is dead** — edge-function stubs, outside Vercel's
+  `web/` root, referenced only by the unused `test:edge-functions` script. The live database is AWS RDS
+  Postgres (it was Supabase before that).
 - **Two parallel deploy configs** (`deploy/` and `deploy/ec2/`) each with their
   own Caddyfile, compose file, and smoke script. `deploy/ec2/` is the one CI
   uses. See [deploy.md](deploy.md).
@@ -115,6 +113,6 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 | What the API returns | `backend/src/lib/serializers.ts` + the route file |
 | What config is required | `backend/src/env.ts` |
 | What the schema is | `backend/src/schema.pg.sql` + `backend/src/migrations/` |
-| What deploys to Vercel | `.vercelignore` + `vercel.json` |
+| What deploys to Vercel | Root Directory `web/` + `web/vercel.json` + `web/.vercelignore` |
 | Long-form backend reference | `docs/BACKEND-DOCS.md` |
 | Anything in `docs/legacy/` | Historical — ignore |

@@ -108,7 +108,7 @@ private val ALL_FAQS = listOf(
     Faq("tools", "Can I collaborate on private projects?", "Yes. If a project is uploaded as private, only approved followers can request access, and they can collaborate once the owner approves."),
     // Opinions
     Faq("opinions", "What are Opinions and L.Topics?", "An L.Topic is a question or subject anyone can start from Opinions. Others answer it with opinions, which are anonymous. L.Topics you create are shown on your profile; your opinions are not."),
-    Faq("opinions", "What is my Opinion ID?", "Every account gets an Opinion ID like opinion7k2m9x. Your opinions are shown under it instead of your name. You can see yours at the top of the Opinions screen."),
+    Faq("opinions", "What is my Opinion ID?", "Every account gets an Opinion ID like opinion7X9K2M. Your opinions are shown under it instead of your name. You can see yours on My Opinions and whenever you write an opinion."),
     Faq("opinions", "Where can I see my opinions?", "Open Opinions and switch to the \"My opinions\" tab. It is the only place your opinions are listed together, and only you can see it."),
     // Messages
     Faq("messages", "How do I send a direct message?", "Go to Messages from the sidebar. Click the \"+\" button, search for a user, and start chatting. You can also start a DM from someone's profile page."),

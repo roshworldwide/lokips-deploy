@@ -19,7 +19,19 @@ const feed = async (app: FastifyInstance, who: TestUser | null, qs = '') => {
   return res.json() as { posts: FeedPost[]; nextCursor: string | null };
 };
 
-describe('personalized feed', () => {
+/** Mark posts as seen by `who`, the way a scrolled-past card does. */
+const markSeen = async (who: TestUser, ids: string[]) => {
+  for (const id of ids) {
+    await getDb().prepare('INSERT INTO post_impressions (post_id, user_id, ts) VALUES (?, ?, ?)').run(id, who.user.id, Date.now());
+  }
+};
+
+const follow = (app: FastifyInstance, who: TestUser, target: TestUser) =>
+  app.inject({ method: 'POST', url: `${BASE}/follows/${target.user.id}`, headers: who.auth });
+
+// Posts created in this block never carry hashtags except where a test needs
+// a trending tag — the Trending list is shared across the whole database.
+describe('social feed batches', () => {
   let app: FastifyInstance;
   beforeAll(async () => {
     app = await makeApp();
@@ -28,98 +40,85 @@ describe('personalized feed', () => {
     await app.close();
   });
 
-  it('ranks followed > interest-matched > everything else, and dedupes across tiers', async () => {
-    const stranger = await signup(app);
-    const topicAuthor = await signup(app);
+  it('is one batch of at most 20, led by up to 5 unseen posts from followed accounts', async () => {
     const followed = await signup(app);
-    const viewer = await signup(app, { interests: ['Technology'] });
+    const stranger = await signup(app);
+    const viewer = await signup(app);
+    await follow(app, viewer, followed);
+    const followedIds: string[] = [];
+    for (let i = 0; i < 7; i++) followedIds.push((await post(app, followed, { content: `followed ${i}` })).id);
+    for (let i = 0; i < 20; i++) await post(app, stranger, { content: `stranger ${i}` });
 
-    await app.inject({ method: 'POST', url: `${BASE}/follows/${followed.user.id}`, headers: viewer.auth });
+    const { posts, nextCursor } = await feed(app, viewer);
+    expect(nextCursor).toBeNull(); // refresh for more — no load-more
+    expect(posts).toHaveLength(20);
+    // The 5 newest (a set: posts created within the same millisecond tie).
+    expect(new Set(posts.slice(0, 5).map((p) => p.id))).toEqual(new Set(followedIds.slice(-5)));
 
-    // Created in the OPPOSITE order to the expected ranking, so a merely
-    // chronological feed would fail every assertion below.
-    // (Followed AND interest-matching: must appear exactly once, in tier 0.)
-    const followedPost = await post(app, followed, { content: 'also about #technology' });
-    const topicPost = await post(app, topicAuthor, { content: 'shipping something #technology' });
-    const strangerPost = await post(app, stranger, { content: 'unrelated chatter' });
-
-    const { posts } = await feed(app, viewer, '?limit=50');
-    const ids = posts.map((p) => p.id);
-
-    expect(ids.filter((id) => id === followedPost.id)).toHaveLength(1); // deduped
-    expect(ids.indexOf(followedPost.id)).toBeLessThan(ids.indexOf(topicPost.id));
-    expect(ids.indexOf(topicPost.id)).toBeLessThan(ids.indexOf(strangerPost.id));
+    // Seen followed posts don't come back at the top: phase 1 is skipped.
+    await markSeen(viewer, followedIds);
+    const again = (await feed(app, viewer)).posts.map((p) => p.id);
+    expect(followedIds).not.toContain(again[0]);
   });
 
-  it("puts the viewer's own posts in the top tier", async () => {
+  it("puts the viewer's own new posts with the followed ones", async () => {
     const other = await signup(app);
     const me = await signup(app);
     const mine = await post(app, me, { content: 'my own post' });
     await post(app, other, { content: 'someone else, posted later' });
-    const { posts } = await feed(app, me, '?limit=50');
-    expect(posts[0].id).toBe(mine.id); // newer stranger post still ranks below
+    const { posts } = await feed(app, me);
+    expect(posts[0].id).toBe(mine.id);
   });
 
-  it('paginates without repeats or gaps, and rotates sources (max 3 in a row per tier)', async () => {
-    const followed = await signup(app);
-    const viewer = await signup(app, { interests: ['Design'] });
-    await app.inject({ method: 'POST', url: `${BASE}/follows/${followed.user.id}`, headers: viewer.auth });
+  it('follows the followed posts with posts from the top trending hashtags', async () => {
+    const tagger = await signup(app);
+    const viewer = await signup(app); // follows nobody → phase 2 leads
+    const tagged: string[] = [];
+    for (let i = 0; i < 6; i++) tagged.push((await post(app, tagger, { content: `mango ${i} #mangoes` })).id);
 
-    const followedIds: string[] = [];
-    for (let i = 0; i < 5; i++) followedIds.push((await post(app, followed, { content: `followed ${i}` })).id);
-    const other = await signup(app);
-    const fillerIds: string[] = [];
-    for (let i = 0; i < 5; i++) fillerIds.push((await post(app, other, { content: `filler ${i}` })).id);
-    const expected = [...followedIds, ...fillerIds];
-
-    // Cursor walk in tiny pages: every post arrives exactly once. (With
-    // interleaving, page COMPOSITION depends on the page size — a limit-2 walk
-    // legitimately orders differently than one limit-100 page — but repeats or
-    // gaps are still bugs.)
-    const walked: string[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < 60; page++) {
-      const url: string = `?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-      const res: { posts: FeedPost[]; nextCursor: string | null } = await feed(app, viewer, url);
-      walked.push(...res.posts.map((p) => p.id));
-      cursor = res.nextCursor;
-      if (!cursor) break;
-    }
-    expect(new Set(walked).size).toBe(walked.length); // no post served twice
-    for (const id of expected) expect(walked).toContain(id); // nothing dropped
-
-    // A full page ROTATES sources: the followed account leads, but never more
-    // than 3 of its posts in a row before another source takes a turn.
-    const { posts } = await feed(app, viewer, '?limit=20');
-    const followedSet = new Set(followedIds);
-    expect(followedSet.has(posts[0].id)).toBe(true); // followed still leads
-    let run = 0;
-    let maxRun = 0;
-    for (const p of posts) {
-      run = followedSet.has(p.id) ? run + 1 : 0;
-      if (run > maxRun) maxRun = run;
-    }
-    expect(maxRun).toBeLessThanOrEqual(3); // 5 followed posts never appear 4+ consecutively
+    const ids = (await feed(app, viewer)).posts.map((p) => p.id);
+    expect(new Set(ids.slice(0, 6))).toEqual(new Set(tagged));
   });
 
-  it('falls back to chronological when the viewer follows nobody and has no interests', async () => {
+  it('never repeats a seen post while unseen ones remain, then falls back to seen ones last', async () => {
     const author = await signup(app);
-    await post(app, author, { content: 'anything at all' });
-    const loner = await signup(app);
-    const { posts } = await feed(app, loner, '?limit=50');
+    const viewer = await signup(app);
+    for (let i = 0; i < 25; i++) await post(app, author, { content: `plenty ${i}` });
+
+    const first = (await feed(app, viewer)).posts.map((p) => p.id);
+    expect(first).toHaveLength(20);
+    await markSeen(viewer, first);
+
+    const second = (await feed(app, viewer)).posts.map((p) => p.id);
+    expect(second.some((id) => first.includes(id))).toBe(false); // 20+ unseen were still left
+
+    // Leave only three unseen: they come first, then already-seen posts fill the batch.
+    const keep = second.slice(0, 3);
+    const all = (await getDb().prepare('SELECT id FROM posts').all()) as { id: string }[];
+    await markSeen(viewer, all.map((r) => r.id).filter((id) => !keep.includes(id) && !first.includes(id)));
+    const third = (await feed(app, viewer)).posts.map((p) => p.id);
+    expect(third).toHaveLength(20);
+    expect(new Set(third.slice(0, 3))).toEqual(new Set(keep));
+  });
+
+  it('keeps videos to at most 40% of the random part of the batch', async () => {
+    const author = await signup(app);
+    const viewer = await signup(app);
+    for (let i = 0; i < 25; i++) {
+      await post(app, author, { content: `clip ${i}`, media: ['https://cdn.example.com/clip.mp4'], mediaType: 'video' });
+    }
+    const { posts } = await feed(app, viewer);
+    expect(posts.filter((p) => p.mediaType === 'video').length).toBeLessThanOrEqual(8); // 40% of 20
+    expect(posts.some((p) => p.mediaType !== 'video')).toBe(true);
+  });
+
+  it('anonymous viewers still get a (random) batch', async () => {
+    const author = await signup(app);
+    await post(app, author, { content: 'public post' });
+    const { posts, nextCursor } = await feed(app, null);
     expect(posts.length).toBeGreaterThan(0);
-    for (let i = 1; i < posts.length; i++) {
-      expect((posts[i - 1] as unknown as { createdAt: number }).createdAt).toBeGreaterThanOrEqual(
-        (posts[i] as unknown as { createdAt: number }).createdAt,
-      );
-    }
-  });
-
-  it('anonymous viewers still get a chronological feed', async () => {
-    const author = await signup(app);
-    const p = await post(app, author, { content: 'public post' });
-    const { posts } = await feed(app, null, '?limit=50');
-    expect(posts.some((x) => x.id === p.id)).toBe(true);
+    expect(posts.length).toBeLessThanOrEqual(20);
+    expect(nextCursor).toBeNull();
   });
 
   it('contentType splits the social feed from the video feed', async () => {
@@ -138,6 +137,48 @@ describe('personalized feed', () => {
     const social = (await feed(app, author, '?limit=50&contentType=social')).posts.map((p) => p.id);
     expect(social).toContain(txt.id);
     expect(social).not.toContain(vid.id);
+  });
+});
+
+describe('videos stream', () => {
+  let app: FastifyInstance;
+  beforeAll(async () => {
+    app = await makeApp();
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const clip = (who: TestUser, i: number) =>
+    post(app, who, { content: `clip ${i}`, media: [`https://cdn.example.com/${i}.mp4`], mediaType: 'video' });
+  type VideoPost = FeedPost & { userId: string };
+  const videos = async (who: TestUser, qs: string) =>
+    (await feed(app, who, `?contentType=video${qs}`)) as { posts: VideoPost[]; nextCursor: string | null };
+
+  it('never plays the same account twice in a row, unwatched first, then replays', async () => {
+    const [a, b, c, viewer] = [await signup(app), await signup(app), await signup(app), await signup(app)];
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push((await clip(a, i)).id);
+    for (let i = 6; i < 9; i++) ids.push((await clip(b, i)).id);
+    for (let i = 9; i < 12; i++) ids.push((await clip(c, i)).id);
+
+    const page = await videos(viewer, '&limit=12');
+    expect(page.posts).toHaveLength(12);
+    for (let i = 1; i < page.posts.length; i++) expect(page.posts[i].userId).not.toBe(page.posts[i - 1].userId);
+
+    // Continuous: the cursor keeps going, and runs out once everything has played.
+    expect(page.nextCursor).not.toBeNull();
+    const after = await videos(viewer, `&limit=12&cursor=${encodeURIComponent(page.nextCursor!)}`);
+    expect(after.posts).toHaveLength(0);
+    expect(after.nextCursor).toBeNull();
+
+    // Watched ones wait until nothing unwatched is left.
+    const watched = ids.slice(0, 4);
+    await markSeen(viewer, watched);
+    const fresh = (await videos(viewer, '&limit=20')).posts.map((p) => p.id);
+    expect(fresh).toHaveLength(12);
+    expect(fresh.slice(0, 8).some((id) => watched.includes(id))).toBe(false);
+    expect(new Set(fresh.slice(8))).toEqual(new Set(watched));
   });
 });
 

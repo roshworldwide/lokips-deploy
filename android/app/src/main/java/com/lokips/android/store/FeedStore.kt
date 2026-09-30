@@ -63,9 +63,10 @@ class FeedStore @Inject constructor(
             mergePosts(page.items)
             updateTab(kind) {
                 it.copy(
-                    // No backend personalization yet — every device would
-                    // otherwise see this page in the exact same order.
-                    postIds = FeedShuffle.apply(page.items.timelineIds()),
+                    // For You is one server-built batch (followed → trending →
+                    // random, ≤20, nothing already seen): keep its order, a
+                    // shuffle would scatter the phases. Other tabs still shuffle.
+                    postIds = page.items.timelineIds().let { ids -> if (kind == FeedKind.FOR_YOU) ids else FeedShuffle.apply(ids) },
                     nextCursor = page.nextCursor,
                     hasMore = page.nextCursor != null,
                     isRefreshing = false,

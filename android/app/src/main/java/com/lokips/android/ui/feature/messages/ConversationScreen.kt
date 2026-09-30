@@ -34,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Done
@@ -100,6 +99,7 @@ import com.lokips.android.data.repository.UploadRepository
 import com.lokips.android.store.InboxStore
 import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -675,7 +675,7 @@ private fun ReplyChip(ui: ConversationViewModel.UiState, viewerId: String, onCan
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.AutoMirrored.Filled.Reply, null, tint = colors.blue, modifier = Modifier.size(18.dp))
+        Icon(LokipsIcons.Reply, null, tint = colors.blue, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Text(
                 "Replying to ${if (target.isMine(viewerId)) "yourself" else (ui.otherName ?: "them")}",

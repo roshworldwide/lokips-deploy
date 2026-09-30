@@ -1,7 +1,8 @@
 package com.lokips.android.ui.feature.opinions
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,43 +11,35 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.lokips.android.core.common.RelativeTime
+import com.lokips.android.core.common.ShareLinks
+import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Opinion
 import com.lokips.android.data.repository.OpinionRepository
-import com.lokips.android.store.SessionManager
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -58,36 +51,72 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** One L.Topic + its anonymous opinions. */
+/** Moves the viewer's single vote (toggle off, switch, or cast) — the optimistic half of POST /vote. */
+internal fun Opinion.withVote(dir: String): Opinion {
+    val next = if (myVote == dir) null else dir
+    return copy(
+        myVote = next,
+        upvotes = upvotes - (if (myVote == "up") 1 else 0) + (if (next == "up") 1 else 0),
+        downvotes = downvotes - (if (myVote == "down") 1 else 0) + (if (next == "down") 1 else 0),
+    )
+}
+
+/** Thread order: best score first, then newest (the prototype's `threadOpinions`). */
+internal val ThreadOrder: Comparator<Opinion> = compareByDescending<Opinion> { it.score }.thenByDescending { it.createdAt }
+
+/** One L.Topic and its anonymous opinions. */
 @HiltViewModel
 class LTopicDetailViewModel @Inject constructor(
     private val repository: OpinionRepository,
-    private val sessionManager: SessionManager,
 ) : ViewModel() {
 
     data class UiState(
         val topic: LTopic? = null,
         val opinions: List<Opinion> = emptyList(),
         val cursor: String? = null,
+        val missing: Boolean = false,
         val opinionId: String? = null,
+        val composing: Boolean = false,
         val posting: Boolean = false,
-        val error: String? = null,
     )
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+    private var composeHandled = false
 
-    val currentUserId: String? get() = sessionManager.user?.id
+    private val views = ViewBatcher(viewModelScope, repository) { counts ->
+        _ui.update { s ->
+            s.copy(
+                topic = s.topic?.let { t -> counts.topics[t.id]?.let { t.copy(views = it) } ?: t },
+                opinions = s.opinions.map { o -> counts.opinions[o.id]?.let { o.copy(views = it) } ?: o },
+            )
+        }
+    }
 
-    fun load(id: String) {
+    fun load(slug: String, focus: String?, compose: Boolean) {
         viewModelScope.launch {
-            runCatching { repository.topic(id) to repository.mine() }
-                .onSuccess { (t, me) ->
+            runCatching { repository.topic(slug, focus = focus) }
+                .onSuccess { r ->
+                    // A shared /opinions/<slug>/<opinion> link: its opinion rides along even off the first page.
+                    val list = (r.opinions + listOfNotNull(r.focus)).distinctBy { it.id }
+                    // "Write opinion" on a profile card lands here with the sheet open — once, not on every return.
+                    val openCompose = compose && !composeHandled
+                    composeHandled = true
                     _ui.update {
-                        it.copy(topic = t.topic, opinions = t.opinions, cursor = t.nextCursor, opinionId = me.opinionId, error = null)
+                        it.copy(
+                            topic = r.topic,
+                            opinions = list,
+                            cursor = r.nextCursor,
+                            missing = false,
+                            composing = it.composing || openCompose,
+                        )
                     }
+                    views.topic(r.topic.id)
                 }
-                .onFailure { e -> _ui.update { it.copy(error = e.message ?: "Failed to load L.Topic") } }
+                .onFailure { _ui.update { it.copy(missing = true) } }
+            if (_ui.value.opinionId == null) {
+                runCatching { repository.mine() }.onSuccess { m -> _ui.update { it.copy(opinionId = m.opinionId) } }
+            }
         }
     }
 
@@ -95,46 +124,61 @@ class LTopicDetailViewModel @Inject constructor(
         val topic = _ui.value.topic ?: return
         val cursor = _ui.value.cursor ?: return
         viewModelScope.launch {
-            runCatching { repository.topic(topic.id, cursor) }
-                .onSuccess { r -> _ui.update { it.copy(opinions = it.opinions + r.opinions, cursor = r.nextCursor) } }
+            runCatching { repository.topic(topic.id, cursor = cursor) }.onSuccess { r ->
+                _ui.update { s -> s.copy(opinions = (s.opinions + r.opinions).distinctBy { it.id }, cursor = r.nextCursor) }
+            }
         }
     }
 
-    fun post(body: String, onResult: (String?) -> Unit) {
-        val topic = _ui.value.topic ?: return
-        _ui.update { it.copy(posting = true) }
+    fun seen(opinionId: String) = views.opinion(opinionId)
+
+    fun vote(opinion: Opinion, dir: String, onError: (String) -> Unit) {
+        val optimistic = opinion.withVote(dir)
+        replace(optimistic)
         viewModelScope.launch {
-            runCatching { repository.post(topic.id, body.trim()) }
-                .onSuccess { o ->
-                    _ui.update {
-                        it.copy(
-                            opinions = listOf(o) + it.opinions,
-                            topic = it.topic?.copy(opinionsCount = it.topic.opinionsCount + 1),
-                            posting = false,
-                        )
-                    }
-                    onResult(null)
-                }
+            runCatching { repository.vote(opinion.id, optimistic.myVote) }
+                .onSuccess { replace(it) }
                 .onFailure { e ->
-                    _ui.update { it.copy(posting = false) }
-                    onResult(e.message ?: "Couldn't post your opinion")
+                    replace(opinion)
+                    onError(e.userMessage("Couldn't save your vote."))
                 }
         }
     }
 
-    fun delete(opinion: Opinion, onResult: (String?) -> Unit) {
+    fun toggleSave(opinion: Opinion, onError: (String) -> Unit) {
+        replace(opinion.copy(isSaved = !opinion.isSaved))
+        viewModelScope.launch {
+            runCatching { repository.save(opinion.id, !opinion.isSaved) }.onFailure { e ->
+                replace(opinion)
+                onError(e.userMessage("Couldn't save the opinion."))
+            }
+        }
+    }
+
+    fun toggleSaveTopic(onError: (String) -> Unit) {
+        val topic = _ui.value.topic ?: return
+        _ui.update { it.copy(topic = topic.copy(isSaved = !topic.isSaved)) }
+        viewModelScope.launch {
+            runCatching { repository.saveTopic(topic.id, !topic.isSaved) }.onFailure { e ->
+                _ui.update { it.copy(topic = topic) }
+                onError(e.userMessage("Couldn't save the topic."))
+            }
+        }
+    }
+
+    fun delete(opinion: Opinion, onResult: (String) -> Unit) {
         viewModelScope.launch {
             runCatching { repository.delete(opinion.id) }
                 .onSuccess {
-                    _ui.update {
-                        it.copy(
-                            opinions = it.opinions.filterNot { o -> o.id == opinion.id },
-                            topic = it.topic?.copy(opinionsCount = (it.topic.opinionsCount - 1).coerceAtLeast(0)),
+                    _ui.update { s ->
+                        s.copy(
+                            opinions = s.opinions.filterNot { it.id == opinion.id },
+                            topic = s.topic?.let { it.copy(opinionCount = (it.opinionCount - 1).coerceAtLeast(0)) },
                         )
                     }
-                    onResult(null)
+                    onResult("Opinion deleted")
                 }
-                .onFailure { e -> onResult(e.message ?: "Couldn't delete") }
+                .onFailure { e -> onResult(e.userMessage("Couldn't delete the opinion.")) }
         }
     }
 
@@ -142,158 +186,175 @@ class LTopicDetailViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { repository.report(opinion.id, "inappropriate") }
                 .onSuccess { onResult("Reported. Thanks for letting us know.") }
-                .onFailure { e -> onResult(e.message ?: "Couldn't report") }
+                .onFailure { e -> onResult(e.userMessage("Couldn't report the opinion.")) }
         }
     }
 
-    fun deleteTopic(onDone: () -> Unit, onError: (String) -> Unit) {
+    fun openCompose() = _ui.update { it.copy(composing = true) }
+
+    fun closeCompose() = _ui.update { it.copy(composing = false) }
+
+    fun post(text: String, avatarSeed: String, onResult: (String) -> Unit) {
         val topic = _ui.value.topic ?: return
+        _ui.update { it.copy(posting = true) }
         viewModelScope.launch {
-            runCatching { repository.deleteTopic(topic.id) }
-                .onSuccess { onDone() }
-                .onFailure { e -> onError(e.message ?: "Couldn't delete") }
+            runCatching { repository.post(topic.id, text.trim(), avatarSeed) }
+                .onSuccess { o ->
+                    _ui.update { s ->
+                        s.copy(
+                            posting = false,
+                            composing = false,
+                            opinions = listOf(o) + s.opinions,
+                            topic = s.topic?.let { it.copy(opinionCount = it.opinionCount + 1) },
+                        )
+                    }
+                    onResult("Opinion posted")
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(posting = false) }
+                    onResult(e.userMessage("Couldn't post your opinion."))
+                }
         }
     }
+
+    private fun replace(opinion: Opinion) =
+        _ui.update { s -> s.copy(opinions = s.opinions.map { if (it.id == opinion.id) opinion else it }) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * An L.Topic's thread (the prototype's `ThreadView`): back, the topic name
+ * with its creator, description + counts, a pinned "Write opinion", then the
+ * opinions best-first. [focusOpinionId] highlights and scrolls to one opinion
+ * (shared links, and "My Opinions" → topic).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LTopicDetailScreen(
-    topicId: String,
+    slug: String,
+    focusOpinionId: String?,
+    compose: Boolean,
     onBack: () -> Unit,
+    onCreateTopic: () -> Unit,
+    onOpenProfile: (String) -> Unit,
     vm: LTopicDetailViewModel = hiltViewModel(),
 ) {
     val colors = LokipsTheme.colors
     val toast = LocalToastController.current
+    val copyLink = rememberCopyLink()
     val ui by vm.ui.collectAsStateWithLifecycle()
-    var draft by remember { mutableStateOf("") }
-    var topicMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(topicId) { vm.load(topicId) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(slug, focusOpinionId) { vm.load(slug, focusOpinionId, compose) }
+
+    // Re-sorted on every change so a vote moves an opinion, as in the prototype.
+    val sorted = remember(ui.opinions) { ui.opinions.sortedWith(ThreadOrder) }
+    val topic = ui.topic
+
+    // Two header items (description, pinned button) sit above the opinions.
+    LaunchedEffect(focusOpinionId, topic?.id) {
+        if (focusOpinionId == null || topic == null) return@LaunchedEffect
+        val index = sorted.indexOfFirst { it.id == focusOpinionId }
+        if (index >= 0) listState.scrollToItem(index + 2)
+    }
 
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        TopAppBar(
-            title = { Text("L.Topic", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink) },
-            navigationIcon = {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-            },
-            actions = {
-                if (ui.topic != null && ui.topic?.creator?.id == vm.currentUserId) {
-                    Box {
-                        IconButton(onClick = { topicMenu = true }) {
-                            Icon(Icons.Filled.MoreHoriz, "L.Topic options", tint = colors.ink)
-                        }
-                        DropdownMenu(expanded = topicMenu, onDismissRequest = { topicMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Delete L.Topic", color = colors.error) },
-                                onClick = {
-                                    topicMenu = false
-                                    vm.deleteTopic(onDone = onBack, onError = { toast.show(it) })
-                                },
-                            )
-                        }
-                    }
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = colors.ink, modifier = Modifier.size(28.dp))
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    topic?.name.orEmpty(),
+                    style = LokipsType.sans(18, FontWeight.Bold),
+                    color = colors.blue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (topic != null) CreatorHandle(topic.creatorHandle, onOpenProfile)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                VoteArrow(up = true, active = true, tint = colors.blue)
+                VoteArrow(up = false, active = true, tint = colors.blue)
+            }
+            Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onCreateTopic), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Add, "Create a topic", tint = colors.blue, modifier = Modifier.size(24.dp))
+            }
+        }
+        HorizontalDivider(color = colors.line)
 
-        val topic = ui.topic
         when {
-            ui.error != null && topic == null -> Box(Modifier.fillMaxSize().padding(40.dp), Alignment.Center) {
-                Text(ui.error.orEmpty(), style = LokipsType.sans(14), color = colors.error)
+            ui.missing -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Centered("This topic is gone.")
+                Text("Back", style = LokipsType.sans(14, FontWeight.Bold), color = colors.blue, modifier = Modifier.clickable(onClick = onBack))
             }
-            topic == null -> Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
-                CircularProgressIndicator(color = colors.blue)
-            }
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item { LTopicCard(topic, onClick = null) }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { draft = it.take(1000) },
-                            placeholder = { Text("Share your opinion") },
-                            minLines = 2,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "Posting anonymously as ${ui.opinionId ?: "…"}",
-                                style = LokipsType.sans(12),
-                                color = colors.muted,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = { vm.post(draft) { err -> if (err == null) draft = "" else toast.show(err) } },
-                                enabled = draft.isNotBlank() && !ui.posting,
-                            ) { Text("Post") }
+            topic == null -> Centered("Loading…")
+            else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
+                item(key = "about") {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                        Text(topic.description, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
+                        Row(
+                            modifier = Modifier.padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text("${formatCount(topic.opinionCount)} opinions", style = LokipsType.sans(14), color = colors.muted)
+                            ViewsCount(topic.views)
+                            ShareButton({ copyLink(ShareLinks.opinionTopic(topic.slug)) })
+                            SaveButton(topic.isSaved, { vm.toggleSaveTopic { msg -> toast.show(msg) } })
                         }
                     }
                 }
-                if (ui.opinions.isEmpty()) {
-                    item {
-                        Text(
-                            "No opinions yet. Be the first.",
-                            style = LokipsType.sans(14),
-                            color = colors.muted,
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                stickyHeader(key = "write") {
+                    Column(Modifier.fillMaxWidth().background(colors.background)) {
+                        InkPill(
+                            "Write opinion",
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            height = 40.dp,
+                            textSize = 14,
+                            onClick = vm::openCompose,
                         )
+                        HorizontalDivider(color = colors.line)
                     }
                 }
-                items(ui.opinions, key = { it.id }) { o ->
-                    OpinionRow(
-                        opinion = o,
-                        onDelete = { vm.delete(o) { err -> err?.let(toast::show) } },
-                        onReport = { vm.report(o) { msg -> toast.show(msg) } },
-                    )
+                if (sorted.isEmpty()) {
+                    item(key = "empty") { Centered("No opinions yet. Be the first.") }
+                }
+                items(sorted, key = { it.id }) { opinion ->
+                    LaunchedEffect(opinion.id) { vm.seen(opinion.id) }
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        OpinionCard(
+                            opinion = opinion,
+                            onVote = { dir -> vm.vote(opinion, dir) { msg -> toast.show(msg) } },
+                            onShare = { copyLink(ShareLinks.opinion(topic.slug, opinion.id)) },
+                            onToggleSave = { vm.toggleSave(opinion) { msg -> toast.show(msg) } },
+                            onDelete = { vm.delete(opinion) { msg -> toast.show(msg) } },
+                            onReport = { vm.report(opinion) { msg -> toast.show(msg) } },
+                            highlight = opinion.id == focusOpinionId,
+                        )
+                        HorizontalDivider(color = colors.line)
+                    }
                 }
                 if (ui.cursor != null) {
-                    item {
-                        TextButton(onClick = vm::loadMore, modifier = Modifier.fillMaxWidth()) {
-                            Text("Show more", color = colors.blue)
+                    item(key = "more") {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            OutlinePill("Show more", onClick = vm::loadMore)
                         }
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun OpinionRow(opinion: Opinion, onDelete: () -> Unit, onReport: () -> Unit) {
-    val colors = LokipsTheme.colors
-    val shape = RoundedCornerShape(16.dp)
-    var menu by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().clip(shape).border(1.dp, colors.border, shape).padding(start = 14.dp, bottom = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                buildString {
-                    append(opinion.opinionId)
-                    if (opinion.isMine) append(" (you)")
-                    append(" · ")
-                    append(RelativeTime.short(opinion.createdAt))
-                },
-                style = LokipsType.sans(13, FontWeight.SemiBold),
-                color = colors.ink,
-                modifier = Modifier.weight(1f),
-            )
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreHoriz, "Opinion options", tint = colors.muted) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (opinion.isMine) {
-                        DropdownMenuItem(text = { Text("Delete", color = colors.error) }, onClick = { menu = false; onDelete() })
-                    } else {
-                        DropdownMenuItem(text = { Text("Report") }, onClick = { menu = false; onReport() })
-                    }
-                }
-            }
-        }
-        Text(opinion.body, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.padding(end = 14.dp))
+    if (ui.composing && topic != null) {
+        ComposeOpinionDialog(
+            topic = topic,
+            opinionId = ui.opinionId,
+            posting = ui.posting,
+            onDismiss = vm::closeCompose,
+            onPost = { text, seed -> vm.post(text, seed) { msg -> toast.show(msg) } },
+        )
     }
 }

@@ -80,27 +80,50 @@ class VideosViewModel @Inject constructor(
 
     init { load() }
 
+    /** Next page of the server's Videos stream; null once it has run out. */
+    private var cursor: String? = null
+    private var loadingMore = false
+
+    /**
+     * One page of the Videos stream (client spec 2026-09-30): unwatched videos
+     * first in a random order, never the same account twice in a row (the
+     * server spaces them, across pages too), then replays once nothing
+     * unwatched is left. Continuous — see [loadMoreIfNeeded].
+     */
+    private suspend fun fetchPage(after: String?): List<VideoReel> {
+        val page = runCatching {
+            postRepository.feed(PostRepository.FeedKind.FOR_YOU, cursor = after, limit = 20, contentType = "video")
+        }.getOrNull() ?: return emptyList()
+        cursor = page.nextCursor
+        return page.items.mapNotNull { p ->
+            val url = p.heroMediaUrl ?: return@mapNotNull null
+            // cache() (not prepend) — seeds the SSOT for engagement sync
+            // WITHOUT reordering the feed tab, so the feed's scroll
+            // position survives a round trip through the reels player.
+            feedStore.cache(listOf(p))
+            p.toReel(url)
+        }
+    }
+
+    /** Continuous scrolling: fetch the next page once the viewer is 3 reels from the end. */
+    fun loadMoreIfNeeded(currentPage: Int) {
+        val size = _ui.value.reels.size
+        if (loadingMore || cursor == null || size == 0 || currentPage < size - 3) return
+        loadingMore = true
+        viewModelScope.launch {
+            val more = fetchPage(cursor)
+            _ui.update { s ->
+                val have = s.reels.map { it.id }.toSet()
+                s.copy(reels = s.reels + more.filter { it.id !in have })
+            }
+            loadingMore = false
+        }
+    }
+
     private fun load() {
         viewModelScope.launch {
             _ui.update { it.copy(isLoading = true) }
-            val loaded = mutableListOf<VideoReel>()
-            // Personalized VIDEO feed: the backend returns only video posts,
-            // ranked followed → interest-matched → recent (same priority
-            // algorithm as the social feed). Previously this fetched the mixed
-            // feed and filtered client-side, which both starved the reels list
-            // (few videos on page 1) and lost the personalized ordering.
-            val page = runCatching {
-                postRepository.feed(PostRepository.FeedKind.FOR_YOU, cursor = null, limit = 20, contentType = "video") // 20-post interleaved page
-            }.getOrNull()
-            page?.items.orEmpty()
-                .forEach { p ->
-                    val url = p.heroMediaUrl ?: return@forEach
-                    // cache() (not prepend) — seeds the SSOT for engagement sync
-                    // WITHOUT reordering the feed tab, so the feed's scroll
-                    // position survives a round trip through the reels player.
-                    feedStore.cache(listOf(p))
-                    loaded.add(p.toReel(url))
-                }
+            val loaded = fetchPage(null).toMutableList()
 
             // Deep-linked start video not in the page? Fetch it and put it first.
             if (startPostId != null && loaded.none { it.postId == startPostId }) {

@@ -1,10 +1,21 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { Forbidden, NotFound } from '../lib/errors.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
-import { decodeCursor, decodeFeedCursor, encodeCursor, encodeFeedCursor, makeId } from '../lib/paginate.js';
+import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
+import {
+  FEED_BATCH,
+  PHASE1_MAX,
+  PHASE2_TARGET,
+  TRENDING_TAGS,
+  scatterByAuthor,
+  shuffle,
+  trendingQuotas,
+  videoCap,
+} from '../lib/feedMix.js';
 import { extractHashtags, publicPost, safeParse, type PollShape, type PostRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { hiddenAccountIds } from '../lib/accountStatus.js';
@@ -86,12 +97,11 @@ const NewsQuery = z
 const ByUserParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
 /**
- * `social` = everything that is not a video post; `video` = the video feed.
- * `seed` (client 2026-08-17): a fresh random string per REFRESH makes page 1 a
- * seeded random sample of each tier instead of the same newest-first window —
- * "show different posts, like random shuffling". The seed rides inside the
- * returned cursor so load-more pages continue the SAME shuffle without dups.
- * No seed = the legacy newest-first ordering (Android/web unchanged).
+ * No `contentType` = the mixed social feed; `social` = the same without video
+ * posts; `video` = the Videos stream. `seed` only matters for `video`: it fixes
+ * the stream's random order (the server picks one when absent, and carries it
+ * in the cursor). `limit` / `cursor` are ignored by the social feed, which is
+ * always a single batch of ≤20.
  */
 const FeedQuery = Cursor.extend({
   contentType: z.enum(['social', 'video']).optional(),
@@ -150,53 +160,213 @@ const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_jso
 // (or the web's synthetic thread-… key) in thread_id with is_thread_head = 0.
 const THREAD_HEAD_SQL = "(p.thread_id IS NULL OR p.is_thread_head = 1)";
 
-/**
- * v2 feed cursor: an independent keyset position per feed tier, because the
- * interleaved page is not one sortable stream. Encoded `v2|<json>` base64url;
- * anything that doesn't decode to that shape is a legacy cursor.
- */
-type InterleavePos = { createdAt?: number; h?: string; id: string };
-type InterleaveCursor = Record<number, InterleavePos | undefined> & { s?: string };
+const TRENDING_LIMIT = 20;
 
-function encodeInterleaveCursor(pos: InterleaveCursor): string {
-  return Buffer.from(`v2|${JSON.stringify(pos)}`, 'utf8').toString('base64url');
+/**
+ * The Trending section's list (`GET /trending/topics`): hashtags ranked by
+ * DISTINCT live posts in the last 72h, widened to 7 days when that yields
+ * fewer than 20 tags. Shared with the social feed, whose phase 2 draws from
+ * the top 4 of exactly this list.
+ */
+export async function trendingTags(): Promise<{ tag: string; count: number }[]> {
+  const since = async (ms: number) =>
+    (await getDb()
+      .prepare(
+        `SELECT h.tag, COUNT(DISTINCT h.post_id) AS count
+           FROM post_hashtags h
+           JOIN posts p ON p.id = h.post_id
+          WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
+            AND p.created_at >= ?
+          GROUP BY h.tag
+          ORDER BY count DESC, h.tag ASC
+          LIMIT ?`,
+      )
+      .all(ms, TRENDING_LIMIT)) as { tag: string; count: number }[];
+  const now = Date.now();
+  const topics = await since(now - 72 * 60 * 60 * 1000);
+  return topics.length < TRENDING_LIMIT ? since(now - 7 * 24 * 60 * 60 * 1000) : topics;
 }
 
-function decodeInterleaveCursor(raw?: string): InterleaveCursor | null {
+/** Live, visible thread heads, minus anyone the viewer mutes or has a block with. */
+async function feedBase(viewer: string | null): Promise<{ where: string; params: unknown[] }> {
+  const where = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p'), authorActiveSql('p'), THREAD_HEAD_SQL];
+  const params: unknown[] = [];
+  if (viewer) {
+    // Muting hides the muted account's posts from the muter's feed until unmuted.
+    where.push('NOT EXISTS (SELECT 1 FROM user_mutes mu WHERE mu.muter_id = ? AND mu.muted_id = p.user_id)');
+    where.push('NOT (p.user_id = ANY (?::text[]))');
+    params.push(viewer, [...(await hiddenUserIds(viewer))]);
+  }
+  return { where: where.join(' AND '), params };
+}
+
+/** "The viewer has seen this post": any impression row of theirs (migration 045 indexes it). */
+const SEEN_SQL = 'EXISTS (SELECT 1 FROM post_impressions i WHERE i.user_id = ? AND i.post_id = p.id)';
+const FOLLOWS_AUTHOR_SQL = 'EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = p.user_id)';
+
+/**
+ * One social-feed batch of at most {@link FEED_BATCH} posts (client spec
+ * 2026-09-30). Only posts the viewer hasn't seen yet, in three phases:
+ *
+ *   1. up to 5 from accounts they follow (and their own), newest first — if
+ *      there's nothing new there, the batch goes straight to phase 2;
+ *   2. 10 from the top 4 Trending hashtags, 2–3 per tag, in random order;
+ *   3. the rest from accounts they don't follow, at random, with videos
+ *      capped at 40% of these slots (fewer or none is fine).
+ *
+ * Only when no unseen post is left in any phase does the batch fill up with
+ * posts they've already seen. There is no "next page": the client refreshes
+ * for a new batch, and whatever the viewer scrolled past is now seen.
+ * Phases 1–2 ignore the video cap. `textOnly` is `contentType=social`.
+ */
+async function socialBatch(viewer: string | null, textOnly: boolean): Promise<PostRow[]> {
+  const db = getDb();
+  const base = await feedBase(viewer);
+  const where = textOnly ? `${base.where} AND NOT ${VIDEO_SQL}` : base.where;
+  const taken = new Set<string>();
+  // ponytail: ORDER BY random() scans the candidate set per query (~8 per
+  // batch); switch to TABLESAMPLE or a precomputed pool if the feed gets slow.
+  const pick = async (extra: string, params: unknown[], order: string, limit: number): Promise<PostRow[]> => {
+    if (limit <= 0) return [];
+    const rows = (await db
+      .prepare(`SELECT p.* FROM posts p WHERE ${where}${extra} AND NOT (p.id = ANY (?::text[])) ORDER BY ${order} LIMIT ?`)
+      .all(...base.params, ...params, [...taken], limit)) as PostRow[];
+    for (const r of rows) taken.add(r.id);
+    return rows;
+  };
+  const unseen = viewer ? ` AND NOT ${SEEN_SQL}` : '';
+  const me = viewer ? [viewer] : [];
+
+  // Phase 1 — followed accounts (and the viewer's own new posts).
+  const phase1: PostRow[] = viewer
+    ? await pick(`${unseen} AND (p.user_id = ? OR ${FOLLOWS_AUTHOR_SQL})`, [viewer, viewer, viewer], 'p.created_at DESC, p.id DESC', PHASE1_MAX)
+    : [];
+
+  // Phase 2 — the top Trending hashtags. A thin tag leaves its share to the others.
+  const tags = (await trendingTags()).slice(0, TRENDING_TAGS).map((t) => t.tag);
+  const notOwn = viewer ? ' AND p.user_id <> ?' : '';
+  const tagged = (tagSql: string) => `${unseen}${notOwn} AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND ${tagSql})`;
+  const phase2: PostRow[] = [];
+  const quotas = trendingQuotas(tags.length);
+  for (let i = 0; i < tags.length; i++) {
+    phase2.push(...(await pick(tagged('h.tag = ?'), [...me, ...me, tags[i]], 'random()', quotas[i])));
+  }
+  if (tags.length) {
+    phase2.push(...(await pick(tagged('h.tag = ANY (?::text[])'), [...me, ...me, tags], 'random()', PHASE2_TARGET - phase2.length)));
+  }
+
+  // Phase 3 gets the remaining slots. Of those slots at most 40% may go to
+  // videos; a slot no non-video post can fill stays empty rather than going to
+  // a video. The later fills below reuse the same slots and the same budget.
+  const phase3Slots = FEED_BATCH - phase1.length - phase2.length;
+  const videoBudget = videoCap(phase3Slots);
+  let videosUsed = 0;
+  const mixed: PostRow[] = [];
+  const pickMixed = async (extra: string, params: unknown[]): Promise<PostRow[]> => {
+    const slots = phase3Slots - mixed.length;
+    if (slots <= 0) return [];
+    const videos: PostRow[] = textOnly
+      ? []
+      : await pick(`${extra} AND ${VIDEO_SQL}`, params, 'random()', Math.min(slots, videoBudget - videosUsed));
+    videosUsed += videos.length;
+    const others = await pick(`${extra} AND NOT ${VIDEO_SQL}`, params, 'random()', slots - videos.length);
+    const got = [...videos, ...others];
+    mixed.push(...got);
+    return got;
+  };
+
+  // Phase 3 — random unseen posts from accounts the viewer doesn't follow.
+  const notFollowed = viewer ? ` AND p.user_id <> ? AND NOT ${FOLLOWS_AUTHOR_SQL}` : '';
+  await pickMixed(`${unseen}${notFollowed}`, [...me, ...me, ...me]);
+  // Still short: any unseen post left over (followed beyond 5, trending beyond 10)…
+  if (viewer) await pickMixed(unseen, me);
+  // …and only then posts already seen.
+  const older: PostRow[] = viewer ? await pickMixed(` AND ${SEEN_SQL}`, me) : [];
+
+  const fresh = mixed.filter((p) => !older.includes(p));
+  return [...phase1, ...shuffle(phase2), ...shuffle(fresh), ...shuffle(older)];
+}
+
+/** Videos stream cursor: `vf|<json>` base64url. */
+type VideoCursor = { s: string; m: 'u' | 's'; h?: string; id?: string; a?: string[] };
+
+function encodeVideoCursor(c: VideoCursor): string {
+  return Buffer.from(`vf|${JSON.stringify(c)}`, 'utf8').toString('base64url');
+}
+
+function decodeVideoCursor(raw?: string): VideoCursor | null {
   if (!raw) return null;
   try {
     const s = Buffer.from(raw, 'base64url').toString('utf8');
-    if (!s.startsWith('v2|')) return null;
-    const parsed = JSON.parse(s.slice(3)) as InterleaveCursor;
-    return typeof parsed === 'object' && parsed !== null ? parsed : null;
+    if (!s.startsWith('vf|')) return null;
+    const c = JSON.parse(s.slice(3)) as VideoCursor;
+    return c && typeof c.s === 'string' && (c.m === 'u' || c.m === 's') ? c : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Interest strings are free text chosen at signup ("Artificial Intelligence"),
- * while post topics live in `post_hashtags.tag` — lowercase [a-z0-9_]. Expand
- * each interest into the tag spellings it could plausibly match.
+ * The Videos section: an endless stream, not a batch (client spec 2026-09-30).
+ * Videos the viewer hasn't watched come first, in a random order that's fixed
+ * for the session (md5(seed || id), paged by keyset); once those run out the
+ * stream starts over through the ones they have watched. Each page is then
+ * reordered so the same account never plays twice in a row — and, where the
+ * mix allows, not within 3 — including across page boundaries.
  */
-export function interestTokens(interests: string[]): string[] {
-  const out = new Set<string>();
-  for (const raw of interests) {
-    const lower = raw.trim().toLowerCase();
-    if (!lower) continue;
-    out.add(lower); // "technology"
-    const squashed = lower.replace(/[^a-z0-9]/g, '');
-    if (squashed) out.add(squashed); // "artificial intelligence" → "artificialintelligence"
-    for (const w of lower.split(/[^a-z0-9]+/)) if (w.length >= 3) out.add(w); // → "artificial", "intelligence"
-  }
-  return [...out];
-}
+async function videoFeed(
+  q: { cursor?: string; limit: number; seed?: string },
+  viewer: string | null,
+): Promise<{ rows: PostRow[]; nextCursor: string | null }> {
+  const db = getDb();
+  const cur = decodeVideoCursor(q.cursor);
+  const seed = cur?.s ?? q.seed ?? randomBytes(8).toString('hex');
+  // Anonymous viewers have no watch history: one pass over everything.
+  let mode: 'u' | 's' = cur?.m ?? (viewer ? 'u' : 's');
+  let after = cur?.h && cur.id ? { h: cur.h, id: cur.id } : null;
+  const base = await feedBase(viewer);
+  type Row = PostRow & { shuffle_key: string };
 
-async function loadInterestTokens(userId: string): Promise<string[]> {
-  const rows = (await getDb().prepare('SELECT interest FROM user_interests WHERE user_id = ?').all(userId)) as {
-    interest: string;
-  }[];
-  return interestTokens(rows.map((r) => r.interest));
+  const page = async (seenSql: string, seenParams: unknown[], limit: number) => {
+    const keyset = after ? ' AND (md5(? || p.id), p.id) > (?, ?)' : '';
+    return (await db
+      .prepare(
+        `SELECT md5(? || p.id) AS shuffle_key, p.* FROM posts p
+          WHERE ${base.where} AND ${VIDEO_SQL}${seenSql}${keyset}
+          ORDER BY shuffle_key ASC, p.id ASC
+          LIMIT ?`,
+      )
+      .all(seed, ...base.params, ...seenParams, ...(after ? [seed, after.h, after.id] : []), limit)) as Row[];
+  };
+
+  let unwatched: Row[] = [];
+  let replays: Row[] = [];
+  let more = false;
+  if (mode === 'u') {
+    unwatched = await page(` AND NOT ${SEEN_SQL}`, [viewer], q.limit);
+    if (unwatched.length === q.limit) {
+      more = true;
+      after = { h: unwatched[q.limit - 1].shuffle_key, id: unwatched[q.limit - 1].id };
+    } else {
+      mode = 's'; // unwatched ones are used up — replays start
+      after = null;
+    }
+  }
+  if (mode === 's' && unwatched.length < q.limit) {
+    const want = q.limit - unwatched.length;
+    replays = await page(viewer ? ` AND ${SEEN_SQL}` : '', viewer ? [viewer] : [], want);
+    more = replays.length === want;
+    if (replays.length) after = { h: replays[replays.length - 1].shuffle_key, id: replays[replays.length - 1].id };
+  }
+
+  // Spread each part on its own so unwatched videos stay ahead of replays.
+  const first = scatterByAuthor(unwatched, cur?.a ?? []);
+  const ordered = [...first, ...scatterByAuthor(replays, [...(cur?.a ?? []), ...first.map((r) => r.user_id)].slice(-3))];
+  const nextCursor =
+    more && after
+      ? encodeVideoCursor({ s: seed, m: mode, h: after.h, id: after.id, a: ordered.slice(-3).map((r) => r.user_id) })
+      : null;
+  return { rows: ordered, nextCursor };
 }
 
 type Counts = { likes: number; reposts: number; comments: number; shares: number; impressions: number };
@@ -544,199 +714,29 @@ const routes: FastifyPluginAsync = async (app) => {
   });
 
   /**
-   * PERSONALIZED, INTERLEAVED FEED.
+   * `GET /feed` — two different shapes behind one endpoint (client spec
+   * 2026-09-30):
    *
-   * Every post gets a computed `feed_tier` (disjoint — a post lands in its
-   * BEST tier only):
+   *  - Social (no `contentType`, or `social`): ONE batch of at most 20 posts
+   *    the viewer hasn't seen — followed → trending → random — see
+   *    {@link socialBatch}. No pagination: `nextCursor` is always null and the
+   *    client refreshes for the next batch. A cursor from an older client that
+   *    was mid-scroll just ends its list.
+   *  - Videos (`contentType=video`): an endless stream, unwatched first, never
+   *    the same account twice in a row — see {@link videoFeed}.
    *
-   *   0 — the viewer's own posts and posts by accounts they FOLLOW
-   *   1 — posts whose hashtags overlap the viewer's INTEREST topics
-   *   2 — TRENDING: posted in the last 7 days with engagement (≥1 like)
-   *   3 — everything else (recent fallback)
-   *
-   * The page is assembled by ROTATION, not by exhausting tiers in order: at
-   * most {@link BLOCK} (3) consecutive posts from one tier, then the next tier
-   * takes over (followed → interests → trending → recent → back to followed),
-   * skipping tiers with nothing left. A page holds `limit` (default 20) posts.
-   * Because a tier block never exceeds 3, no author can occupy more than 3
-   * consecutive slots either. Same logic serves the Videos tab via
-   * `contentType=video`.
-   *
-   * Paging: each tier is an independent keyset stream ordered
-   * `(created_at DESC, id DESC)`; the cursor stores a per-tier position
-   * (`v2|{tier→createdAt_id}` base64url). Legacy single-stream cursors from
-   * older clients still page through the pre-interleave path below.
-   *
-   * Degenerate cases fall back gracefully: an anonymous viewer (or one with no
-   * follows/interests) has empty tiers 0–1 and gets trending+recent rotation;
-   * with no trending either it's plain reverse-chronological.
+   * Thread continuations never appear as standalone items — only the head
+   * does; the rest render on the head's post page (client 2026-08-18).
    */
   app.get('/feed', { preHandler: optionalUser }, async (req) => {
     const q = parseQuery(req, FeedQuery);
     const viewer = tryCurrentUserId(req);
-
-    // ── base set + tier CASE (shared by both paths) ───────────────────────
-    // Thread continuations never appear as standalone feed items — only the
-    // head does; the rest render on the head's post page (client 2026-08-18).
-    const base = ['p.deleted_at IS NULL', 'p.club_id IS NULL', publishedSql('p'), authorActiveSql('p'), THREAD_HEAD_SQL];
-    if (q.contentType === 'video') base.push(VIDEO_SQL);
-    else if (q.contentType === 'social') base.push(`NOT ${VIDEO_SQL}`);
-    // Muting a user hides their posts from the muter's feed entirely, until
-    // they unmute (it used to only suppress push notifications).
-    const muteParams: unknown[] = [];
-    if (viewer) {
-      base.push('NOT EXISTS (SELECT 1 FROM user_mutes mu WHERE mu.muter_id = ? AND mu.muted_id = p.user_id)');
-      muteParams.push(viewer);
+    if (q.contentType === 'video') {
+      const { rows, nextCursor } = await videoFeed(q, viewer);
+      return { posts: await decoratePosts(rows, viewer), nextCursor };
     }
-
-    const TRENDING_SQL = `(p.created_at > ? AND EXISTS (SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id))`;
-    const trendingSince = Date.now() - 7 * 24 * 60 * 60 * 1000;
-
-    const tierParams: unknown[] = [];
-    let tierSql: string;
-    if (viewer) {
-      const tokens = await loadInterestTokens(viewer);
-      tierParams.push(viewer, viewer, tokens, trendingSince);
-      tierSql = `CASE
-            WHEN p.user_id = ? THEN 0
-            WHEN EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = p.user_id) THEN 0
-            WHEN EXISTS (
-              SELECT 1 FROM post_hashtags h
-               WHERE h.post_id = p.id AND h.tag = ANY (?::text[])
-            ) THEN 1
-            WHEN ${TRENDING_SQL} THEN 2
-            ELSE 3
-          END`;
-    } else {
-      tierParams.push(trendingSince);
-      tierSql = `CASE WHEN ${TRENDING_SQL} THEN 2 ELSE 3 END`;
-    }
-
-    // ── legacy cursors: keep the old single-stream keyset so clients that
-    //    started paging before this deploy finish their scroll coherently ──
-    const legacyCur = q.cursor && !decodeInterleaveCursor(q.cursor) ? decodeFeedCursor(q.cursor) : null;
-    if (legacyCur) {
-      // Bind order must match SQL text order: SELECT-list tier binds, then the
-      // inner WHERE (mute), then the outer keyset.
-      const params: unknown[] = [...tierParams, ...muteParams];
-      let outer: string;
-      if (legacyCur.tier !== null) {
-        outer =
-          '(ranked.feed_tier > ? OR (ranked.feed_tier = ? AND (ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))))';
-        params.push(legacyCur.tier, legacyCur.tier, legacyCur.createdAt, legacyCur.createdAt, legacyCur.id);
-      } else {
-        outer = '(ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))';
-        params.push(legacyCur.createdAt, legacyCur.createdAt, legacyCur.id);
-      }
-      const rows = (await getDb()
-        .prepare(
-          `SELECT * FROM (
-               SELECT p.*, ${tierSql} AS feed_tier
-                 FROM posts p
-                WHERE ${base.join(' AND ')}
-             ) ranked
-            WHERE ${outer}
-            ORDER BY ranked.feed_tier ASC, ranked.created_at DESC, ranked.id DESC
-            LIMIT ?`,
-        )
-        .all(...params, q.limit)) as (PostRow & { feed_tier: number })[];
-      const last = rows[rows.length - 1];
-      const next = rows.length === q.limit ? encodeFeedCursor(Number(last.feed_tier), last.created_at, last.id) : null;
-      return { posts: await decoratePosts(rows, viewer), nextCursor: next };
-    }
-
-    // ── interleaved path ──────────────────────────────────────────────────
-    const cursorPos = decodeInterleaveCursor(q.cursor) ?? {};
-    // A refresh sends a fresh `seed`; load-more finds it inside the cursor.
-    // With a seed, every tier is ordered by md5(seed || id) — a stable random
-    // permutation of the WHOLE tier pool, so each refresh surfaces different
-    // posts while pagination within one shuffle stays gap- and dup-free.
-    const seed = q.seed ?? (typeof cursorPos.s === 'string' ? cursorPos.s : undefined);
-    const db = getDb();
-    const tiers = viewer ? [0, 1, 2, 3] : [2, 3];
-
-    // Fetch up to `limit` candidates per tier (worst case one tier fills the
-    // whole page). Each tier is its own keyset stream.
-    const pools = new Map<number, (PostRow & { feed_tier: number; shuffle_key?: string })[]>();
-    await Promise.all(
-      tiers.map(async (t) => {
-        const shuffleSelect = seed ? 'md5(? || p.id) AS shuffle_key, ' : '';
-        const params: unknown[] = seed
-          ? [seed, ...tierParams, ...muteParams, t]
-          : [...tierParams, ...muteParams, t];
-        let keyset = 'TRUE';
-        const pos = cursorPos[t];
-        if (pos && seed && pos.h) {
-          keyset = '(ranked.shuffle_key > ? OR (ranked.shuffle_key = ? AND ranked.id > ?))';
-          params.push(pos.h, pos.h, pos.id);
-        } else if (pos && !seed && pos.createdAt !== undefined) {
-          keyset = '(ranked.created_at < ? OR (ranked.created_at = ? AND ranked.id < ?))';
-          params.push(pos.createdAt, pos.createdAt, pos.id);
-        }
-        const order = seed
-          ? 'ranked.shuffle_key ASC, ranked.id ASC'
-          : 'ranked.created_at DESC, ranked.id DESC';
-        const rows = (await db
-          .prepare(
-            `SELECT * FROM (
-                 SELECT ${shuffleSelect}p.*, ${tierSql} AS feed_tier
-                   FROM posts p
-                  WHERE ${base.join(' AND ')}
-               ) ranked
-              WHERE ranked.feed_tier = ? AND ${keyset}
-              ORDER BY ${order}
-              LIMIT ?`,
-          )
-          .all(...params, q.limit)) as (PostRow & { feed_tier: number; shuffle_key?: string })[];
-        pools.set(t, rows);
-      }),
-    );
-
-    // Rotate: up to BLOCK posts per tier per turn, cycling tiers, skipping
-    // exhausted ones, until the page is full or nothing is left.
-    const BLOCK = 3;
-    const idx = new Map<number, number>(tiers.map((t) => [t, 0]));
-    const page: (PostRow & { feed_tier: number; shuffle_key?: string })[] = [];
-    while (page.length < q.limit) {
-      let progressed = false;
-      for (const t of tiers) {
-        const pool = pools.get(t)!;
-        let i = idx.get(t)!;
-        let took = 0;
-        while (took < BLOCK && i < pool.length && page.length < q.limit) {
-          page.push(pool[i]);
-          i++;
-          took++;
-        }
-        idx.set(t, i);
-        if (took > 0) progressed = true;
-        if (page.length >= q.limit) break;
-      }
-      if (!progressed) break;
-    }
-
-    // Per-tier next positions: last consumed row per tier, else carry the
-    // incoming position (an untouched tier keeps its place).
-    const nextPos: InterleaveCursor = {};
-    if (seed) nextPos.s = seed;
-    let anyRemaining = false;
-    for (const t of tiers) {
-      const pool = pools.get(t)!;
-      const consumed = idx.get(t)!;
-      if (consumed > 0) {
-        const lastRow = pool[consumed - 1];
-        nextPos[t] = seed
-          ? { h: lastRow.shuffle_key, id: lastRow.id }
-          : { createdAt: lastRow.created_at, id: lastRow.id };
-      } else if (cursorPos[t]) {
-        nextPos[t] = cursorPos[t];
-      }
-      // More rows may exist when the pool wasn't fully consumed, or was
-      // fetched full (there could be another page behind it).
-      if (consumed < pool.length || pool.length === q.limit) anyRemaining = true;
-    }
-    const next = page.length === q.limit && anyRemaining ? encodeInterleaveCursor(nextPos) : null;
-    return { posts: await decoratePosts(page, viewer), nextCursor: next };
+    if (q.cursor) return { posts: [], nextCursor: null };
+    return { posts: await decoratePosts(await socialBatch(viewer, q.contentType === 'social'), viewer), nextCursor: null };
   });
 
   app.get('/feed/following', { preHandler: requireUser }, async (req) => {

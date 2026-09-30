@@ -11,11 +11,11 @@ Start with `monorepo.md`, then read the file for whatever you're touching.
 | File | Sub-project | Path | Status |
 |---|---|---|---|
 | [monorepo.md](monorepo.md) | Cross-cutting: shared contract, conventions, gotchas | — | **read first** |
-| [web.md](web.md) | Web app — React 18 + Vite SPA | `src/` | active, primary |
+| [web.md](web.md) | Web app — React 18 + Vite SPA | `web/` | active, primary |
 | [backend.md](backend.md) | REST API — Fastify 4 + Postgres | `backend/` | active, primary |
 | [ios.md](ios.md) | iOS app — native SwiftUI | `ios/` | active, shipped |
 | [android.md](android.md) | Android app — Kotlin + Compose | `android/` | active, shipped |
-| [edge.md](edge.md) | Vercel edge: link-preview cards + phone redirect | `middleware.ts`, `api/`, `lib/` | active |
+| [edge.md](edge.md) | Vercel edge: link-preview cards + phone redirect | `web/middleware.ts`, `web/api/`, `web/lib/` | active |
 | [deploy.md](deploy.md) | Docker/Caddy/EC2 infra + GitHub Actions | `deploy/`, `.github/` | active |
 | [downloads.md](downloads.md) | APK hosting + store links | `downloads.lokips.com/` | active |
 | [about-site.md](about-site.md) | Static legal/brand pages | `about-site/` | active, low-churn |

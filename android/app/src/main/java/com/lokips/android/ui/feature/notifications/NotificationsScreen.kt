@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Cached
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -63,6 +62,7 @@ import com.lokips.android.data.repository.NotificationRepository
 import com.lokips.android.store.NotificationStore
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -408,7 +408,7 @@ private fun iconFor(type: NotificationType): ImageVector = when (type) {
     NotificationType.FOLLOW_REQUEST -> Icons.Filled.PersonSearch
     NotificationType.LIKE, NotificationType.TOOL_LIKE -> Icons.Filled.Favorite
     NotificationType.REPOST -> Icons.Filled.Cached
-    NotificationType.REPLY -> Icons.AutoMirrored.Filled.Reply
+    NotificationType.REPLY -> LokipsIcons.Reply
     NotificationType.MESSAGE -> Icons.Filled.Mail
     NotificationType.COLLABORATION_REQUEST -> Icons.Filled.Group
     NotificationType.UNKNOWN -> Icons.Filled.Notifications
