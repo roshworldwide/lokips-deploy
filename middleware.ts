@@ -1,6 +1,6 @@
 import { next } from '@vercel/functions';
 import { isBot } from './lib/og/bots.js';
-import { fetchProfile, fetchPost, fetchTool, fetchClub, type OgEntity } from './lib/og/api.js';
+import { fetchProfile, fetchPost, fetchTool, type OgEntity } from './lib/og/api.js';
 import { renderMetaHtml } from './lib/og/meta-html.js';
 import {
   detectPhone,
@@ -12,7 +12,7 @@ import {
 /**
  * Serves real per-page metadata to link-preview crawlers (WhatsApp, iMessage
  * via Facebook's crawler infra, Twitter/X, LinkedIn, Slack, Discord, …) for
- * every shareable Lokips URL, so a pasted profile/post/tool/club link shows
+ * every shareable Lokips URL, so a pasted profile/post/tool link shows
  * that entity's name/description/image instead of the generic static
  * "Lokips - Web Network Social Platform" card from index.html.
  *
@@ -53,10 +53,6 @@ async function resolve(pathname: string): Promise<Resolved | null> {
   if ((m = pathname.match(/^\/tool\/([^/]+)\/?$/))) {
     const id = decodeURIComponent(m[1]);
     return { entity: await fetchTool(id), imagePath: `/api/og/tool?id=${encodeURIComponent(id)}` };
-  }
-  if ((m = pathname.match(/^\/club\/([^/]+)\/?$/))) {
-    const id = decodeURIComponent(m[1]);
-    return { entity: await fetchClub(id), imagePath: `/api/og/club?id=${encodeURIComponent(id)}` };
   }
   return null;
 }

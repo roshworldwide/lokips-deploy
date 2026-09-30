@@ -57,27 +57,6 @@ enum class NotificationType {
     @SerialName("unknown") UNKNOWN,
 }
 
-/** Club member role. */
-@Serializable
-enum class ClubRole {
-    @SerialName("member") MEMBER,
-    @SerialName("admin") ADMIN,
-    @SerialName("owner") OWNER,
-}
-
-/**
- * Club member status. Approval clubs use 'pending' before an admin decision;
- * a denied request becomes 'declined' (the user may re-request, which moves it
- * back to 'pending').
- */
-@Serializable
-enum class ClubMemberStatus {
-    @SerialName("active") ACTIVE,
-    @SerialName("pending") PENDING,
-    @SerialName("declined") DECLINED,
-    @SerialName("banned") BANNED,
-}
-
 /** Ad campaign type / placement. */
 @Serializable
 enum class AdCampaignType {

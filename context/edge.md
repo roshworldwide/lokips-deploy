@@ -2,13 +2,13 @@
 
 **Last verified:** 2026-09-27 · Vercel Edge Runtime + `@vercel/og`
 
-Twelve files, ~600 lines, that sit **in front of** the web SPA. Small but easy to
+Eleven files, ~570 lines, that sit **in front of** the web SPA. Small but easy to
 misfile: these are not part of `src/`, they don't run in the browser, and they
 are the only server-side code that deploys to Vercel.
 
 ```
 middleware.ts        edge middleware — runs on every request
-api/og/{post,profile,tool,club}.ts   serverless: render a 1200×630 PNG card
+api/og/{post,profile,tool}.ts        serverless: render a 1200×630 PNG card
 lib/og/{api,bots,card,logo,meta-html,respond}.ts   shared helpers
 lib/mobile/device.ts                 phone detection
 ```

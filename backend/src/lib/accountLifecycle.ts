@@ -56,6 +56,8 @@ const OWNED_BY_USER: { table: string; column: string }[] = [
   { table: 'user_interests', column: 'user_id' },
   { table: 'innovation_saves', column: 'user_id' },
   { table: 'devices', column: 'user_id' },
+  { table: 'opinions', column: 'user_id' },
+  { table: 'ltopics', column: 'user_id' },
 ];
 
 /**

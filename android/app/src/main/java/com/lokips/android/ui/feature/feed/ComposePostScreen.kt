@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -124,6 +125,11 @@ fun ComposePostScreen(
         onClearSchedule = viewModel::clearSchedule,
         onSetLocation = viewModel::setLocation,
         onClearLocation = viewModel::clearLocation,
+        onTogglePoll = viewModel::togglePoll,
+        onAddPollOption = viewModel::addPollOption,
+        onRemovePollOption = viewModel::removePollOption,
+        onUpdatePollOption = viewModel::updatePollOption,
+        onRemovePoll = viewModel::removePoll,
         onPickImage = {
             imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         },
@@ -153,11 +159,15 @@ internal fun ComposePostContent(
     onClearSchedule: () -> Unit,
     onSetLocation: (String?) -> Unit,
     onClearLocation: () -> Unit,
+    onTogglePoll: () -> Unit,
+    onAddPollOption: () -> Unit,
+    onRemovePollOption: (Int) -> Unit,
+    onUpdatePollOption: (Int, String) -> Unit,
+    onRemovePoll: () -> Unit,
     onPickImage: () -> Unit,
     onPickVideo: () -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    val toast = LocalToastController.current
     val currentUser = LocalCurrentUser.current
     var showCode by remember { mutableStateOf(false) }
     var showEmoji by remember { mutableStateOf(false) }
@@ -322,7 +332,7 @@ internal fun ComposePostContent(
                 ToolbarIcon(if (ui.uploadedVideoUrl != null) Icons.Filled.Videocam else Icons.Outlined.Videocam) {
                     onPickVideo()
                 }
-                ToolbarIcon(Icons.Outlined.Poll) { toast.show("Polls coming soon") }
+                ToolbarIcon(Icons.Outlined.Poll) { onTogglePoll() }
                 ToolbarIcon(Icons.Filled.Add) { onAddThreadPost() }
                 Box {
                     ToolbarIcon(Icons.Outlined.Mood) { showEmoji = true }
@@ -343,6 +353,16 @@ internal fun ComposePostContent(
                 ToolbarIcon(if (ui.scheduledAt != null) Icons.Filled.CalendarMonth else Icons.Outlined.CalendarMonth) { showSchedule = true }
                 ToolbarIcon(if (ui.location != null) Icons.Filled.LocationOn else Icons.Outlined.LocationOn) { showLocation = true }
                 ToolbarIcon(Icons.Outlined.Code) { showCode = true }
+            }
+
+            if (ui.pollOptions.isNotEmpty()) {
+                PollEditor(
+                    options = ui.pollOptions,
+                    onUpdateOption = onUpdatePollOption,
+                    onRemoveOption = onRemovePollOption,
+                    onAddOption = onAddPollOption,
+                    onRemovePoll = onRemovePoll,
+                )
             }
 
             // Scheduled / location chips
@@ -458,6 +478,63 @@ private fun ToolbarIcon(icon: ImageVector, onClick: () -> Unit) {
             .padding(8.dp)
             .size(20.dp),
     )
+}
+
+/** Poll draft editor in the composer — 2-4 option fields, port of iOS's inline poll block. */
+@Composable
+private fun PollEditor(
+    options: List<String>,
+    onUpdateOption: (Int, String) -> Unit,
+    onRemoveOption: (Int) -> Unit,
+    onAddOption: () -> Unit,
+    onRemovePoll: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surface, RoundedCornerShape(12.dp))
+            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEachIndexed { index, value ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { onUpdateOption(index, it) },
+                    placeholder = { Text("Option ${index + 1}", color = colors.muted) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                if (options.size > 2) {
+                    Icon(
+                        Icons.Filled.Close,
+                        "Remove option ${index + 1}",
+                        tint = colors.muted,
+                        modifier = Modifier.size(18.dp).clickable { onRemoveOption(index) },
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (options.size < 4) {
+                Text(
+                    "+ Add option",
+                    style = LokipsType.sans(13, FontWeight.SemiBold),
+                    color = colors.blue,
+                    modifier = Modifier.clickable { onAddOption() },
+                )
+            }
+            Box(Modifier.weight(1f))
+            Text(
+                "Remove poll",
+                style = LokipsType.sans(13),
+                color = colors.muted,
+                modifier = Modifier.clickable { onRemovePoll() },
+            )
+        }
+    }
 }
 
 private fun replyPermissionTriggerLabel(permission: ReplyPermission): String = when (permission) {

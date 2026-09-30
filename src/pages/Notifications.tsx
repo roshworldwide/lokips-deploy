@@ -267,9 +267,6 @@ export default function Notifications() {
       case 'message':
         navigate('/messages');
         break;
-      case 'club_post':
-        if (legacy.clubId) navigate(`/clubs/${legacy.clubId}`);
-        break;
     }
   }
 

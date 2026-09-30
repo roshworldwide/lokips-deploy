@@ -7,8 +7,8 @@ export const ROUTE_PATHS = {
   HOME: '/', // Main page - Web Network (formerly Marketplace)
   SOCIAL: '/social',
   VIDEOS: '/videos',
-  CLUBS: '/clubs',
-  CLUB_DETAIL: '/club/:id',
+  OPINIONS: '/opinions',
+  OPINION_TOPIC: '/opinions/:id',
   AI_NETWORK: '/ai-network', // New Web Network route
   MARKETPLACE: '/marketplace', // Redirect to AI_NETWORK for backward compatibility
   PROFILE: '/profile/:username',

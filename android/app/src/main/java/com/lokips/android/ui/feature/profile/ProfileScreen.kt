@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.RemoveRedEye
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
@@ -94,6 +96,7 @@ import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.LokipsColors
 import com.lokips.android.ui.theme.LokipsShapes
+import com.lokips.android.ui.feature.opinions.LTopicCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
@@ -146,6 +149,7 @@ fun ProfileScreen(
     onOpenBlockedSettings: () -> Unit = {},
     /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
+    onOpenLTopic: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
@@ -187,6 +191,7 @@ fun ProfileScreen(
         onUnblock = { viewModel.unblockUser { msg -> toast.show(msg) } },
         onOpenBlockedSettings = onOpenBlockedSettings,
         onOpenVideo = onOpenVideo,
+        onOpenLTopic = onOpenLTopic,
         onSelectTab = viewModel::selectTab,
         onLoadMorePosts = viewModel::loadMorePosts,
         onRetry = viewModel::retry,
@@ -223,6 +228,7 @@ internal fun ProfileContent(
     /** Opens Settings & Privacy → Blocked accounts. */
     onOpenBlockedSettings: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
+    onOpenLTopic: (String) -> Unit = {},
     onSelectTab: (ProfileTab) -> Unit = {},
     onLoadMorePosts: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -239,9 +245,21 @@ internal fun ProfileContent(
         TopAppBar(
             title = { Text(user?.name ?: "Profile", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, maxLines = 1) },
             navigationIcon = {
-                when {
-                    onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
-                    onOpenDrawer != null -> IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        onBack != null -> IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+                        onOpenDrawer != null -> IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) }
+                    }
+                    // Total posts (reposts included), beside the back button — mirrors
+                    // iOS `postCountToolbar`. Only renders once the server sends a total;
+                    // showing posts-loaded-so-far would misread as the full count.
+                    user?.postsCount?.let { count ->
+                        Text(
+                            "${CompactNumber.format(count)} posts",
+                            style = LokipsType.sans(13, FontWeight.Medium),
+                            color = colors.muted,
+                        )
+                    }
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
@@ -323,7 +341,7 @@ internal fun ProfileContent(
                                     color = colors.ink,
                                 )
                                 Text(
-                                    "Their posts, tools, clubs and reposts are hidden while they're blocked.",
+                                    "Their posts, tools, L.Topics and reposts are hidden while they're blocked.",
                                     style = LokipsType.sans(13),
                                     color = colors.muted,
                                     textAlign = TextAlign.Center,
@@ -394,12 +412,12 @@ internal fun ProfileContent(
                                 }
                             }
                         }
-                        ProfileTab.CLUBS -> {
-                            if (ui.clubs.isEmpty()) {
-                                item { EmptyStateView(Icons.Outlined.MailOutline, "No clubs joined yet.", message = "Clubs they've joined will show up here.", modifier = Modifier.padding(top = 32.dp)) }
+                        ProfileTab.LTOPICS -> {
+                            if (ui.ltopics.isEmpty()) {
+                                item { EmptyStateView(Icons.Outlined.ChatBubbleOutline, "No L.Topics yet.", message = "L.Topics they start will show up here.", modifier = Modifier.padding(top = 32.dp)) }
                             } else {
-                                items(ui.clubs, key = { it.id }) { club ->
-                                    RowItem(title = club.name, subtitle = "${club.memberCount} ${if (club.memberCount == 1) "member" else "members"}", avatarName = club.name, avatarUrl = club.avatar) {}
+                                items(ui.ltopics, key = { it.id }) { topic ->
+                                    LTopicCard(topic, onClick = { onOpenLTopic(topic.id) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
                                 }
                             }
                         }
@@ -774,7 +792,7 @@ private fun ProfileTabBar(selected: ProfileTab, tabs: List<ProfileTab>, onSelect
                     ProfileTab.POSTS -> "Posts"
                     ProfileTab.PROJECTS -> "Projects"
                     ProfileTab.REPOSTS -> "Reposts"
-                    ProfileTab.CLUBS -> "Clubs"
+                    ProfileTab.LTOPICS -> "L.Topics"
                     ProfileTab.ABOUT -> "About Us"
                 }
                 Column(

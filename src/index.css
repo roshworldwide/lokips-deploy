@@ -1493,38 +1493,6 @@ button, a, .clickable {
 }
 
 /* ========================================================================
-   CLUB POST TAG (Profile Page)
-   ======================================================================== */
-.club-post-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  border-radius: 9999px;
-  background: rgba(29, 155, 240, 0.1);
-  border: 1px solid rgba(29, 155, 240, 0.2);
-  color: var(--primary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.2s ease;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.club-post-tag:hover {
-  background: rgba(29, 155, 240, 0.2);
-}
-
-@media (max-width: 640px) {
-  .club-post-tag {
-    font-size: 11px;
-    padding: 2px 8px;
-  }
-}
-
-/* ========================================================================
    CREATE CLUB PAGE
    ======================================================================== */
 .create-club-page {

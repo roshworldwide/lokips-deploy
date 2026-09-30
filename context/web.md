@@ -47,6 +47,12 @@ it's the landing page. Guards, all in `App.tsx`:
 - `SubscriberRoute` (`:125`) — tier gate (Portfolio/Bureaucrat) on `/dashboard`
   and `/revenue-analytics`
 
+**Opinions** (`/opinions`, `/opinions/:id` → `pages/Opinions.tsx`,
+`pages/OpinionTopic.tsx`) took Saved's slot in the nav; Saved moved under
+**More**. `components/LTopicCard.tsx` is shared by the Opinions list and the
+profile's "L.Topics" tab. Clubs was removed from the web app on 2026-09-30 (the
+backend keeps serving it for iOS); the inert `clubId` fields on posts remain.
+
 Authenticated routes render inside `XLayout`. Vanity URLs (`/u/:username`,
 `/@:username`) resolve through `src/components/HandleRedirects.tsx` — note the
 comment there about React Router v6 not matching a literal `@` glued to a param,
@@ -100,6 +106,13 @@ contexts, and no integration test for login → feed or post creation. Adding on
 alongside a change in those areas is worth more than a unit test on a helper.
 
 ## Gotchas
+
+- **The "More" menu is written twice** — desktop `XLayout.tsx` and mobile
+  `LogoDropdownMenu.tsx` — and neither reads `navigationConfig.ts`. Change both.
+- **`npm run typecheck` fails on `src/pages/EnhancedDashboard.test.tsx`**
+  (as of 2026-09-30): `@testing-library/react` 16 needs the
+  `@testing-library/dom` peer, which isn't in `package.json`. That also fails
+  `npm run build`, which runs typecheck first. Not verified against CI.
 
 - **`src/pages/Services.tsx` is 3,302 lines** — roughly twice the next largest
   file. Then `ToolDetail.tsx` (1,732), `EnhancedDashboard.tsx` (1,592),

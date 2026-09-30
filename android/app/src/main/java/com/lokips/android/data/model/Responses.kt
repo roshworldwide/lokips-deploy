@@ -92,10 +92,6 @@ data class FindOrCreateConversationResponse(
     val created: Boolean = false,
 )
 
-/** `{ status }` — POST `/clubs/:id/join` (iOS `JoinClubResponse`). */
-@Serializable
-data class JoinClubResponse(val status: ClubMemberStatus)
-
 /** `{ requestId }` — POST `/tools/:id/collaborate` (iOS `CollabRequestResponse`). */
 @Serializable
 data class CollabRequestResponse(val requestId: String)

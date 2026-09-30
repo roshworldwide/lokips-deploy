@@ -60,6 +60,14 @@ Note `AccountScopedCache` + `MultiAccountStore`: like iOS, this app supports
 multiple signed-in accounts, and **caches are scoped per account**. Any new
 cache must be account-scoped too, or data leaks across account switches.
 
+## Navigation notes
+
+The drawer (`ui/app/NavDrawer.kt`) is the primary nav. **Opinions**
+(`ui/feature/opinions/`) took Saved's row; Saved moved into the More dropdown.
+The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so
+existing campaigns still decode, but the wizard no longer offers it.
+`clubId` on Post and Notification is inert.
+
 ## Auth & networking
 
 JWT in `core/auth/TokenStore.kt`, attached as `Authorization: Bearer` by an

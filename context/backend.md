@@ -2,8 +2,8 @@
 
 **Last verified:** 2026-09-27 · Fastify 4 + **PostgreSQL** + Zod + JWT
 
-The single API behind all four clients. ~120 files / ~24k lines, 30 route
-modules, 65 tables. Listens on **:4000**, everything under **`/api/v1`**.
+The single API behind all four clients. ~120 files / ~24k lines, 31 route
+modules, 68 tables. Listens on **:4000**, everything under **`/api/v1`**.
 
 ## ⚠️ It is Postgres, not SQLite
 
@@ -82,7 +82,8 @@ job.** Scaling horizontally needs this addressed first.
 | Auth & account | `auth` (692 lines — signup/OTP, login, reset, verify, onboarding), `account` (deactivate, 31-day grace delete) |
 | Social graph | `follows` (incl. private-account requests), `blocks` (+ mutes) |
 | Content | `posts` (964), `replies`, `interactions`, `trending` |
-| Communities | `clubs` (837 — CRUD, moderation, membership) |
+| Communities | `clubs` (837 — CRUD, moderation, membership) — **iOS only** since 2026-09-30; web + Android dropped Clubs, the routes stay for the shipped iOS app |
+| Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
 | Messaging | `messages`, `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
@@ -96,7 +97,7 @@ Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`043` in
+migrations 001–016 already baked in. Migrations `017`–`044` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -107,6 +108,19 @@ lock** while applying them, so rolling deploys can't race.
 **trigger-maintained denormalised counters on `posts`** — so writing to `posts.
 likes_count` directly desynchronises it. Same pattern for `tools.views_count`
 from `tool_views`.
+
+### Opinions anonymity (migration 044)
+
+`users.opinion_id` (`opinion` + 6 of `[a-z0-9]`) is filled by a column
+`DEFAULT gen_opinion_id()`, so every `INSERT INTO users` site gets one without
+code changes, and the migration backfilled existing accounts. It is the only
+author identity an opinion carries: `serializeOpinion` in
+`routes/opinions.routes.ts` returns `opinionId` + `isMine`, never the user id or
+handle, and `opinionId` is in `selfUser()` only — **adding it to `publicUser()`
+or an opinion row would unmask every opinion**. `ltopics` (creator is public,
+lists on their profile) and `opinions` are in `OWNED_BY_USER`
+(`lib/accountLifecycle.ts`) so a permanent delete scrubs them. Reports land in
+`opinion_reports`; there is no moderation UI yet.
 
 Search uses a GIN FTS index on `tools.search_tsv` plus a `pg_trgm` trigram
 index. Feed pagination is keyset, not offset.

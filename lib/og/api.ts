@@ -6,17 +6,17 @@
  * backend's response shapes.
  *
  * Every entity type routes through the same public GET-by-id endpoints the
- * app itself uses (GET /users/:username, /posts/:id, /tools/:id, /clubs/:id
+ * app itself uses (GET /users/:username, /posts/:id, /tools/:id
  * — all `optionalUser`, i.e. no auth required), so this never needs its own
  * credentials. Private/blocked/locked entities already come back redacted by
- * the backend; fetchProfile/fetchClub additionally refuse to build a card
+ * the backend; fetchProfile additionally refuses to build a card
  * for them at all rather than render a near-empty one.
  */
 
 export type OgStat = { label: string; value: string };
 
 export type OgEntity = {
-  kind: 'profile' | 'post' | 'tool' | 'club';
+  kind: 'profile' | 'post' | 'tool';
   /** Card headline. */
   title: string;
   /** Card body / meta description. Already trimmed to a preview-friendly length. */
@@ -120,33 +120,5 @@ export async function fetchTool(id: string): Promise<OgEntity | null> {
       { label: 'Likes', value: formatCount(tool.likesCount ?? 0) },
       { label: 'Views', value: formatCount(tool.viewsCount ?? 0) },
     ],
-  };
-}
-
-export async function fetchClub(id: string): Promise<OgEntity | null> {
-  const data = await safeGetJson(`/clubs/${encodeURIComponent(id)}`);
-  const club = data?.club;
-  if (!club) return null;
-  // Backend doesn't currently redact private-club details for non-members
-  // (see backend/src/routes/clubs.routes.ts) — this endpoint is public and
-  // unauthenticated, so err on the side of not leaking a private club's
-  // description/banner into an unauthenticated, publicly-fetchable image URL.
-  if (club.isPrivate) {
-    return {
-      kind: 'club',
-      title: club.name || 'Private Club on Lokips',
-      description: 'This is a private club on Lokips.',
-      image: null,
-      badge: 'Private',
-    };
-  }
-
-  return {
-    kind: 'club',
-    title: club.name || 'Club on Lokips',
-    description: club.description ? truncate(club.description, 160) : 'Join this club on Lokips.',
-    image: club.banner || club.avatar || null,
-    badge: club.category || undefined,
-    stats: [{ label: 'Members', value: formatCount(club.memberCount ?? 0) }],
   };
 }

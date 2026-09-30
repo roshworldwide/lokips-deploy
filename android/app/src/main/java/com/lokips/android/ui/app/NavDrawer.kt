@@ -22,7 +22,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CurrencyRupee
 import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.People
@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lokips.android.core.navigation.ActivityRoute
 import com.lokips.android.core.navigation.AdsRoute
-import com.lokips.android.core.navigation.ClubsRoute
+import com.lokips.android.core.navigation.OpinionsRoute
 import com.lokips.android.core.navigation.InnovationRoute
 import com.lokips.android.core.navigation.MessagesRoute
 import com.lokips.android.core.navigation.PremiumRoute
@@ -74,7 +74,7 @@ import com.lokips.android.ui.theme.LokipsType
 /**
  * Left navigation drawer — port of iOS `NavDrawer` (web `LogoDropdownMenu`): logo
  * + close header, a profile row, the 10 nav items in web order, a "More" submenu
- * popup (Clubs/Ads/Innovation/Dashboard/Help Centre), Settings & Privacy, and Log
+ * popup (Saved/Ads/Innovation/Dashboard/Help Centre), Settings & Privacy, and Log
  * out. This is the app's primary navigation (no bottom tab bar).
  */
 @Composable
@@ -125,7 +125,7 @@ fun NavDrawer(
                 DrawerRow(Icons.Outlined.Public, "Web Network") { onNavigate(ToolsRoute) }
                 DrawerRow(Icons.Outlined.ChatBubbleOutline, "Messages") { onNavigate(MessagesRoute) }
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
-                DrawerRow(Icons.Outlined.Bookmark, "Saved") { onNavigate(SavedRoute) }
+                DrawerRow(Icons.Outlined.Forum, "Opinions") { onNavigate(OpinionsRoute) }
                 DrawerRow(Icons.Outlined.Schedule, "Scheduled Posts") { onNavigate(ScheduledPostsRoute) }
                 DrawerRow(Icons.Outlined.Notifications, "Notifications") { onNavigate(ActivityRoute) }
                 DrawerRow(Icons.Outlined.Diamond, "Executive Room") { onNavigate(PremiumRoute) }
@@ -264,7 +264,7 @@ private fun MoreRow(onNavigate: (Any) -> Unit) {
         Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = colors.ink, modifier = Modifier.size(24.dp))
         Text("More", style = LokipsType.sans(20, FontWeight.Medium), color = colors.ink)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            MoreItem(Icons.Outlined.Groups, "Clubs") { open = false; onNavigate(ClubsRoute) }
+            MoreItem(Icons.Outlined.Bookmark, "Saved") { open = false; onNavigate(SavedRoute) }
             MoreItem(Icons.Outlined.WorkspacePremium, "Ads Office") { open = false; onNavigate(AdsRoute) }
             // MoreItem(Icons.Outlined.SmartDisplay, "Innovation") { open = false; onNavigate(InnovationRoute) } // temporarily hidden
             MoreItem(Icons.Outlined.CurrencyRupee, "Dashboard") { open = false; onNavigate(AnalyticsProRoute) }

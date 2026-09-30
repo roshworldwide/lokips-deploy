@@ -4,10 +4,11 @@
 
 ## What Lokips is
 
-A creator-economy super-app: X-style social feed, clubs, an AI-tools
-marketplace ("Web Network"), ads, and premium subscriptions with creator
-payouts. Owned by LENN CHARTERED PRIVATE LIMITED. India-first — pricing is INR,
-payments are Razorpay, SMS is MSG91 with DLT templates.
+A creator-economy super-app: X-style social feed, anonymous Opinions on
+L.Topics, clubs (iOS only since 2026-09-30), an AI-tools marketplace ("Web
+Network"), ads, and premium subscriptions with creator payouts. Owned by LENN
+CHARTERED PRIVATE LIMITED. India-first — pricing is INR, payments are Razorpay,
+SMS is MSG91 with DLT templates.
 
 Four clients, one API. The web SPA, the iOS app, and the Android app are
 independent codebases that all speak to the same Fastify backend at `/api/v1`.
@@ -17,7 +18,7 @@ independent codebases that all speak to the same Fastify backend at `/api/v1`.
 | Sub-project | Stack | Size |
 |---|---|---|
 | `src/` | React 18 + Vite + TS + Tailwind v4 + shadcn | 277 files, ~76k lines |
-| `backend/` | Fastify 4 + Postgres + Zod + JWT | 120 files, ~24k lines, 30 route modules |
+| `backend/` | Fastify 4 + Postgres + Zod + JWT | 120 files, ~24k lines, 31 route modules |
 | `ios/` | SwiftUI (iOS 17), XcodeGen, Fastlane | 197 Swift files, ~40k lines |
 | `android/` | Kotlin + Compose + Hilt | 278 Kotlin files, 66 test files |
 | `middleware.ts` + `api/` + `lib/` | Vercel edge functions | 12 files, ~600 lines |

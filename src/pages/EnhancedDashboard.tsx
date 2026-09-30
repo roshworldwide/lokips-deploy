@@ -431,7 +431,6 @@ function AnalyticsDashboard() {
   const quickActions = [
     { label: 'New Post', icon: '✏️', path: ROUTE_PATHS.SOCIAL },
     { label: 'Publish Tool', icon: '🔧', path: ROUTE_PATHS.PUBLISH },
-    { label: 'Create Club', icon: '👥', path: ROUTE_PATHS.CLUBS },
     { label: 'Edit Profile', icon: '👤', path: `/profile/${currentUser.username}` },
     { label: 'Raise Funds', icon: '💰', path: ROUTE_PATHS.FINANCE_OFFICE },
     { label: 'Messages', icon: '💬', path: ROUTE_PATHS.MESSAGES },

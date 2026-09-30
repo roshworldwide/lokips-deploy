@@ -1,8 +1,8 @@
 # Lokips — working agreement
 
-Lokips is a creator-economy super-app: an X-style social feed + clubs + an
-AI-tools marketplace + ads + premium/payouts, served to four clients from one
-backend. ~349k lines across 15 sub-projects in this monorepo.
+Lokips is a creator-economy super-app: an X-style social feed + anonymous
+Opinions + an AI-tools marketplace + ads + premium/payouts, served to four
+clients from one backend. ~349k lines across 15 sub-projects in this monorepo.
 
 ## The context rule
 

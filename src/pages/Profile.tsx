@@ -20,8 +20,7 @@ import {
   Share2,
   ExternalLink,
   ArrowLeft,
-  Users,
-  Crown,
+  MessageCircle,
   Shield,
   Bookmark,
   Building2,
@@ -53,6 +52,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { UserLTopics } from '@/components/LTopicCard';
 
 import { IMAGES } from '@/assets/images';
 
@@ -614,11 +614,11 @@ export default function Profile() {
             </TabsTrigger>
 
             <TabsTrigger 
-              value="clubs" 
+              value="ltopics" 
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-3 md:px-6 py-4 flex-shrink-0"
             >
-              <Users className="w-4 h-4 mr-1 md:mr-2" /> 
-              <span className="text-sm md:text-base">Clubs</span>
+              <MessageCircle className="w-4 h-4 mr-1 md:mr-2" /> 
+              <span className="text-sm md:text-base">L.Topics</span>
             </TabsTrigger>
 
             {/* About Us tab - Only for company profiles */}
@@ -642,7 +642,7 @@ export default function Profile() {
                 <Ban className="w-12 h-12 mx-auto mb-4 text-red-500/60" />
                 <h3 className="text-lg font-semibold mb-2">You have blocked @{profileUser.username}</h3>
                 <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-5">
-                  Their posts, tools, clubs and reposts are hidden while they're blocked.
+                  Their posts, tools, L.Topics and reposts are hidden while they're blocked.
                 </p>
                 <button
                   onClick={() => navigate('/settings?section=privacy')}
@@ -807,177 +807,8 @@ export default function Profile() {
             </TabsContent>
 
             
-            <TabsContent value="clubs" className="m-0">
-              <div className="space-y-4 max-w-2xl">
-                {/* Load user clubs from both default data and localStorage */}
-                {(() => {
-                  // Get default clubs from mock data
-                  const defaultClubs = [
-                    {
-                      id: 'ai-innovators',
-                      name: 'AI Innovators Hub',
-                      description: 'Connect with AI researchers, developers, and enthusiasts.',
-                      category: 'Technology',
-                      memberCount: 12500,
-                      avatar: IMAGES.TECH_CLUB_1,
-                      ownerId: 'u1',
-                      adminIds: ['u1'],
-                      isVerified: true
-                    },
-                    {
-                      id: 'startup-founders',
-                      name: 'Startup Founders Network',
-                      description: 'A community for entrepreneurs and startup founders.',
-                      category: 'Business',
-                      memberCount: 8900,
-                      avatar: IMAGES.STARTUP_CLUB_1,
-                      ownerId: 'u2',
-                      adminIds: ['u2'],
-                      isVerified: true
-                    },
-                    {
-                      id: 'design-collective',
-                      name: 'Design Collective',
-                      description: 'Creative professionals sharing design inspiration.',
-                      category: 'Art',
-                      memberCount: 15600,
-                      avatar: IMAGES.DESIGN_CLUB_1,
-                      ownerId: 'u3',
-                      adminIds: ['u3'],
-                      isVerified: false
-                    }
-                  ];
-
-                  // Get user-created clubs from localStorage
-                  const storedClubs = localStorage.getItem('lokips_clubs');
-                  const createdClubs = storedClubs ? JSON.parse(storedClubs) : [];
-
-                  // Combine both sources
-                  const allClubs = [...createdClubs, ...defaultClubs];
-
-                  // Remove duplicates by ID
-                  const uniqueClubs: any[] = [];
-                  const seenIds = new Set();
-                  for (const club of allClubs) {
-                    if (!seenIds.has(club.id)) {
-                      seenIds.add(club.id);
-                      uniqueClubs.push(club);
-                    }
-                  }
-
-                  // Get current user ID
-                  const currentUserId = currentUser?.id || 'u1';
-
-                  // Get membership data from localStorage
-                  const membershipData = JSON.parse(localStorage.getItem('lokips_club_memberships') || '{}');
-
-                  // Filter to only clubs the user is a member of OR owns
-                  const userClubs = uniqueClubs.filter(club => {
-                    // User is the owner/creator
-                    if (club.ownerId === currentUserId) return true;
-                    if ((club as any).createdBy === currentUserId) return true;
-                    
-                    // User is in the members list
-                    if (club.members && club.members.includes(currentUserId)) return true;
-                    
-                    // User is in adminIds
-                    if (club.adminIds && club.adminIds.includes(currentUserId)) return true;
-                    
-                    // Check localStorage membership data
-                    if (membershipData[club.id] === true) return true;
-                    if (membershipData[club.id] === 'joined') return true;
-                    
-                    return false;
-                  });
-
-                  // Function to get club role
-                  const getClubRole = (club: any) => {
-                    if (club.ownerId === currentUserId || (club as any).createdBy === currentUserId) {
-                      return 'Admin';  // Changed from 'Owner' to 'Admin'
-                    }
-                    if (club.adminIds && club.adminIds.includes(currentUserId)) {
-                      return 'Admin';
-                    }
-                    if (club.admins && club.admins.some((admin: any) => admin.id === currentUserId)) {
-                      return 'Admin';
-                    }
-                    return 'Member';
-                  };
-
-                  return userClubs.map((club) => {
-                    const role = getClubRole(club);
-                    return (
-                      <div
-                        key={club.id}
-                        className="border border-border rounded-2xl p-4 hover:bg-muted/30 transition-colors cursor-pointer"
-                        onClick={() => navigate(`/club/${club.id}`)}
-                      >
-                        <div className="flex items-start gap-4">
-                          {/* Club Avatar */}
-                          <Avatar className="w-12 h-12 flex-shrink-0">
-                            <AvatarImage src={club.avatar} />
-                            <AvatarFallback className="text-sm font-bold">
-                              {club.name.split(' ').map((word: string) => word[0]).join('').slice(0, 2)}
-                            </AvatarFallback>
-                          </Avatar>
-
-                          {/* Club Info */}
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <h3 className="font-bold text-base truncate">{club.name}</h3>
-                              {club.isVerified && (
-                                <Crown className="w-4 h-4 text-primary flex-shrink-0" />
-                              )}
-                              <Badge 
-                                variant={role === 'Admin' ? 'default' : 'secondary'} 
-                                className="text-xs flex-shrink-0"
-                              >
-                                {role === 'Admin' ? (
-                                  <>
-                                    <Shield className="w-3 h-3 mr-1" />
-                                    Admin
-                                  </>
-                                ) : (
-                                  'Member'
-                                )}
-                              </Badge>
-                            </div>
-                            
-                            <div className="flex items-center gap-3 mb-2 text-sm text-muted-foreground">
-                              <span className="flex items-center gap-1">
-                                <Users className="w-4 h-4" />
-                                {club.memberCount >= 1000 ? `${(club.memberCount / 1000).toFixed(1)}K` : club.memberCount} Members
-                              </span>
-                              <Badge variant="outline" className="text-xs">
-                                {club.category}
-                              </Badge>
-                            </div>
-
-                            <p className="text-sm text-muted-foreground line-clamp-2">
-                              {club.description}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  });
-                })()}
-                
-                {/* Empty state if no clubs */}
-                {false && (
-                  <div className="py-12 text-center border rounded-xl bg-muted/20">
-                    <Users className="w-12 h-12 mx-auto mb-4 text-muted-foreground/30" />
-                    <p className="text-muted-foreground mb-2">No clubs joined yet.</p>
-                    <Button 
-                      variant="outline" 
-                      onClick={() => navigate('/clubs')}
-                      className="rounded-full"
-                    >
-                      Discover Clubs
-                    </Button>
-                  </div>
-                )}
-              </div>
+            <TabsContent value="ltopics" className="m-0">
+              <UserLTopics userId={profileUser.id} />
             </TabsContent>
 
             {/* About Us Tab - Only for company profiles */}

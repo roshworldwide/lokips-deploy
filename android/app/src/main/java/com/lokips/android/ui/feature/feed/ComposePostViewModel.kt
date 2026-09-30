@@ -60,6 +60,8 @@ class ComposePostViewModel @Inject constructor(
         val threadPosts: List<ThreadPost> = emptyList(),
         val scheduledAt: Long? = null,
         val location: String? = null,
+        /** Empty = no poll. Non-empty mirrors iOS `pollOptions` (2-4 option drafts). */
+        val pollOptions: List<String> = emptyList(),
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -98,6 +100,17 @@ class ComposePostViewModel @Inject constructor(
     fun clearSchedule() = _ui.update { it.copy(scheduledAt = null) }
     fun setLocation(value: String?) = _ui.update { it.copy(location = value?.trim()?.takeIf { s -> s.isNotEmpty() }) }
     fun clearLocation() = _ui.update { it.copy(location = null) }
+
+    // ── Poll (2-4 option drafts, sent to the server on submit) ──
+    fun togglePoll() = _ui.update { it.copy(pollOptions = if (it.pollOptions.isEmpty()) listOf("", "") else emptyList()) }
+    fun addPollOption() = _ui.update { if (it.pollOptions.size >= 4) it else it.copy(pollOptions = it.pollOptions + "") }
+    fun removePollOption(index: Int) = _ui.update {
+        if (it.pollOptions.size <= 2) it else it.copy(pollOptions = it.pollOptions.filterIndexed { i, _ -> i != index })
+    }
+    fun updatePollOption(index: Int, value: String) = _ui.update { s ->
+        s.copy(pollOptions = s.pollOptions.mapIndexed { i, o -> if (i == index) value else o })
+    }
+    fun removePoll() = _ui.update { it.copy(pollOptions = emptyList()) }
 
     fun pickImage(uri: Uri) {
         _ui.update { it.copy(attachedImageUri = uri, uploadedVideoUrl = null, uploading = true, error = null) }
@@ -159,6 +172,11 @@ class ComposePostViewModel @Inject constructor(
     fun submit(clubId: String? = null, onDone: (scheduledAt: Long?) -> Unit) {
         if (!canSubmit()) return
         val s = _ui.value
+        val filledPollOptions = s.pollOptions.map { it.trim() }.filter { it.isNotEmpty() }
+        if (s.pollOptions.isNotEmpty() && filledPollOptions.size < 2) {
+            _ui.update { it.copy(error = "A poll needs at least two options.") }
+            return
+        }
         viewModelScope.launch {
             _ui.update { it.copy(isSubmitting = true, error = null) }
             val media = s.uploadedVideoUrl?.let { listOf(it) } ?: s.uploadedImageUrl?.let { listOf(it) }
@@ -178,6 +196,7 @@ class ComposePostViewModel @Inject constructor(
                         replyPermission = s.replyPermission,
                         isThreadHead = if (threadContents.isNotEmpty()) true else null,
                         scheduledAt = s.scheduledAt,
+                        poll = filledPollOptions.takeIf { it.size >= 2 },
                     ),
                 )
             }.getOrNull()

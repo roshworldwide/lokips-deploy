@@ -1,5 +1,14 @@
 import { defineConfig } from 'vitest/config';
 
+// dev/seed load .env via `tsx --env-file=.env`; vitest has no such flag, so load
+// it here — otherwise DATABASE_URL below falls back to a passwordless localhost
+// URL and Postgres's SCRAM auth fails with "client password must be a string".
+try {
+  process.loadEnvFile('.env');
+} catch {
+  /* no .env (e.g. CI sets DATABASE_URL directly) */
+}
+
 // Tests run against a REAL Postgres (matches production/Supabase). Point at a
 // throwaway local database — override with TEST_DATABASE_URL / DATABASE_URL.
 // Every test file resets the schema in beforeAll (makeApp → resetSchema), so a

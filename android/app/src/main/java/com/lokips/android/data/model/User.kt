@@ -85,6 +85,10 @@ data class User(
     val following: Int = 0,
     val interests: List<String> = emptyList(),
     val followingList: List<String> = emptyList(),
+    /** Total posts including reposts. Only set by profile lookups — see `postCountToolbar` on iOS. */
+    val postsCount: Int? = null,
+    /** The pseudonym this user's anonymous opinions show under. Own record only (`selfUser`). */
+    val opinionId: String? = null,
 
     /**
      * Only set by `GET /users/suggested`: why this account was recommended —
