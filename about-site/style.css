@@ -4,8 +4,7 @@
   --border: #eff3f4;
   --bg: #ffffff;
   --blue: #1d9bf0;
-  --notice-bg: #fff8e5;
-  --notice-border: #f5c518;
+  --soft: #f7f9f9;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -14,8 +13,7 @@
     --muted: #8b98a5;
     --border: #202327;
     --bg: #000000;
-    --notice-bg: #1c1710;
-    --notice-border: #7a6414;
+    --soft: #16181c;
   }
 }
 
@@ -94,20 +92,6 @@ h2 {
 p, li { color: var(--ink); }
 ul { padding-left: 22px; }
 
-.notice {
-  background: var(--notice-bg);
-  border: 1px solid var(--notice-border);
-  border-radius: 12px;
-  padding: 16px 18px;
-  margin: 0 0 32px;
-  font-size: 15px;
-}
-.notice strong { display: block; margin-bottom: 4px; }
-
-.placeholder {
-  color: var(--muted);
-  font-style: italic;
-}
 
 footer {
   border-top: 1px solid var(--border);
@@ -138,5 +122,50 @@ a { color: var(--blue); }
   display: block;
 }
 .card:hover { border-color: var(--blue); }
-.card h3 { margin: 0 0 4px; font-size: 17px; }
+.card h3, .card h4 { margin: 0 0 4px; font-size: 17px; }
 .card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+h3 { font-size: 17px; margin: 22px 0 4px; }
+
+.eyebrow {
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0 0 8px;
+}
+.lede { font-size: 18px; color: var(--muted); margin: 12px 0 16px; }
+.mission { font-size: 22px; font-weight: 700; line-height: 1.4; }
+.caps { text-transform: uppercase; }
+
+.toc {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 14px 18px;
+  font-size: 14px;
+}
+.toc ol { margin: 0; padding-left: 22px; }
+.toc a { color: var(--ink); text-decoration: none; }
+.toc a:hover { color: var(--blue); text-decoration: underline; }
+h2[id] { scroll-margin-top: 80px; }
+
+.contact {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 4px 20px 12px;
+  margin-top: 40px;
+  overflow-wrap: anywhere;
+}
+
+.button {
+  display: inline-block;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  text-decoration: none;
+  border-radius: 999px;
+  padding: 10px 18px;
+}
+.button:hover { filter: brightness(1.08); }
