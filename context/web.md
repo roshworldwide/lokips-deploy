@@ -109,10 +109,11 @@ alongside a change in those areas is worth more than a unit test on a helper.
 
 - **The "More" menu is written twice** — desktop `XLayout.tsx` and mobile
   `LogoDropdownMenu.tsx` — and neither reads `navigationConfig.ts`. Change both.
-- **`npm run typecheck` fails on `src/pages/EnhancedDashboard.test.tsx`**
-  (as of 2026-09-30): `@testing-library/react` 16 needs the
-  `@testing-library/dom` peer, which isn't in `package.json`. That also fails
-  `npm run build`, which runs typecheck first. Not verified against CI.
+- **`src/pages/EnhancedDashboard.test.tsx` is broken** (as of 2026-09-30):
+  `@testing-library/react` 16 needs the `@testing-library/dom` peer, which
+  isn't in `package.json`. `tsconfig.app.json` now excludes `*.test.ts(x)`, so
+  `npm run typecheck`/`build` pass, but `npm test` still fails until
+  `npm i -D @testing-library/dom` is run.
 
 - **`src/pages/Services.tsx` is 3,302 lines** — roughly twice the next largest
   file. Then `ToolDetail.tsx` (1,732), `EnhancedDashboard.tsx` (1,592),

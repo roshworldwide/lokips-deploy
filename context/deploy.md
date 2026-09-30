@@ -65,31 +65,13 @@ as the seeded `alex_johnson`.
 | `ios.yml` | push/PR touching `ios/**` | Build + unit tests on Xcode 27; backend stress test against a live seeded server. No store upload. |
 | `android.yml` | push to `main`/`android-app`, PRs touching `android/**` | assemble debug, unit tests, lint, upload reports |
 
-### 🔴 Known break: backend tests don't actually run
+### Backend tests in CI
 
-`ci.yml` provisions **no Postgres service container**, but
-`backend/vitest.config.ts` connects to `postgresql://postgres@localhost:5432/lokips_test`
-and every test file resets a real schema. On a GitHub runner, Postgres is
-installed but **not running**, so all 40 backend test files fail to connect.
-
-The step is still labelled *"Vitest + app.inject against in-memory DB"* — a
-leftover from the SQLite era that makes the failure look like a config quirk
-rather than "the backend is untested in CI".
-
-Fix is small — add a service container to the `backend` job:
-
-```yaml
-services:
-  postgres:
-    image: postgres:16
-    env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: lokips_test }
-    ports: ['5432:5432']
-    options: >-
-      --health-cmd pg_isready --health-interval 10s
-      --health-timeout 5s --health-retries 5
-```
-
-…plus `TEST_DATABASE_URL` on the test step, and correct the step name.
+The `backend` job runs a `postgres:16` service container (db `lokips_test`) and
+passes `TEST_DATABASE_URL` to the test step; every test file resets that
+schema. Added 2026-09-30 — before that the job had no database and all 40 test
+files failed to connect. Not yet seen green: the first run with the service had
+not executed at the time of writing.
 
 ## Production config
 

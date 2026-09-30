@@ -88,11 +88,9 @@ parsing; media insight, `gpt-4o-mini`) and `GROK_API_KEY` (media analysis,
 - **`README.md` is materially wrong** about the database, the router, and the
   deploy topology. The table of specific errors is in
   [`../CLAUDE.md`](../CLAUDE.md). Don't trust it; don't cite it.
-- **Backend CI does not actually test.** `.github/workflows/ci.yml:26` runs
-  `npm test` with **no Postgres service container**, while
-  `backend/vitest.config.ts` points at `localhost:5432/lokips_test`. 40 backend
-  test files almost certainly fail to connect. The step is still labelled
-  "in-memory DB" — a leftover from the SQLite era. See [deploy.md](deploy.md).
+- **Backend CI tests against a Postgres service container** (added
+  2026-09-30; previously it had none and every test failed to connect). See
+  [deploy.md](deploy.md).
 - **`supabase/` at the root is dead** — edge-function stubs, excluded by
   `.vercelignore`, referenced by nothing. Ironic, given Supabase *is* the
   live database; the name is the only thing connecting them.

@@ -212,8 +212,8 @@ TEST_DATABASE_URL=postgresql://postgres@localhost:5432/lokips_test npm test
 `vitest.config.ts` injects `NODE_ENV`, test secrets, and `WORK_ENABLED=true`
 (so the flagged-off jobs code stays covered) before `env.ts` is imported.
 
-> **These tests do not run in CI.** `.github/workflows/ci.yml` provisions no
-> Postgres service, so the connection to `localhost:5432` fails. See
+> **In CI** these run against a `postgres:16` service container in
+> `.github/workflows/ci.yml` (added 2026-09-30). See
 > [deploy.md](deploy.md).
 
 ## Scripts
