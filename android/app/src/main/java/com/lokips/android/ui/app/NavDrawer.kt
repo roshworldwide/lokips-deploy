@@ -67,6 +67,7 @@ import com.lokips.android.core.navigation.ToolsRoute
 import com.lokips.android.core.navigation.VideosRoute
 import com.lokips.android.store.SavedAccount
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -121,11 +122,11 @@ fun NavDrawer(
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 DrawerRow(Icons.Outlined.People, "Social") { onNavigate(SocialRoute) }
-                DrawerRow(Icons.Outlined.SmartDisplay, "Videos") { onNavigate(VideosRoute()) }
+                DrawerRow(LokipsIcons.CirclePlay, "Videos") { onNavigate(VideosRoute()) }
                 DrawerRow(Icons.Outlined.Public, "Web Network") { onNavigate(ToolsRoute) }
-                DrawerRow(Icons.Outlined.ChatBubbleOutline, "Messages") { onNavigate(MessagesRoute) }
+                DrawerRow(LokipsIcons.MessageCircle, "Messages") { onNavigate(MessagesRoute) }
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }
-                DrawerRow(Icons.Outlined.Forum, "Opinions") { onNavigate(OpinionsRoute) }
+                DrawerRow(LokipsIcons.Opinions, "Opinions") { onNavigate(OpinionsRoute) }
                 DrawerRow(Icons.Outlined.Schedule, "Scheduled Posts") { onNavigate(ScheduledPostsRoute) }
                 DrawerRow(Icons.Outlined.Notifications, "Notifications") { onNavigate(ActivityRoute) }
                 DrawerRow(Icons.Outlined.Diamond, "Executive Room") { onNavigate(PremiumRoute) }

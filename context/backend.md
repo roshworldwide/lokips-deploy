@@ -3,7 +3,7 @@
 **Last verified:** 2026-09-27 · Fastify 4 + **PostgreSQL** + Zod + JWT
 
 The single API behind all four clients. ~120 files / ~24k lines, 31 route
-modules, 68 tables. Listens on **:4000**, everything under **`/api/v1`**.
+modules, 72 tables. Listens on **:4000**, everything under **`/api/v1`**.
 
 ## ⚠️ It is Postgres, not SQLite
 
@@ -97,7 +97,7 @@ Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`044` in
+migrations 001–016 already baked in. Migrations `017`–`045` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -111,19 +111,50 @@ from `tool_views`.
 
 ### Opinions anonymity (migration 044)
 
-`users.opinion_id` (`opinion` + 6 of `[a-z0-9]`) is filled by a column
-`DEFAULT gen_opinion_id()`, so every `INSERT INTO users` site gets one without
-code changes, and the migration backfilled existing accounts. It is the only
-author identity an opinion carries: `serializeOpinion` in
-`routes/opinions.routes.ts` returns `opinionId` + `isMine`, never the user id or
-handle, and `opinionId` is in `selfUser()` only — **adding it to `publicUser()`
-or an opinion row would unmask every opinion**. `ltopics` (creator is public,
-lists on their profile) and `opinions` are in `OWNED_BY_USER`
-(`lib/accountLifecycle.ts`) so a permanent delete scrubs them. Reports land in
-`opinion_reports`; there is no moderation UI yet.
+`users.opinion_id` (`opinion` + 6 of `[A-Z0-9]`, e.g. `opinion7X9K2M`) is
+filled by a column `DEFAULT gen_opinion_id()`, so every `INSERT INTO users`
+site gets one without code changes, and the migration backfilled existing
+accounts. It is the only author identity an opinion carries:
+`serializeOpinion` in `routes/opinions.routes.ts` returns `authorOpinionId`
+plus the *viewer's* own `isMine` / `myVote` / `isSaved`, never the user id or
+handle, and `opinionId` is in `selfUser()` only — **adding it to
+`publicUser()` or an opinion row would unmask every opinion**. Votes, saves and
+view logs are only ever returned as counts or as the viewer's own.
+
+L.Topics (`ltopics`) are `L.<slug>`: `slug` is `citext UNIQUE`, letters and
+digits only, and topics are **permanent** — there is no delete route, by
+design. The creator's handle is public and topics list on their profile.
+Logos are small `data:` URLs (clients crop to 160px). Opinions sort by
+`upvotes − downvotes`, then newest (offset pagination, since the score moves).
+Views are batched through `POST /opinions/views` and count once per viewer per
+hour (`opinion_view_log`). Every opinions table with a `user_id` is in
+`OWNED_BY_USER` (`lib/accountLifecycle.ts`), so a permanent delete scrubs
+them. Reports land in `opinion_reports`; there is no moderation UI yet.
 
 Search uses a GIN FTS index on `tools.search_tsv` plus a `pg_trgm` trigram
-index. Feed pagination is keyset, not offset.
+index.
+
+### The feed (`GET /feed`, client spec 2026-09-30)
+
+Two shapes behind one endpoint (`routes/posts.routes.ts`, pure helpers in
+`lib/feedMix.ts`):
+
+- **Social** (no `contentType`, or `social` = no videos) is **one batch of ≤20,
+  never paginated** — `nextCursor` is always null and clients refresh for the
+  next batch. Only posts the viewer hasn't seen, in phases: up to 5 from
+  followed accounts (+ their own), newest first → 10 from the top 4 Trending
+  hashtags (2–3 each, random) → the rest random from non-followed accounts,
+  with videos ≤40% of those slots. Only when no unseen post is left does the
+  batch fill with already-seen ones. **"Seen" = any `post_impressions` row for
+  the viewer** (indexed by migration 045), so clients must only log an
+  impression for posts actually shown.
+- **Videos** (`contentType=video`) is an endless stream: unwatched first in a
+  per-session random order (`md5(seed || id)`, keyset-paged, cursor `vf|…`),
+  then replays; each page is reordered so one account never plays twice in a
+  row (`scatterByAuthor`, which also carries the last authors across pages).
+
+`GET /trending/topics` and the feed's phase 2 share `trendingTags()`.
+`/feed/following` and `/feed/trending` are unchanged keyset/top lists.
 
 ## Auth
 

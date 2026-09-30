@@ -21,7 +21,7 @@
  *   npx tsx scripts/parse-tools.ts tools_raw.txt --report   # diagnostics, no JSONL
  */
 import { readFileSync } from 'node:fs';
-import { TOOL_CATEGORIES_FLAT } from '../../src/lib/toolCategories.js';
+import { TOOL_CATEGORIES_FLAT } from '../../web/src/lib/toolCategories.js';
 
 const argv = process.argv.slice(2);
 const inputPath = argv.find((a) => !a.startsWith('--'));

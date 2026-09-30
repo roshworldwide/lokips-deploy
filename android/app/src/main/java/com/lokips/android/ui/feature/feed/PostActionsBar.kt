@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Repeat
@@ -27,6 +26,7 @@ import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Post
 import com.lokips.android.ui.app.LocalFeedStore
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
@@ -56,7 +56,7 @@ fun PostActionsBar(
     ) {
         // Label is "Reply" (a response to a post is a reply here); the underlying
         // `post.comments` wire field keeps its API name.
-        Action(Icons.AutoMirrored.Outlined.Comment, post.comments, colors.muted, iconSize, countSize, "Reply", onReplyTap)
+        Action(LokipsIcons.Reply, post.comments, colors.muted, iconSize, countSize, "Reply", onReplyTap)
 
         Action(
             icon = Icons.Filled.Repeat,

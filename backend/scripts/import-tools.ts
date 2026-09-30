@@ -32,7 +32,7 @@ import { createInterface } from 'node:readline';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import { TOOL_CATEGORIES_FLAT } from '../../src/lib/toolCategories.js';
+import { TOOL_CATEGORIES_FLAT } from '../../web/src/lib/toolCategories.js';
 
 // ─── CLI args ────────────────────────────────────────────────────────────────
 

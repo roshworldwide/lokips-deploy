@@ -7,7 +7,12 @@ import com.lokips.android.data.model.LTopicEnvelope
 import com.lokips.android.data.model.LTopicListEnvelope
 import com.lokips.android.data.model.MyOpinionsEnvelope
 import com.lokips.android.data.model.OpinionEnvelope
+import com.lokips.android.data.model.OpinionSavePayload
+import com.lokips.android.data.model.OpinionViews
+import com.lokips.android.data.model.OpinionViewsPayload
+import com.lokips.android.data.model.OpinionVotePayload
 import com.lokips.android.data.model.ReportOpinionPayload
+import com.lokips.android.data.model.SlugAvailability
 import com.lokips.android.data.model.OkResponse
 import com.lokips.android.data.model.AccountLifecycleActionPayload
 import com.lokips.android.data.model.AdCampaignEnvelope
@@ -594,20 +599,34 @@ interface LokipsApi {
     @POST("opinions/topics")
     suspend fun createLTopic(@Body body: CreateLTopicPayload): LTopicEnvelope
 
-    @GET("opinions/topics/{id}")
+    @GET("opinions/slug-available")
+    suspend fun ltopicSlugAvailable(@Query("slug") slug: String): SlugAvailability
+
+    /** [idOrSlug]: topic id or its slug (`diwali2026` for L.diwali2026). */
+    @GET("opinions/topics/{idOrSlug}")
     suspend fun fetchLTopic(
-        @Path("id") id: String,
+        @Path("idOrSlug") idOrSlug: String,
         @Query("cursor") cursor: String? = null,
+        @Query("focus") focus: String? = null,
     ): LTopicDetailEnvelope
 
-    @DELETE("opinions/topics/{id}")
-    suspend fun deleteLTopic(@Path("id") id: String): Response<Unit>
+    @POST("opinions/topics/{id}/save")
+    suspend fun saveLTopic(@Path("id") id: String, @Body body: OpinionSavePayload): Response<Unit>
 
     @POST("opinions/topics/{id}/opinions")
     suspend fun postOpinion(@Path("id") topicId: String, @Body body: CreateOpinionPayload): OpinionEnvelope
 
     @GET("opinions/me")
     suspend fun myOpinions(@Query("cursor") cursor: String? = null): MyOpinionsEnvelope
+
+    @POST("opinions/views")
+    suspend fun recordOpinionViews(@Body body: OpinionViewsPayload): OpinionViews
+
+    @POST("opinions/{id}/vote")
+    suspend fun voteOpinion(@Path("id") id: String, @Body body: OpinionVotePayload): OpinionEnvelope
+
+    @POST("opinions/{id}/save")
+    suspend fun saveOpinion(@Path("id") id: String, @Body body: OpinionSavePayload): Response<Unit>
 
     @DELETE("opinions/{id}")
     suspend fun deleteOpinion(@Path("id") id: String): Response<Unit>

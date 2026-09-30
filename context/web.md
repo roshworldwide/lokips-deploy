@@ -1,4 +1,4 @@
-# Web app — `src/`
+# Web app — `web/`
 
 **Last verified:** 2026-09-27 · React 18 + Vite 5 + TypeScript + Tailwind v4 + shadcn/ui
 
@@ -6,9 +6,14 @@ The primary Lokips client. A single-page app, ~277 files / ~76k lines, deployed
 to Vercel. Talks only to `/api/v1`; it has no server of its own (but see
 [edge.md](edge.md) for the edge layer that wraps it).
 
+Everything web lives under `web/` — `package.json`, Vite/TS/ESLint config,
+`index.html`, `public/`, `src/`, and the Vercel edge files. It sat at the repo
+root until 2026-09-30. **Paths in this file are relative to `web/`.**
+
 ## Run it
 
 ```bash
+cd web
 npm install
 npm run dev          # Vite on :8080
 npm run typecheck    # tsc -p tsconfig.app.json
@@ -47,11 +52,26 @@ it's the landing page. Guards, all in `App.tsx`:
 - `SubscriberRoute` (`:125`) — tier gate (Portfolio/Bureaucrat) on `/dashboard`
   and `/revenue-analytics`
 
-**Opinions** (`/opinions`, `/opinions/:id` → `pages/Opinions.tsx`,
-`pages/OpinionTopic.tsx`) took Saved's slot in the nav; Saved moved under
-**More**. `components/LTopicCard.tsx` is shared by the Opinions list and the
-profile's "L.Topics" tab. Clubs was removed from the web app on 2026-09-30 (the
-backend keeps serving it for iOS); the inert `clubId` fields on posts remain.
+**Opinions** took Saved's slot in the nav; Saved moved under **More**. It is
+one route, `/opinions/*` → `pages/Opinions.tsx`, whose screens are picked from
+the path: `/opinions`, `/opinions/my-opinions`, `/opinions/new-topic`,
+`/opinions/:slug[/:opinionId]`. Slugs are letters and digits only, so the
+hyphenated names can't collide with a topic. The UI is a port of an external
+prototype (`OpinionsApp.tsx` from a Grok workspace), styled with its own `op-*`
+colour tokens in `index.css`, not the indigo brand tokens. Its state lives in
+a **zustand** store (`components/opinions/store.ts`) — the one place the app
+uses zustand — keyed by id so a vote, save or view updates every screen.
+Nav icons: Videos `PlayCircle`, Messages `MessageCircle`, and Opinions
+`components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
+match the Android nav. Web has no bottom bar; that bar is Android-only.
+Anything that means "reply" (action bars, reply counts and threads, reply
+notifications, who-can-reply) uses `components/icons/ReplyIcon.ts`, the same
+path as Android's `LokipsIcons.Reply` — not lucide `MessageSquare`/`MessageCircle`.
+`TopicCard` (`components/opinions/OpinionsUI.tsx`) is shared by the Opinions
+home and the profile's "L.Topics" tab. XLayout hides its own mobile "+" on
+`/opinions*`, which has a create-topic "+" in the same spot. Clubs was removed
+from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
+inert `clubId` fields on posts remain.
 
 Authenticated routes render inside `XLayout`. Vanity URLs (`/u/:username`,
 `/@:username`) resolve through `src/components/HandleRedirects.tsx` — note the
@@ -69,7 +89,7 @@ reaching for a new pattern.
 
 | Context | Owns |
 |---|---|
-| `PostDistributionContext` | Feed posts, cursor pagination, trending, profile. Polls for new posts every 45s and buffers them behind a "new posts" pill rather than injecting them |
+| `PostDistributionContext` | Feed posts, trending, profile. The social feed is one server-built batch of ≤20 (no load-more, no background poll, no client shuffle — see `context/backend.md` "The feed"); pull-to-refresh and "Refresh Feed" fetch the next batch |
 | `UniversalPostActionsContext` | Like / repost / save counts + viewer flags, optimistic with revert-on-failure |
 | `PostsContext` | Legacy, largely superseded by `PostDistributionContext` |
 | `ReplyContext`, `ReplyNotificationContext` | Reply threads and reply notifications |

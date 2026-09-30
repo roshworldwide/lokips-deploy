@@ -7,6 +7,9 @@ const BASE = '/api/v1';
 const call = (app: FastifyInstance, method: 'GET' | 'POST' | 'DELETE', url: string, who: TestUser, payload?: object) =>
   app.inject({ method, url: `${BASE}${url}`, headers: who.auth, ...(payload ? { payload } : {}) });
 
+let n = 0;
+const slug = () => `topic${Date.now().toString(36)}${n++}`;
+
 describe('opinions', () => {
   let app: FastifyInstance;
   beforeAll(async () => {
@@ -19,8 +22,7 @@ describe('opinions', () => {
   it('gives every account its own opinion id, visible only to the owner', async () => {
     const a = await signup(app);
     const b = await signup(app);
-    expect(a.user.opinionId).toMatch(/^opinion[a-z0-9]{6}$/);
-    expect(b.user.opinionId).toMatch(/^opinion[a-z0-9]{6}$/);
+    expect(a.user.opinionId).toMatch(/^opinion[A-Z0-9]{6}$/);
     expect(a.user.opinionId).not.toBe(b.user.opinionId);
 
     const me = (await call(app, 'GET', '/auth/me', a)).json().user;
@@ -31,62 +33,112 @@ describe('opinions', () => {
     expect(JSON.stringify(profile.json())).not.toContain(a.user.opinionId as string);
   });
 
+  it('creates unique, case-insensitive L.Topics', async () => {
+    const a = await signup(app);
+    const s = slug();
+    const created = await call(app, 'POST', '/opinions/topics', a, { slug: s, description: 'Diwali plans?' });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().topic).toMatchObject({ slug: s, name: `L.${s}`, creatorHandle: a.user.username, opinionCount: 0 });
+
+    const dupe = await call(app, 'POST', '/opinions/topics', a, { slug: s.toUpperCase(), description: 'again' });
+    expect(dupe.statusCode).toBe(409);
+    expect((await call(app, 'GET', `/opinions/slug-available?slug=${s.toUpperCase()}`, a)).json()).toEqual({
+      available: false,
+      valid: true,
+    });
+    const bad = await call(app, 'POST', '/opinions/topics', a, { slug: 'has space', description: 'x' });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it('shows opinions under the opinion id only, never the author', async () => {
     const creator = await signup(app);
     const author = await signup(app);
+    const s = slug();
+    await call(app, 'POST', '/opinions/topics', creator, { slug: s, description: 'Remote work?' });
 
-    const created = await call(app, 'POST', '/opinions/topics', creator, { title: 'Remote work?', body: 'Thoughts' });
-    expect(created.statusCode).toBe(201);
-    const topic = created.json().topic;
-    expect(topic.creator.username).toBe(creator.user.username);
-
-    const posted = await call(app, 'POST', `/opinions/topics/${topic.id}/opinions`, author, { body: 'Love it' });
+    const posted = await call(app, 'POST', `/opinions/topics/${s}/opinions`, author, { text: 'Love it', avatarSeed: 'draft-abc' });
     expect(posted.statusCode).toBe(201);
-    expect(posted.json().opinion).toMatchObject({ opinionId: author.user.opinionId, isMine: true });
+    expect(posted.json().opinion).toMatchObject({ authorOpinionId: author.user.opinionId, isMine: true, avatarSeed: 'draft-abc' });
 
-    const detail = await call(app, 'GET', `/opinions/topics/${topic.id}`, creator);
+    const detail = await call(app, 'GET', `/opinions/topics/${s}`, creator);
     const text = JSON.stringify(detail.json());
     expect(detail.json().opinions).toHaveLength(1);
-    expect(detail.json().opinions[0]).toMatchObject({ opinionId: author.user.opinionId, isMine: false });
-    expect(detail.json().topic.opinionsCount).toBe(1);
+    expect(detail.json().opinions[0]).toMatchObject({ authorOpinionId: author.user.opinionId, isMine: false });
+    expect(detail.json().topic.opinionCount).toBe(1);
     expect(text).not.toContain(author.user.id);
     expect(text).not.toContain(author.user.username);
 
     const mine = (await call(app, 'GET', '/opinions/me', author)).json();
     expect(mine.opinionId).toBe(author.user.opinionId);
-    expect(mine.opinions).toHaveLength(1);
-    expect(mine.opinions[0].topic).toEqual({ id: topic.id, title: 'Remote work?' });
+    expect(mine.opinions[0].topic).toMatchObject({ slug: s, name: `L.${s}`, description: 'Remote work?' });
+  });
+
+  it('orders a thread by vote score and keeps each viewer vote private', async () => {
+    const creator = await signup(app);
+    const voter = await signup(app);
+    const s = slug();
+    await call(app, 'POST', '/opinions/topics', creator, { slug: s, description: 'x' });
+    const first = (await call(app, 'POST', `/opinions/topics/${s}/opinions`, creator, { text: 'first' })).json().opinion;
+    const second = (await call(app, 'POST', `/opinions/topics/${s}/opinions`, creator, { text: 'second' })).json().opinion;
+
+    const voted = (await call(app, 'POST', `/opinions/${first.id}/vote`, voter, { dir: 'up' })).json().opinion;
+    expect(voted).toMatchObject({ upvotes: 1, downvotes: 0, myVote: 'up' });
+    await call(app, 'POST', `/opinions/${second.id}/vote`, voter, { dir: 'down' });
+
+    const asCreator = (await call(app, 'GET', `/opinions/topics/${s}`, creator)).json().opinions;
+    expect(asCreator.map((o: { id: string }) => o.id)).toEqual([first.id, second.id]);
+    expect(asCreator[0].myVote).toBeNull();
+
+    const cleared = (await call(app, 'POST', `/opinions/${first.id}/vote`, voter, { dir: null })).json().opinion;
+    expect(cleared).toMatchObject({ upvotes: 0, myVote: null });
+  });
+
+  it('counts a view once per viewer per hour, and saves per viewer', async () => {
+    const a = await signup(app);
+    const b = await signup(app);
+    const s = slug();
+    const topic = (await call(app, 'POST', '/opinions/topics', a, { slug: s, description: 'x' })).json().topic;
+    const op = (await call(app, 'POST', `/opinions/topics/${s}/opinions`, a, { text: 'y' })).json().opinion;
+
+    const body = { topicIds: [topic.id], opinionIds: [op.id] };
+    expect((await call(app, 'POST', '/opinions/views', b, body)).json()).toEqual({
+      topics: { [topic.id]: 1 },
+      opinions: { [op.id]: 1 },
+    });
+    expect((await call(app, 'POST', '/opinions/views', b, body)).json().topics[topic.id]).toBe(1);
+
+    await call(app, 'POST', `/opinions/topics/${s}/save`, b, { saved: true });
+    await call(app, 'POST', `/opinions/${op.id}/save`, b, { saved: true });
+    const asB = (await call(app, 'GET', `/opinions/topics/${s}`, b)).json();
+    expect(asB.topic.isSaved).toBe(true);
+    expect(asB.opinions[0].isSaved).toBe(true);
+    const asA = (await call(app, 'GET', `/opinions/topics/${s}`, a)).json();
+    expect(asA.topic.isSaved).toBe(false);
   });
 
   it('filters topics by creator for the profile tab', async () => {
     const a = await signup(app);
     const b = await signup(app);
-    await call(app, 'POST', '/opinions/topics', a, { title: 'A topic' });
-    await call(app, 'POST', '/opinions/topics', b, { title: 'B topic' });
+    const sa = slug();
+    await call(app, 'POST', '/opinions/topics', a, { slug: sa, description: 'A' });
+    await call(app, 'POST', '/opinions/topics', b, { slug: slug(), description: 'B' });
 
     const list = (await call(app, 'GET', `/opinions/topics?userId=${a.user.id}`, b)).json();
-    expect(list.topics.map((t: { title: string }) => t.title)).toEqual(['A topic']);
+    expect(list.topics.map((t: { slug: string }) => t.slug)).toEqual([sa]);
   });
 
-  it('only lets owners delete, and reporting is idempotent', async () => {
-    const creator = await signup(app);
+  it('only lets owners delete opinions, and reporting is idempotent', async () => {
     const author = await signup(app);
     const other = await signup(app);
-    const topic = (await call(app, 'POST', '/opinions/topics', creator, { title: 'T' })).json().topic;
-    const opinion = (await call(app, 'POST', `/opinions/topics/${topic.id}/opinions`, author, { body: 'x' })).json()
-      .opinion;
+    const s = slug();
+    await call(app, 'POST', '/opinions/topics', author, { slug: s, description: 'x' });
+    const op = (await call(app, 'POST', `/opinions/topics/${s}/opinions`, author, { text: 'x' })).json().opinion;
 
-    expect((await call(app, 'DELETE', `/opinions/${opinion.id}`, other)).statusCode).toBe(403);
-    expect((await call(app, 'DELETE', `/opinions/topics/${topic.id}`, other)).statusCode).toBe(403);
-
+    expect((await call(app, 'DELETE', `/opinions/${op.id}`, other)).statusCode).toBe(403);
     for (let i = 0; i < 2; i++) {
-      const r = await call(app, 'POST', `/opinions/${opinion.id}/report`, other, { reason: 'spam' });
-      expect(r.statusCode).toBe(200);
+      expect((await call(app, 'POST', `/opinions/${op.id}/report`, other, { reason: 'spam' })).statusCode).toBe(200);
     }
-
-    expect((await call(app, 'DELETE', `/opinions/${opinion.id}`, author)).statusCode).toBe(200);
-    expect((await call(app, 'GET', `/opinions/topics/${topic.id}`, creator)).json().opinions).toHaveLength(0);
-    expect((await call(app, 'DELETE', `/opinions/topics/${topic.id}`, creator)).statusCode).toBe(200);
-    expect((await call(app, 'GET', `/opinions/topics/${topic.id}`, creator)).statusCode).toBe(404);
+    expect((await call(app, 'DELETE', `/opinions/${op.id}`, author)).statusCode).toBe(200);
+    expect((await call(app, 'GET', `/opinions/topics/${s}`, author)).json().opinions).toHaveLength(0);
   });
 });

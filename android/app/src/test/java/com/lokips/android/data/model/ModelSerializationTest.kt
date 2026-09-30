@@ -100,27 +100,35 @@ class ModelSerializationTest {
         assertEquals(0.0, json.decodeFromString<AnalyticsDashboard>(raw).overview.engagementRate!!, 0.0)
     }
 
-    @Test fun opinion_topic_detail_decodes_without_author_identity() {
+    @Test fun opinion_thread_decodes_without_author_identity() {
         val raw = """
-          {"topic":{"id":"ltp_1","title":"Remote work?","body":null,"createdAt":1,"opinionsCount":1,
-                    "creator":{"id":"u1","name":"Alice","username":"alice","avatar":null,"isVerified":true}},
-           "opinions":[{"id":"opn_1","topicId":"ltp_1","body":"Love it","createdAt":2,"opinionId":"opinion7k2m9x","isMine":false}],
-           "nextCursor":null}
+          {"topic":{"id":"ltp_1","slug":"diwali2026","name":"L.diwali2026","description":"Plans?","logo":null,
+                    "createdAt":1,"opinionCount":1,"views":12,"creatorHandle":"alice","isSaved":true},
+           "opinions":[{"id":"opn_1","topicId":"ltp_1","authorOpinionId":"opinion7X9K2M","text":"Love it",
+                        "avatarSeed":"draft-ab12cd34","upvotes":3,"downvotes":1,"views":40,"createdAt":2,
+                        "myVote":"up","isSaved":false,"isMine":false}],
+           "nextCursor":null,"focus":null}
         """.trimIndent()
         val d = json.decodeFromString<LTopicDetailEnvelope>(raw)
-        assertEquals("alice", d.topic.creator.username)
-        assertEquals("opinion7k2m9x", d.opinions.single().opinionId)
-        assertFalse(d.opinions.single().isMine)
-        assertNull(d.opinions.single().topic)
+        assertEquals("alice", d.topic.creatorHandle)
+        assertTrue(d.topic.isSaved)
+        val o = d.opinions.single()
+        assertEquals("opinion7X9K2M", o.authorOpinionId)
+        assertEquals(2, o.score)
+        assertEquals("up", o.myVote)
+        assertFalse(o.isMine)
+        assertNull(o.topic)
+        assertNull(d.focus)
     }
 
     @Test fun my_opinions_carry_their_topic_and_self_user_gets_opinion_id() {
         val mine = json.decodeFromString<MyOpinionsEnvelope>(
-            """{"opinionId":"opinionabc123","opinions":[{"id":"o","topicId":"t","body":"b","createdAt":1,"opinionId":"opinionabc123","isMine":true,"topic":{"id":"t","title":"T"}}],"nextCursor":"c"}""",
+            """{"opinionId":"opinionABC123","handle":"n","opinions":[{"id":"o","topicId":"t","authorOpinionId":"opinionABC123","text":"b","avatarSeed":"s","createdAt":1,"myVote":null,"isMine":true,"topic":{"id":"t","slug":"T","name":"L.T","description":"d"}}],"nextCursor":"c"}""",
         )
-        assertEquals("T", mine.opinions.single().topic?.title)
+        assertEquals("L.T", mine.opinions.single().topic?.name)
+        assertNull(mine.opinions.single().myVote)
         assertEquals("c", mine.nextCursor)
-        val user = json.decodeFromString<User>("""{"id":"u","name":"N","username":"n","opinionId":"opinionabc123"}""")
-        assertEquals("opinionabc123", user.opinionId)
+        val user = json.decodeFromString<User>("""{"id":"u","name":"N","username":"n","opinionId":"opinionABC123"}""")
+        assertEquals("opinionABC123", user.opinionId)
     }
 }

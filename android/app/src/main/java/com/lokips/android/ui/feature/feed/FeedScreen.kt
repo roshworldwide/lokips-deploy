@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +63,7 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.store.FeedStore
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.PostCardSkeleton
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -67,9 +71,10 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 
 /**
  * Social home — port of iOS `FeedTabView`. Hamburger/logo/bell header, centered
- * Social | Web Network pills + search, the feed, and a blue compose FAB. No
- * bottom tab bar. Tapping the "Web Network" pill navigates straight to the Tools
- * marketplace (mirrors web's `navigate(AI_NETWORK)` on pill tap).
+ * Social | Web Network pills + search, the feed, a blue compose FAB, and the
+ * Home / Videos / Opinions / Messages bottom bar (this screen only). Tapping the
+ * "Web Network" pill navigates straight to the Tools marketplace (mirrors web's
+ * `navigate(AI_NETWORK)` on pill tap).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,24 +89,19 @@ fun FeedScreen(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenVideo: (String) -> Unit = {},
+    onOpenVideos: () -> Unit = {},
+    onOpenOpinions: () -> Unit = {},
+    onOpenMessages: () -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
 ) {
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
     val newPostsCount by viewModel.newPostsCount.collectAsStateWithLifecycle()
 
-    // Poll page 1 every ~45s, but ONLY while this screen is RESUMED (no
-    // background polling). Re-entering RESUMED (incl. app resume) polls
-    // immediately, which doubles as the on-resume refresh check.
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                viewModel.pollForNewPosts()
-                delay(45_000)
-            }
-        }
-    }
+    // No background "new posts" poll (client spec 2026-09-30): the feed is one
+    // server-built batch of ≤20 unseen posts, and pull-to-refresh / "Refresh"
+    // fetches the next batch. Every /feed call now returns a different random
+    // batch, so a poll would announce random old posts as "new".
 
     FeedContent(
         posts = posts,
@@ -120,6 +120,9 @@ fun FeedScreen(
         onLoadMore = { viewModel.loadMore() },
         newPostsCount = newPostsCount,
         onShowNewPosts = { viewModel.showNewPosts() },
+        onOpenVideos = onOpenVideos,
+        onOpenOpinions = onOpenOpinions,
+        onOpenMessages = onOpenMessages,
     )
 }
 
@@ -144,6 +147,10 @@ internal fun FeedContent(
     // Buffered posts found by the background poll — rendered as a floating pill.
     newPostsCount: Int = 0,
     onShowNewPosts: () -> Unit = {},
+    // Bottom bar destinations (Home opens the drawer via onOpenDrawer).
+    onOpenVideos: () -> Unit = {},
+    onOpenOpinions: () -> Unit = {},
+    onOpenMessages: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     // Hoisted so the "new posts" pill can scroll to top; rememberLazyListState is
@@ -165,7 +172,7 @@ internal fun FeedContent(
         else rememberFeedVideoPlayer(activeVideoPostId?.let { videoUrlsById[it] })
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(bottom = SocialBarHeight)) {
             FeedTopBar(onOpenDrawer, unreadNotifications, onOpenNotifications)
             HomeTabBar(onOpenWebNetwork = onOpenWebNetwork, onOpenSearch = onOpenSearch)
             HorizontalDivider(color = colors.border)
@@ -283,11 +290,11 @@ internal fun FeedContent(
             }
         }
 
-        // Compose FAB
+        // Compose FAB — sits above the bottom bar.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(18.dp)
+                .padding(end = 18.dp, bottom = 18.dp + SocialBarHeight)
                 .size(56.dp)
                 .clip(CircleShape)
                 .background(colors.blue)
@@ -296,6 +303,56 @@ internal fun FeedContent(
         ) {
             Icon(Icons.Filled.Add, "Compose", tint = Color.White, modifier = Modifier.size(26.dp))
         }
+
+        SocialBottomBar(
+            onHome = onOpenDrawer,
+            onVideos = onOpenVideos,
+            onOpinions = onOpenOpinions,
+            onMessages = onOpenMessages,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+private val SocialBarHeight = 64.dp
+
+/**
+ * The lower nav bar (client design 2026-09-30) — only on this landing Social
+ * screen, nowhere else. Home is the current screen, so it's always the
+ * highlighted item, and tapping it opens the side menu rather than
+ * navigating. Videos / Opinions / Messages open their sections.
+ */
+@Composable
+private fun SocialBottomBar(
+    onHome: () -> Unit,
+    onVideos: () -> Unit,
+    onOpinions: () -> Unit,
+    onMessages: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LokipsTheme.colors
+    Column(modifier.fillMaxWidth().height(SocialBarHeight).background(colors.background)) {
+        HorizontalDivider(color = colors.border)
+        Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            SocialBarItem(LokipsIcons.House, "Home", selected = true, onClick = onHome)
+            SocialBarItem(LokipsIcons.CirclePlay, "Videos", selected = false, onClick = onVideos)
+            SocialBarItem(LokipsIcons.Opinions, "Opinions", selected = false, onClick = onOpinions)
+            SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = false, onClick = onMessages)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.SocialBarItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LokipsTheme.colors
+    val tint = if (selected) colors.blue else colors.ink
+    Column(
+        modifier = Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(26.dp))
+        Text(label, style = LokipsType.sans(12), color = tint, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

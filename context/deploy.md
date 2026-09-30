@@ -7,9 +7,9 @@ describes.
 
 | Component | Where it runs | How |
 |---|---|---|
-| Web SPA + edge functions | **Vercel** | Git push; `vercel.json` + `.vercelignore` |
+| Web SPA + edge functions | **Vercel** | Git push; Root Directory `web/`, `web/vercel.json` + `web/.vercelignore` |
 | Backend API | **AWS EC2** | GitHub Actions → SSH → Docker Compose |
-| Database | **Supabase Postgres** | Managed; not in the compose stack |
+| Database | **AWS RDS Postgres** (previously Supabase) | Managed; not in the compose stack |
 | Satellite sites | Vercel | Independently, per directory |
 
 ## ⚠️ There are two parallel deploy configs
@@ -38,8 +38,10 @@ Elastic IP, security groups, Supabase connection).
 `Server` header) reverse-proxying **backend** on :4000. Volumes for uploads and
 Caddy's cert data.
 
-**The database is not in the compose file** — it's Supabase, reached via
-`DATABASE_URL`. Storage resolves S3 → Supabase Storage → local disk, in that
+**The database is not in the compose file** — it's AWS RDS Postgres
+(previously Supabase), reached via `DATABASE_URL`. To query it by hand, use
+the running backend container (it has `pg` and the env); `docker run
+--env-file .env.production` fails because the file holds a multi-line key. Storage resolves S3 → Supabase Storage → local disk, in that
 order, so dev needs no cloud account.
 
 ```bash
@@ -60,7 +62,7 @@ as the seeded `alex_johnson`.
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `ci.yml` | push to `main`/`production-hardening`, all PRs | backend typecheck + tests; web typecheck + build + **assert `dist/` < 15 MB** (fonts excluded) |
+| `ci.yml` | push to `main`/`production-hardening`, all PRs | backend typecheck + tests; web (in `web/`) typecheck + build + **assert `dist/` < 15 MB** (fonts excluded) |
 | `deploy-backend.yml` | push to `main` touching `backend/**` or `deploy/ec2/**`, or manual | SSH to EC2, git pull, run `01-deploy.sh` |
 | `ios.yml` | push/PR touching `ios/**` | Build + unit tests on Xcode 27; backend stress test against a live seeded server. No store upload. |
 | `android.yml` | push to `main`/`android-app`, PRs touching `android/**` | assemble debug, unit tests, lint, upload reports |

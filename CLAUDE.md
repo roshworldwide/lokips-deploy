@@ -65,7 +65,7 @@ is wrong about the single most important fact in the repo, plus four more:
 | `README.md` claims | Reality |
 |---|---|
 | "self-hosted Fastify + **SQLite**"; the Supabase migration "was tried and reverted" | The backend runs on **Postgres** (`pg`, Supabase-compatible). `DATABASE_URL` is required or the process exits. See `backend/src/db.ts:1`. |
-| **HashRouter** | `BrowserRouter` — `src/App.tsx:249` |
+| **HashRouter** | `BrowserRouter` — `web/src/App.tsx:249` |
 | `backend/src/schema.sql` | Renamed to `backend/src/schema.pg.sql` |
 | `BACKEND-DOCS.md` at the root | Lives at `docs/BACKEND-DOCS.md` — the README link is broken |
 | `deploy/RUNBOOK.md`; Litestream S3 backups | No such file. Litestream was dropped; Supabase manages backups |
@@ -102,6 +102,7 @@ These break quietly — no compiler error, no failing test. Verify against
 | Where | What |
 |---|---|
 | `context/` | **Start here.** One file per sub-project, plus `monorepo.md` |
+| `web/` | The web SPA and its Vercel edge files — everything that used to sit at the root |
 | `docs/BACKEND-DOCS.md` | Long-form backend reference |
 | `docs/` | Parity audits, roadmaps, sprint checklists, stress-test reports |
 | `docs/legacy/` | Pre-revert historical docs — ignore |
@@ -113,11 +114,11 @@ Dependencies are not vendored; a fresh clone installs nothing. The backend
 needs a real Postgres — there is no in-memory or SQLite fallback any more.
 
 ```bash
-npm install                      # web
 cd backend && npm install
 cp .env.example .env             # set JWT_SECRET + DATABASE_URL (>=32 char secret)
 npm run dev                      # backend on :4000
-cd .. && npm run dev             # web on :8080
+cd ../web && npm install         # web app lives in web/
+npm run dev                      # web on :8080
 ```
 
 Full per-project instructions live in each `context/*.md`.

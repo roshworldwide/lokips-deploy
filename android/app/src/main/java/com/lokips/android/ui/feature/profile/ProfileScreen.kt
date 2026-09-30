@@ -83,6 +83,7 @@ import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.core.common.ShareLinks
+import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
 import com.lokips.android.data.model.User
@@ -96,7 +97,8 @@ import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
 import com.lokips.android.ui.theme.LokipsColors
 import com.lokips.android.ui.theme.LokipsShapes
-import com.lokips.android.ui.feature.opinions.LTopicCard
+import com.lokips.android.ui.feature.opinions.TopicCard
+import com.lokips.android.ui.feature.opinions.rememberCopyLink
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.launch
@@ -149,10 +151,13 @@ fun ProfileScreen(
     onOpenBlockedSettings: () -> Unit = {},
     /** Opens the reels player on this post's video (feed parity). */
     onOpenVideo: (String) -> Unit = {},
+    /** L.Topic slug → its thread; [onWriteLTopic] opens it with the write sheet up. */
     onOpenLTopic: (String) -> Unit = {},
+    onWriteLTopic: (String) -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val toast = LocalToastController.current
+    val copyLink = rememberCopyLink()
     val scope = rememberCoroutineScope()
     LaunchedEffect(username) { viewModel.load(username) }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -192,6 +197,9 @@ fun ProfileScreen(
         onOpenBlockedSettings = onOpenBlockedSettings,
         onOpenVideo = onOpenVideo,
         onOpenLTopic = onOpenLTopic,
+        onWriteLTopic = onWriteLTopic,
+        onShareLTopic = { copyLink(ShareLinks.opinionTopic(it)) },
+        onToggleSaveLTopic = { topic -> viewModel.toggleSaveLTopic(topic) { msg -> toast.show(msg) } },
         onSelectTab = viewModel::selectTab,
         onLoadMorePosts = viewModel::loadMorePosts,
         onRetry = viewModel::retry,
@@ -229,6 +237,9 @@ internal fun ProfileContent(
     onOpenBlockedSettings: () -> Unit = {},
     onOpenVideo: (String) -> Unit = {},
     onOpenLTopic: (String) -> Unit = {},
+    onWriteLTopic: (String) -> Unit = {},
+    onShareLTopic: (String) -> Unit = {},
+    onToggleSaveLTopic: (LTopic) -> Unit = {},
     onSelectTab: (ProfileTab) -> Unit = {},
     onLoadMorePosts: () -> Unit = {},
     onRetry: () -> Unit = {},
@@ -417,7 +428,15 @@ internal fun ProfileContent(
                                 item { EmptyStateView(Icons.Outlined.ChatBubbleOutline, "No L.Topics yet.", message = "L.Topics they start will show up here.", modifier = Modifier.padding(top = 32.dp)) }
                             } else {
                                 items(ui.ltopics, key = { it.id }) { topic ->
-                                    LTopicCard(topic, onClick = { onOpenLTopic(topic.id) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                                    // Same card as the Opinions home, by design.
+                                    TopicCard(
+                                        topic = topic,
+                                        onOpen = { onOpenLTopic(topic.slug) },
+                                        onWrite = { onWriteLTopic(topic.slug) },
+                                        onShare = { onShareLTopic(topic.slug) },
+                                        onToggleSave = { onToggleSaveLTopic(topic) },
+                                        onOpenCreator = onOpenProfile,
+                                    )
                                 }
                             }
                         }

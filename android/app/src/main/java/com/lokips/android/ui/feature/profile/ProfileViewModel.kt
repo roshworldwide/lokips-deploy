@@ -3,6 +3,7 @@ package com.lokips.android.ui.feature.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.network.ApiError
+import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.Tool
@@ -281,6 +282,20 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             val fetched = runCatching { opinionRepository.topics(userId = userId).topics }.getOrDefault(emptyList())
             _ui.update { it.copy(ltopics = fetched) }
+        }
+    }
+
+    /** Bookmark / un-bookmark an L.Topic from the profile tab (optimistic, reverted on failure). */
+    fun toggleSaveLTopic(topic: LTopic, onError: (String) -> Unit) {
+        fun set(saved: Boolean) = _ui.update { s ->
+            s.copy(ltopics = s.ltopics.map { if (it.id == topic.id) it.copy(isSaved = saved) else it })
+        }
+        set(!topic.isSaved)
+        viewModelScope.launch {
+            runCatching { opinionRepository.saveTopic(topic.id, !topic.isSaved) }.onFailure { e ->
+                set(topic.isSaved)
+                onError(e.userMessage("Couldn't save the topic."))
+            }
         }
     }
 

@@ -60,10 +60,37 @@ Note `AccountScopedCache` + `MultiAccountStore`: like iOS, this app supports
 multiple signed-in accounts, and **caches are scoped per account**. Any new
 cache must be account-scoped too, or data leaks across account switches.
 
+## Feed and Videos
+
+For You is one server-built batch of ≤20 (see `context/backend.md` "The
+feed"): `FeedStore` keeps its order (no `FeedShuffle` for FOR_YOU), there's no
+45s poll, and "Refresh" / pull-to-refresh fetches the next batch. Videos is a
+continuous stream (`VideosViewModel.loadMoreIfNeeded`). Its progress bar is
+scrubbable (`ReelScrubber` → `VideoSurface(seekTo)`). Impressions are what the
+server treats as "seen": `PostCardView` logs one when a card composes, and
+`LazyColumn` pre-composes slightly ahead of the screen.
+
 ## Navigation notes
+
+The Social screen, and only that screen, has a bottom bar (`SocialBottomBar`
+in `FeedScreen.kt`): Home, Videos, Opinions, Messages. Home is always
+highlighted and opens the drawer. Its icons and the drawer's Videos /
+Messages / Opinions icons are `ui/components/LokipsIcons.kt`: lucide-style
+outline vectors, because the design's icons have no Material equivalent. Web
+uses the same lucide shapes. `LokipsIcons.Reply` (a rounded-rectangle bubble)
+is the reply icon everywhere — post and reply action bars, reels, reply
+notifications, DM "Replying to" — matching web's `ReplyIcon`.
 
 The drawer (`ui/app/NavDrawer.kt`) is the primary nav. **Opinions**
 (`ui/feature/opinions/`) took Saved's row; Saved moved into the More dropdown.
+It's a Compose port of the web Opinions screens: home (`OpinionsScreen`), a
+thread (`LTopicDetailScreen`, routed by slug via `LTopicRoute`), `MyOpinionsScreen`
+and `CreateTopicScreen`. `TopicCard` in `LTopicCard.kt` is shared with the
+profile "L.Topics" tab. Screens hold their own ViewModels rather than a shared
+store, because a singleton would carry one account's opinion ID across an
+account switch. Share copies the `ShareLinks.opinion*` URL to the clipboard,
+matching web; it doesn't open the share sheet. Topic logos are `data:` URLs,
+decoded inline rather than through Coil.
 The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so
 existing campaigns still decode, but the wizard no longer offers it.
 `clubId` on Post and Notification is inert.

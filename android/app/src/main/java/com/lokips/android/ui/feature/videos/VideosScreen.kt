@@ -1,13 +1,18 @@
 package com.lokips.android.ui.feature.videos
 
 import android.content.Intent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,7 +31,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Share
@@ -37,10 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,6 +74,7 @@ import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
 import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
@@ -104,6 +112,7 @@ fun VideosScreen(
         onFollow = { reel -> vm.toggleFollow(reel) },
         onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) },
         onReelViewed = store::recordImpression,
+        onPageSettled = vm::loadMoreIfNeeded,
         onShare = { reel ->
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -143,6 +152,8 @@ internal fun VideosContent(
     onOpenProfile: (VideoReel) -> Unit,
     onShare: (VideoReel) -> Unit,
     onReelViewed: (String) -> Unit = {},
+    /** The page the pager settled on — drives continuous loading of the stream. */
+    onPageSettled: (Int) -> Unit = {},
 ) {
     // Still fetching: a black screen with a spinner, NOT "No Videos Yet". The empty
     // state is only truthful once the load has actually completed.
@@ -189,6 +200,7 @@ internal fun VideosContent(
     // the feed card logs, so video views reach the revenue/analytics screens.
     LaunchedEffect(pagerState.currentPage, reels.size) {
         reels.getOrNull(pagerState.currentPage)?.postId?.let(onReelViewed)
+        onPageSettled(pagerState.currentPage)
     }
 
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize().background(Color.Black)) { page ->
@@ -232,6 +244,9 @@ private fun ReelPage(
     var paused by remember { mutableStateOf(false) }
     // 0..1 playback fraction of the active player, polled ~4x/sec (issue 10).
     var progress by remember { mutableStateOf(0f) }
+    // Scrubbing the progress bar: playback pauses, and [seekTo] (0..1) moves the player.
+    var scrubbing by remember { mutableStateOf(false) }
+    var seekTo by remember { mutableStateOf<Float?>(null) }
     val noRipple = remember { MutableInteractionSource() }
 
     Box(Modifier.fillMaxSize()) {
@@ -240,9 +255,11 @@ private fun ReelPage(
             url = reel.video,
             isActive = isActive,
             muted = muted,
-            paused = paused,
+            paused = paused || scrubbing,
             poster = reel.thumbnail,
-            onProgress = { progress = it },
+            seekTo = seekTo,
+            // While dragging, the bar shows the finger's position, not the player's.
+            onProgress = { if (!scrubbing) progress = it },
         )
 
         // Tap layer → toggle play/pause (no real player yet, but the gesture parity stays).
@@ -311,7 +328,7 @@ private fun ReelPage(
                 if (reel.reposted) LokipsTheme.colors.success else Color.White,
                 onToggleRepost,
             )
-            RailButton(Icons.Outlined.ChatBubbleOutline, CompactNumber.format(reel.comments), Color.White, onComments)
+            RailButton(LokipsIcons.Reply, CompactNumber.format(reel.comments), Color.White, onComments)
             RailButton(Icons.Outlined.Share, null, Color.White, onShare)
             RailButton(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, null, Color.White, onToggleMute)
         }
@@ -351,22 +368,84 @@ private fun ReelPage(
                 }
             }
 
-            // Instagram-style playback progress — translucent-white track with a
-            // solid-white fill, sitting BELOW the View Post button (issue 10).
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.3f)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(progress.coerceIn(0f, 1f))
-                        .height(3.dp)
-                        .background(Color.White),
+            // Instagram-style playback progress, BELOW the View Post button
+            // (issue 10) — now scrubbable: drag or tap along it to seek.
+            ReelScrubber(
+                progress = progress,
+                onScrub = { f ->
+                    progress = f
+                    seekTo = f
+                },
+                onScrubbingChange = { scrubbing = it },
+            )
+        }
+    }
+}
+
+/**
+ * The reel's progress bar, scrubbable the way Instagram's is (client
+ * 2026-09-30): press anywhere on it and drag left or right to move back or
+ * forward through the video, or tap a spot to jump there. The line thickens
+ * and shows a handle while scrubbing; playback pauses during the drag. No skip
+ * buttons, by design. The 24dp-tall hit area makes the 3dp line easy to grab,
+ * and a horizontal drag here doesn't fight the vertical reel pager.
+ */
+@Composable
+private fun ReelScrubber(progress: Float, onScrub: (Float) -> Unit, onScrubbingChange: (Boolean) -> Unit) {
+    var widthPx by remember { mutableStateOf(1) }
+    var active by remember { mutableStateOf(false) }
+    val scrub by rememberUpdatedState(onScrub)
+    val setScrubbing by rememberUpdatedState(onScrubbingChange)
+    val lineHeight by animateDpAsState(if (active) 6.dp else 3.dp, label = "scrubber")
+    val fraction = progress.coerceIn(0f, 1f)
+    fun at(x: Float) = scrub((x / widthPx).coerceIn(0f, 1f))
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        active = true
+                        setScrubbing(true)
+                        at(offset.x)
+                    },
+                    onDragEnd = {
+                        active = false
+                        setScrubbing(false)
+                    },
+                    onDragCancel = {
+                        active = false
+                        setScrubbing(false)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        at(change.position.x)
+                    },
                 )
             }
+            .pointerInput(Unit) { detectTapGestures { offset -> at(offset.x) } },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(lineHeight)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.3f)),
+        ) {
+            Box(Modifier.fillMaxWidth(fraction).height(lineHeight).background(Color.White))
+        }
+        if (active) {
+            Box(
+                Modifier
+                    .offset(x = maxWidth * fraction - 7.dp)
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
         }
     }
 }
@@ -384,6 +463,8 @@ private fun VideoSurface(
     muted: Boolean,
     paused: Boolean,
     poster: String?,
+    /** Latest scrub position (0..1) to seek to; null = never scrubbed. */
+    seekTo: Float? = null,
     onProgress: (Float) -> Unit = {},
 ) {
     // Preview / headless render (Roborazzi): no real ExoPlayer — show the poster
@@ -426,6 +507,11 @@ private fun VideoSurface(
     DisposableEffect(Unit) { onDispose { exo.release() } }
     LaunchedEffect(isActive, paused) { exo.playWhenReady = isActive && !paused }
     LaunchedEffect(muted) { exo.volume = if (muted) 0f else 1f }
+    LaunchedEffect(seekTo) {
+        val f = seekTo ?: return@LaunchedEffect
+        val duration = exo.duration
+        if (duration > 0) exo.seekTo((f * duration).toLong())
+    }
     // Poll the position ~4x/sec while this page is the active one; fraction =
     // currentPosition/duration, skipped while duration is still unknown (<= 0).
     LaunchedEffect(isActive, url) {

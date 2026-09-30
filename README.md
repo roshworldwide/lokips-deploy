@@ -13,14 +13,14 @@ to one backend.
 
 | Surface | Stack | Location |
 |---|---|---|
-| **Web** | React 18 + Vite + TypeScript + Tailwind v4 + shadcn, HashRouter | [`src/`](src/) |
+| **Web** | React 18 + Vite + TypeScript + Tailwind v4 + shadcn, HashRouter | [`web/src/`](web/src/) |
 | **Backend** | Fastify 4 + better-sqlite3 (WAL) + Zod + JWT (HS256, 7d) | [`backend/`](backend/) |
 | **iOS** | Native SwiftUI (iOS 17), actor `HTTPClient`, Keychain JWT, XcodeGen | [`ios/`](ios/) |
 
 All three call the backend at `/api/v1` (web + iOS send the JWT as
 `Authorization: Bearer`). The web client lives in
-[`src/lib/apiClient.ts`](src/lib/apiClient.ts) + typed modules in
-[`src/lib/api/`](src/lib/api/).
+[`web/src/lib/apiClient.ts`](web/src/lib/apiClient.ts) + typed modules in
+[`web/src/lib/api/`](web/src/lib/api/).
 
 ## Backend
 
@@ -49,6 +49,7 @@ npm test                      # Vitest + app.inject (in-memory DB)
 ## Web
 
 ```bash
+cd web
 npm install
 npm run dev                   # Vite on :8080
 npm run typecheck             # tsc, 0 errors
@@ -59,7 +60,7 @@ npm test                      # Vitest smoke (apiClient, useAuth)
 Set `VITE_API_URL` for non-local backends (e.g.
 `https://api.lokips.com/api/v1`). A production build missing it fails loudly
 rather than silently calling localhost. Security headers ship in
-[`vercel.json`](vercel.json).
+[`web/vercel.json`](web/vercel.json).
 
 ## iOS
 
@@ -95,7 +96,7 @@ Razorpay webhook): [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
 ## Repo layout
 
 ```
-src/            web app (pages, components, hooks, lib/api adapters)
+web/            web app (src/ pages, components, hooks, lib/api adapters) + Vercel edge
 backend/        Fastify API (routes, migrations, providers, lib, schema.sql)
 ios/            native SwiftUI app (project.yml, Features, Services, Stores)
 deploy/         docker-compose.prod.yml, Caddyfile, RUNBOOK, smoke.sh

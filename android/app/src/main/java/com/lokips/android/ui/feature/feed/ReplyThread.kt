@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -66,6 +65,7 @@ import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.data.model.Reply
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.HashtagText
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.InterFamily
 import com.lokips.android.ui.theme.LokipsTheme
@@ -214,7 +214,7 @@ internal fun ReplyRow(
                             // Comment — shows this reply's OWN direct-reply count (a
                             // reply is a full post) and toggles the inline composer.
                             ReplyAction(
-                                icon = Icons.AutoMirrored.Outlined.Comment,
+                                icon = LokipsIcons.Reply,
                                 count = reply.repliesCount,
                                 tint = colors.muted,
                                 contentDescription = "Reply",
