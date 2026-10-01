@@ -191,14 +191,10 @@ struct LoginView: View {
                 return
             }
             let activeToken = await TokenStore.shared.read()
-            if let userId = response.userId {
-                let liveElsewhere = MultiAccountStore.hasLiveSession(userId)
-                let liveAsActive = userId == authStore.user?.id
-                    && MultiAccountStore.isSessionLive(activeToken)
-                if liveElsewhere || liveAsActive {
-                    serverError = "This account is already logged in on this device. Please switch to it or log out first."
-                    return
-                }
+            if let userId = response.userId,
+               MultiAccountStore.isAlreadyLoggedIn(userId, activeUserId: authStore.user?.id, activeToken: activeToken) {
+                serverError = "This account is already logged in on this device. Please switch to it or log out first."
+                return
             }
         } catch {
         }

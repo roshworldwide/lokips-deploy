@@ -105,4 +105,38 @@ enum MutedWords {
         let lower = text.lowercased()
         return all.contains { lower.contains($0) }
     }
+
+    /// `GET /feed`'s `muted` parameter, so the server leaves these posts out
+    /// of the feeds it builds. Hidden only here, they were never shown, so
+    /// never reported as viewed, and came back as unseen on every refresh.
+    /// At most 50 entries, each trimmed and at most 60 characters, one per
+    /// line; nil when nothing is muted.
+    static var feedQueryValue: String? { feedQueryValue(for: all) }
+
+    static func feedQueryValue(for words: [String]) -> String? {
+        var entries: [String] = []
+        var bytes = 0
+        for word in words {
+            guard entries.count < 50 else { break }
+            let entry = clipped(word.components(separatedBy: .newlines).joined(separator: " "))
+            guard !entry.isEmpty else { continue }
+            // The request line must stay well inside the server's 16 KB header
+            // limit, and percent-encoding triples a non-Latin entry.
+            bytes += entry.utf8.count + 1
+            guard bytes <= 3_200 else { break }
+            entries.append(entry)
+        }
+        return entries.isEmpty ? nil : entries.joined(separator: "\n")
+    }
+
+    /// Trimmed and cut to 60 UTF-16 units (the server's count), on a
+    /// character boundary.
+    private static func clipped(_ word: String) -> String {
+        var out = ""
+        for ch in word.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guard out.utf16.count + ch.utf16.count <= 60 else { break }
+            out.append(ch)
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }

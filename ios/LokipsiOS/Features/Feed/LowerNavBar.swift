@@ -3,24 +3,22 @@ import SwiftUI
 /// The bottom navigation on the Social landing page — and only there: it lives
 /// in FeedTabView's root, so pushing anything onto the feed's stack (a post, a
 /// profile, Videos, Web Network) replaces it, and the other tabs never show it.
-/// Home is the page you're on, so tapping it opens the sidebar instead.
+/// Home · Videos · Opinions · Messages. Home is the page you're on, so tapping
+/// it opens the sidebar instead; Search is the header's magnifying glass and
+/// Profile is in the sidebar.
 struct LowerNavBar: View {
-    @Environment(\.authStore) private var authStore
-
     var unreadMessages: Int = 0
     var openDrawer: () -> Void
-    var openSearch: () -> Void
     var openVideos: () -> Void
+    var openOpinions: () -> Void
     var openMessages: () -> Void
-    var openProfile: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             item("Home", systemImage: "house.fill", active: true, hint: "Opens the menu", id: "lower-nav-home", action: openDrawer)
-            item("Search", systemImage: "magnifyingglass", id: "lower-nav-search", action: openSearch)
             item("Videos", systemImage: "play.square.stack", id: "lower-nav-videos", action: openVideos)
+            item("Opinions", systemImage: "quote.bubble", id: "lower-nav-opinions", action: openOpinions)
             item("Messages", systemImage: "envelope", badge: unreadMessages, id: "lower-nav-messages", action: openMessages)
-            profileItem
         }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
@@ -62,19 +60,6 @@ struct LowerNavBar: View {
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityShowsLargeContentViewer()
         .accessibilityIdentifier(id)
-    }
-
-    private var profileItem: some View {
-        Button(action: openProfile) {
-            label("Profile", active: false) {
-                UserAvatar(name: authStore.user?.name ?? "", imageURL: authStore.user?.avatar, size: 24)
-                    .frame(height: 26)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Profile")
-        .accessibilityShowsLargeContentViewer()
-        .accessibilityIdentifier("lower-nav-profile")
     }
 
     private func label(_ title: String, active: Bool, @ViewBuilder icon: () -> some View) -> some View {

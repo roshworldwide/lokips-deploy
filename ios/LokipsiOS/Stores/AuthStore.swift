@@ -49,13 +49,16 @@ final class AuthStore {
         self.tokenStore = tokenStore
         self.cache = cache
 
+        // 401s from the client this store signs in through (HTTPClient.shared
+        // in the app, so every request's).
         NotificationCenter.default.addObserver(
             forName: .lokipsUnauthorized,
-            object: nil,
+            object: service.client,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
+            let rejected = note.userInfo?[HTTPClient.rejectedTokenKey] as? String
             Task { @MainActor in
-                self?.forceSignOut()
+                self?.forceSignOut(rejectedToken: rejected)
             }
         }
 
@@ -253,8 +256,14 @@ final class AuthStore {
         }
     }
 
-    private func forceSignOut() {
+    /// The session's saved account goes too: left behind, it reads as live until
+    /// its JWT expires and the login guard turns its owner away. HTTPClient has
+    /// already deleted a token the server rejected, so the lookup below finds
+    /// nothing; it's handed over, and the account in use goes by its id anyway.
+    private func forceSignOut(rejectedToken: String? = nil) {
         sessionEpoch += 1
+        if let id = user?.id { MultiAccountStore.remove(id) }
+        if let rejectedToken { MultiAccountStore.removeByToken(rejectedToken) }
         Task {
             if let token = await tokenStore.read() {
                 MultiAccountStore.removeByToken(token)
@@ -262,6 +271,10 @@ final class AuthStore {
             await tokenStore.delete()
         }
         cache.removeObject(forKey: userCacheKey)
+        // Now rather than when the app hears the new phase: a feed still
+        // loading for the old session would land (anonymous, its token gone)
+        // and its rows report views on the way out.
+        onAccountScopedReset?()
         transition(to: .signedOut)
     }
 

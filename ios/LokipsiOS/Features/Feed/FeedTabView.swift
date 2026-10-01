@@ -9,38 +9,29 @@ struct FeedTabView: View {
     var unreadNotifications: Int = 0
     var openNotifications: () -> Void = {}
     var unreadMessages: Int = 0
-    var openSearch: () -> Void = {}
+    var openOpinions: () -> Void = {}
     var openMessages: () -> Void = {}
-    var openProfile: () -> Void = {}
     /// The drawer is open over this page: the feed leaves the accessibility
     /// tree (set here, inside the NavigationStack — the modifier doesn't cross
     /// into a hosted tab). VoiceOver focus is kept inside the drawer by its
     /// .isModal trait (MainTabView), which also covers the lower nav bar and
     /// compose button that the dim layer blocks for touch.
     var behindDrawer: Bool = false
+    /// The Opinions screens lie over this page (MainTabView): the feed is off
+    /// screen, as when another tab shows — out of the accessibility tree, its
+    /// video stopped, a due new feed left for when it's back.
+    var covered: Bool = false
 
     private let feedKind: PostService.FeedKind = .forYou
 
     @Binding var path: NavigationPath
     @State private var showCompose: Bool = false
 
-    @State private var pendingNew: [Post] = []
-
     @State private var videoController = FeedVideoPlayerController()
     @State private var activeVideoPostId: String?
     @State private var isFeedVisible = true
-    @State private var checkpointBannerVisible = false
-    @State private var checkpointHeadId: String?
-    @State private var scrollAnchor: String?
     @State private var videoFrames: [String: CGRect] = [:]
     @State private var feedViewportHeight: CGFloat = 0
-
-    private struct CheckpointRowFramePreferenceKey: PreferenceKey {
-        static let defaultValue: CGRect? = nil
-        static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
-            value = nextValue() ?? value
-        }
-    }
 
     enum Route: Hashable {
         case post(String)
@@ -60,13 +51,12 @@ struct FeedTabView: View {
                 LowerNavBar(
                     unreadMessages: unreadMessages,
                     openDrawer: openDrawer,
-                    openSearch: openSearch,
                     openVideos: { path.append(MoreRoute.videos) },
-                    openMessages: openMessages,
-                    openProfile: openProfile
+                    openOpinions: openOpinions,
+                    openMessages: openMessages
                 )
             }
-            .accessibilityHidden(behindDrawer)
+            .accessibilityHidden(behindDrawer || covered)
             .task { await Analytics.shared.track(.feedViewed, ["source": .string(feedKind.analyticsSource)]) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -193,8 +183,7 @@ struct FeedTabView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        Color.clear.frame(height: 1).id("feed-top")
-                        if (state.isRefreshing || checkpointBannerVisible) && !posts.isEmpty {
+                        if state.isRefreshing && !posts.isEmpty {
                             HStack(spacing: 8) {
                                 ProgressView().tint(.lokipsBlue)
                                 Text("Refreshing your feed…")
@@ -230,25 +219,18 @@ struct FeedTabView: View {
                             .padding(.top, 40)
                         } else {
                             ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in
-                                feedRow(post, index: index, lastId: posts.last?.id, proxy: proxy)
+                                feedRow(post, index: index)
                             }
-                            if state.isLoading {
-                                HStack(spacing: 8) {
-                                    ProgressView().tint(.lokipsBlue)
-                                    Text("Loading more posts…")
-                                        .font(LokipsFont.sans(13))
-                                        .foregroundStyle(.lokipsMuted)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 20)
-                            } else if state.error != nil {
+                            // One feed per load (at most 20 posts): its end offers a new
+                            // feed instead of loading more.
+                            if state.error != nil {
                                 FeedErrorView(
-                                    message: "Could not load more: \(state.error?.errorDescription ?? "Failed to load feed.")",
-                                    isRetrying: state.isLoading,
-                                    onRetry: { Task { await store.loadMore(feedKind) } }
+                                    message: "Could not refresh: \(state.error?.errorDescription ?? "Failed to load feed.")",
+                                    isRetrying: state.isRefreshing,
+                                    onRetry: { Task { await refreshFeed() } }
                                 )
                                 .padding(16)
-                            } else if !state.hasMore {
+                            } else {
                                 CaughtUpSection(
                                     isRefreshing: state.isRefreshing,
                                     onRefresh: { Task { await refreshFeed() } }
@@ -256,43 +238,35 @@ struct FeedTabView: View {
                             }
                         }
                     }
-                    .scrollTargetLayout()
                 }
-                .scrollPosition(id: $scrollAnchor, anchor: .top)
                 .coordinateSpace(name: "feed")
-                .onPreferenceChange(CheckpointRowFramePreferenceKey.self) { frame in
-                    guard let frame,
-                          frame.minY < geo.size.height, frame.maxY > 0 else { return }
-                    Task { @MainActor in autoCheckpointRefresh() }
-                }
                 .onPreferenceChange(FeedVideoFramesPreferenceKey.self) { frames in
                     videoFrames = frames
                     feedViewportHeight = geo.size.height
                     updateActiveVideo()
                 }
-                .overlay(alignment: .top) {
-                    if !pendingNew.isEmpty {
-                        newPostsPill()
-                    }
-                }
                 .refreshable { await refreshFeed() }
+                // A new scroll view for each new feed, so it's read from the top
+                // (a failed refresh keeps the old one where it was). Opening at
+                // the top means only the rows there are laid out and reported as
+                // viewed: scrolling the old view up after the swap laid the new
+                // rows out at the old offset first, and they reported before the
+                // jump. A post the feed brings back (the fallback to seen posts)
+                // also gets a fresh card, which reports again once on screen.
+                .id(store.feedRound)
             }
         }
+        // A new feed, the same way the Refresh button gets one: the first
+        // time the feed is on screen, and when the app is back after more than
+        // 2 minutes out of it (FeedStore.newFeedDue): at once if the feed is
+        // on screen, else when it next is. Coming back from a post or another
+        // tab keeps the feed, however long it took.
         .task {
-            if store.posts(feedKind).isEmpty
-                || Date().timeIntervalSince(store.lastFullRefreshAt) > 120 {
-                await refreshFeed()
-            }
+            if store.takeNewFeedDue(feedKind) { await refreshFeed() }
         }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            if Date().timeIntervalSince(store.lastFullRefreshAt) > 120, isFeedVisible {
-                await refreshFeed()
-            }
-            while !Task.isCancelled {
-                await pollForNewPosts()
-                try? await Task.sleep(nanoseconds: 45_000_000_000)
-            }
+        .onChange(of: store.newFeedDue) { _, due in
+            guard due, isFeedVisible, store.takeNewFeedDue(feedKind) else { return }
+            Task { await refreshFeed() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -310,10 +284,23 @@ struct FeedTabView: View {
             activeVideoPostId = nil
             videoController.release()
         }
+        // Covered and uncovered by the Opinions screens: the same as
+        // disappearing and appearing (a due new feed included).
+        .onChange(of: covered) { _, isCovered in
+            if isCovered {
+                isFeedVisible = false
+                activeVideoPostId = nil
+                videoController.release()
+            } else {
+                isFeedVisible = true
+                updateActiveVideo()
+                if store.takeNewFeedDue(feedKind) { Task { await refreshFeed() } }
+            }
+        }
     }
 
     @ViewBuilder
-    private func feedRow(_ post: Post, index: Int, lastId: String?, proxy: ScrollViewProxy) -> some View {
+    private func feedRow(_ post: Post, index: Int) -> some View {
         let isVideoPost = post.mediaType == .video && !post.media.isEmpty
         PostCardView(
             postId: post.id,
@@ -338,87 +325,13 @@ struct FeedTabView: View {
                 }
             }
         }
-        .background {
-            if index + 1 == 20 {
-                GeometryReader { rowGeo in
-                    Color.clear.preference(
-                        key: CheckpointRowFramePreferenceKey.self,
-                        value: rowGeo.frame(in: .named("feed"))
-                    )
-                }
-            }
-        }
-        .onAppear {
-            if post.id == lastId {
-                Task { await store.loadMore(feedKind) }
-            }
-        }
         if (index + 1) % 10 == 0 {
             WhoToFollowCard(path: $path)
         }
     }
 
-    private func autoCheckpointRefresh() {
-        let state = currentState
-        let head = store.posts(feedKind).first?.id
-        guard !state.isRefreshing, let head, head != checkpointHeadId else { return }
-        checkpointHeadId = head
-        withAnimation(.easeInOut(duration: 0.3)) { scrollAnchor = head }
-        checkpointBannerVisible = true
-        Task {
-            await refreshFeed()
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            let newHead = store.posts(feedKind).first?.id ?? head
-            withAnimation(.easeInOut(duration: 0.3)) { scrollAnchor = newHead }
-            try? await Task.sleep(nanoseconds: 900_000_000)
-            withAnimation { checkpointBannerVisible = false }
-        }
-    }
-
     private func refreshFeed() async {
         await store.refresh(feedKind)
-        pendingNew = []
-    }
-
-    private func pollForNewPosts() async {
-        let state = currentState
-        guard !state.isRefreshing, !state.postIds.isEmpty else { return }
-        guard let fresh = try? await store.peekNewPosts(feedKind), !fresh.isEmpty else { return }
-        let myId = authStore.user?.id
-        let buffered = Set(pendingNew.map(\.id))
-        let newOnes = fresh.filter {
-            $0.userId != myId &&
-            !buffered.contains($0.id) &&
-            !MutedWords.isMuted($0.content) &&
-            !AccountBlockStore.isHidden(userId: $0.userId)
-        }
-        guard !newOnes.isEmpty else { return }
-        pendingNew = newOnes + pendingNew
-    }
-
-    private func newPostsPill() -> some View {
-        Button {
-            store.prependAll(pendingNew, into: feedKind)
-            pendingNew = []
-            if let newest = store.posts(feedKind).first?.id {
-                withAnimation { scrollAnchor = newest }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 12, weight: .bold))
-                Text(pendingNew.count == 1 ? "1 new post" : "\(pendingNew.count) new posts")
-                    .font(LokipsFont.sans(13, .semibold))
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color.lokipsBlue)
-            .clipShape(Capsule())
-            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-        }
-        .buttonStyle(.plain)
-        .padding(.top, 10)
     }
 
     private func updateActiveVideo() {

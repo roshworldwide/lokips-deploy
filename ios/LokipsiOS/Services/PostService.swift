@@ -38,8 +38,32 @@ struct PostService {
         if let seed, kind == .forYou {
             query.append(.init(name: "seed", value: seed))
         }
+        // The social feed and the Videos tab alike: the server leaves muted
+        // words out; the feed's own MutedWords filter stays as a second pass.
+        guard kind == .forYou, let muted = MutedWords.feedQueryValue else {
+            return try await feedPage(kind.path, query)
+        }
+        do {
+            return try await feedPage(kind.path, query + [.init(name: "muted", value: muted)])
+        } catch {
+            // A server without the parameter answers 400 (its query schema is
+            // strict): the feed without it, filtered on the device as before.
+            guard Self.isBadRequest(error) else { throw error }
+            return try await feedPage(kind.path, query)
+        }
+    }
+
+    private static func isBadRequest(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .validation?: return true
+        case .server(let status, _, _)?: return status == 400
+        default: return false
+        }
+    }
+
+    private func feedPage(_ path: String, _ query: [URLQueryItem]) async throws -> (posts: [Post], nextCursor: String?) {
         let env = try await client.request(
-            Endpoint(path: kind.path, method: .GET, query: query),
+            Endpoint(path: path, method: .GET, query: query),
             as: PostListEnvelope.self
         )
         return (env.posts, env.nextCursor)
@@ -211,12 +235,20 @@ struct PostService {
         )
     }
 
-    func logImpression(_ id: String) async {
+    /// Sends the session token when there is one: the server marks the post
+    /// viewed for that user (feeds leave viewed posts out). The route never
+    /// rejects a token, so signed-out viewers still count as anonymous.
+    /// Decoded so an HTTP error (e.g. 429) reports false, not just a network failure.
+    @discardableResult
+    func logImpression(_ id: String) async -> Bool {
         do {
-            try await client.request(
-                Endpoint(path: "/posts/\(id)/impression", method: .POST, requiresAuth: false)
+            _ = try await client.request(
+                Endpoint(path: "/posts/\(id)/impression", method: .POST),
+                as: EmptyResponse.self
             )
+            return true
         } catch {
+            return false
         }
     }
 }

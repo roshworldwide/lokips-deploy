@@ -25,6 +25,9 @@ struct LokipsApp: App {
                 .environment(\.pushTokenStore, pushTokenStore)
                 .environment(\.subscriptionStore, subscriptionStore)
                 .task {
+                    // Listening before the first "open this video" is posted: a
+                    // `shared` first touched by VideosView missed that one.
+                    _ = VideosLaunch.shared
                     authStore.onAccountScopedReset = {
                         resetAccountScopedState()
                         activeUserId = nil
@@ -37,11 +40,18 @@ struct LokipsApp: App {
                     Task { await handleAuthChange(newPhase) }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
+                    // Here rather than in the feed: it hears the phases even
+                    // while the feed is under a pushed page or another tab.
+                    feedStore.scenePhaseChanged(to: newPhase)
                     Task { await handleScenePhase(newPhase) }
                 }
-                .preferredColorScheme(themeScheme)
+                .onPreferenceChange(LightOnlyScreenKey.self) { lightOnlyScreen = $0 }
+                .preferredColorScheme(lightOnlyScreen ? .light : themeScheme)
         }
     }
+
+    // A light-only screen is showing (MainTabView's Opinions screens).
+    @State private var lightOnlyScreen = false
 
     @AppStorage("lokips_theme") private var theme = "light"
     private var themeScheme: ColorScheme? {

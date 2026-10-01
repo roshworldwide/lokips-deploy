@@ -1,6 +1,9 @@
 import SwiftUI
 import AVKit
 
+/// One place in the Videos session. `id` is unique to the session, because
+/// the server brings a video back in a later lap once nothing unviewed is
+/// left; `postId` is the post it plays (likes, comments, impressions).
 struct VideoReel: Identifiable {
     let id: String
     let authorId: String
@@ -14,7 +17,62 @@ struct VideoReel: Identifiable {
     var comments: Int
     var liked: Bool
     var reposted: Bool
-    let postId: String?
+    let postId: String
+}
+
+extension Array where Element == VideoReel {
+    /// Keeps one account's videos from playing back to back: from `start` on,
+    /// a reel by the same account as the one before it gives way to the next
+    /// reel by another account. The server already scatters accounts; this
+    /// repairs what the app changes (the video opened from the feed goes
+    /// first, a repeat of the reel before it and unplayable posts are
+    /// dropped). Reels before `start` have been seen and never move.
+    mutating func separateSameAuthor(from start: Int) {
+        var i = Swift.max(start, 1)
+        while i < count {
+            let previous = self[i - 1].authorId
+            if self[i].authorId == previous,
+               let j = self[(i + 1)...].firstIndex(where: { $0.authorId != previous }) {
+                insert(remove(at: j), at: i)
+            }
+            i += 1
+        }
+    }
+
+    /// Adds the next page of the session. A video the server brings back
+    /// (a rewatch lap) is a new reel, except one that repeats the reel right
+    /// before it (it would play twice in a row) or one still queued ahead:
+    /// after reel `current` and not in `shown` (ids of reels that have been
+    /// current). The next page is fetched a few reels before the end, while
+    /// the ones ahead are served but not yet viewed, and the server can put
+    /// those first again.
+    mutating func appendPage(_ page: [VideoReel], current: Int? = nil, shown: Set<String> = []) {
+        var queued: Set<String> = []
+        if let current {
+            for reel in self[Swift.min(current + 1, count)...] where !shown.contains(reel.id) {
+                queued.insert(reel.postId)
+            }
+        }
+        for reel in page where reel.postId != last?.postId && !queued.contains(reel.postId) {
+            append(reel)
+            queued.insert(reel.postId)
+        }
+    }
+}
+
+/// A seek the progress bar asks of the current reel's player. `serial`
+/// makes each request distinct, so the player applies it exactly once.
+struct ReelSeek: Equatable {
+    var fraction: Double
+    var serial: Int
+}
+
+/// True while a finger is on a video's progress bar. The sidebar's edge swipe
+/// (MainTabView) is a simultaneous gesture over every screen, so without this
+/// a rightward scrub from the bar's start would open the sidebar.
+@MainActor
+enum VideoScrub {
+    static var isActive = false
 }
 
 @MainActor
@@ -60,6 +118,15 @@ struct VideosView: View {
     @State private var pendingStartPostId: String?
     @State private var togglingIds: Set<String> = []
     @State private var resumeOnAppear = false
+    /// A finger is on the current reel's progress bar (resets on cancel too).
+    @GestureState private var scrubbing = false
+    @State private var seek: ReelSeek?
+    @State private var seekSerial = 0
+    /// Numbers the reels of this session, so a video served again has its own id.
+    @State private var reelSerial = 0
+    /// Reels that have been current: a reel ahead of the current one that
+    /// isn't in here is still queued (appendPage).
+    @State private var shownReelIds: Set<String> = []
 
     private let postService = PostService()
     private let followService = FollowService()
@@ -92,19 +159,35 @@ struct VideosView: View {
                 }
             }
             paused = false
+            seek = nil
             progress.removeAll()
+            if let newValue { shownReelIds.insert(newValue) }
+            // Every time a reel becomes current: the server keeps viewed videos
+            // back until none are left unviewed, then serves the least recently
+            // shown first, so each showing moves the video's last-seen time.
+            if let postId = reels.first(where: { $0.id == newValue })?.postId {
+                Task { await postService.logImpression(postId) }
+            }
             maybeLoadMore(after: newValue)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenVideos)) { note in
-            guard let postId = note.userInfo?["postId"] as? String else { return }
-            pendingStartPostId = postId
-            if !isLoading { Task { await applyPendingStart() } }
+        .onChange(of: scrubbing) { _, fingerDown in
+            // After this touch's other gesture callbacks: the sidebar's edge
+            // swipe may end after the bar's drag.
+            if !fingerDown { Task { @MainActor in VideoScrub.isActive = false } }
         }
         .task {
             if let latched = VideosLaunch.shared.consume() { pendingStartPostId = latched }
+            // Load once: coming back from a pushed screen (View Post, a profile)
+            // keeps the reels, the session's cursor and the reel being watched.
+            // A new request would start a new session without that reel, now viewed.
+            guard reels.isEmpty else {
+                await applyPendingStart()
+                return
+            }
             await load()
         }
         .onDisappear {
+            VideoScrub.isActive = false
             if !paused {
                 paused = true
                 resumeOnAppear = true
@@ -155,6 +238,8 @@ struct VideosView: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $currentId)
+            // A drag along the progress bar scrubs; it must not page the reels.
+            .scrollDisabled(scrubbing)
         }
     }
 
@@ -169,7 +254,8 @@ struct VideosView: View {
     private func reelPage(_ reel: VideoReel, size: CGSize) -> some View {
         let isCurrent = currentId == reel.id
         return ZStack {
-            ReelPlayer(url: reel.video, isActive: isCurrent, paused: paused && isCurrent, muted: muted,
+            ReelPlayer(url: reel.video, isActive: isCurrent, paused: (paused || scrubbing) && isCurrent, muted: muted,
+                       seek: isCurrent ? seek : nil,
                        onLoadingChange: { loading in
                            if loading { loadingReels.insert(reel.id) } else { loadingReels.remove(reel.id) }
                        },
@@ -177,10 +263,10 @@ struct VideosView: View {
                            if failed { erroredReels.insert(reel.id) } else { erroredReels.remove(reel.id) }
                        },
                        onProgress: { fraction, duration in
-                           if isCurrent {
+                           if isCurrent && !scrubbing {
                                progress[reel.id] = fraction
                                VideoEventTracker.shared.progress(
-                                   reelId: reel.id, fraction: fraction, duration: duration
+                                   reelId: reel.postId, fraction: fraction, duration: duration
                                )
                            }
                        })
@@ -265,27 +351,71 @@ struct VideosView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                if reel.postId != nil {
-                    Button { openComments(reel) } label: {
-                        Text("View Post →").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity).padding(.vertical, 12)
-                            .background(.white).clipShape(Capsule())
-                    }
+                Button { openComments(reel) } label: {
+                    Text("View Post →").font(LokipsFont.sans(15, .semibold)).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(.white).clipShape(Capsule())
                 }
 
-                GeometryReader { bar in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.3))
-                        Capsule().fill(.white)
-                            .frame(width: bar.size.width * CGFloat(min(max(progress[reel.id] ?? 0, 0), 1)))
-                    }
-                }
-                .frame(height: 3)
-                .allowsHitTesting(false)
+                progressBar(reel, isCurrent: isCurrent)
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 40)
+            .padding(.bottom, 30)
         }
+    }
+
+    /// Scrubbable like Instagram's: drag along the bar to move through the
+    /// video, or tap a point to jump there. While the finger is down the bar
+    /// thickens and the video holds still; it plays on from the new spot on
+    /// release (unless it was paused).
+    private func progressBar(_ reel: VideoReel, isCurrent: Bool) -> some View {
+        let fraction = min(max(progress[reel.id] ?? 0, 0), 1)
+        let thick = isCurrent && scrubbing
+        return GeometryReader { bar in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.3))
+                Capsule().fill(.white)
+                    .frame(width: bar.size.width * CGFloat(fraction))
+            }
+            .frame(height: thick ? 7 : 3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The 3 pt line is too thin to hit; the whole 24 pt strip takes the touch.
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($scrubbing) { _, fingerDown, _ in fingerDown = true }
+                    .onChanged { value in
+                        guard isCurrent, bar.size.width > 0 else { return }
+                        scrub(reel, to: value.location.x / bar.size.width, done: false)
+                    }
+                    .onEnded { value in
+                        guard isCurrent, bar.size.width > 0 else { return }
+                        scrub(reel, to: value.location.x / bar.size.width, done: true)
+                    }
+            )
+        }
+        .frame(height: 24)
+        .animation(.easeOut(duration: 0.15), value: thick)
+        .accessibilityElement()
+        .accessibilityLabel("Video progress")
+        .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
+        .accessibilityIdentifier("reel-progress")
+        .accessibilityAdjustableAction { direction in
+            guard isCurrent else { return }
+            switch direction {
+            case .increment: scrub(reel, to: fraction + 0.1, done: true)
+            case .decrement: scrub(reel, to: fraction - 0.1, done: true)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func scrub(_ reel: VideoReel, to fraction: Double, done: Bool) {
+        let clamped = min(max(fraction, 0), 1)
+        progress[reel.id] = clamped
+        seekSerial += 1
+        seek = ReelSeek(fraction: clamped, serial: seekSerial)
+        if !done { VideoScrub.isActive = true }
     }
 
     private func railButton(_ icon: String, count: Int?, tint: Color, action: @escaping () -> Void) -> some View {
@@ -301,52 +431,64 @@ struct VideosView: View {
     }
 
     private func shareURL(_ reel: VideoReel) -> URL {
-        ShareLinks.post(reel.postId ?? reel.id)
+        ShareLinks.post(reel.postId)
     }
     private func shareSubject(_ reel: VideoReel) -> String {
         reel.caption.isEmpty ? "Check this video" : reel.caption
     }
 
     private func toggleLike(_ reel: VideoReel) {
-        let key = "like:\(reel.id)"
+        let pid = reel.postId
+        let key = "like:\(pid)"
         guard !togglingIds.contains(key),
-              let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
-        reels[i].liked.toggle()
-        reels[i].likes += reels[i].liked ? 1 : -1
-        if reels[i].liked {
-            Task { await Analytics.shared.track(.videoLiked, ["video_id": .string(reel.id)]) }
+              let liked = reels.first(where: { $0.id == reel.id })?.liked else { return }
+        updateReels(of: pid) { r in
+            guard r.liked == liked else { return }
+            r.liked = !liked
+            r.likes += liked ? -1 : 1
         }
-        guard let pid = reel.postId else { return }
+        if !liked {
+            Task { await Analytics.shared.track(.videoLiked, ["video_id": .string(pid)]) }
+        }
         togglingIds.insert(key)
         Task {
             await feedStore.toggleLike(pid)
-            reconcileFromStore(reelId: reel.id, postId: pid)
+            reconcileFromStore(postId: pid)
             togglingIds.remove(key)
         }
     }
 
     private func toggleRepost(_ reel: VideoReel) {
-        let key = "repost:\(reel.id)"
+        let pid = reel.postId
+        let key = "repost:\(pid)"
         guard !togglingIds.contains(key),
-              let i = reels.firstIndex(where: { $0.id == reel.id }) else { return }
-        reels[i].reposted.toggle()
-        reels[i].reposts += reels[i].reposted ? 1 : -1
-        guard let pid = reel.postId else { return }
+              let reposted = reels.first(where: { $0.id == reel.id })?.reposted else { return }
+        updateReels(of: pid) { r in
+            guard r.reposted == reposted else { return }
+            r.reposted = !reposted
+            r.reposts += reposted ? -1 : 1
+        }
         togglingIds.insert(key)
         Task {
             await feedStore.toggleRepost(pid)
-            reconcileFromStore(reelId: reel.id, postId: pid)
+            reconcileFromStore(postId: pid)
             togglingIds.remove(key)
         }
     }
 
-    private func reconcileFromStore(reelId: String, postId: String) {
-        guard let p = feedStore.post(for: postId),
-              let i = reels.firstIndex(where: { $0.id == reelId }) else { return }
-        reels[i].liked = p.isLiked
-        reels[i].likes = p.likes
-        reels[i].reposted = p.isReposted
-        reels[i].reposts = p.reposts
+    private func reconcileFromStore(postId: String) {
+        guard let p = feedStore.post(for: postId) else { return }
+        updateReels(of: postId) { r in
+            r.liked = p.isLiked
+            r.likes = p.likes
+            r.reposted = p.isReposted
+            r.reposts = p.reposts
+        }
+    }
+
+    /// A video can be on several reels (a rewatch lap): they show one state.
+    private func updateReels(of postId: String, _ change: (inout VideoReel) -> Void) {
+        for i in reels.indices where reels[i].postId == postId { change(&reels[i]) }
     }
 
     private func toggleFollow(_ reel: VideoReel) {
@@ -356,8 +498,7 @@ struct VideosView: View {
     }
 
     private func openComments(_ reel: VideoReel) {
-        guard let pid = reel.postId else { return }
-        path.append(FeedTabView.Route.post(pid))
+        path.append(FeedTabView.Route.post(reel.postId))
     }
 
     private func openProfile(_ reel: VideoReel) {
@@ -368,7 +509,8 @@ struct VideosView: View {
     private func load() async {
         defer { isLoading = false }
         if let result = try? await postService.feed(.forYou, limit: 20, contentType: "video") {
-            reels = result.posts.compactMap(makeReel)
+            reels.appendPage(result.posts.compactMap(makeReel))
+            reels.separateSameAuthor(from: 1)
             nextCursor = result.nextCursor
         }
         if let following = authStore.user?.followingList { followed.formUnion(following) }
@@ -386,26 +528,41 @@ struct VideosView: View {
     }
 
     private func loadMore() async {
-        guard let cursor = nextCursor, !isLoadingMore else { return }
+        guard !isLoadingMore else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
-        guard let result = try? await postService.feed(.forYou, cursor: cursor, limit: 20, contentType: "video") else { return }
-        let existing = Set(reels.map(\.id))
-        reels.append(contentsOf: result.posts.filter { !existing.contains($0.id) }.compactMap(makeReel))
-        nextCursor = result.nextCursor
+        // Repeats are kept (the server's rewatch laps), so a page adds nothing
+        // only when its videos repeat the last reel or are still queued ahead
+        // (a small pool), or none is playable: one more fetch, rather than
+        // strand the viewer on the last reel. Moving to the next reel asks again.
+        for _ in 0..<2 {
+            guard let cursor = nextCursor,
+                  let result = try? await postService.feed(.forYou, cursor: cursor, limit: 20, contentType: "video")
+            else { return }
+            let before = reels.count
+            reels.appendPage(
+                result.posts.compactMap(makeReel),
+                current: reels.firstIndex(where: { $0.id == currentId }),
+                shown: shownReelIds
+            )
+            reels.separateSameAuthor(from: before)
+            nextCursor = result.nextCursor
+            if reels.count > before { return }
+        }
     }
 
     private func applyPendingStart() async {
         guard let startId = pendingStartPostId else { return }
-        if reels.contains(where: { $0.id == startId }) {
+        if let reel = reels.first(where: { $0.postId == startId }) {
             pendingStartPostId = nil
-            currentId = startId
+            currentId = reel.id
             return
         }
         if let p = try? await postService.fetch(startId),
            p.mediaType == .video,
            let reel = makeReel(p) {
             reels.insert(reel, at: 0)
+            reels.separateSameAuthor(from: 1)
             currentId = reel.id
         }
         pendingStartPostId = nil
@@ -414,8 +571,9 @@ struct VideosView: View {
     private func makeReel(_ p: Post) -> VideoReel? {
         guard let url = p.heroMediaURL?.absoluteString else { return nil }
         feedStore.cache([p])
+        reelSerial += 1
         return VideoReel(
-            id: p.id, authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
+            id: "\(p.id)#\(reelSerial)", authorId: p.userId, authorName: p.authorName, authorHandle: p.authorHandle, authorAvatar: p.authorAvatar,
             video: url, caption: p.content, likes: p.likes, reposts: p.reposts, comments: p.comments,
             liked: p.isLiked, reposted: p.isReposted, postId: p.id
         )
@@ -427,6 +585,7 @@ struct ReelPlayer: UIViewRepresentable {
     let isActive: Bool
     let paused: Bool
     let muted: Bool
+    var seek: ReelSeek? = nil
     var onLoadingChange: (Bool) -> Void = { _ in }
     var onErrorChange: (Bool) -> Void = { _ in }
     var onProgress: (Double, Double) -> Void = { _, _ in }
@@ -445,6 +604,10 @@ struct ReelPlayer: UIViewRepresentable {
         view.onProgress = onProgress
         view.configure(urlString: url)
         view.player?.isMuted = muted
+        if let seek, seek.serial != view.appliedSeekSerial {
+            view.appliedSeekSerial = seek.serial
+            view.seek(toFraction: seek.fraction)
+        }
         if isActive && !paused { view.player?.play() } else { view.player?.pause() }
     }
 
@@ -455,6 +618,9 @@ struct ReelPlayer: UIViewRepresentable {
         var onLoadingChange: (Bool) -> Void = { _ in }
         var onErrorChange: (Bool) -> Void = { _ in }
         var onProgress: (Double, Double) -> Void = { _, _ in }
+        var appliedSeekSerial = 0
+        private var seekTarget: CMTime?
+        private var isSeeking = false
         private var current: String?
         private var statusObs: NSKeyValueObservation?
         private var itemStatusObs: NSKeyValueObservation?
@@ -467,6 +633,8 @@ struct ReelPlayer: UIViewRepresentable {
             guard current != urlString, let url = URL(string: urlString) else { return }
             current = urlString
             releaseObservers()
+            seekTarget = nil
+            isSeeking = false
             let p = AVPlayer(url: url)
             p.actionAtItemEnd = .none
             player = p
@@ -486,7 +654,11 @@ struct ReelPlayer: UIViewRepresentable {
                 forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
             ) { [weak self, weak p] time in
                 guard let duration = p?.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else { return }
-                MainActor.assumeIsolated { self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1), duration.seconds) }
+                MainActor.assumeIsolated {
+                    // Mid-seek times are stale: the bar already shows where the finger put it.
+                    guard self?.isSeeking == false else { return }
+                    self?.onProgress(min(max(time.seconds / duration.seconds, 0), 1), duration.seconds)
+                }
             }
             noteTokens.append(NotificationCenter.default.addObserver(
                 forName: AVPlayerItem.didPlayToEndTimeNotification, object: p.currentItem, queue: .main
@@ -494,6 +666,28 @@ struct ReelPlayer: UIViewRepresentable {
             noteTokens.append(NotificationCenter.default.addObserver(
                 forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: p.currentItem, queue: .main
             ) { [weak self] _ in MainActor.assumeIsolated { self?.onLoadingChange(false); self?.onErrorChange(true) } })
+        }
+
+        /// Frame-accurate seeks, one in flight at a time, always chasing the
+        /// latest target: a fast drag shows frames as it goes instead of
+        /// queueing stale seeks behind each other.
+        func seek(toFraction fraction: Double) {
+            guard let duration = player?.currentItem?.duration,
+                  duration.isNumeric, duration.seconds > 0 else { return }
+            seekTarget = CMTime(seconds: min(max(fraction, 0), 1) * duration.seconds, preferredTimescale: 600)
+            if !isSeeking { seekToTarget() }
+        }
+
+        private func seekToTarget() {
+            guard let player, let target = seekTarget else {
+                isSeeking = false
+                return
+            }
+            isSeeking = true
+            seekTarget = nil
+            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                DispatchQueue.main.async { [weak self] in self?.seekToTarget() }
+            }
         }
 
         func teardown() {

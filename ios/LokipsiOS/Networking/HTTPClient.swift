@@ -130,6 +130,10 @@ actor HTTPClient {
         }
         if !endpoint.query.isEmpty {
             components.queryItems = endpoint.query
+            // URLComponents leaves "+" as is, and the server reads it as a
+            // space: a muted "c++" would arrive as "c" and hide almost everything.
+            components.percentEncodedQuery = components.percentEncodedQuery?
+                .replacingOccurrences(of: "+", with: "%2B")
         }
         guard let url = components.url else {
             throw APIError.invalidResponse
@@ -187,9 +191,16 @@ actor HTTPClient {
             if HTTPClient.isCredentialPath(http.url?.path ?? "") {
                 throw APIError.invalidCredentials
             }
+            // Handed to the sign-out: it drops the saved account holding this
+            // session (MultiAccountStore), and once deleted the token can't be
+            // looked up there any more.
+            let rejected = await tokenStore.read()
             await tokenStore.delete()
             await MainActor.run {
-                NotificationCenter.default.post(name: .lokipsUnauthorized, object: nil)
+                NotificationCenter.default.post(
+                    name: .lokipsUnauthorized, object: self,
+                    userInfo: rejected.map { [HTTPClient.rejectedTokenKey: $0] }
+                )
             }
             throw APIError.unauthorized
         case 403:
@@ -224,6 +235,10 @@ actor HTTPClient {
 }
 
 extension HTTPClient {
+    /// `.lokipsUnauthorized` carries the token the server turned down under
+    /// this key (when one was stored); the client that got the 401 is its object.
+    static let rejectedTokenKey = "rejectedToken"
+
     nonisolated static func isCredentialPath(_ path: String) -> Bool {
         path.range(
             of: "/auth/(login|signup|email-verify|forgot|reset)",

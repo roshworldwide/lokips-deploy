@@ -200,9 +200,8 @@ struct SavedView: View {
         defer { isLoadingPosts = false }
         do {
             let (saved, _) = try await postService.savedPosts()
-            for post in saved where feedStore.post(for: post.id) == nil {
-                feedStore.prepend(post)
-            }
+            // Cache only: prepend would put saved (already seen) posts into the Social feed.
+            feedStore.cache(saved.filter { feedStore.post(for: $0.id) == nil })
             posts = saved
         }
         catch let e as APIError { postsError = e.errorDescription }

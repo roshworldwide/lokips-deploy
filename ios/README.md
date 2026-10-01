@@ -114,8 +114,9 @@ ios/
 Every web feature is implemented on iOS except Clubs, which was removed from
 iOS. Navigation runs through the sidebar (the avatar at top left, or an
 edge swipe). The Social landing page also shows a lower nav bar —
-Home · Search · Videos · Messages · Profile — where Home opens the sidebar;
-every other screen hides it.
+Home · Videos · Opinions · Messages — where Home opens the sidebar (Search is
+the header's magnifying glass, Profile is in the sidebar); every other screen
+hides it.
 
 | Surface | Status |
 |---|---|
@@ -127,6 +128,7 @@ every other screen hides it.
 | Messages — inbox + conversation with image attachments + reply-to | ✅ |
 | Notifications — filter chips, infinite scroll, mark-read, badge | ✅ |
 | Clubs — removed from iOS (29 Sep 2026); the backend API is unchanged | — |
+| Opinions — L.Topics, anonymous opinions, votes, My Opinions, create topic (the LokipsOpinions package, `Features/Opinions`) | ✅ sample data |
 | Tools / Services — list, detail, publish, like/save/comment/report, collaborate | ✅ |
 | Companies — list (mine), profile, create, edit | ✅ |
 | Innovation — list, create, save toggle | ✅ |
@@ -147,6 +149,7 @@ every other screen hides it.
 - **Group DMs (>2 participants)** — backend models support them; iOS shows the first non-self participant.
 - **Read receipts in bubbles** — `readAt` is set server-side; UI doesn't render the timestamp yet.
 - **Real payment integration** — Premium subscribe + Ad payment are mock per backend.
+- **Opinions on the real API** — the backend's Opinions API (`backend/src/routes/opinions.routes.ts`, used by web and Android) isn't wired into iOS yet: the tab runs on the LokipsOpinions package's built-in sample topics and a fixed viewer (@bapu, `opnion7X9K2M`); new topics, opinions, votes and saves last until the app quits or the account changes. Replace `OpinionsStore` / `SampleOpinions` with calls to that API.
 
 ## App Store submission checklist
 

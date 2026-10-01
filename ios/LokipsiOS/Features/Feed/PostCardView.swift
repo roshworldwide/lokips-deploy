@@ -27,8 +27,17 @@ struct PostCardView: View {
     var body: some View {
         if let post = store.post(for: postId) {
             content(post)
-                .onAppear {
-                    guard !didLogImpression else { return }
+                // Reported when actually on screen, not on onAppear: a lazy
+                // stack builds rows several posts ahead of the viewport, and the
+                // server leaves viewed posts out of later feeds.
+                .onGeometryChange(for: Bool.self) { geo in
+                    // The scroll view's visible bounds, in this card's coordinates.
+                    guard let viewport = geo.bounds(of: .scrollView) else { return true }
+                    let frame = CGRect(x: -viewport.minX, y: -viewport.minY,
+                                       width: geo.size.width, height: geo.size.height)
+                    return postIsOnScreen(frame: frame, viewport: viewport.size)
+                } action: { onScreen in
+                    guard onScreen, !didLogImpression else { return }
                     didLogImpression = true
                     Task { await store.recordImpression(postId) }
                 }
@@ -197,7 +206,7 @@ struct PostCardView: View {
             } else {
                 Button("Not interested") {
                     store.remove(post.id)
-                    ToastCenter.shared.show("Got it. We'll show you less of this.", systemImage: "eye.slash")
+                    ToastCenter.shared.show("Got it. This post is hidden.", systemImage: "eye.slash")
                 }
                 Button("Report post", role: .destructive) { showReportDialog = true }
                 Button("Request fact check") {
@@ -453,6 +462,15 @@ struct PostCardView: View {
             }
         }
     }
+}
+
+/// A post counts as seen when at least half of it is inside the scroll
+/// viewport (`frame` is relative to it) — or, for a post taller than the
+/// viewport, when it fills half of it.
+func postIsOnScreen(frame: CGRect, viewport: CGSize) -> Bool {
+    guard frame.height > 0, viewport.height > 0 else { return false }
+    let visible = max(0, min(frame.maxY, viewport.height) - max(frame.minY, 0))
+    return visible >= frame.height * 0.5 || visible >= viewport.height * 0.5
 }
 
 private struct ImpressionsSheet: View {

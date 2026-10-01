@@ -1,7 +1,8 @@
 import XCTest
 
-/// Harness tour for the Social landing page's lower nav bar (Home · Search ·
-/// Videos · Messages · Profile) and the Clubs removal. Needs the real backend
+/// Harness tour for the Social landing page's lower nav bar (Home · Videos ·
+/// Opinions · Messages — Search is the header's magnifying glass, Profile is in
+/// the sidebar) and the Clubs removal. Needs the real backend
 /// on localhost:4000 (NODE_ENV=development, a throwaway local database) seeded
 /// by `tools/seed_navbar_tour.sh`; skips when the backend isn't reachable, so it
 /// is CI-safe.
@@ -13,8 +14,7 @@ import XCTest
 /// text size (screenshots then carry an `xxxl-` prefix).
 @MainActor
 final class NavBarVerifyTour: XCTestCase {
-    private let barIds = ["lower-nav-home", "lower-nav-search", "lower-nav-videos",
-                          "lower-nav-messages", "lower-nav-profile"]
+    private let barIds = ["lower-nav-home", "lower-nav-videos", "lower-nav-opinions", "lower-nav-messages"]
     private let identifier = "navtester"
     private let password = "NavTest#2026x"
     private var app = XCUIApplication()
@@ -66,6 +66,14 @@ final class NavBarVerifyTour: XCTestCase {
         }
     }
 
+    /// A sixth TabView tab once sent Activity and Profile into UIKit's "More"
+    /// controller: a second navigation bar with a "More" back button on top.
+    private func noMoreController(_ context: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(app.navigationBars["More"].exists, "a UIKit More navigation bar wraps \(context)", file: file, line: line)
+        let moreBack = app.navigationBars.buttons.matching(NSPredicate(format: "identifier == 'BackButton' AND label == 'More'")).firstMatch
+        XCTAssertFalse(moreBack.exists, "\(context) has a 'More' back button", file: file, line: line)
+    }
+
     private func noClubs(_ context: String, file: StaticString = #filePath, line: UInt = #line) {
         let club = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS[c] 'club'")).firstMatch
@@ -86,9 +94,10 @@ final class NavBarVerifyTour: XCTestCase {
     }
 
     /// The drawer's own gesture: a rightward drag starting within 60 pt of the
-    /// left edge. Starts at ~32 pt so it isn't a screen-edge pan.
+    /// left edge. Starts at 32 pt (on any screen width — 8% was 66 pt on an
+    /// iPad) so it isn't a screen-edge pan.
     private func edgeSwipeOpenDrawer() {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.55))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.55)).withOffset(CGVector(dx: 32, dy: 0))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.55))
         start.press(forDuration: 0.05, thenDragTo: end)
         sleep(1)
@@ -98,12 +107,24 @@ final class NavBarVerifyTour: XCTestCase {
     /// returns to the landing page.
     private func backToSocial() {
         if !drawerOpen {
-            let opener = app.buttons["Open navigation"].firstMatch
-            if opener.waitForExistence(timeout: 5) { opener.tap() }
+            // On Opinions the feed's avatar is under the page: take the one on top.
+            let avatars = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'"))
+            if avatars.firstMatch.waitForExistence(timeout: 5) {
+                (avatars.allElementsBoundByIndex.first(where: \.isHittable) ?? avatars.firstMatch).tap()
+            }
             sleep(1)
         }
         let social = app.buttons["Social"].firstMatch
         if social.waitForExistence(timeout: 5), social.isHittable { social.tap() }
+        sleep(1)
+    }
+
+    /// From the Social page: Home opens the sidebar, then one of its rows.
+    private func openFromSidebar(_ row: String, file: StaticString = #filePath, line: UInt = #line) {
+        if !drawerOpen { bar("lower-nav-home").tap(); sleep(1) }
+        let target = app.buttons[row].firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 5) && target.isHittable, "sidebar row \(row) missing", file: file, line: line)
+        target.tap()
         sleep(1)
     }
 
@@ -190,7 +211,7 @@ final class NavBarVerifyTour: XCTestCase {
         dismissSystemAlerts()
         closeDrawer()
 
-        // 01 — landing Social page: five items, FAB above the bar, Messages badge.
+        // 01 — landing Social page: four items, FAB above the bar, Messages badge.
         let seededPost = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'filler post'")).firstMatch
         XCTAssertTrue(seededPost.waitForExistence(timeout: 20), "seeded feed didn't load")
         dismissSystemAlerts()
@@ -198,11 +219,11 @@ final class NavBarVerifyTour: XCTestCase {
         if pill.exists { pill.tap(); sleep(1) }
         assertBarShown("Social landing")
         let items = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'lower-nav-'"))
-        XCTAssertEqual(items.count, 5, "the bar must have exactly five items")
+        XCTAssertEqual(items.count, 4, "the bar must have exactly four items")
         let xs = barIds.map { bar($0).frame.midX }
-        XCTAssertEqual(xs, xs.sorted(), "items must read Home, Search, Videos, Messages, Profile left to right")
+        XCTAssertEqual(xs, xs.sorted(), "items must read Home, Videos, Opinions, Messages left to right")
         XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
-                       ["Home", "Search", "Videos", "Messages", "Profile"])
+                       ["Home", "Videos", "Opinions", "Messages"])
         // (a) every bar button is a full-size touch target.
         for id in barIds {
             let frame = bar(id).frame
@@ -222,6 +243,7 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [badgeExp], timeout: 15), .completed,
                        "Messages badge missing, label: \(messages.label)")
         XCTAssertTrue(bar("lower-nav-videos").images["play.square.stack"].exists, "bar Videos icon isn't play.square.stack")
+        XCTAssertTrue(bar("lower-nav-opinions").images["quote.bubble"].exists, "bar Opinions icon isn't quote.bubble")
         let headerSearch = app.buttons["feed-header-search"].firstMatch
         XCTAssertTrue(headerSearch.exists, "header search button lost its identifier")
         XCTAssertEqual(headerSearch.label, "Search", "header search button label")
@@ -232,6 +254,10 @@ final class NavBarVerifyTour: XCTestCase {
         // Scroll to the end: the end-of-feed card must sit above the bar, not under it.
         let refresh = app.buttons["Refresh Feed"].firstMatch
         for _ in 0..<30 where !(refresh.exists && refresh.isHittable) { app.swipeUp(); usleep(300_000) }
+        // Hittable can come a swipe before the end (the button half under the
+        // bar); settle at the very end before checking it clears the bar.
+        app.swipeUp()
+        app.swipeUp()
         sleep(2)
         XCTAssertTrue(refresh.exists, "end-of-feed card not reached")
         if refresh.exists {
@@ -324,6 +350,7 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8),
                       "drawer Messages didn't open the inbox")
         sleep(1)
+        noMoreController("Messages (from the Videos sidebar)")
         shot("03d-messages-from-videos-sidebar")
         backToSocial()
         XCTAssertFalse(noVideos.exists, "drawer Social returned to the Videos screen instead of the landing page")
@@ -331,11 +358,13 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(seededPost.waitForExistence(timeout: 8), "feed not shown after Videos → Messages → Social")
         shot("03e-social-after-videos-messages")
 
-        // 04 — Search: bar gone; results carry no Clubs section.
-        bar("lower-nav-search").tap()
+        // 04 — Search (the header's magnifying glass): bar gone; results carry
+        // no Clubs section.
+        app.buttons["feed-header-search"].firstMatch.tap()
         let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 8), "Search screen didn't open")
         assertBarHidden("Search")
+        noMoreController("Search")
         shot("04a-search")
         search.tap()
         search.typeText("navbar")
@@ -389,12 +418,26 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "inbox didn't open")
         sleep(2)
         assertBarHidden("Messages")
+        noMoreController("Messages")
         shot("07-messages")
         backToSocial()
         assertBarShown("Social after Messages")
 
-        // 08 — Profile: own profile, no Clubs tab.
-        bar("lower-nav-profile").tap()
+        // 07b — Opinions: over the feed, bar out of reach; the drawer avatar goes back.
+        bar("lower-nav-opinions").tap()
+        XCTAssertTrue(app.buttons["My Opinions"].firstMatch.waitForExistence(timeout: 8), "Opinions didn't open")
+        sleep(1)
+        assertBarHidden("Opinions")
+        // The feed's avatar is still under the Opinions screens: one must be on top.
+        let avatars = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'")).allElementsBoundByIndex
+        XCTAssertTrue(avatars.contains(where: \.isHittable), "Opinions has no drawer avatar")
+        noMoreController("Opinions")
+        shot("07b-opinions")
+        backToSocial()
+        assertBarShown("Social after Opinions")
+
+        // 08 — Profile (from the sidebar): own profile, no Clubs tab.
+        openFromSidebar("Profile")
         let handle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "@\(identifier)")).firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout: 10), "own profile didn't open")
         sleep(2)
@@ -405,10 +448,11 @@ final class NavBarVerifyTour: XCTestCase {
         }
         XCTAssertFalse(app.buttons["Clubs"].firstMatch.exists, "profile still has a Clubs tab")
         noClubs("own profile")
+        noMoreController("Profile")
         shot("08-profile")
         dump("08-profile")
 
-        // 08b — (c) the bar's Profile always opens your own profile, even when
+        // 08b — (c) the sidebar's Profile always opens your own profile, even when
         // another profile was left pushed on the Profile tab's stack. A deep
         // link pushes Priya onto that stack; her envelope button jumps to
         // Messages without popping it.
@@ -427,12 +471,13 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.navigationBars["Messages"].firstMatch.waitForExistence(timeout: 8), "didn't get back to the inbox")
         backToSocial()
         assertBarShown("Social before the Profile check")
-        bar("lower-nav-profile").tap()
-        XCTAssertTrue(handle.waitForExistence(timeout: 10), "bar Profile didn't open @\(identifier)'s profile")
+        openFromSidebar("Profile")
+        XCTAssertTrue(handle.waitForExistence(timeout: 10), "sidebar Profile didn't open @\(identifier)'s profile")
         sleep(2)
-        XCTAssertFalse(priya.exists, "bar Profile reopened the stale @priyasharma profile instead of your own")
-        XCTAssertTrue(app.buttons["Open navigation"].firstMatch.exists, "bar Profile didn't land on the Profile tab's root")
-        shot("08c-bar-profile-after-stale-stack")
+        XCTAssertFalse(priya.exists, "sidebar Profile reopened the stale @priyasharma profile instead of your own")
+        XCTAssertTrue(app.buttons["Open navigation"].firstMatch.exists, "sidebar Profile didn't land on the Profile tab's root")
+        noMoreController("Profile (sidebar, after a stale stack)")
+        shot("08c-sidebar-profile-after-stale-stack")
         backToSocial()
         assertBarShown("Social after Profile")
 
@@ -442,6 +487,7 @@ final class NavBarVerifyTour: XCTestCase {
         XCTAssertTrue(app.navigationBars["Notifications"].firstMatch.waitForExistence(timeout: 8), "notifications didn't open")
         sleep(2)
         assertBarHidden("Notifications")
+        noMoreController("Notifications")
         shot("09-notifications")
         backToSocial()
         assertBarShown("Social after Notifications")

@@ -11,6 +11,16 @@ struct MainTabView: View {
     @State private var profilePath = NavigationPath()
     @State private var drawerOpen = false
 
+    // The Opinions screens (Features/Opinions, the LokipsOpinions package),
+    // opened from the Social page's lower nav bar. They lie over the tabs
+    // rather than being a sixth TabView tab: on iPhone a sixth tab sends the
+    // fifth and sixth into UIKit's "More" controller, which put a second
+    // navigation bar with a "More" back button on Activity and Profile. The
+    // store lives here, so leaving Opinions keeps its topics, votes and saves
+    // (sample data until there's an Opinions API).
+    @State private var opinionsShown = false
+    @State private var opinionsStore = OpinionsStore()
+
     // The system tab bar stays hidden app-wide; the Social landing page draws
     // its own LowerNavBar (Home opens this drawer), and every other screen
     // navigates through the drawer.
@@ -21,17 +31,25 @@ struct MainTabView: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            tabShell
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 25)
-                        .onEnded { v in
-                            if !drawerOpen, v.startLocation.x < 60,
-                               v.translation.width > 70, abs(v.translation.height) < 60 {
-                                NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
-                                withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
-                            }
+            ZStack {
+                tabShell
+                if opinionsShown {
+                    // Modal for VoiceOver, like the drawer: the feed's bar and
+                    // compose button are still under it.
+                    OpinionsRootView(store: opinionsStore)
+                        .accessibilityAddTraits(.isModal)
+                }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 25)
+                    .onEnded { v in
+                        if !drawerOpen, !VideoScrub.isActive, v.startLocation.x < 60,
+                           v.translation.width > 70, abs(v.translation.height) < 60 {
+                            NotificationCenter.default.post(name: .lokipsOpenDrawer, object: nil)
+                            withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }
                         }
-                )
+                    }
+            )
 
             if drawerOpen {
                 Color.black.opacity(0.4).ignoresSafeArea()
@@ -56,6 +74,7 @@ struct MainTabView: View {
             }
         }
         .onOpenURL { url in open(url) }
+        .preference(key: LightOnlyScreenKey.self, value: opinionsShown)
     }
 
     private func open(_ url: URL) {
@@ -65,6 +84,7 @@ struct MainTabView: View {
         }
         AnalyticsLaunch.note(.deep_link)
         closeDrawer()
+        opinionsShown = false
         selection = .profile
         profilePath = NavigationPath()
         switch link {
@@ -81,13 +101,10 @@ struct MainTabView: View {
                 unreadNotifications: notificationStore.unreadCount,
                 openNotifications: { selection = .activity },
                 unreadMessages: inboxStore.totalUnread,
-                openSearch: { selection = .search },
+                openOpinions: { opinionsShown = true },
                 openMessages: { selection = .messages },
-                openProfile: {
-                    profilePath = NavigationPath()
-                    selection = .profile
-                },
                 behindDrawer: drawerOpen,
+                covered: opinionsShown,
                 path: $homePath
             )
             .toolbar(tabBarVisibility, for: .tabBar)
@@ -121,9 +138,11 @@ struct MainTabView: View {
             routeFromPush(payload)
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenConversation)) { _ in
+            opinionsShown = false
             selection = .messages
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
+            opinionsShown = false
             selection = .search
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
@@ -144,8 +163,10 @@ struct MainTabView: View {
             // not on whatever was pushed there.
             if tab == .social { homePath = NavigationPath() }
             if tab == .profile { profilePath = NavigationPath() }
+            opinionsShown = false
             selection = tab
         case .more(let route):
+            opinionsShown = false
             selection = .social
             homePath = NavigationPath()
             homePath.append(route)
@@ -213,6 +234,7 @@ struct MainTabView: View {
     }
 
     private func routeFromPush(_ payload: LokipsPushPayload) {
+        opinionsShown = false
         switch payload.type {
         case .message:
             selection = .messages
@@ -241,6 +263,15 @@ struct MainTabView: View {
 extension Notification.Name {
     static let lokipsOpenSearch = Notification.Name("LokipsOpenSearch")
     static let lokipsOpenDrawer = Notification.Name("LokipsOpenDrawer")
+}
+
+/// True while a light-only screen is showing — the Opinions screens, which
+/// paint white pages but leave some text, their sheet and the status bar to
+/// the system, so the dark theme turned them white-on-white. LokipsApp renders
+/// the window light meanwhile: only the app's root can override the theme.
+struct LightOnlyScreenKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 #Preview {
