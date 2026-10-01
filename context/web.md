@@ -56,9 +56,16 @@ it's the landing page. Guards, all in `App.tsx`:
 one route, `/opinions/*` → `pages/Opinions.tsx`, whose screens are picked from
 the path: `/opinions`, `/opinions/my-opinions`, `/opinions/new-topic`,
 `/opinions/:slug[/:opinionId]`. Slugs are letters and digits only, so the
-hyphenated names can't collide with a topic. The UI is a port of an external
-prototype (`OpinionsApp.tsx` from a Grok workspace), styled with its own `op-*`
-colour tokens in `index.css`, not the indigo brand tokens. Its state lives in
+hyphenated names can't collide with a topic. Behaviour is ported from an
+external prototype (`OpinionsApp.tsx` from a Grok workspace); since 2026-10-01
+the look is the app's own — shadcn tokens and `ui/button`, no private palette —
+laid out for laptop widths only (there is no phone layout). Each screen opens
+with a sticky `ScreenBar`; home and My Opinions share one with Social-style pill
+tabs, the viewer's opinion ID and "New topic". Topics are bento cards in a
+two-column grid; a thread is the opinions list beside a sticky 18rem topic rail
+that holds "Write opinion". Every Opinions root
+carries `.op-root`, which sets the sticky-offset tokens `--op-top`/`--op-bar`
+and opts the subtree out of the legacy element CSS (see Gotchas). Its state lives in
 a **zustand** store (`components/opinions/store.ts`) — the one place the app
 uses zustand — keyed by id so a vote, save or view updates every screen.
 Nav icons: Videos `PlayCircle`, Messages `MessageCircle`, and Opinions
@@ -68,8 +75,7 @@ Anything that means "reply" (action bars, reply counts and threads, reply
 notifications, who-can-reply) uses `components/icons/ReplyIcon.ts`, the same
 path as Android's `LokipsIcons.Reply` — not lucide `MessageSquare`/`MessageCircle`.
 `TopicCard` (`components/opinions/OpinionsUI.tsx`) is shared by the Opinions
-home and the profile's "L.Topics" tab. XLayout hides its own mobile "+" on
-`/opinions*`, which has a create-topic "+" in the same spot. Clubs was removed
+home and the profile's "L.Topics" tab. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 
@@ -80,9 +86,8 @@ which the edge middleware also had to work around.
 
 ## State
 
-There is **no Redux and effectively no Zustand** — `zustand` is a declared
-dependency but imported in exactly one file
-(`src/components/LibraryUploadSection.tsx`). `@tanstack/react-query` is
+There is **no Redux and effectively no Zustand** — `zustand` is imported in
+exactly one file, the Opinions store (`src/components/opinions/store.ts`). `@tanstack/react-query` is
 configured in `App.tsx:200` (`staleTime` 5 min, `retry` 1) but the major
 surfaces don't use it. **Context is the state layer.** Know this before
 reaching for a new pattern.
@@ -144,6 +149,18 @@ alongside a change in those areas is worth more than a unit test on a helper.
   `index.css` (4,167 lines), which imports `mobile-responsive-fix.css` at the top
   and `mobile-fixes.css` near the bottom — so **import order decides which mobile
   rule wins.** Editing the wrong one of the four is a silent no-op.
+- **The legacy CSS restyles bare elements and class substrings with
+  `!important`, and it beats Tailwind** (utilities are layered; these rules
+  aren't). All widths: every `button`/`a` gets a 44px min-height/min-width and
+  `img` gets `height: auto`. ≤768px: `header` → `position: fixed` + white,
+  `main` → 52px padding + `transform`, any class containing `topic` is painted
+  white, `cover` (so `object-cover`) forced 120px tall, `.grid` → one column,
+  `button:focus` loses its background. ≤640px: buttons get `10px 16px` padding
+  + 14px text; h1/h2 fixed sizes. Touch screens: `button:hover` loses its
+  background. A page that needs its own look should do what Opinions does —
+  a scoped `revert-layer !important` block (`.op-root` in `index.css`) plus
+  avoiding those tags and substrings — rather than editing the global rules,
+  which other pages depend on.
 - **Tailwind v4 has no config file.** Theme tokens are declared in
   `@theme inline` inside `src/index.css` (oklch colour space, indigo hue 260).
   Creating a `tailwind.config.ts` is wrong here. Fonts are self-hosted via

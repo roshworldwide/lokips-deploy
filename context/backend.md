@@ -97,9 +97,15 @@ Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`045` in
+migrations 001–016 already baked in. Migrations `017`–`046` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
+
+**Never edit a migration that has shipped.** Each runs once, gated by
+`schema_version`, so a DB that already ran the old body never sees the new
+one. 044 was rewritten in place (commit 1649494) and DBs that ran the first
+version broke with `column t.slug does not exist`; `046_opinions_reshape`
+repairs them (no-op on fresh DBs). Add a new migration instead.
 
 65 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
 `club_members`, `tools`, `conversations`, `messages`, `notifications`, `orders`,

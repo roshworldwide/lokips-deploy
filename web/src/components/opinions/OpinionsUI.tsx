@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, Eye, MoreHorizontal, Share, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { apiErrorMessage } from '@/lib/apiClient';
+import { cn } from '@/lib/utils';
 import { fetchLTopics, type ApiLTopic } from '@/lib/api/opinions';
 import {
   avatarBackground,
@@ -17,16 +19,20 @@ import {
 } from './store';
 
 /**
- * Opinions building blocks, ported 1:1 from the Opinions prototype
- * (kmIRRr5mpiSC07ZH-grok-workspace/src/components/opinions/OpinionsApp.tsx).
- * Colours come from the `op-*` tokens in index.css.
+ * Opinions building blocks. Behaviour follows the original Opinions prototype
+ * (kmIRRr5mpiSC07ZH-grok-workspace/src/components/opinions/OpinionsApp.tsx);
+ * the look is the app's own — shadcn tokens and `Button`, laptop-first.
  */
 
-export const TEXT_BODY = 'text-[15px] leading-[1.45]';
+export const TEXT_BODY = 'text-[15px] leading-relaxed';
 
-export function VoteArrow({ dir, active }: { dir: 'up' | 'down'; active: boolean }) {
+/** Round ghost icon button with the feed's tinted hover (see PostActions). */
+const ICON_BTN =
+  'inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary';
+
+function VoteArrow({ dir, active }: { dir: 'up' | 'down'; active: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-5 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="size-[18px] shrink-0" aria-hidden="true">
       <path
         d={dir === 'up' ? 'M12 3.2 19.2 13.2H15.4V20.8H8.6V13.2H4.8L12 3.2Z' : 'M12 20.8 4.8 10.8H8.6V3.2H15.4V10.8H19.2L12 20.8Z'}
         fill={active ? 'currentColor' : 'none'}
@@ -38,11 +44,25 @@ export function VoteArrow({ dir, active }: { dir: 'up' | 'down'; active: boolean
   );
 }
 
-export function TopicMark({ name, logo, size = 'size-10' }: { name: string; logo?: string | null; size?: string }) {
-  if (logo) return <img src={logo} alt="" className={`${size} shrink-0 rounded-[12px] object-cover`} />;
+/** Stacking for Opinions overlays: index.css pins XLayout's phone top bar at z-1000. */
+const Z_OVERLAY = 'z-[1010]';
+
+export function TopicMark({ name, logo, big = false }: { name: string; logo?: string | null; big?: boolean }) {
+  if (logo) {
+    // `size-*!` and an inline object-fit because index.css sets `img { height: auto }`
+    // (the size utility alone loses) and stretches any class containing "cover" on phones.
+    return (
+      <img
+        src={logo}
+        alt=""
+        className={`${big ? 'size-16!' : 'size-12!'} shrink-0 rounded-xl border border-border`}
+        style={{ objectFit: 'cover' }}
+      />
+    );
+  }
   return (
     <span
-      className={`op-topic-mark inline-flex ${size} shrink-0 items-center justify-center rounded-[12px] text-base font-bold text-white`}
+      className={`inline-flex ${big ? 'size-16 text-2xl' : 'size-12 text-lg'} shrink-0 items-center justify-center rounded-xl bg-primary/10 font-bold text-primary`}
     >
       {topicLetter(name)}
     </span>
@@ -52,45 +72,12 @@ export function TopicMark({ name, logo, size = 'size-10' }: { name: string; logo
 export function BtAvatar({ seed }: { seed: string }) {
   return (
     <span
-      className="op-bt-mark inline-flex size-10 shrink-0 items-center justify-center rounded-[12px] text-base font-bold text-white"
+      className="op-bt-mark inline-flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
       style={{ background: avatarBackground(seed) }}
       aria-hidden="true"
     >
       bt
     </span>
-  );
-}
-
-export function Pill({
-  children,
-  onClick,
-  tone,
-  type = 'button',
-  disabled,
-  full,
-}: {
-  children: ReactNode;
-  onClick?: () => void;
-  tone: 'fill' | 'outline' | 'ghost';
-  type?: 'button' | 'submit';
-  disabled?: boolean;
-  full?: boolean;
-}) {
-  const toneClass =
-    tone === 'fill'
-      ? 'bg-op-blue text-white hover:bg-op-blue-deep disabled:opacity-40'
-      : tone === 'outline'
-        ? 'border border-op-blue bg-op-sheet text-op-blue hover:bg-op-blue-wash'
-        : 'border border-op-line bg-op-sheet text-op-ink hover:bg-black/5 dark:hover:bg-white/5';
-  return (
-    <button
-      type={type}
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex h-10 items-center justify-center rounded-full px-4 text-sm font-bold ${toneClass} ${full ? 'w-full' : ''}`}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -130,11 +117,11 @@ function OpinionBody({ text }: { text: string }) {
 
   return (
     <div className="mt-1">
-      <p ref={ref} className={`${TEXT_BODY} whitespace-pre-wrap break-words text-op-ink ${open ? '' : 'line-clamp-4'}`}>
+      <p ref={ref} className={`${TEXT_BODY} whitespace-pre-wrap break-words ${open ? '' : 'line-clamp-6'}`}>
         {text}
       </p>
       {overflows ? (
-        <button type="button" className="mt-1 text-sm font-medium text-op-blue" onClick={() => setOpen((v) => !v)}>
+        <button type="button" className="mt-1 text-sm font-medium text-primary hover:underline" onClick={() => setOpen((v) => !v)}>
           {open ? 'Show less' : 'Show more'}
         </button>
       ) : null}
@@ -151,14 +138,17 @@ function OpinionActions({ id, slug }: { id: string; slug: string }) {
 
   const voteBtn = (dir: 'up' | 'down', count: number, label: string) => {
     const active = opinion.myVote === dir;
-    const color = dir === 'up' ? 'text-op-blue' : 'text-op-danger';
+    const tone =
+      dir === 'up'
+        ? `hover:bg-primary/10 hover:text-primary ${active ? 'text-primary' : ''}`
+        : `hover:bg-destructive/10 hover:text-destructive ${active ? 'text-destructive' : ''}`;
     return (
       <button
         type="button"
         aria-pressed={active}
         aria-label={`${label}, ${count}`}
         onClick={() => vote(id, dir)}
-        className={`inline-flex h-11 items-center gap-1 rounded-full px-1 text-sm tabular-nums ${active ? color : 'text-op-muted hover:text-op-ink'}`}
+        className={cn('inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-sm tabular-nums text-muted-foreground transition-colors', tone)}
       >
         <VoteArrow dir={dir} active={active} />
         {formatCount(count)}
@@ -167,30 +157,30 @@ function OpinionActions({ id, slug }: { id: string; slug: string }) {
   };
 
   return (
-    <div className="mt-1 flex items-center justify-between text-op-muted">
+    <div className="mt-2 -ml-2.5 flex max-w-lg items-center justify-between">
       {voteBtn('up', opinion.upvotes, 'Upvote')}
       {voteBtn('down', opinion.downvotes, 'Downvote')}
-      <span className="inline-flex h-11 items-center gap-1 text-sm tabular-nums" aria-label={`${opinion.views} views`}>
-        <Eye className="size-5" strokeWidth={1.75} />
+      <span
+        className="inline-flex h-9 items-center gap-1.5 px-2.5 text-sm tabular-nums text-muted-foreground"
+        aria-label={`${opinion.views} views`}
+      >
+        <Eye className="size-[18px]" strokeWidth={1.75} />
         {formatCount(opinion.views)}
       </span>
-      <button
-        type="button"
-        aria-label="Share opinion"
-        onClick={() => share(opinionPath(slug, id))}
-        className="inline-flex size-11 items-center justify-center rounded-full hover:text-op-ink"
-      >
-        <Share className="size-5" strokeWidth={1.75} />
-      </button>
-      <button
-        type="button"
-        aria-pressed={opinion.isSaved}
-        aria-label={opinion.isSaved ? 'Unsave opinion' : 'Save opinion'}
-        onClick={() => toggleSave(id)}
-        className={`inline-flex size-11 items-center justify-center rounded-full ${opinion.isSaved ? 'text-op-blue' : 'hover:text-op-ink'}`}
-      >
-        <Bookmark className={`size-5 ${opinion.isSaved ? 'fill-op-blue' : ''}`} strokeWidth={1.75} />
-      </button>
+      <div className="flex items-center">
+        <button type="button" aria-label="Share opinion" onClick={() => share(opinionPath(slug, id))} className={ICON_BTN}>
+          <Share className="size-[18px]" strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          aria-pressed={opinion.isSaved}
+          aria-label={opinion.isSaved ? 'Unsave opinion' : 'Save opinion'}
+          onClick={() => toggleSave(id)}
+          className={cn(ICON_BTN, opinion.isSaved && 'text-primary')}
+        >
+          <Bookmark className={`size-[18px] ${opinion.isSaved ? 'fill-current' : ''}`} strokeWidth={1.75} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -205,10 +195,7 @@ function OpinionMenu({ id }: { id: string }) {
   const report = useOpinions((s) => s.report);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="Opinion options"
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-op-muted hover:text-op-ink"
-      >
+      <DropdownMenuTrigger aria-label="Opinion options" className={cn(ICON_BTN, '-my-1.5 -mr-2 size-8')}>
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -224,6 +211,7 @@ function OpinionMenu({ id }: { id: string }) {
   );
 }
 
+/** One opinion, laid out like a feed post: avatar column, then header, body, actions. */
 export function OpinionCard({
   id,
   slug,
@@ -245,24 +233,23 @@ export function OpinionCard({
     <article
       ref={ref}
       id={`opinion-${id}`}
-      className={`scroll-mt-40 py-3 ${highlight ? 'rounded-[16px] bg-op-blue-wash px-2' : ''}`}
+      className={`flex gap-3 px-5 py-4 transition-colors ${highlight ? 'bg-primary/5' : 'hover:bg-muted/30'}`}
     >
-      <div className="flex items-start gap-3">
-        {showIdentity ? (
-          <>
-            <BtAvatar seed={opinion.avatarSeed} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-op-ink">{opinion.authorOpinionId}</p>
-              <p className="text-sm text-op-muted">{formatAgo(opinion.createdAt)}</p>
-            </div>
-          </>
-        ) : (
-          <p className="flex-1 text-sm text-op-muted">{formatAgo(opinion.createdAt)}</p>
-        )}
-        <OpinionMenu id={id} />
+      {showIdentity ? <BtAvatar seed={opinion.avatarSeed} /> : null}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-sm">
+          {showIdentity ? <span className="truncate font-bold">{opinion.authorOpinionId}</span> : null}
+          <span className="shrink-0 text-muted-foreground">
+            {showIdentity ? '· ' : ''}
+            {formatAgo(opinion.createdAt)}
+          </span>
+          <span className="ml-auto">
+            <OpinionMenu id={id} />
+          </span>
+        </div>
+        <OpinionBody text={opinion.text} />
+        <OpinionActions id={id} slug={slug} />
       </div>
-      <OpinionBody text={opinion.text} />
-      <OpinionActions id={id} slug={slug} />
     </article>
   );
 }
@@ -277,9 +264,9 @@ export function CreatorHandle({ handle }: { handle: string }) {
         event.stopPropagation();
         navigate(`/profile/${handle}`);
       }}
-      className="shrink-0 text-sm font-bold text-op-blue hover:underline"
+      className="truncate text-sm text-muted-foreground hover:text-primary hover:underline"
     >
-      by (@{handle})
+      by @{handle}
     </button>
   );
 }
@@ -294,9 +281,9 @@ export function TopicShare({ slug }: { slug: string }) {
         event.stopPropagation();
         share(topicPath(slug));
       }}
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-op-ink"
+      className={ICON_BTN}
     >
-      <Share className="size-4" strokeWidth={1.75} />
+      <Share className="size-[18px]" strokeWidth={1.75} />
     </button>
   );
 }
@@ -313,17 +300,17 @@ export function TopicSave({ id }: { id: string }) {
         event.stopPropagation();
         toggleSaveTopic(id);
       }}
-      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-full ${saved ? 'text-op-blue' : 'text-op-ink'}`}
+      className={cn(ICON_BTN, saved && 'text-primary')}
     >
-      <Bookmark className={`size-4 ${saved ? 'fill-op-blue' : ''}`} strokeWidth={1.75} />
+      <Bookmark className={`size-[18px] ${saved ? 'fill-current' : ''}`} strokeWidth={1.75} />
     </button>
   );
 }
 
 /**
- * One L.Topic — shared by the Opinions home grid and the profile "L.Topics"
- * tab so both look identical. Without `onWrite` (the profile), "Write opinion"
- * opens the topic with the compose sheet up.
+ * One L.Topic as a bento card — shared by the Opinions home grid and the
+ * profile "L.Topics" tab so both look identical. Without `onWrite` (the
+ * profile), "Write opinion" opens the topic with the compose sheet up.
  */
 export function TopicCard({ id, onWrite }: { id: string; onWrite?: () => void }) {
   const topic = useOpinions((s) => s.topics[id]);
@@ -336,49 +323,49 @@ export function TopicCard({ id, onWrite }: { id: string; onWrite?: () => void })
   return (
     <section
       ref={ref}
-      className="relative border-b border-op-line px-4 py-4 lg:rounded-[16px] lg:border lg:px-5 lg:py-5"
+      className="flex flex-col rounded-2xl border border-border bg-card p-5 transition-all hover:border-primary/30 hover:shadow-md"
     >
-      <button type="button" onClick={open} className="w-full text-left">
-        <div className="flex gap-3 pr-24">
+      <div className="flex items-start gap-3">
+        <button type="button" onClick={open} tabIndex={-1} aria-hidden="true" className="shrink-0">
           <TopicMark name={topic.name} logo={topic.logo} />
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold text-op-blue">{topic.name}</h2>
-            <p className="text-sm text-op-muted">
-              {formatCount(topic.opinionCount)} opinions · {topicCreatedLabel(topic.createdAt)}
-            </p>
+        </button>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-lg leading-tight font-bold">
+            <button type="button" onClick={open} className="max-w-full truncate text-left hover:text-primary">
+              {topic.name}
+            </button>
+          </h2>
+          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+            <CreatorHandle handle={topic.creatorHandle} />
+            {topic.creatorHandle ? <span aria-hidden="true">·</span> : null}
+            <span className="shrink-0">{topicCreatedLabel(topic.createdAt)}</span>
           </div>
         </div>
-        <p className={`mt-3 ${TEXT_BODY} break-words font-semibold text-op-ink`}>{topic.description}</p>
-      </button>
-      <div className="absolute top-4 right-4 lg:right-5">
-        <CreatorHandle handle={topic.creatorHandle} />
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <div className="flex w-3/5 gap-1.5">
-          <button
-            type="button"
-            onClick={write}
-            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center rounded-full bg-op-ink px-2 text-xs font-bold text-op-on-ink hover:opacity-80"
-          >
-            Write opinion
-          </button>
-          <button
-            type="button"
-            onClick={open}
-            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center rounded-full bg-op-ink px-2 text-xs font-bold text-op-on-ink hover:opacity-80"
-          >
-            View opinion thread
-          </button>
-        </div>
-        <TopicShare slug={topic.slug} />
-        <TopicSave id={topic.id} />
-        <span
-          className="ml-auto inline-flex items-center gap-1 text-sm tabular-nums text-op-muted"
-          aria-label={`${topic.views} views`}
-        >
+      {/* Pointer shortcut into the thread; keyboard users have the title and "View thread". */}
+      <p onClick={open} className={`mt-3 line-clamp-3 cursor-pointer ${TEXT_BODY} break-words text-foreground/90`}>
+        {topic.description}
+      </p>
+      <div className="mt-auto flex items-center gap-4 pt-4 text-sm text-muted-foreground">
+        <span className="tabular-nums">
+          <span className="font-semibold text-foreground">{formatCount(topic.opinionCount)}</span> opinions
+        </span>
+        <span className="inline-flex items-center gap-1 tabular-nums" aria-label={`${topic.views} views`}>
           <Eye className="size-4" strokeWidth={1.75} />
           {formatCount(topic.views)}
         </span>
+      </div>
+      <div className="mt-4 flex items-center gap-2 border-t border-border pt-4">
+        <Button size="sm" className="rounded-full" onClick={write}>
+          Write opinion
+        </Button>
+        <Button size="sm" variant="outline" className="rounded-full" onClick={open}>
+          View thread
+        </Button>
+        <div className="ml-auto flex items-center">
+          <TopicShare slug={topic.slug} />
+          <TopicSave id={topic.id} />
+        </div>
       </div>
     </section>
   );
@@ -399,7 +386,7 @@ function useDismiss(onClose: () => void) {
   }, [onClose]);
 }
 
-/** "Write your opinion" sheet. Mounted by the Opinions page; opened via `openCompose`. */
+/** "Write your opinion" dialog. Mounted by the Opinions page; opened via `openCompose`. */
 export function ComposeModal() {
   const topicId = useOpinions((s) => s.composeTopicId);
   const topic = useOpinions((s) => (s.composeTopicId ? s.topics[s.composeTopicId] : undefined));
@@ -445,72 +432,68 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-center bg-black/40" onMouseDown={closeCompose}>
-      <div className="flex h-full w-full max-w-[600px] items-start px-2 pt-2 sm:items-center sm:py-6">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          className="op-sheet-in flex max-h-[calc(100dvh-1rem)] w-full flex-col overflow-hidden rounded-[16px] bg-op-sheet text-op-ink shadow-xl sm:max-h-[90dvh]"
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          <div className="flex items-center gap-2 border-b border-op-line px-2 py-2">
-            <button
-              type="button"
-              aria-label="Close"
-              onClick={closeCompose}
-              className="inline-flex size-11 items-center justify-center rounded-full"
-            >
-              <X className="size-5" />
-            </button>
-            <h2 id={titleId} className="text-xl font-bold">
-              Write your opinion
-            </h2>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            <div className="flex gap-3">
-              <div className="flex flex-col items-center">
-                <TopicMark name={topic.name} logo={topic.logo} />
-                <span className="mt-1 w-0.5 flex-1 bg-op-line" />
-              </div>
-              <div className="min-w-0 flex-1 pb-3">
-                <p className="text-lg font-bold leading-tight text-op-blue">{topic.name}</p>
-                <p className="text-sm text-op-muted">{topicCreatedLabel(topic.createdAt)}</p>
-                <p className={`mt-2 ${TEXT_BODY} break-words font-semibold text-op-ink`}>{topic.description}</p>
-                <p className="mt-3 text-sm text-op-blue">Writing in {topic.name}</p>
-              </div>
-            </div>
-            <div className="mt-1 flex gap-3">
-              <BtAvatar seed={avatarSeed} />
-              <div className="relative min-w-0 flex-1">
-                <textarea
-                  ref={areaRef}
-                  value={text}
-                  rows={8}
-                  placeholder="What do you think? Speak freely."
-                  onChange={(event) => onChange(event.target.value)}
-                  className={`min-h-44 w-full resize-none bg-transparent pb-6 ${TEXT_BODY} text-op-ink outline-none placeholder:text-op-muted`}
-                />
-                <span className="absolute right-0 bottom-0 text-xs tabular-nums text-op-muted">{text.length}/5000</span>
-              </div>
-            </div>
-            <p className="mt-3 text-sm text-op-muted">
-              {viewer
-                ? `You'll appear as ${viewer.opinionId}. Anonymous to others, always.`
-                : "You'll appear under your opinion ID. Anonymous to others, always."}
-            </p>
-            {truncated ? <p className="mt-1 text-sm text-op-danger">Max 5000 characters.</p> : null}
-          </div>
-          <div className="flex items-center justify-end gap-3 border-t border-op-line px-4 py-3">
-            <div className="flex gap-2">
-              <Pill tone="ghost" onClick={closeCompose}>
-                Cancel
-              </Pill>
-              <Pill tone="fill" disabled={!canPost} onClick={() => void submit()}>
-                Post opinion
-              </Pill>
+    <div
+      className={`fixed inset-0 ${Z_OVERLAY} flex items-center justify-center bg-black/50 p-6 backdrop-blur-sm`}
+      onMouseDown={closeCompose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="flex max-h-[85dvh] w-full max-w-xl animate-in flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl fade-in-0 zoom-in-95 duration-200"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+          <h2 id={titleId} className="text-xl font-bold">
+            Write your opinion
+          </h2>
+          <Button variant="ghost" size="icon" aria-label="Close" onClick={closeCompose} className="-mr-2 rounded-full">
+            <X />
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <div className="flex gap-3 rounded-xl bg-muted/50 p-4">
+            <TopicMark name={topic.name} logo={topic.logo} />
+            <div className="min-w-0">
+              <p className="truncate font-bold">{topic.name}</p>
+              <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{topic.description}</p>
             </div>
           </div>
+          <div className="mt-5 flex gap-3">
+            <BtAvatar seed={avatarSeed} />
+            <div className="min-w-0 flex-1">
+              <textarea
+                ref={areaRef}
+                value={text}
+                rows={7}
+                placeholder="What do you think? Speak freely."
+                onChange={(event) => onChange(event.target.value)}
+                className={`w-full resize-none bg-transparent pt-2 ${TEXT_BODY} outline-none placeholder:text-muted-foreground`}
+              />
+              <div className="flex justify-between gap-3 text-xs">
+                <span className="text-destructive">{truncated ? 'Max 5000 characters.' : ''}</span>
+                <span className="tabular-nums text-muted-foreground">{text.length}/5000</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-4 border-t border-border px-6 py-4">
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+            {viewer ? (
+              <>
+                You'll appear as <span className="font-semibold text-foreground">{viewer.opinionId}</span>. Anonymous
+                to others, always.
+              </>
+            ) : (
+              "You'll appear under your opinion ID. Anonymous to others, always."
+            )}
+          </p>
+          <Button variant="ghost" className="rounded-full" onClick={closeCompose}>
+            Cancel
+          </Button>
+          <Button className="rounded-full px-5" disabled={!canPost} onClick={() => void submit()}>
+            Post opinion
+          </Button>
         </div>
       </div>
     </div>
@@ -542,14 +525,14 @@ export function UserLTopics({ userId }: { userId: string }) {
     };
   }, [userId, putTopics]);
 
-  if (error) return <p className="py-12 text-center text-sm text-op-danger">{error}</p>;
-  if (!ids) return <p className="py-12 text-center text-sm text-op-muted">Loading…</p>;
+  if (error) return <p className="py-12 text-center text-sm text-destructive">{error}</p>;
+  if (!ids) return <p className="py-12 text-center text-sm text-muted-foreground">Loading…</p>;
   return (
-    <div className="max-w-2xl bg-op-sheet text-op-ink">
+    <div className="op-root">
       {ids.length === 0 ? (
-        <p className={`py-12 text-center ${TEXT_BODY} text-op-muted`}>No L.Topics yet.</p>
+        <div className="rounded-xl border bg-muted/20 py-12 text-center text-muted-foreground">No L.Topics yet.</div>
       ) : (
-        <div className="lg:space-y-4">
+        <div className="grid grid-cols-2 gap-4">
           {ids.map((id) => (
             <TopicCard key={id} id={id} />
           ))}
@@ -572,7 +555,7 @@ export function OpinionsToast() {
   return (
     <div
       role="status"
-      className="fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full bg-op-blue px-4 py-2 text-sm font-bold text-white shadow-lg"
+      className={`fixed bottom-8 left-1/2 ${Z_OVERLAY} -translate-x-1/2 animate-in rounded-full bg-foreground px-5 py-2.5 text-sm font-semibold text-background shadow-lg fade-in-0 slide-in-from-bottom-2`}
     >
       {toast}
     </div>

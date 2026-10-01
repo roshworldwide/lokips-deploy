@@ -919,7 +919,7 @@ export default function Videos() {
           return [...prev, ...more.filter((r) => !have.has(r.id))];
         }),
       )
-      .catch(() => undefined)
+      .catch(() => {})
       .finally(() => {
         loadingMoreVideos.current = false;
       });

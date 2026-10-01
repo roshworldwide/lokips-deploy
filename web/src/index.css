@@ -166,71 +166,60 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Opinions (src/pages/Opinions.tsx + src/components/opinions/) use their own
-   X-style palette instead of the indigo brand tokens: `text-op-blue`,
-   `bg-op-ink`, … `on-ink` is the text colour on an `op-ink` pill, which flips
-   with the theme. */
-:root {
-  --op-ink: #0f1419;
-  --op-on-ink: #ffffff;
-  --op-muted: #536471;
-  --op-line: #eff3f4;
-  --op-blue: #1d9bf0;
-  --op-blue-deep: #1a8cd8;
-  --op-blue-wash: #e8f5fd;
-  --op-sheet: #ffffff;
-  --op-danger: #f4212e;
-  --op-mark-end: #8ecdf8;
+/* Opinions (src/pages/Opinions.tsx + src/components/opinions/) uses the app's
+   shadcn tokens above, like every other page.
+
+   Layout tokens for every Opinions root (the page, the profile L.Topics tab).
+   --op-top: where sticky headers start. At ≤768px the "header" rule further
+   down pins XLayout's top bar `fixed` over the scroll container, so they
+   start under it; wider, the bar (if shown) sits above the container.
+   --op-bar: the height of each screen's sticky header, so the thread's
+   topic rail can stick beneath it. */
+.op-root {
+  --op-top: 0px;
+  --op-bar: 4rem;
+}
+@media (max-width: 768px) {
+  .op-root {
+    --op-top: calc(52px + env(safe-area-inset-top));
+  }
 }
 
-.dark {
-  --op-ink: #e7e9ea;
-  --op-on-ink: #0f1419;
-  --op-muted: #71767b;
-  --op-line: #2f3336;
-  --op-blue-wash: rgb(29 155 240 / 14%);
-  --op-sheet: var(--background);
+/* Opinions opts out of the legacy element rules further down this file,
+   which were written for other pages and silently restyle it: every
+   `button` gets a 44px min-height/min-width (all widths), and on phones
+   10px 16px padding + 14px text, h1/h2 get fixed sizes, and a focused or
+   (touch-sticky) hovered button loses its background — so a filled
+   `bg-primary` button turns white-on-white after a tap.
+   `revert-layer` in an unlayered !important declaration discards the
+   unlayered !important rules; none of these properties has a plain
+   unlayered rule, so it lands on the Tailwind utility and each element
+   keeps what its classes ask for. min-height/min-width do have plain
+   unlayered rules (the 44px), hence the explicit 0. Opinions also avoids
+   <header>/<main> (at
+   ≤768px those become fixed / get 52px padding) and class names containing
+   "topic" or "cover". */
+.op-root :is(button, a, [role='button']) {
+  min-height: 0 !important;
+  min-width: 0 !important;
+  padding: revert-layer !important;
+  font-size: revert-layer !important;
 }
-
-@theme inline {
-  --color-op-ink: var(--op-ink);
-  --color-op-on-ink: var(--op-on-ink);
-  --color-op-muted: var(--op-muted);
-  --color-op-line: var(--op-line);
-  --color-op-blue: var(--op-blue);
-  --color-op-blue-deep: var(--op-blue-deep);
-  --color-op-blue-wash: var(--op-blue-wash);
-  --color-op-sheet: var(--op-sheet);
-  --color-op-danger: var(--op-danger);
+.op-root :is(button, a, [role='button']):is(:hover, :focus, :active) {
+  background: revert-layer !important;
+  box-shadow: revert-layer !important;
+  outline: revert-layer !important;
 }
-
-.op-topic-mark {
-  background-image: linear-gradient(160deg, var(--op-blue), var(--op-mark-end));
+.op-root :is(h1, h2, h3) {
+  font-size: revert-layer !important;
+}
+.op-root :is(input, textarea):focus {
+  border-color: revert-layer !important;
+  box-shadow: revert-layer !important;
 }
 
 .op-bt-mark {
   text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
-}
-
-@keyframes op-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.op-sheet-in {
-  animation: op-sheet-in 180ms ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .op-sheet-in {
-    animation: none;
-  }
 }
 
 @layer base {

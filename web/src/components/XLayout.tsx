@@ -735,18 +735,15 @@ export function XLayout({ children }: XLayoutProps) {
       {/* Mobile navigation lives entirely in the slide-in drawer (hamburger in
           the top bar). The old bottom tab bar was removed for a cleaner,
           full-height content area on phones. A floating compose button keeps
-          posting one tap away. Opinions has its own "+" (create a topic) in
-          the same spot, so this one steps aside there. */}
-      {!location.pathname.startsWith(ROUTE_PATHS.OPINIONS) && (
-        <button
-          onClick={() => setShowPublishOptions(true)}
-          aria-label="Create"
-          className="lg:hidden fixed z-[55] right-4 bottom-5 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
-          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
-        >
-          <Plus className="h-7 w-7" />
-        </button>
-      )}
+          posting one tap away. */}
+      <button
+        onClick={() => setShowPublishOptions(true)}
+        aria-label="Create"
+        className="lg:hidden fixed z-[55] right-4 bottom-5 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 flex items-center justify-center active:scale-95 transition-transform"
+        style={{ bottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
+      >
+        <Plus className="h-7 w-7" />
+      </button>
 
       {/* Logo Dropdown Menu - Rendered at root level for proper z-index */}
       <LogoDropdownMenu 

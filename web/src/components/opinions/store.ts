@@ -298,7 +298,7 @@ function flushViews() {
           if (opinions[id]) opinions[id] = { ...opinions[id], views };
         return { topics, opinions };
       }),
-    () => undefined, // a lost view count isn't worth an error toast
+    () => {}, // a lost view count isn't worth an error toast
   );
 }
 

@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Eye, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Loader2, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { ApiError, apiErrorMessage } from '@/lib/apiClient';
 import { fetchSlugAvailable } from '@/lib/api/opinions';
 import {
@@ -8,20 +10,28 @@ import {
   CreatorHandle,
   OpinionCard,
   OpinionsToast,
-  Pill,
   TEXT_BODY,
   TopicCard,
   TopicMark,
   TopicSave,
   TopicShare,
-  VoteArrow,
 } from '@/components/opinions/OpinionsUI';
-import { byScore, formatCount, opinionPath, queueView, topicPath, useOpinions } from '@/components/opinions/store';
+import {
+  byScore,
+  formatCount,
+  opinionPath,
+  queueView,
+  topicCreatedLabel,
+  topicPath,
+  useOpinions,
+} from '@/components/opinions/store';
 
 /**
- * Opinions — a port of the Opinions prototype
- * (kmIRRr5mpiSC07ZH-grok-workspace/src/components/opinions/OpinionsApp.tsx)
- * onto the Lokips API. One page, four screens chosen by URL:
+ * Opinions — anonymous opinions on L.Topics, on the Lokips API. Behaviour is
+ * ported from the Opinions prototype
+ * (kmIRRr5mpiSC07ZH-grok-workspace/src/components/opinions/OpinionsApp.tsx);
+ * the layout is the app's own, built for laptop widths. One page, four
+ * screens chosen by URL:
  *
  *   /opinions                        home: every L.Topic
  *   /opinions/my-opinions            the viewer's own opinions
@@ -52,21 +62,24 @@ function resolveOpinionPath(pathname: string): OpinionRoute {
   return { screen: 'thread', slug, opinionId: opinionId || null };
 }
 
-/** The mobile top bar (XLayout) is fixed over the scroll container, so sticky headers sit under it. */
-const STICKY_TOP = 'top-[calc(52px_+_env(safe-area-inset-top))] lg:top-0';
+/*
+ * Layout: every screen opens with a ScreenBar exactly `--op-bar` tall, stuck at
+ * `--op-top` (tokens on `.op-root` in index.css, which also shields this page
+ * from the app's legacy element CSS). The thread's topic rail sticks beneath it.
+ */
+const STICKY_TOP = 'top-[var(--op-top)]';
 
 const scrollTop = () => document.getElementById('main-scroll-container')?.scrollTo(0, 0);
 
 export default function Opinions() {
   const location = useLocation();
-  const navigate = useNavigate();
   const route = useMemo(() => resolveOpinionPath(location.pathname), [location.pathname]);
   const mineLoaded = useOpinions((s) => s.mineLoaded);
   const loadMine = useOpinions((s) => s.loadMine);
 
-  // The viewer's opinion ID ("You'll appear as …") comes with My Opinions.
+  // The viewer's opinion ID ("Posting as …") comes with My Opinions.
   useEffect(() => {
-    if (!mineLoaded) loadMine().catch(() => undefined);
+    if (!mineLoaded) loadMine().catch(() => {});
   }, [mineLoaded, loadMine]);
 
   useEffect(() => {
@@ -76,52 +89,119 @@ export default function Opinions() {
   }, [location.pathname]);
 
   return (
-    <div className="min-h-dvh bg-op-sheet text-op-ink">
-      <div className="mx-auto min-h-dvh w-full lg:max-w-6xl">
-        {route.screen === 'home' ? (
-          <header className={`sticky ${STICKY_TOP} z-20 border-b border-op-line bg-op-sheet/95 backdrop-blur`}>
-            <div className="flex items-center justify-between gap-3 px-4 pt-3 lg:px-8">
-              <button type="button" aria-label="Opinions home" onClick={scrollTop} className="rounded-full">
-                <img src="/lokips-logo.jpg" alt="" width={40} height={40} className="size-10 rounded-full object-cover" />
-              </button>
-              <h1 className="min-w-0 flex-1 text-center text-2xl font-semibold lg:text-[28px] lg:leading-[1.15]">
-                Opinions
-              </h1>
-              <button
-                type="button"
-                onClick={() => navigate('/opinions/my-opinions')}
-                className="inline-flex h-9 shrink-0 items-center rounded-full border border-op-blue px-3 text-sm font-bold text-op-blue hover:bg-op-blue-wash"
-              >
-                My Opinions
-              </button>
-            </div>
-            <p className="px-4 pt-2 pb-3 text-center text-sm text-op-muted lg:px-8">
-              Opinions are anonymous, under your opinion ID.
-            </p>
-          </header>
-        ) : null}
-
-        <main className={route.screen === 'home' ? 'pb-28' : 'pb-10'}>
-          {route.screen === 'home' ? <HomeView /> : null}
-          {route.screen === 'thread' ? <ThreadView key={route.slug} slug={route.slug} focusId={route.opinionId} /> : null}
-          {route.screen === 'mine' ? <MineView /> : null}
-          {route.screen === 'create' ? <CreateTopicPage /> : null}
-        </main>
-
-        {route.screen === 'home' ? (
-          <button
-            type="button"
-            aria-label="Create a topic"
-            onClick={() => navigate('/opinions/new-topic')}
-            className="fixed right-4 bottom-5 z-[55] inline-flex size-14 items-center justify-center rounded-full bg-op-blue text-white shadow-lg hover:bg-op-blue-deep lg:right-8"
-            style={{ bottom: 'calc(env(safe-area-inset-bottom) + 20px)' }}
-          >
-            <Plus className="size-7" strokeWidth={2.5} />
-          </button>
-        ) : null}
+    <div className="op-root min-h-screen bg-background text-foreground">
+      {route.screen === 'home' || route.screen === 'mine' ? <OpinionsBar active={route.screen} /> : null}
+      {/* A div, not <main>: see the .op-root note in index.css. */}
+      <div className="pb-16">
+        {route.screen === 'home' ? <HomeView /> : null}
+        {route.screen === 'thread' ? <ThreadView key={route.slug} slug={route.slug} focusId={route.opinionId} /> : null}
+        {route.screen === 'mine' ? <MineView /> : null}
+        {route.screen === 'create' ? <CreateTopicPage /> : null}
       </div>
       <ComposeModal />
       <OpinionsToast />
+    </div>
+  );
+}
+
+/** Sticky top bar: optional back arrow, title (+ subtitle), then `children` laid out by the caller. */
+function ScreenBar({
+  onBack,
+  title,
+  subtitle,
+  children,
+}: {
+  onBack?: () => void;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={`sticky ${STICKY_TOP} z-20 flex h-[var(--op-bar)] items-center gap-3 border-b border-border bg-background/80 px-6 backdrop-blur-sm`}
+    >
+      {onBack ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Back"
+          onClick={onBack}
+          className="-ml-2 shrink-0 rounded-full [&_svg]:size-5"
+        >
+          <ArrowLeft />
+        </Button>
+      ) : null}
+      <div className="min-w-0">
+        <h1 className="truncate text-xl leading-tight font-bold">{title}</h1>
+        {subtitle ? <p className="truncate text-sm text-muted-foreground">{subtitle}</p> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function NewTopicButton({ variant }: { variant?: 'outline' }) {
+  const navigate = useNavigate();
+  return (
+    <Button variant={variant} className="shrink-0 rounded-full" onClick={() => navigate('/opinions/new-topic')}>
+      <Plus />
+      New topic
+    </Button>
+  );
+}
+
+/** Home / My Opinions bar: the Social page's pill tabs, the viewer's opinion ID, "New topic". */
+function OpinionsBar({ active }: { active: 'home' | 'mine' }) {
+  const navigate = useNavigate();
+  const viewer = useOpinions((s) => s.viewer);
+  const tab = (screen: 'home' | 'mine', label: string, to: string) => (
+    <button
+      type="button"
+      aria-current={active === screen ? 'page' : undefined}
+      onClick={() => (active === screen ? scrollTop() : navigate(to))}
+      className={`rounded-full px-5 py-2 text-sm font-medium transition-colors ${
+        active === screen ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted/50'
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <ScreenBar title="Opinions" subtitle="Anonymous, under your opinion ID">
+      <nav aria-label="Opinions" className="ml-4 flex items-center gap-1">
+        {tab('home', 'Topics', '/opinions')}
+        {tab('mine', 'My opinions', '/opinions/my-opinions')}
+      </nav>
+      <div className="ml-auto flex items-center gap-4">
+        {viewer ? (
+          <span className="whitespace-nowrap text-sm text-muted-foreground">
+            Posting as <span className="font-semibold text-foreground">{viewer.opinionId}</span>
+          </span>
+        ) : null}
+        <NewTopicButton />
+      </div>
+    </ScreenBar>
+  );
+}
+
+function Loading() {
+  return (
+    <div className="flex justify-center py-20">
+      <Loader2 className="size-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+/** The Notifications page's empty state. */
+function EmptyState({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
+  return (
+    <div className="px-6 py-20 text-center">
+      <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-muted">
+        <OpinionsIcon className="size-8 text-muted-foreground" />
+      </div>
+      <h3 className="mb-2 text-xl font-semibold">{title}</h3>
+      {body ? <p className="mx-auto max-w-sm text-muted-foreground">{body}</p> : null}
+      {children ? <div className="mt-5">{children}</div> : null}
     </div>
   );
 }
@@ -144,21 +224,25 @@ function HomeView() {
     const el = sentinel.current;
     if (!cursor || !el) return;
     const watcher = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) loadHome(true).catch(() => undefined);
+      if (entries.some((e) => e.isIntersecting)) loadHome(true).catch(() => {});
     });
     watcher.observe(el);
     return () => watcher.disconnect();
   }, [cursor, loadHome]);
 
   if (!loaded) {
-    return <p className={`px-4 py-16 text-center ${TEXT_BODY} text-op-muted`}>{error ?? 'Loading…'}</p>;
+    return error ? <EmptyState title="Couldn't load topics" body={error} /> : <Loading />;
   }
   if (homeIds.length === 0) {
-    return <p className={`px-4 py-16 text-center ${TEXT_BODY} text-op-muted`}>No L.Topics yet.</p>;
+    return (
+      <EmptyState title="No L.Topics yet" body="Start the first topic and let people weigh in anonymously.">
+        <NewTopicButton />
+      </EmptyState>
+    );
   }
   return (
     <>
-      <div className="lg:grid lg:grid-cols-2 lg:gap-4 lg:px-6 lg:py-6">
+      <div className="grid grid-cols-2 gap-4 p-6">
         {homeIds.map((id) => (
           <TopicCard key={id} id={id} onWrite={() => openCompose(id)} />
         ))}
@@ -177,6 +261,7 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
   const topics = useOpinions((s) => s.topics);
   const opinions = useOpinions((s) => s.opinions);
   const threads = useOpinions((s) => s.threads);
+  const viewer = useOpinions((s) => s.viewer);
   const [topicId, setTopicId] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const from = (location.state as { from?: string; compose?: boolean } | null) ?? null;
@@ -188,7 +273,7 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
         if (cancelled) return;
         setTopicId(t.id);
         queueView('topic', t.id);
-        // "Write opinion" on a profile card lands here with the sheet open.
+        // "Write opinion" on a profile card lands here with the dialog open.
         if (from?.compose) openCompose(t.id);
       },
       () => {
@@ -218,91 +303,78 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
 
   if (missing) {
     return (
-      <div className="px-4 py-10 text-center">
-        <p className={`${TEXT_BODY} text-op-muted`}>This topic is gone.</p>
-        <button type="button" className="mt-3 text-sm font-bold text-op-blue" onClick={back}>
-          Back
-        </button>
-      </div>
+      <>
+        <ScreenBar onBack={back} title="Topic not found" />
+        <EmptyState title="This topic is gone" body="It may have been removed.">
+          <Button variant="outline" className="rounded-full" onClick={back}>
+            Back to Opinions
+          </Button>
+        </EmptyState>
+      </>
     );
   }
-  if (!topic) return <p className={`px-4 py-16 text-center ${TEXT_BODY} text-op-muted`}>Loading…</p>;
+  if (!topic) return <Loading />;
 
   return (
-    <div className="lg:mx-auto lg:max-w-3xl">
-      <div className={`sticky ${STICKY_TOP} z-20 border-b border-op-line bg-op-sheet/95 backdrop-blur`}>
-        <div className="flex items-center gap-2 px-2 py-2">
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={back}
-            className="inline-flex size-11 items-center justify-center rounded-full text-op-ink"
-          >
-            <ChevronLeft className="size-6" />
-          </button>
-          <div className="min-w-0 flex-1 text-center">
-            <h1 className="truncate text-lg font-bold text-op-blue">{topic.name}</h1>
+    <>
+      <ScreenBar onBack={back} title={topic.name} subtitle={`${formatCount(topic.opinionCount)} opinions`}>
+        <div className="ml-auto">
+          <NewTopicButton variant="outline" />
+        </div>
+      </ScreenBar>
+      <div className="grid grid-cols-[minmax(0,1fr)_18rem] items-start gap-6 p-6">
+        <section className="overflow-hidden rounded-2xl border border-border bg-card">
+          <h2 className="border-b border-border px-5 py-3 text-sm font-bold">Top opinions</h2>
+          {list.length === 0 ? (
+            <EmptyState title="No opinions yet" body="Be the first to weigh in." />
+          ) : (
+            <div className="divide-y divide-border">
+              {list.map((o) => (
+                <OpinionCard key={o.id} id={o.id} slug={topic.slug} highlight={o.id === focusId} />
+              ))}
+            </div>
+          )}
+          {thread?.cursor ? (
+            <div className="flex justify-center border-t border-border py-3">
+              <Button variant="ghost" className="rounded-full text-primary" onClick={() => void loadMoreThread(topic.id)}>
+                Show more
+              </Button>
+            </div>
+          ) : null}
+        </section>
+
+        {/* The topic stays in view while the thread scrolls. */}
+        <aside className="sticky top-[calc(var(--op-top)_+_var(--op-bar)_+_1.5rem)] rounded-2xl border border-border bg-card p-5">
+          <TopicMark name={topic.name} logo={topic.logo} big />
+          <p className="mt-3 text-lg leading-tight font-bold break-words">{topic.name}</p>
+          <div className="mt-1">
             <CreatorHandle handle={topic.creatorHandle} />
           </div>
-          <span
-            aria-hidden="true"
-            className="inline-flex w-fit shrink-0 grow-0 flex-col items-center justify-center self-center text-op-blue"
-          >
-            <VoteArrow dir="up" active />
-            <VoteArrow dir="down" active />
-          </span>
-          <button
-            type="button"
-            aria-label="Create a topic"
-            onClick={() => navigate('/opinions/new-topic')}
-            className="inline-flex size-11 items-center justify-center rounded-full text-op-blue"
-          >
-            <Plus className="size-6" strokeWidth={2.25} />
-          </button>
-        </div>
+          <p className={`mt-3 ${TEXT_BODY} break-words`}>{topic.description}</p>
+          <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-4">
+            <div>
+              <dt className="text-xs text-muted-foreground">Opinions</dt>
+              <dd className="text-lg font-bold tabular-nums">{formatCount(topic.opinionCount)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Views</dt>
+              <dd className="text-lg font-bold tabular-nums">{formatCount(topic.views)}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-xs text-muted-foreground">{topicCreatedLabel(topic.createdAt)}</p>
+          <div className="mt-4 flex items-center gap-1">
+            <Button className="mr-1 flex-1 rounded-full" onClick={() => openCompose(topic.id)}>
+              Write opinion
+            </Button>
+            <TopicShare slug={topic.slug} />
+            <TopicSave id={topic.id} />
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {viewer ? `You'll post as ${viewer.opinionId}. ` : ''}Anonymous to others, always.
+          </p>
+        </aside>
       </div>
-      <div className="px-4 pt-4 lg:px-0">
-        <p className={`${TEXT_BODY} break-words font-semibold text-op-ink`}>{topic.description}</p>
-        <div className="mt-2 flex flex-nowrap items-center gap-3 text-sm text-op-muted">
-          <span className="whitespace-nowrap">{formatCount(topic.opinionCount)} opinions</span>
-          <span
-            className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
-            aria-label={`${topic.views} views`}
-          >
-            <Eye className="size-4" strokeWidth={1.75} />
-            {formatCount(topic.views)}
-          </span>
-          <TopicShare slug={topic.slug} />
-          <TopicSave id={topic.id} />
-        </div>
-      </div>
-      {/* Sits flush under the 65px thread header (plus the mobile top bar). */}
-      <div
-        className="sticky top-[calc(117px_+_env(safe-area-inset-top))] z-10 border-b border-op-line bg-op-sheet px-4 py-3 lg:top-[65px] lg:px-0"
-      >
-        <button
-          type="button"
-          onClick={() => openCompose(topic.id)}
-          className="inline-flex h-10 w-full items-center justify-center rounded-full bg-op-ink px-4 text-sm font-bold text-op-on-ink hover:opacity-80"
-        >
-          Write opinion
-        </button>
-      </div>
-      <div className="divide-y divide-op-line px-4 lg:px-0">
-        {list.length === 0 ? (
-          <p className={`py-10 text-center ${TEXT_BODY} text-op-muted`}>No opinions yet. Be the first.</p>
-        ) : (
-          list.map((o) => <OpinionCard key={o.id} id={o.id} slug={topic.slug} highlight={o.id === focusId} />)
-        )}
-      </div>
-      {thread?.cursor ? (
-        <div className="flex justify-center py-4">
-          <Pill tone="outline" onClick={() => void loadMoreThread(topic.id)}>
-            Show more
-          </Pill>
-        </div>
-      ) : null}
-    </div>
+    </>
   );
 }
 
@@ -310,73 +382,66 @@ function MineView() {
   const navigate = useNavigate();
   const mineIds = useOpinions((s) => s.mineIds);
   const opinions = useOpinions((s) => s.opinions);
-  const viewer = useOpinions((s) => s.viewer);
+  const topics = useOpinions((s) => s.topics);
   const loaded = useOpinions((s) => s.mineLoaded);
   const cursor = useOpinions((s) => s.mineCursor);
   const loadMine = useOpinions((s) => s.loadMine);
 
   useEffect(() => {
-    loadMine().catch(() => undefined);
+    loadMine().catch(() => {});
   }, [loadMine]);
 
   const openThread = (slug: string, opinionId?: string) =>
     navigate(opinionId ? opinionPath(slug, opinionId) : topicPath(slug), { state: { from: 'mine' } });
 
+  if (!loaded) return <Loading />;
+  if (mineIds.length === 0) {
+    return (
+      <EmptyState
+        title="No opinions yet"
+        body="Opinions you write on any topic show up here. Only you can see they're yours."
+      >
+        <Button variant="outline" className="rounded-full" onClick={() => navigate('/opinions')}>
+          Browse topics
+        </Button>
+      </EmptyState>
+    );
+  }
   return (
-    <div className="lg:mx-auto lg:max-w-3xl">
-      <div className={`sticky ${STICKY_TOP} z-20 border-b border-op-line bg-op-sheet/95 backdrop-blur`}>
-        <div className="flex items-center gap-2 px-2 py-2">
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={() => navigate('/opinions')}
-            className="inline-flex size-11 items-center justify-center rounded-full"
-          >
-            <ChevronLeft className="size-6" />
-          </button>
-          <h1 className="min-w-0 flex-1 truncate text-center text-lg font-bold">My Opinions</h1>
-          {viewer ? <p className="pr-2 text-xs text-op-muted">My ID: {viewer.opinionId}</p> : <span className="w-11" />}
+    <div className="max-w-3xl space-y-4 p-6">
+      {mineIds.map((id) => {
+        const topic = opinions[id]?.topic;
+        if (!topic) return null;
+        return (
+          <article key={id} className="overflow-hidden rounded-2xl border border-border bg-card">
+            <button
+              type="button"
+              onClick={() => openThread(topic.slug, id)}
+              className="flex w-full items-center gap-3 border-b border-border px-5 py-3 text-left transition-colors hover:bg-muted/30"
+            >
+              <TopicMark name={topic.name} logo={topics[topic.id]?.logo} />
+              <div className="min-w-0">
+                <p className="truncate font-bold">{topic.name}</p>
+                <p className="truncate text-sm text-muted-foreground">{topic.description}</p>
+              </div>
+            </button>
+            <OpinionCard id={id} slug={topic.slug} showIdentity={false} countView={false} />
+            <div className="flex justify-end border-t border-border px-3 py-2">
+              <Button variant="ghost" size="sm" className="rounded-full text-primary" onClick={() => openThread(topic.slug)}>
+                View all opinions
+                <ArrowRight />
+              </Button>
+            </div>
+          </article>
+        );
+      })}
+      {cursor ? (
+        <div className="flex justify-center">
+          <Button variant="ghost" className="rounded-full text-primary" onClick={() => void loadMine(true)}>
+            Show more
+          </Button>
         </div>
-      </div>
-      <p className="px-4 py-3 text-sm text-op-muted">All your opinions across every topic.</p>
-      <div className="space-y-3 px-4 pb-6">
-        {!loaded ? (
-          <p className={`py-10 text-center ${TEXT_BODY} text-op-muted`}>Loading…</p>
-        ) : mineIds.length === 0 ? (
-          <p className={`py-10 text-center ${TEXT_BODY} text-op-muted`}>You haven't posted an opinion yet.</p>
-        ) : (
-          mineIds.map((id) => {
-            const opinion = opinions[id];
-            const topic = opinion?.topic;
-            if (!topic) return null;
-            return (
-              <article key={id} className="rounded-[16px] border border-op-line p-4">
-                <button
-                  type="button"
-                  className="text-left text-base font-bold text-op-blue"
-                  onClick={() => openThread(topic.slug, id)}
-                >
-                  {topic.name}
-                </button>
-                <p className="truncate text-sm font-semibold text-op-ink">{topic.description}</p>
-                <OpinionCard id={id} slug={topic.slug} showIdentity={false} countView={false} />
-                <div className="flex justify-end">
-                  <Pill tone="outline" onClick={() => openThread(topic.slug)}>
-                    View all opinions
-                  </Pill>
-                </div>
-              </article>
-            );
-          })
-        )}
-        {cursor ? (
-          <div className="flex justify-center">
-            <Pill tone="ghost" onClick={() => void loadMine(true)}>
-              Show more
-            </Pill>
-          </div>
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -418,6 +483,8 @@ function readTopicLogo(file: File): Promise<string> {
   });
 }
 
+const FIELD = 'rounded-lg border bg-background transition-colors';
+
 function CreateTopicPage() {
   const navigate = useNavigate();
   const createTopic = useOpinions((s) => s.createTopic);
@@ -446,7 +513,7 @@ function CreateTopicPage() {
         (r) => {
           if (!r.available) setTaken(slug.toLowerCase());
         },
-        () => undefined,
+        () => {},
       );
     }, 300);
     return () => window.clearTimeout(handle);
@@ -492,111 +559,101 @@ function CreateTopicPage() {
   };
 
   return (
-    <div className="lg:mx-auto lg:max-w-3xl">
-      <div className={`sticky ${STICKY_TOP} z-20 border-b border-op-line bg-op-sheet/95 backdrop-blur`}>
-        <div className="flex items-center gap-2 px-2 py-2">
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={() => navigate('/opinions')}
-            className="inline-flex size-11 items-center justify-center rounded-full text-op-ink"
-          >
-            <ChevronLeft className="size-6" />
-          </button>
-          <h1 className="min-w-0 flex-1 truncate text-center text-lg font-bold">Create a Topic</h1>
-          <span className="size-11" />
-        </div>
-      </div>
+    <>
+      <ScreenBar
+        onBack={() => navigate('/opinions')}
+        title="Create a topic"
+        subtitle="Topics start with L. and are permanent. Choose wisely."
+      />
       <form
-        className="px-4 py-5 lg:px-0"
+        className="max-w-2xl p-6"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
-        <p className="text-sm text-op-muted">Topics start with L. and are permanent. Choose wisely.</p>
-
-        <p className="mt-5 text-sm font-bold text-op-ink">Topic logo</p>
-        <div className="mt-2 flex items-center gap-3">
-          {logo ? (
-            <img src={logo} alt="" className="size-16 rounded-[12px] object-cover" />
-          ) : (
-            <TopicMark name={slug ? `L.${slug}` : 'L'} size="size-16" />
-          )}
+        <div className="space-y-6 rounded-2xl border border-border bg-card p-6">
           <div>
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex h-10 items-center rounded-full border border-op-blue bg-op-sheet px-4 text-sm font-bold text-op-blue"
+            <p className="text-sm font-semibold">Topic logo</p>
+            <div className="mt-2 flex items-center gap-4">
+              <TopicMark name={slug ? `L.${slug}` : 'L'} logo={logo} big />
+              <div>
+                <Button type="button" variant="outline" className="rounded-full" onClick={() => fileRef.current?.click()}>
+                  {logo ? 'Change logo' : 'Upload logo'}
+                </Button>
+                <p className={`mt-1.5 text-xs ${logoError ? 'text-destructive' : 'text-muted-foreground'}`}>
+                  {logoError || 'PNG or JPG only.'}
+                </p>
+              </div>
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+              className="sr-only"
+              onChange={(event) => onLogo(event.target.files?.[0])}
+            />
+          </div>
+
+          <div>
+            <label className="text-sm font-semibold" htmlFor="topic-name">
+              Topic name
+            </label>
+            <div
+              className={`mt-2 flex items-center ${FIELD} ${nameError ? 'border-destructive' : 'border-input focus-within:border-primary'}`}
             >
-              {logo ? 'Change logo' : 'Upload logo'}
-            </button>
-            <p className={`mt-1 text-xs ${logoError ? 'text-op-danger' : 'text-op-muted'}`}>
-              {logoError || 'PNG or JPG only.'}
-            </p>
+              <span className={`pl-3 ${TEXT_BODY} font-semibold text-muted-foreground`}>L.</span>
+              <input
+                id="topic-name"
+                ref={nameRef}
+                value={slug}
+                maxLength={50}
+                placeholder="diwali2026"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(event) => setSlug(event.target.value.slice(0, 50))}
+                className={`h-11 min-w-0 flex-1 bg-transparent pr-3 pl-0.5 ${TEXT_BODY} outline-none placeholder:text-muted-foreground`}
+              />
+            </div>
+            <div className="mt-1.5 flex items-start justify-between gap-3 text-xs">
+              <p className={nameError ? 'text-destructive' : 'text-muted-foreground'}>
+                {nameError || 'Letters and numbers only. No spaces or special characters.'}
+              </p>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{slug.length}/50</span>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-sm font-semibold" htmlFor="topic-desc">
+              Description
+            </label>
+            <textarea
+              id="topic-desc"
+              value={description}
+              rows={4}
+              placeholder="What's this topic about? Max 200 characters."
+              onChange={(event) => setDescription(event.target.value)}
+              className={`mt-2 w-full resize-none px-3 py-2.5 ${FIELD} ${TEXT_BODY} outline-none placeholder:text-muted-foreground ${descOver ? 'border-destructive' : 'border-input focus:border-primary'}`}
+            />
+            <div className="mt-1.5 flex items-start justify-between gap-3 text-xs">
+              <p className="text-destructive">{descOver ? 'Max 200 characters.' : ''}</p>
+              <span className={`shrink-0 tabular-nums ${descOver ? 'text-destructive' : 'text-muted-foreground'}`}>
+                {description.length}/200
+              </span>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-border pt-5">
+            <Button type="button" variant="ghost" className="rounded-full" onClick={() => navigate('/opinions')}>
+              Cancel
+            </Button>
+            <Button type="submit" className="rounded-full px-6" disabled={!nameOk || !descOk || saving}>
+              Create topic
+            </Button>
           </div>
         </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/png,image/jpeg,.png,.jpg,.jpeg"
-          className="sr-only"
-          onChange={(event) => onLogo(event.target.files?.[0])}
-        />
-
-        <label className="mt-5 block text-sm font-bold text-op-ink" htmlFor="topic-name">
-          Topic name
-        </label>
-        <div
-          className={`mt-2 flex items-center rounded-[12px] border ${nameError ? 'border-op-danger' : 'border-op-line'} focus-within:border-op-blue`}
-        >
-          <span className={`pl-3 ${TEXT_BODY} text-op-muted`}>L.</span>
-          <input
-            id="topic-name"
-            ref={nameRef}
-            value={slug}
-            maxLength={50}
-            placeholder="diwali2026"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            onChange={(event) => setSlug(event.target.value.slice(0, 50))}
-            className={`h-12 min-w-0 flex-1 bg-transparent px-1 ${TEXT_BODY} text-op-ink outline-none`}
-          />
-        </div>
-        <div className="mt-1 flex items-start justify-between gap-3">
-          <p className={`text-xs ${nameError ? 'text-op-danger' : 'text-op-muted'}`}>
-            {nameError || 'Letters and numbers only. No spaces or special characters.'}
-          </p>
-          <span className="shrink-0 text-xs tabular-nums text-op-muted">{slug.length}/50</span>
-        </div>
-
-        <label className="mt-5 block text-sm font-bold text-op-ink" htmlFor="topic-desc">
-          Description
-        </label>
-        <textarea
-          id="topic-desc"
-          value={description}
-          rows={4}
-          placeholder="What's this topic about? Max 200 characters."
-          onChange={(event) => setDescription(event.target.value)}
-          className={`mt-2 w-full resize-none rounded-[12px] border bg-transparent px-3 py-3 ${TEXT_BODY} font-semibold text-op-ink outline-none ${descOver ? 'border-op-danger' : 'border-op-line focus:border-op-blue'}`}
-        />
-        <div className="mt-1 flex items-start justify-between gap-3">
-          <p className={`text-xs ${descOver ? 'text-op-danger' : 'text-op-muted'}`}>
-            {descOver ? 'Max 200 characters.' : ''}
-          </p>
-          <span className={`shrink-0 text-xs tabular-nums ${descOver ? 'text-op-danger' : 'text-op-muted'}`}>
-            {description.length}/200
-          </span>
-        </div>
-
-        <div className="mt-6">
-          <Pill tone="fill" type="submit" full disabled={!nameOk || !descOk || saving}>
-            Create Topic
-          </Pill>
-        </div>
       </form>
-    </div>
+    </>
   );
 }
