@@ -94,10 +94,19 @@ job.** Scaling horizontally needs this addressed first.
 Validation: every route parses input through Zod via `lib/validate.ts`, schemas
 `.strict()` so unknown fields 400 rather than being ignored.
 
+**Error bodies.** Fastify binds a route's error handler when the route is
+registered, so the root `app.setErrorHandler` in `server.ts` (registered after
+the routes) **never reaches `/api/v1`**. Those routes answer with Fastify's
+default body, `{ statusCode, code, error, message }`. The clients and tests
+read `code` (e.g. `MessagesFollowersOnly`), so that shape is the contract —
+don't "fix" the handler order. A scoped `api.setErrorHandler` only replaces a
+5xx body with a generic message (plus `requestId`), so raw SQL errors no longer
+reach the client (they did until 2026-10-01).
+
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`046` in
+migrations 001–016 already baked in. Migrations `017`–`047` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -106,6 +115,14 @@ lock** while applying them, so rolling deploys can't race.
 one. 044 was rewritten in place (commit 1649494) and DBs that ran the first
 version broke with `column t.slug does not exist`; `046_opinions_reshape`
 repairs them (no-op on fresh DBs). Add a new migration instead.
+
+**`CREATE TABLE IF NOT EXISTS` keeps a stale table.** Production RDS had an
+`opinion_votes` from an earlier hand-built Opinions design (`value`/`voted_at`)
+and a hand-made **`legacy` schema** holding that design's `opinions`. 044/046
+skipped the existing table, so every opinion query failed with `column v.dir
+does not exist`. `047_opinions_repair` moves any Opinions side table missing a
+column, or with an FK leaving `public`, to `legacy.<name>_pre047` and recreates
+it. When a migration creates a table that might already exist, check its shape.
 
 65 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
 `club_members`, `tools`, `conversations`, `messages`, `notifications`, `orders`,
@@ -136,6 +153,9 @@ Views are batched through `POST /opinions/views` and count once per viewer per
 hour (`opinion_view_log`). Every opinions table with a `user_id` is in
 `OWNED_BY_USER` (`lib/accountLifecycle.ts`), so a permanent delete scrubs
 them. Reports land in `opinion_reports`; there is no moderation UI yet.
+Creating a topic or an opinion runs the insert and its read-back in one
+transaction, so a failed response never leaves a row behind (a retry would
+double-post).
 
 Search uses a GIN FTS index on `tools.search_tsv` plus a `pg_trgm` trigram
 index.

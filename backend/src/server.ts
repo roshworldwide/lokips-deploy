@@ -283,6 +283,21 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   await app.register(
     async (api) => {
+      // Routes pick up their error handler when registered, so the root
+      // `setErrorHandler` further down never reaches /api/v1: these routes
+      // answer with Fastify's default body ({ statusCode, code, error, message }),
+      // and that is what the four clients parse — keep it. This only stops a
+      // 5xx from echoing internals (raw SQL errors) back to the client.
+      api.setErrorHandler((err, req, reply) => {
+        if ((err.statusCode ?? 500) < 500) return reply.send(err); // → default handler, unchanged
+        req.log.error({ err, requestId: req.id }, 'unhandled error');
+        return reply.code(500).send({
+          statusCode: 500,
+          error: 'Internal Server Error',
+          message: 'Something went wrong on our side. Please try again.',
+          requestId: req.id,
+        });
+      });
       // Keeps the bot-badge settings the serializers read synchronously fresh
       // (a no-op until the 30s cache goes stale).
       api.addHook('onRequest', async () => {

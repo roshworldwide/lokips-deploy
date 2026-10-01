@@ -49,7 +49,8 @@ type OpinionsState = {
   loadThread: (slug: string, focus?: string) => Promise<ApiLTopic>;
   loadMoreThread: (topicId: string) => Promise<void>;
   createTopic: (slug: string, description: string, logo: string | null) => Promise<ApiLTopic>;
-  postOpinion: (topicId: string, text: string, avatarSeed: string) => Promise<ApiOpinion | null>;
+  /** Throws on failure — the compose dialog shows the error inline and keeps the draft. */
+  postOpinion: (topicId: string, text: string, avatarSeed: string) => Promise<ApiOpinion>;
   vote: (id: string, dir: 'up' | 'down') => void;
   toggleSaveOpinion: (id: string) => void;
   toggleSaveTopic: (id: string) => void;
@@ -153,32 +154,27 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   },
 
   postOpinion: async (topicId, text, avatarSeed) => {
-    try {
-      const posted = await postOpinion(topicId, text, avatarSeed);
-      let opinion = posted;
-      set((s) => {
-        const topic = s.topics[topicId];
-        const thread = s.threads[topicId];
-        if (topic) {
-          opinion = {
-            ...posted,
-            topic: { id: topic.id, slug: topic.slug, name: topic.name, description: topic.description },
-          };
-        }
-        return {
-          opinions: { ...s.opinions, [opinion.id]: opinion },
-          topics: topic ? { ...s.topics, [topicId]: { ...topic, opinionCount: topic.opinionCount + 1 } } : s.topics,
-          threads: thread ? { ...s.threads, [topicId]: { ...thread, ids: [opinion.id, ...thread.ids] } } : s.threads,
-          mineIds: s.mineLoaded ? [opinion.id, ...s.mineIds] : s.mineIds,
-          composeTopicId: null,
-          toast: 'Opinion posted',
+    const posted = await postOpinion(topicId, text, avatarSeed);
+    let opinion = posted;
+    set((s) => {
+      const topic = s.topics[topicId];
+      const thread = s.threads[topicId];
+      if (topic) {
+        opinion = {
+          ...posted,
+          topic: { id: topic.id, slug: topic.slug, name: topic.name, description: topic.description },
         };
-      });
-      return opinion;
-    } catch (e) {
-      set({ toast: apiErrorMessage(e) });
-      return null;
-    }
+      }
+      return {
+        opinions: { ...s.opinions, [opinion.id]: opinion },
+        topics: topic ? { ...s.topics, [topicId]: { ...topic, opinionCount: topic.opinionCount + 1 } } : s.topics,
+        threads: thread ? { ...s.threads, [topicId]: { ...thread, ids: [opinion.id, ...thread.ids] } } : s.threads,
+        mineIds: s.mineLoaded ? [opinion.id, ...s.mineIds] : s.mineIds,
+        composeTopicId: null,
+        toast: 'Opinion posted',
+      };
+    });
+    return opinion;
   },
 
   vote: (id, dir) => {

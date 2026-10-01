@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bookmark, Eye, MoreHorizontal, Share, X } from 'lucide-react';
+import { Bookmark, Eye, Loader2, MoreHorizontal, Share, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { cn } from '@/lib/utils';
-import { fetchLTopics, type ApiLTopic } from '@/lib/api/opinions';
+import { fetchLTopics, type ApiLTopic, type ApiOpinion } from '@/lib/api/opinions';
 import {
   avatarBackground,
   formatAgo,
@@ -401,6 +401,7 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
   const [text, setText] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [avatarSeed] = useState(() => `draft-${Math.random().toString(36).slice(2, 10)}`);
   const titleId = useId();
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -423,9 +424,17 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
 
   const submit = async () => {
     setPosting(true);
-    const opinion = await postOpinion(topic.id, text, avatarSeed);
-    setPosting(false);
-    if (!opinion) return;
+    setError(null);
+    let opinion: ApiOpinion;
+    try {
+      opinion = await postOpinion(topic.id, text, avatarSeed);
+    } catch (e) {
+      // Keep the dialog and the draft; the server rolls a failed post back, so retrying is safe.
+      setError(apiErrorMessage(e));
+      return;
+    } finally {
+      setPosting(false);
+    }
     requestAnimationFrame(() => {
       document.getElementById(`opinion-${opinion.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
@@ -476,6 +485,11 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
               </div>
             </div>
           </div>
+          {error ? (
+            <p role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              Couldn't post your opinion. {error}
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-4 border-t border-border px-6 py-4">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">
@@ -492,7 +506,8 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
             Cancel
           </Button>
           <Button className="rounded-full px-5" disabled={!canPost} onClick={() => void submit()}>
-            Post opinion
+            {posting ? <Loader2 className="animate-spin" /> : null}
+            {posting ? 'Posting…' : error ? 'Try again' : 'Post opinion'}
           </Button>
         </div>
       </div>

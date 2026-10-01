@@ -68,6 +68,14 @@ carries `.op-root`, which sets the sticky-offset tokens `--op-top`/`--op-bar`
 and opts the subtree out of the legacy element CSS (see Gotchas). Its state lives in
 a **zustand** store (`components/opinions/store.ts`) — the one place the app
 uses zustand — keyed by id so a vote, save or view updates every screen.
+Every screen has explicit states: a spinner while loading, an empty state with
+a call to action, and an `ErrorState` with "Try again" when the first load
+fails. A thread shows "topic is gone" only for a 404. A failed refresh over
+already-loaded data, or a failed "Show more" (`LoadMore`), toasts instead and
+keeps what is on screen. Home's infinite scroll falls back to a "Show more"
+button after a failed page. The compose dialog and Create Topic show a failed
+submit inline and keep the draft; the store's `postOpinion` throws rather than
+toasting.
 Nav icons: Videos `PlayCircle`, Messages `MessageCircle`, and Opinions
 `components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
 match the Android nav. Web has no bottom bar; that bar is Android-only.

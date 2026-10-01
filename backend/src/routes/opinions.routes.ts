@@ -247,17 +247,24 @@ const routes: FastifyPluginAsync = async (app) => {
     const conflict = () => Conflict('This topic already exists. Try a different name.');
     if (await db.prepare('SELECT 1 AS ok FROM ltopics WHERE slug = ?').get(body.slug)) throw conflict();
     const id = makeId('ltp');
+    // (`as` keeps TS from narrowing this to undefined past the closure.)
+    let topic = undefined as TopicRow | undefined;
     try {
-      await db
-        .prepare('INSERT INTO ltopics (id, user_id, slug, description, logo, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, me, body.slug, body.description.trim(), body.logo ?? null, Date.now());
+      // One transaction, so a failed read-back can't leave a topic the client
+      // was told failed (and would retry into a 409).
+      await db.transaction(async () => {
+        await db
+          .prepare('INSERT INTO ltopics (id, user_id, slug, description, logo, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(id, me, body.slug, body.description.trim(), body.logo ?? null, Date.now());
+        topic = await loadTopic(id, me);
+      })();
     } catch (e) {
       // Lost a race for the same slug between the check and the insert.
       if ((e as { code?: string }).code === '23505') throw conflict();
       throw e;
     }
     reply.code(201);
-    return { topic: serializeTopic(await loadTopic(id, me)) };
+    return { topic: serializeTopic(topic!) };
   });
 
   app.get('/topics/:idOrSlug', { preHandler: requireUser }, async (req) => {
@@ -311,11 +318,18 @@ const routes: FastifyPluginAsync = async (app) => {
     const body = parseBody(req, CreateOpinionBody);
     const topic = await loadTopic(idOrSlug, me);
     const id = makeId('opn');
-    await getDb()
-      .prepare('INSERT INTO opinions (id, topic_id, user_id, body, avatar_seed, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, topic.id, me, body.text.trim(), body.avatarSeed ?? `seed-${randomBytes(4).toString('hex')}`, Date.now());
+    const db = getDb();
+    let opinion = undefined as OpinionRow | undefined;
+    // One transaction, so a failed read-back can't leave a posted opinion the
+    // client was told failed (a retry would then post it twice).
+    await db.transaction(async () => {
+      await db
+        .prepare('INSERT INTO opinions (id, topic_id, user_id, body, avatar_seed, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, topic.id, me, body.text.trim(), body.avatarSeed ?? `seed-${randomBytes(4).toString('hex')}`, Date.now());
+      opinion = await loadOpinion(id, me);
+    })();
     reply.code(201);
-    return { opinion: serializeOpinion(await loadOpinion(id, me), me) };
+    return { opinion: serializeOpinion(opinion!, me) };
   });
 
   /** "My Opinions" — the only place a user's opinions are listed together. */

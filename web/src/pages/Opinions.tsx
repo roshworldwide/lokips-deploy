@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Loader2, Plus } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Loader2, Plus, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { ApiError, apiErrorMessage } from '@/lib/apiClient';
@@ -193,16 +193,56 @@ function Loading() {
 }
 
 /** The Notifications page's empty state. */
-function EmptyState({ title, body, children }: { title: string; body?: string; children?: ReactNode }) {
+function EmptyState({
+  title,
+  body,
+  icon,
+  children,
+}: {
+  title: string;
+  body?: string;
+  icon?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <div className="px-6 py-20 text-center">
       <div className="mx-auto mb-4 flex size-16 items-center justify-center rounded-full bg-muted">
-        <OpinionsIcon className="size-8 text-muted-foreground" />
+        {icon ?? <OpinionsIcon className="size-8 text-muted-foreground" />}
       </div>
       <h3 className="mb-2 text-xl font-semibold">{title}</h3>
       {body ? <p className="mx-auto max-w-sm text-muted-foreground">{body}</p> : null}
       {children ? <div className="mt-5">{children}</div> : null}
     </div>
+  );
+}
+
+/** A load that failed: what failed, why, and a retry. */
+function ErrorState({ title, error, onRetry }: { title: string; error: string; onRetry: () => void }) {
+  return (
+    <EmptyState title={title} body={error} icon={<AlertCircle className="size-8 text-destructive" />}>
+      <Button variant="outline" className="rounded-full" onClick={onRetry}>
+        <RotateCw />
+        Try again
+      </Button>
+    </EmptyState>
+  );
+}
+
+/** "Show more" with its own pending state. A failure toasts and leaves the button there to retry. */
+function LoadMore({ onLoad }: { onLoad: () => Promise<void> }) {
+  const showToast = useOpinions((s) => s.showToast);
+  const [loading, setLoading] = useState(false);
+  const load = () => {
+    setLoading(true);
+    onLoad()
+      .catch((e) => showToast(`Couldn't load more. ${apiErrorMessage(e)}`))
+      .finally(() => setLoading(false));
+  };
+  return (
+    <Button variant="ghost" className="rounded-full text-primary" disabled={loading} onClick={load}>
+      {loading ? <Loader2 className="animate-spin" /> : null}
+      Show more
+    </Button>
   );
 }
 
@@ -212,26 +252,39 @@ function HomeView() {
   const cursor = useOpinions((s) => s.homeCursor);
   const loadHome = useOpinions((s) => s.loadHome);
   const openCompose = useOpinions((s) => s.openCompose);
+  const showToast = useOpinions((s) => s.showToast);
   const [error, setError] = useState<string | null>(null);
+  /** Infinite scroll; after a failed page it falls back to a "Show more" button. */
+  const [autoMore, setAutoMore] = useState(true);
   const sentinel = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    loadHome().catch((e) => setError(apiErrorMessage(e)));
-  }, [loadHome]);
+  const load = useCallback(() => {
+    setError(null);
+    loadHome().catch((e) => {
+      // Topics from an earlier visit stay on screen; only a first load shows the error state.
+      if (useOpinions.getState().homeLoaded) showToast(`Couldn't refresh topics. ${apiErrorMessage(e)}`);
+      else setError(apiErrorMessage(e));
+    });
+  }, [loadHome, showToast]);
+  useEffect(load, [load]);
 
   // Load the next page when the end of the grid scrolls into view.
   useEffect(() => {
     const el = sentinel.current;
-    if (!cursor || !el) return;
+    if (!cursor || !el || !autoMore) return;
     const watcher = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) loadHome(true).catch(() => {});
+      if (!entries.some((e) => e.isIntersecting)) return;
+      loadHome(true).catch((e) => {
+        setAutoMore(false);
+        showToast(`Couldn't load more topics. ${apiErrorMessage(e)}`);
+      });
     });
     watcher.observe(el);
     return () => watcher.disconnect();
-  }, [cursor, loadHome]);
+  }, [cursor, loadHome, autoMore, showToast]);
 
   if (!loaded) {
-    return error ? <EmptyState title="Couldn't load topics" body={error} /> : <Loading />;
+    return error ? <ErrorState title="Couldn't load topics" error={error} onRetry={load} /> : <Loading />;
   }
   if (homeIds.length === 0) {
     return (
@@ -247,7 +300,16 @@ function HomeView() {
           <TopicCard key={id} id={id} onWrite={() => openCompose(id)} />
         ))}
       </div>
-      {cursor ? <div ref={sentinel} className="h-10" /> : null}
+      {cursor && autoMore ? (
+        <div ref={sentinel} className="flex justify-center pb-6">
+          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        </div>
+      ) : null}
+      {cursor && !autoMore ? (
+        <div className="flex justify-center pb-6">
+          <LoadMore onLoad={() => loadHome(true)} />
+        </div>
+      ) : null}
     </>
   );
 }
@@ -264,10 +326,13 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
   const viewer = useOpinions((s) => s.viewer);
   const [topicId, setTopicId] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const from = (location.state as { from?: string; compose?: boolean } | null) ?? null;
 
   useEffect(() => {
     let cancelled = false;
+    setError(null);
     loadThread(slug, focusId ?? undefined).then(
       (t) => {
         if (cancelled) return;
@@ -276,15 +341,18 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
         // "Write opinion" on a profile card lands here with the dialog open.
         if (from?.compose) openCompose(t.id);
       },
-      () => {
-        if (!cancelled) setMissing(true);
+      (e) => {
+        if (cancelled) return;
+        // Only a 404 means the topic is gone; anything else is worth a retry.
+        if (e instanceof ApiError && e.status === 404) setMissing(true);
+        else setError(apiErrorMessage(e));
       },
     );
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, focusId]);
+  }, [slug, focusId, attempt]);
 
   useEffect(() => {
     if (!focusId || !topicId) return;
@@ -313,6 +381,14 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
       </>
     );
   }
+  if (!topic && error) {
+    return (
+      <>
+        <ScreenBar onBack={back} title={`L.${slug}`} />
+        <ErrorState title="Couldn't load this topic" error={error} onRetry={() => setAttempt((n) => n + 1)} />
+      </>
+    );
+  }
   if (!topic) return <Loading />;
 
   return (
@@ -326,7 +402,11 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
         <section className="overflow-hidden rounded-2xl border border-border bg-card">
           <h2 className="border-b border-border px-5 py-3 text-sm font-bold">Top opinions</h2>
           {list.length === 0 ? (
-            <EmptyState title="No opinions yet" body="Be the first to weigh in." />
+            <EmptyState title="No opinions yet" body="Be the first to weigh in.">
+              <Button className="rounded-full" onClick={() => openCompose(topic.id)}>
+                Write opinion
+              </Button>
+            </EmptyState>
           ) : (
             <div className="divide-y divide-border">
               {list.map((o) => (
@@ -336,9 +416,7 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
           )}
           {thread?.cursor ? (
             <div className="flex justify-center border-t border-border py-3">
-              <Button variant="ghost" className="rounded-full text-primary" onClick={() => void loadMoreThread(topic.id)}>
-                Show more
-              </Button>
+              <LoadMore onLoad={() => loadMoreThread(topic.id)} />
             </div>
           ) : null}
         </section>
@@ -386,15 +464,24 @@ function MineView() {
   const loaded = useOpinions((s) => s.mineLoaded);
   const cursor = useOpinions((s) => s.mineCursor);
   const loadMine = useOpinions((s) => s.loadMine);
+  const showToast = useOpinions((s) => s.showToast);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadMine().catch(() => {});
-  }, [loadMine]);
+  const load = useCallback(() => {
+    setError(null);
+    loadMine().catch((e) => {
+      if (useOpinions.getState().mineLoaded) showToast(`Couldn't refresh your opinions. ${apiErrorMessage(e)}`);
+      else setError(apiErrorMessage(e));
+    });
+  }, [loadMine, showToast]);
+  useEffect(load, [load]);
 
   const openThread = (slug: string, opinionId?: string) =>
     navigate(opinionId ? opinionPath(slug, opinionId) : topicPath(slug), { state: { from: 'mine' } });
 
-  if (!loaded) return <Loading />;
+  if (!loaded) {
+    return error ? <ErrorState title="Couldn't load your opinions" error={error} onRetry={load} /> : <Loading />;
+  }
   if (mineIds.length === 0) {
     return (
       <EmptyState
@@ -437,9 +524,7 @@ function MineView() {
       })}
       {cursor ? (
         <div className="flex justify-center">
-          <Button variant="ghost" className="rounded-full text-primary" onClick={() => void loadMine(true)}>
-            Show more
-          </Button>
+          <LoadMore onLoad={() => loadMine(true)} />
         </div>
       ) : null}
     </div>
@@ -488,7 +573,7 @@ const FIELD = 'rounded-lg border bg-background transition-colors';
 function CreateTopicPage() {
   const navigate = useNavigate();
   const createTopic = useOpinions((s) => s.createTopic);
-  const showToast = useOpinions((s) => s.showToast);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [logo, setLogo] = useState<string | null>(null);
@@ -547,12 +632,13 @@ function CreateTopicPage() {
   const submit = async () => {
     if (!nameOk || !descOk || saving) return;
     setSaving(true);
+    setSubmitError(null);
     try {
       await createTopic(slug, description, logo);
       navigate('/opinions');
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setTaken(slug.toLowerCase());
-      else showToast(apiErrorMessage(e));
+      else setSubmitError(apiErrorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -644,12 +730,18 @@ function CreateTopicPage() {
             </div>
           </div>
 
+          {submitError ? (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              Couldn't create the topic. {submitError}
+            </p>
+          ) : null}
           <div className="flex justify-end gap-2 border-t border-border pt-5">
             <Button type="button" variant="ghost" className="rounded-full" onClick={() => navigate('/opinions')}>
               Cancel
             </Button>
             <Button type="submit" className="rounded-full px-6" disabled={!nameOk || !descOk || saving}>
-              Create topic
+              {saving ? <Loader2 className="animate-spin" /> : null}
+              {saving ? 'Creating…' : 'Create topic'}
             </Button>
           </div>
         </div>
