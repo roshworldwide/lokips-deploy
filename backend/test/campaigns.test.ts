@@ -158,6 +158,35 @@ describe('campaign notifications', () => {
     }
   });
 
+  it('never sends a retired campaign, and no live one promises a feed tuned by interests', async () => {
+    // video_no_like_nudge said "update your interests, the feed gets better";
+    // since the 2026-09-30 feed spec the feed reads no interests at all.
+    const u = await signup(app);
+    await age(u);
+    const now = Date.now();
+    const clip = `pst_clip_${u.user.id}`;
+    await getDb()
+      .prepare(
+        `INSERT INTO posts (id, user_id, content, media_json, media_type, created_at)
+         VALUES (?, ?, 'clip', '["https://cdn.example.com/c.mp4"]', 'video', ?)`,
+      )
+      .run(clip, u.user.id, now);
+    await getDb().prepare('INSERT INTO post_impressions (post_id, user_id, ts) VALUES (?, ?, ?)').run(clip, u.user.id, now);
+
+    const retired = campaign('video_no_like_nudge');
+    expect(retired.retired).toBe(true);
+    expect(await runCampaign(retired)).toBe(0);
+    expect(await payloads(u)).toHaveLength(0);
+    // Not vacuous: the targeting itself still picks this user.
+    await runCampaign({ ...retired, retired: undefined });
+    expect((await payloads(u)).map((p) => p.campaignId)).toEqual(['video_no_like_nudge']);
+
+    for (const live of CAMPAIGNS.filter((c) => !c.retired)) {
+      expect(live.route).not.toBe('profile/interests');
+      expect([live.title, live.body, live.altTitle ?? '', live.altBody ?? ''].join(' ')).not.toMatch(/interest/i);
+    }
+  });
+
   it('records an action as an analytics event and deep-links the answer', async () => {
     const u = await signup(app);
     await age(u);

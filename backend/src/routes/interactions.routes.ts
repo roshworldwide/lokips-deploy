@@ -1,8 +1,9 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
 import { NotFound } from '../lib/errors.js';
+import { clientIp } from '../lib/clientIp.js';
 import { parseBody, parseParams, IdParam } from '../lib/validate.js';
 import { makeId } from '../lib/paginate.js';
 import { notifyEngagement } from '../lib/engagementPush.js';
@@ -129,7 +130,26 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.post('/posts/:id/impression', { preHandler: optionalUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
+  /**
+   * "This post was on screen." GET /feed builds on these — a post with one is
+   * viewed and drops out of the viewer's feed — and the apps send them
+   * fire-and-forget, so a 429 here quietly brings seen posts back. Hence a
+   * limit per account rather than per address (carrier-grade NAT puts many
+   * viewers behind one), roomy enough for a fast scroller; logged out, per
+   * address. It runs after optionalUser so the account is known.
+   */
+  const impressionLimit = {
+    max: 300,
+    timeWindow: '1 minute',
+    hook: 'preHandler' as const,
+    keyGenerator: (req: FastifyRequest) => {
+      const userId = tryCurrentUserId(req);
+      return userId ? `user:${userId}` : clientIp(req);
+    },
+    // Loopback stays exempt, as in the global limiter (server.ts).
+    allowList: (req: FastifyRequest) => clientIp(req) === '127.0.0.1',
+  };
+  app.post('/posts/:id/impression', { preHandler: optionalUser, config: { rateLimit: impressionLimit } }, async (req) => {
     const userId = tryCurrentUserId(req);
     const { id } = parseParams(req, IdParam);
     await ensurePost(id);

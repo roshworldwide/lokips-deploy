@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { env, corsOrigins } from './env.js';
 import { initDb, closeDb } from './db.js';
 import { AppError } from './lib/errors.js';
+import { clientIp } from './lib/clientIp.js';
 import { runAccountLifecycleJobs } from './lib/accountPurge.js';
 import { runCampaignJobs } from './lib/campaigns.js';
 import { flushPushBatches } from './lib/engagementPush.js';
@@ -194,16 +195,10 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     max: 200,
     timeWindow: '1 minute',
-    // `Fly-Client-IP` is stamped by Fly's edge and cannot be forged by the
-    // caller (any client-supplied copy is overwritten), so it is a sounder
-    // bucket key than req.ip, which derives from X-Forwarded-For. Falls back to
-    // req.ip off-Fly. The per-account throttles in lib/authThrottle.ts are the
-    // real brute-force defence; this layer just bounds a single noisy host.
-    keyGenerator: (req) => {
-      const flyIp = req.headers['fly-client-ip'];
-      if (typeof flyIp === 'string' && flyIp) return flyIp;
-      return req.ip;
-    },
+    // Keyed by client address (`Fly-Client-IP` on Fly, see lib/clientIp.ts).
+    // The per-account throttles in lib/authThrottle.ts are the real
+    // brute-force defence; this layer just bounds a single noisy host.
+    keyGenerator: clientIp,
     // Loopback is exempt so the local dev server and the in-process test
     // harness aren't throttled. In production nothing reaches the API from
     // 127.0.0.1 (Fly's proxy forwards with the real client address).

@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { makeApp, signup, type TestUser } from './helpers.js';
 import { getDb } from '../src/db.js';
+import { resetTrendingTopicsMemo } from '../src/lib/trendingTopics.js';
 
 const BASE = '/api/v1';
 
@@ -54,6 +55,24 @@ describe('trending topics + news posts', () => {
     expect(topics.find((t) => t.tag === 'midweek')?.count).toBe(1); // fallback window
     expect(topics.find((t) => t.tag === 'stalehistory')).toBeUndefined();
     expect(topics.find((t) => t.tag === 'future')).toBeUndefined();
+  });
+
+  it('computes the ranking at most once a minute, the same for every viewer', async () => {
+    const a = await signup(app);
+    const tags = async (who?: TestUser) =>
+      ((await app.inject({ method: 'GET', url: `${BASE}/trending/topics`, ...(who ? { headers: who.auth } : {}) })).json()
+        .topics as Topic[]).map((t) => t.tag);
+    resetTrendingTopicsMemo();
+    const first = await tags();
+    await post(app, a, { content: 'just in #memoised' });
+    expect(await tags(a)).toEqual(first); // still the ranking from moments ago
+    const inAMinute = Date.now() + 61_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(inAMinute);
+    try {
+      expect(await tags()).toContain('memoised');
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('GET /posts/news returns only news-tagged posts, newest first, with keyset pagination', async () => {

@@ -1,10 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { buildServer } from '../src/server.js';
 import { resetSchema } from '../src/db.js';
+import { resetTrendingTopicsMemo } from '../src/lib/trendingTopics.js';
 
 /** Build a server backed by a freshly-reset Postgres schema (full schema + migrations). */
 export async function makeApp(): Promise<FastifyInstance> {
   await resetSchema();
+  // The trending ranking is memoised for a minute; a new schema is new posts.
+  resetTrendingTopicsMemo();
   return buildServer();
 }
 

@@ -91,7 +91,10 @@ describe('R2 bot badge — every payload a bot can appear in', () => {
     // profile's posts and post search.
     const feed = (await get('/feed', human)).posts as Json[];
     expect(feed.find((p) => p.id === botPost)).toMatchObject({ authorIsBot: true });
-    expect(feed.find((p) => p.id === humanPost)).not.toHaveProperty('authorIsBot');
+    // A feed leaves out the viewer's own posts: read the human post from the bot's.
+    const inBotFeed = ((await get('/feed', bot)).posts as Json[]).find((p) => p.id === humanPost);
+    expect(inBotFeed).toBeDefined();
+    expect(inBotFeed).not.toHaveProperty('authorIsBot');
     const byUser = (await get(`/posts/by-user/${bot.user.id}`, human)).posts as Json[];
     expect(byUser[0]).toMatchObject({ id: botPost, authorIsBot: true, authorBotLabel: 'Automated' });
     const found = (await get('/search?q=zebracrossing&type=posts', human)).posts as Json[];

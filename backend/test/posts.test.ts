@@ -20,12 +20,12 @@ describe('posts / feed / interactions / replies', () => {
     ).json().post;
     expect(post.hashtags).toContain('vitest');
 
-    // appears in the public feed
-    const feed = (await app.inject({ method: 'GET', url: `${BASE}/feed`, headers: a.auth })).json().posts;
+    // appears in another account's feed (the author's own feed leaves it out)
+    const b = await signup(app);
+    const feed = (await app.inject({ method: 'GET', url: `${BASE}/feed`, headers: b.auth })).json().posts;
     expect(feed.some((p: { id: string }) => p.id === post.id)).toBe(true);
 
     // like by a second user → likes_count == 1 via trigger
-    const b = await signup(app);
     await app.inject({ method: 'POST', url: `${BASE}/posts/${post.id}/like`, headers: b.auth });
     const got = (await app.inject({ method: 'GET', url: `${BASE}/posts/${post.id}` })).json().post;
     expect(got.likes).toBe(1);

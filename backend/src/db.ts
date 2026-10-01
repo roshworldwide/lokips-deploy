@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { env } from './env.js';
 import { runMigrations } from './migrations/index.js';
 import { BOT_SCHEMA_SQL } from './bots/schema.js';
+import { applyFeedSchema } from './lib/feedSchema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PG_PATH = resolve(__dirname, './schema.pg.sql');
@@ -270,6 +271,8 @@ export async function initDb(): Promise<void> {
     // Bot house accounts (src/bots). Unconditional and idempotent, like the
     // baseline above — never gated on schema_version.
     await dbFacade.exec(BOT_SCHEMA_SQL);
+    // Feed indexes (lib/feedSchema.ts) — same unconditional, idempotent path.
+    await applyFeedSchema(dbFacade);
   } finally {
     try {
       await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]);

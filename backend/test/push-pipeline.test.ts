@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 
 // Drives pushTo() for notification #1..#10 against an in-memory push_log and
 // a mocked FCM, and checks the two properties the "pushes stop after 2-3"
@@ -86,6 +86,12 @@ beforeAll(async () => {
   });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   ({ pushTo } = await import('../src/lib/pushNotify.js'));
+});
+
+// singleFork: later test files run in this same process — give the real clock
+// back, or their JS Date stays in 2026-01-01 while Postgres now() does not.
+afterAll(() => {
+  vi.useRealTimers();
 });
 
 beforeEach(() => {

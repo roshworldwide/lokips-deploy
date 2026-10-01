@@ -109,6 +109,10 @@ export type Campaign = {
    *  pickVariant() decides which copy a given send uses. */
   altTitle?: string;
   altBody?: string;
+  /** Never sent again, but kept in the catalogue so the buttons on
+   *  notifications already delivered still answer (recordAction) and the id
+   *  is never reused. Say why next to it. */
+  retired?: true;
 };
 
 export type CampaignAction = {
@@ -369,8 +373,13 @@ export const CAMPAIGNS: Campaign[] = [
   // Viewed at least one video post but liked none of them in the last 7 days.
   // No session-duration table exists — see MEDIA_ANALYSIS-adjacent skip notes
   // in the final report for the two variants of this that ARE skipped.
+  //
+  // RETIRED 2026-09-30: it promises that updating your interests improves the
+  // feed, and since the owner's feed spec of that date (GET /feed) the feed
+  // no longer reads interests at all.
   {
     id: 'video_no_like_nudge',
+    retired: true,
     route: 'profile/interests',
     title: 'Videos not hitting right?',
     body: 'Interests update kar, feed sudhrega. 20 sec ka kaam hai.',
@@ -741,6 +750,7 @@ export async function pickVariant(campaignId: string): Promise<'a' | 'b'> {
 
 /** One campaign's sweep. Returns how many users it reached. */
 export async function runCampaign(c: Campaign, log?: FastifyBaseLogger): Promise<number> {
+  if (c.retired) return 0;
   const now = Date.now();
   const rows = await candidates(c, now);
   let sent = 0;

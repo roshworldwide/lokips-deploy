@@ -204,6 +204,127 @@ never get a push (gated as `bot_account`; the in-app row still lands), bot
 requests don't move `last_active_at`, and seeded bots refuse DMs
 (`allowMessages: false`, `whoCanMessage: "following"`).
 
+## 9. The feed and the Videos tab — owner spec 2026-09-30
+
+`GET /feed` no longer interleaves tiers or pages. The response shape is
+unchanged (`{ posts, nextCursor }`, posts decorated as everywhere else), but
+the social feed is now **one server-built page** and the Videos tab is a
+**session** with its own cursor. `GET /feed/following` and
+`GET /feed/trending` are unchanged.
+
+Everything below is built from posts the viewer has **not been shown yet**. A
+post counts as shown once `POST /posts/:id/impression` has been called for it
+**with the viewer's token** — call it when the post is actually on screen, not
+when it is fetched. An impression sent without a token is anonymous and does
+not count for anyone. Its rate limit is now **300 a minute per account**
+(logged out: per address), up from 60 a minute per address — a limited call
+is lost, and the post it was for comes back.
+
+**Muted words** — both feeds (and `GET /feed/following`) take an optional
+`muted` query parameter: the viewer's muted words and phrases in **one
+string, one per line** (`\n`, URL-encoded `%0A`). Each line is trimmed and
+blank lines are ignored; at most 50 words, each 1–60 characters, and the raw
+string at most 8000 characters — anything more is a `400`. A post whose text
+contains any of them (case-insensitive substring; `%` and `_` match
+literally) is left out as if it did not exist: it is never shown and never
+counts as unseen, so it does not take a slot or hold the feed off its
+fallback. Send the same list on every Videos-tab page. Keep it short: every
+character rides in the URL, and 50 words of 60 non-Latin characters would
+pass Node's 16 KB request-header limit once percent-encoded.
+
+**Social feed** — no `contentType`, or `contentType=social` (the same feed with
+video posts left out). At most 20 posts, in three phases:
+
+| Phase | Posts |
+| --- | --- |
+| 1 | Up to 5 posts by accounts the viewer follows, newest first. Fewer if fewer are unseen; never padded. |
+| 2 | 10 posts over the top 4 topics of `GET /trending/topics`: 2 or 3 random posts per topic (two topics get 3, two get 2), each topic's posts together, topics in random order. A topic short of posts gives its slots to the others (never more than 3 per topic); slots nobody can take go to phase 3. |
+| 3 | Random posts by accounts the viewer does not follow, filling the feed to 20. Videos are at most 40% of this phase; if there are too few non-video posts the phase is shorter instead. |
+
+- `nextCursor` is always `null`. A refresh builds a new feed, different because
+  the posts that were shown have dropped out. A request that sends a `cursor`
+  (load-more from an older app) gets `{ posts: [], nextCursor: null }`.
+- If only a few unseen posts exist, the feed is just those. Only when the
+  unseen posts cannot make a feed at all does it fall back to the same three
+  phases over every post: unseen first, then least recently shown. So unseen
+  videos, which the 40% rule keeps out of a phase 3 with no unseen text, can
+  fill that share beside rewatched text (10 seen text posts + unseen videos
+  make 10 text + 6 videos).
+- The viewer's own posts are not in it. Mutes, blocks, deleted, club,
+  scheduled, deactivated-author and thread-continuation posts stay out, as
+  before.
+- `limit` below 20 shortens the feed; above 20 it is ignored. `seed` is
+  accepted and ignored (each request is a new random draw).
+- Logged out: phases 2 and 3 only, nothing is filtered as seen.
+- The trending ranking (phase 2, and `GET /trending/topics`) is computed at
+  most once a minute per server instance, the same for every viewer, so a new
+  hashtag can take up to a minute to show.
+
+**Videos tab** — `contentType=video`. Continuous scrolling, `limit` per page
+(default 20), `nextCursor` non-null while any video exists:
+
+- Unseen videos first, in a random order fixed for the pass, never repeated
+  within it. An optional `seed` on the first request sets that order.
+- Authors, literally: never the same account twice in a row while another
+  account's video is left anywhere in the pass (page boundaries included).
+  Among the other accounts, the one with the **most videos left in the pass**
+  goes next (then one not among the last three shown), so a big account is
+  spread through the pass instead of piling up at its end. Back-to-back
+  videos then come only when one account has more than half of what is
+  left: its surplus, at the end of the pass. At 20 a page, 60 videos from one
+  account and 60 from others give none, and 100 and 60 give the unavoidable
+  39; very small pages choose from fewer videos, so a few more can slip to
+  the end.
+- Logged out, at most 40 videos can be served out of order at a time (the
+  cursor carries their ids). A pass where one account has far more than half
+  the videos — say 300 of 380 — can use that up, and some of the big
+  account's back-to-back videos then come before the other accounts' last
+  ones. Signed in, videos already reported as shown drop off that list, so
+  the rule holds (with views reported up to a page late).
+- Once nothing unseen is left, the session carries on with seen videos, least
+  recently shown first, so scrolling does not end; a video can then come back
+  on a later page. This rewatch goes in laps. Every page checks for videos
+  published since the lap began (new uploads) and serves them first; each
+  new lap first checks for every unseen video, including one that was served
+  but never reported as on screen. So an unreported video comes back once per
+  lap, not at the top of every page. Only the last author (and then the last
+  three) reorder the rewatch; it is not reordered by account size. The videos
+  of the previous page are never served on the next one, since their
+  impressions may still be on the way.
+- An app that never reports Videos-tab impressions keeps getting everything
+  as unseen: the session laps the whole set in random order and never reaches
+  the least-recently-shown order.
+- No 20-post cap and no 40% rule here.
+- The cursor is opaque (base64url JSON, typically ~1–2 KB, at most ~5 KB).
+  Cursors from older app versions start a fresh session instead of failing.
+
+Clients: the social feed needs no load-more any more (older apps simply get an
+empty second page). Refresh is how the user gets more.
+
+New index `idx_post_impressions_user_post` on
+`post_impressions(user_id, post_id, ts) WHERE user_id IS NOT NULL`, checked on
+every boot by `initDb()` (`src/lib/feedSchema.ts`), not by a versioned
+migration. Boot builds it (plain `CREATE INDEX`) only while `post_impressions`
+is at most 32 MB; above that it logs a warning and skips it. **Production:
+build it by hand once, before deploying**:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_post_impressions_user_post
+  ON post_impressions(user_id, post_id, ts) WHERE user_id IS NOT NULL;
+-- then: SELECT indisvalid FROM pg_index
+--        WHERE indexrelid = 'idx_post_impressions_user_post'::regclass;  → t
+```
+
+Boot cannot use `CONCURRENTLY` itself: under `initDb`'s advisory lock it hangs
+against a second booting instance, and after the lock it deadlocks with that
+instance's `schema.pg.sql` (details in `feedSchema.ts`).
+
+**Campaigns:** `video_no_like_nudge` ("Interests update kar, feed sudhrega") is
+retired — never sent again, since the feed no longer reads interests. Its
+buttons on notifications already delivered still work. The Help Centre copy
+on web and iOS ("personalized based on topics you selected") is now stale
+too.
+
 ---
 
 ## Running it
