@@ -287,86 +287,191 @@ async function socialBatch(viewer: string | null, textOnly: boolean): Promise<Po
   return [...phase1, ...shuffle(phase2), ...shuffle(fresh), ...shuffle(older)];
 }
 
-/** Videos stream cursor: `vf|<json>` base64url. */
-type VideoCursor = { s: string; m: 'u' | 's'; h?: string; id?: string; a?: string[] };
+/**
+ * Videos stream cursor, `vf2|<json>` base64url. The stream is a run of
+ * passes: the videos the viewer hadn't seen when the pass began (`u`), then
+ * the ones they had (`s`; logged out, the only kind, over every video), then
+ * a new lap of both with a new seed — it never ends.
+ *   s  the lap's seed, which orders its passes
+ *   m  the pass: 'u' (unseen) or 's' (seen, or every video when logged out)
+ *   t  when the pass began (epoch ms): it holds the videos of that instant
+ *   i  how far into the pass the stream is
+ *   d  videos just served when the pass began: they go last in it
+ *   c  signed in: unseen videos that went live after this instant come before
+ *      any more rewatches
+ *   x  the last {@link RECENT_VIDEOS} videos served, oldest first
+ *   a  authors of the last ≤3 videos served
+ * A `vf|` cursor (before 2026-10-02) carries only s, m and a: its pass starts over.
+ */
+type VideoCursor = { s: string; m: 'u' | 's'; t: number; i?: number; d?: string[]; c?: number; x?: string[]; a?: string[] };
+
+const RECENT_VIDEOS = 20;
+/** When a post went live: its scheduled instant, or when it was posted. */
+const PUBLISHED_AT_SQL = 'GREATEST(p.created_at, COALESCE(p.scheduled_at, 0))';
 
 function encodeVideoCursor(c: VideoCursor): string {
-  return Buffer.from(`vf|${JSON.stringify(c)}`, 'utf8').toString('base64url');
+  return Buffer.from(`vf2|${JSON.stringify(c)}`, 'utf8').toString('base64url');
 }
 
-function decodeVideoCursor(raw?: string): VideoCursor | null {
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string');
+
+function decodeVideoCursor(raw: string | undefined, now: number): VideoCursor | null {
   if (!raw) return null;
   try {
     const s = Buffer.from(raw, 'base64url').toString('utf8');
-    if (!s.startsWith('vf|')) return null;
-    const c = JSON.parse(s.slice(3)) as VideoCursor;
-    return c && typeof c.s === 'string' && (c.m === 'u' || c.m === 's') ? c : null;
+    const c = JSON.parse(s.slice(s.indexOf('|') + 1)) as Partial<VideoCursor> | null;
+    if (!c || typeof c.s !== 'string' || (c.m !== 'u' && c.m !== 's')) return null;
+    const a = isStrings(c.a) ? c.a.slice(-3) : [];
+    // Its keyset belongs to the old order, so the pass starts over.
+    if (s.startsWith('vf|')) return { s: c.s, m: c.m, t: now, c: now, a };
+    if (!s.startsWith('vf2|') || typeof c.t !== 'number') return null;
+    return {
+      s: c.s,
+      m: c.m,
+      t: c.t,
+      ...(Number.isInteger(c.i) && c.i! > 0 ? { i: c.i } : {}),
+      ...(isStrings(c.d) ? { d: c.d.slice(-RECENT_VIDEOS) } : {}),
+      ...(typeof c.c === 'number' ? { c: c.c } : {}),
+      x: isStrings(c.x) ? c.x.slice(-RECENT_VIDEOS) : [],
+      a,
+    };
   } catch {
     return null;
   }
 }
 
 /**
+ * A pass, in order: every video of its kind the viewer could see at `t`
+ * (videos posted or watched since don't reshuffle what's still to come).
+ *
+ * The SQL spreads each account's videos evenly through the pass: an
+ * account's r-th of n videos sits at (r − 1 + offset) / n, the offset random
+ * per account and the order of its videos random too (both from the seed),
+ * so a big account comes round more often but never in a clump. The videos
+ * in `d` go last, the most recently served last of all. Then
+ * {@link scatterByAuthor} settles whatever is still side by side: the same
+ * account plays twice in a row only once nobody else's video is left.
+ *
+ * ponytail: the whole pass is read and ordered for every page — fine for the
+ * hundreds of videos there are; past tens of thousands, cache the order per
+ * seed instead.
+ */
+async function passOrder(
+  pass: VideoCursor,
+  viewer: string | null,
+  base: { where: string; params: unknown[] },
+): Promise<{ id: string; user_id: string }[]> {
+  const seen = viewer
+    ? ` AND ${pass.m === 'u' ? 'NOT ' : ''}EXISTS (SELECT 1 FROM post_impressions i WHERE i.user_id = ? AND i.post_id = p.id AND i.ts <= ?)`
+    : '';
+  const rows = (await getDb()
+    .prepare(
+      `SELECT p.id, p.user_id FROM posts p
+        WHERE ${base.where} AND ${VIDEO_SQL} AND ${PUBLISHED_AT_SQL} <= ?${seen}
+        ORDER BY (row_number() OVER (PARTITION BY p.user_id ORDER BY md5(? || p.id), p.id) - 1
+                   + ('x' || substr(md5(? || p.user_id), 1, 8))::bit(32)::bigint / 4294967296.0)
+                 / count(*) OVER (PARTITION BY p.user_id), p.id`,
+    )
+    .all(...base.params, pass.t, ...(viewer ? [viewer, pass.t] : []), pass.s, pass.s)) as { id: string; user_id: string }[];
+  const last = new Map((pass.d ?? []).map((id, n) => [id, n + 1]));
+  const ordered = [...rows.filter((r) => !last.has(r.id)), ...rows.filter((r) => last.has(r.id)).sort((p, q) => last.get(p.id)! - last.get(q.id)!)];
+  return scatterByAuthor(ordered, [], 3, (r) => (last.has(r.id) ? 1 : 0));
+}
+
+/** Unseen videos that went live after `since`, oldest first. */
+async function freshVideos(
+  viewer: string,
+  base: { where: string; params: unknown[] },
+  since: number,
+  skip: string[],
+  limit: number,
+): Promise<(PostRow & { published_at: number })[]> {
+  return (await getDb()
+    .prepare(
+      `SELECT p.*, ${PUBLISHED_AT_SQL} AS published_at FROM posts p
+        WHERE ${base.where} AND ${VIDEO_SQL} AND NOT ${SEEN_SQL}
+          AND ${PUBLISHED_AT_SQL} > ? AND NOT (p.id = ANY (?::text[]))
+        ORDER BY published_at, p.id
+        LIMIT ?`,
+    )
+    .all(...base.params, viewer, since, skip, limit)) as (PostRow & { published_at: number })[];
+}
+
+/**
  * The Videos section: an endless stream, not a batch (client spec 2026-09-30).
- * Videos the viewer hasn't watched come first, in a random order that's fixed
- * for the session (md5(seed || id), paged by keyset); once those run out the
- * stream starts over through the ones they have watched. Each page is then
- * reordered so the same account never plays twice in a row — and, where the
- * mix allows, not within 3 — including across page boundaries.
+ * Videos the viewer hasn't watched come first, then the ones they have, then
+ * the stream goes round again — see {@link VideoCursor} for the passes. The
+ * same account never plays twice in a row while anyone else's video is left,
+ * and where the mix allows not within 3, across pages too.
  */
 async function videoFeed(
   q: { cursor?: string; limit: number; seed?: string },
   viewer: string | null,
 ): Promise<{ rows: PostRow[]; nextCursor: string | null }> {
-  const db = getDb();
-  const cur = decodeVideoCursor(q.cursor);
-  const seed = cur?.s ?? q.seed ?? randomBytes(8).toString('hex');
-  // Anonymous viewers have no watch history: one pass over everything.
-  let mode: 'u' | 's' = cur?.m ?? (viewer ? 'u' : 's');
-  let after = cur?.h && cur.id ? { h: cur.h, id: cur.id } : null;
+  const now = Date.now();
   const base = await feedBase(viewer);
-  type Row = PostRow & { shuffle_key: string };
+  const cur = decodeVideoCursor(q.cursor, now);
+  const recent = cur?.x ?? [];
+  // The page's videos, one list per pass (and one for fresh uploads), in order.
+  const batches: string[][] = [];
+  const onPage = () => batches.flat();
+  // A pass that begins now puts what was just on screen last.
+  const begin = (seed: string, m: 'u' | 's', c?: number): VideoCursor => ({
+    s: seed,
+    m,
+    t: now,
+    d: [...recent, ...onPage()].slice(-RECENT_VIDEOS),
+    ...(c !== undefined ? { c } : {}),
+  });
+  const newLap = (seed = randomBytes(8).toString('hex')) => begin(seed, viewer ? 'u' : 's', viewer ? now : undefined);
+  let pass: VideoCursor = cur ? { s: cur.s, m: cur.m, t: cur.t, i: cur.i, d: cur.d, c: cur.c } : newLap(q.seed);
 
-  const page = async (seenSql: string, seenParams: unknown[], limit: number) => {
-    const keyset = after ? ' AND (md5(? || p.id), p.id) > (?, ?)' : '';
-    return (await db
-      .prepare(
-        `SELECT md5(? || p.id) AS shuffle_key, p.* FROM posts p
-          WHERE ${base.where} AND ${VIDEO_SQL}${seenSql}${keyset}
-          ORDER BY shuffle_key ASC, p.id ASC
-          LIMIT ?`,
-      )
-      .all(seed, ...base.params, ...seenParams, ...(after ? [seed, after.h, after.id] : []), limit)) as Row[];
-  };
+  let freshChecked = false;
+  for (let passes = 0; onPage().length < q.limit && passes < 4; passes++) {
+    // Rewatching: anything unseen that went live since `c` comes first.
+    if (viewer && pass.m === 's' && !freshChecked) {
+      freshChecked = true;
+      const want = q.limit - onPage().length;
+      const fresh = await freshVideos(viewer, base, pass.c ?? pass.t, [...recent, ...onPage()], want);
+      if (fresh.length) batches.push(fresh.map((r) => r.id));
+      pass.c = fresh.length === want ? fresh[fresh.length - 1].published_at : now;
+      if (onPage().length >= q.limit) break;
+    }
+    const want = q.limit - onPage().length;
+    const order = await passOrder(pass, viewer, base);
+    const taken = new Set(onPage());
+    const batch: string[] = [];
+    let i = pass.i ?? 0;
+    for (; i < order.length && batch.length < want; i++) if (!taken.has(order[i].id)) batch.push(order[i].id);
+    if (batch.length) batches.push(batch);
+    if (batch.length === want) {
+      pass.i = i;
+      break;
+    }
+    // This pass is used up and the next begins now: after the unseen, the
+    // seen; after those, a new lap.
+    pass = pass.m === 'u' ? begin(pass.s, 's', pass.c) : newLap();
+  }
+  const ids = onPage();
+  if (!ids.length) return { rows: [], nextCursor: null };
 
-  let unwatched: Row[] = [];
-  let replays: Row[] = [];
-  let more = false;
-  if (mode === 'u') {
-    unwatched = await page(` AND NOT ${SEEN_SQL}`, [viewer], q.limit);
-    if (unwatched.length === q.limit) {
-      more = true;
-      after = { h: unwatched[q.limit - 1].shuffle_key, id: unwatched[q.limit - 1].id };
-    } else {
-      mode = 's'; // unwatched ones are used up — replays start
-      after = null;
+  const byId = new Map(
+    ((await getDb().prepare('SELECT p.* FROM posts p WHERE p.id = ANY (?::text[])').all(ids)) as PostRow[]).map((r) => [r.id, r]),
+  );
+  // Each pass is in order already: this only keeps an account apart where two
+  // lists (or the previous page) meet. One list at a time, so the unseen stay
+  // ahead of the rewatches.
+  const rows: PostRow[] = [];
+  const authors = [...(cur?.a ?? [])];
+  for (const batch of batches) {
+    const lot = batch.map((id) => byId.get(id)).filter((r): r is PostRow => !!r);
+    for (const r of scatterByAuthor(lot, authors.slice(-1), 1)) {
+      rows.push(r);
+      authors.push(r.user_id);
     }
   }
-  if (mode === 's' && unwatched.length < q.limit) {
-    const want = q.limit - unwatched.length;
-    replays = await page(viewer ? ` AND ${SEEN_SQL}` : '', viewer ? [viewer] : [], want);
-    more = replays.length === want;
-    if (replays.length) after = { h: replays[replays.length - 1].shuffle_key, id: replays[replays.length - 1].id };
-  }
-
-  // Spread each part on its own so unwatched videos stay ahead of replays.
-  const first = scatterByAuthor(unwatched, cur?.a ?? []);
-  const ordered = [...first, ...scatterByAuthor(replays, [...(cur?.a ?? []), ...first.map((r) => r.user_id)].slice(-3))];
-  const nextCursor =
-    more && after
-      ? encodeVideoCursor({ s: seed, m: mode, h: after.h, id: after.id, a: ordered.slice(-3).map((r) => r.user_id) })
-      : null;
-  return { rows: ordered, nextCursor };
+  const x = [...recent, ...rows.map((r) => r.id)].slice(-RECENT_VIDEOS);
+  return { rows, nextCursor: encodeVideoCursor({ ...pass, x, a: authors.slice(-3) }) };
 }
 
 type Counts = { likes: number; reposts: number; comments: number; shares: number; impressions: number };

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 
 // Drives pushTo() for notification #1..#10 against an in-memory push_log and
 // a mocked FCM, and checks the two properties the "pushes stop after 2-3"
@@ -86,6 +86,12 @@ beforeAll(async () => {
   });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   ({ pushTo } = await import('../src/lib/pushNotify.js'));
+});
+
+// All test files share one process (vitest.config.ts): a clock left fake
+// here freezes Date.now() for every file that runs after this one.
+afterAll(() => {
+  vi.useRealTimers();
 });
 
 beforeEach(() => {

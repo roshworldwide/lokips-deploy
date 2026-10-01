@@ -166,11 +166,13 @@ describe('videos stream', () => {
     expect(page.posts).toHaveLength(12);
     for (let i = 1; i < page.posts.length; i++) expect(page.posts[i].userId).not.toBe(page.posts[i - 1].userId);
 
-    // Continuous: the cursor keeps going, and runs out once everything has played.
+    // Continuous: once everything has played the stream goes round again —
+    // nothing was watched here, so the same 12 come back — never a dead end.
     expect(page.nextCursor).not.toBeNull();
     const after = await videos(viewer, `&limit=12&cursor=${encodeURIComponent(page.nextCursor!)}`);
-    expect(after.posts).toHaveLength(0);
-    expect(after.nextCursor).toBeNull();
+    expect(new Set(after.posts.map((p) => p.id))).toEqual(new Set(ids));
+    expect(after.nextCursor).not.toBeNull();
+    expect(after.posts[0].userId).not.toBe(page.posts[11].userId);
 
     // Watched ones wait until nothing unwatched is left.
     const watched = ids.slice(0, 4);

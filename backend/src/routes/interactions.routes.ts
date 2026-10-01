@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../db.js';
 import { currentUserId, optionalUser, requireUser, tryCurrentUserId } from '../auth/middleware.js';
@@ -129,7 +129,24 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.post('/posts/:id/impression', { preHandler: optionalUser, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req) => {
+  /**
+   * One impression arrives per post scrolled past, and a dropped one brings a
+   * seen post back into the feeds, so the allowance is per account: many
+   * phones share one carrier-NAT address. Logged out, it is per address. A
+   * preHandler, so `optionalUser` has named the caller first; loopback stays
+   * exempt as it is from the global limit.
+   */
+  const impressionLimit = {
+    max: 300,
+    timeWindow: '1 minute',
+    hook: 'preHandler' as const,
+    keyGenerator: (req: FastifyRequest) => {
+      const userId = tryCurrentUserId(req);
+      return userId ? `user:${userId}` : req.ip;
+    },
+    allowList: (req: FastifyRequest) => req.ip === '127.0.0.1',
+  };
+  app.post('/posts/:id/impression', { preHandler: optionalUser, config: { rateLimit: impressionLimit } }, async (req) => {
     const userId = tryCurrentUserId(req);
     const { id } = parseParams(req, IdParam);
     await ensurePost(id);

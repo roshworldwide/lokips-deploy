@@ -24,6 +24,36 @@ describe('feed mixing helpers', () => {
     expect(scatterByAuthor(vids('AAA'))).toHaveLength(3); // nothing else to interleave with
   });
 
+  it('keeps the incoming order wherever it already keeps authors apart', () => {
+    const spaced = vids('ABCDABCDAB');
+    expect(scatterByAuthor(spaced).map((x) => x.id)).toEqual(spaced.map((x) => x.id));
+    // A clump moves only as far as it must.
+    expect(scatterByAuthor(vids('AABCD')).map((x) => x.id)).toEqual(['A0', 'B2', 'C3', 'D4', 'A1']);
+  });
+
+  it('repeats only what no order can avoid, and only once nothing else is left', () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let run = 0; run < 400; run++) {
+      const n = 1 + Math.floor(rand() * 30);
+      const authors = Array.from({ length: n }, () => 'ABCDEF'[Math.floor(rand() ** 2 * (1 + Math.floor(rand() * 6)))]).join('');
+      const out = scatterByAuthor(vids(authors));
+      expect(out.map((x) => x.id).sort()).toEqual(vids(authors).map((x) => x.id).sort());
+      const most = Math.max(...[...new Set(authors)].map((a) => authors.split(a).length - 1));
+      expect(adjacentRepeats(out)).toBe(Math.max(0, most - (n - most) - 1));
+      const first = out.findIndex((x, i) => i > 0 && out[i - 1].user_id === x.user_id);
+      if (first > 0) expect(new Set(out.slice(first).map((x) => x.user_id)).size).toBe(1);
+    }
+  });
+
+  it('puts a lower tier first wherever that makes no repeat', () => {
+    const tiered = (authors: string, tiers: number[]) => [...authors].map((a, i) => ({ id: `${a}${i}`, user_id: a, tier: tiers[i] }));
+    const byTier = (x: { tier: number }) => x.tier;
+    expect(scatterByAuthor(tiered('ABC', [0, 0, 1]), ['A'], 1, byTier).map((x) => x.id)).toEqual(['B1', 'A0', 'C2']);
+    // …but a later tier steps in to keep the same author apart.
+    expect(scatterByAuthor(tiered('AAB', [0, 0, 1]), [], 1, byTier).map((x) => x.id)).toEqual(['A0', 'B2', 'A1']);
+  });
+
   it('splits the trending target into 2s and 3s, and caps phase-3 videos at 40%', () => {
     const q = trendingQuotas(4);
     expect(q.reduce((a, b) => a + b, 0)).toBe(10);

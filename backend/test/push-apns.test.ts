@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 
 // No Postgres, no Apple: both edges are mocked. What this guards is the wiring
 // added when iOS push moved to `@parse/node-apn` — the inline APNS_KEY (Fly has
@@ -57,6 +57,11 @@ describe('APNs push wiring', () => {
     process.env.APNS_BUNDLE_ID = 'com.lokips.ios';
     process.env.APNS_PRODUCTION = 'true';
     ({ pushTo } = await import('../src/lib/pushNotify.js'));
+  });
+
+  // The clock is shared with every test file that runs after this one.
+  afterAll(() => {
+    vi.useRealTimers();
   });
 
   it('uses the inline key, honours APNS_PRODUCTION, logs the reason, prunes 410', async () => {
