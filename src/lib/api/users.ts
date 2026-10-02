@@ -1,6 +1,7 @@
 import { apiGet } from '@/lib/apiClient';
 import { ApiUser } from '@/lib/api/auth';
 import { API_BASE_URL, getAuthToken } from '@/lib/apiClient';
+import { measureMedia } from '@/lib/mediaMeasure';
 
 export interface ProfileResponse {
   user: ApiUser;
@@ -61,6 +62,18 @@ export async function uploadFile(file: File): Promise<string> {
   const token = getAuthToken();
   const fd = new FormData();
   fd.append('file', file);
+
+  // Media spec §2 — dimensions travel with the upload. The server probes images
+  // from their own bytes and ignores what we claim about those; video is the
+  // case it cannot read without a demuxer, so these fields are the only source
+  // for a clip's shape and duration. Measuring never fails an upload: a file
+  // that won't decode simply sends no fields and stays "unknown".
+  const measured = await measureMedia(file);
+  if (measured.width && measured.height) {
+    fd.append('width', String(measured.width));
+    fd.append('height', String(measured.height));
+  }
+  if (measured.duration) fd.append('duration', String(measured.duration));
 
   const res = await fetch(`${API_BASE_URL}/uploads`, {
     method: 'POST',

@@ -390,6 +390,13 @@ CREATE TABLE IF NOT EXISTS posts (
   user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content           text NOT NULL DEFAULT '',
   media_json        text NOT NULL DEFAULT '[]',
+  -- migration 048: array PARALLEL to media_json, one entry per item —
+  -- {"width":1920,"height":1080,"duration":12.5}. Entries may be null and the
+  -- array may be shorter than media_json; a missing entry means "unknown" and
+  -- the client falls back to measuring on load. Kept separate rather than
+  -- enriching media_json, because that is a plain string array in every
+  -- shipped iOS/Android build and changing its element type would break them.
+  media_meta_json   text NOT NULL DEFAULT '[]',
   media_type        text,
   hashtags_json     text NOT NULL DEFAULT '[]',
   club_id           text REFERENCES clubs(id) ON DELETE SET NULL,

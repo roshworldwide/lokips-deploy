@@ -72,14 +72,32 @@ source of truth available here. Change all three together or the same upload is
 shaped one way on one client and differently on the next. The web and Android
 tests assert the same boundary cases deliberately; they are the tripwire.
 
-> **Dimensions are not persisted.** `posts.media_json` is a bare URL array — no
-> width, height or duration anywhere in the schema or the serializer. So each
-> client measures at load time instead (`onLoadedMetadata` on web,
-> `AVPlayerItem.presentationSize` on iOS, `Player.Listener.onVideoSizeChanged`
-> on Android). The spec's §2 asks for dimensions to be stored on upload and
-> that is **unbuilt** — it needs a migration plus additive serializer fields.
-> Until then a feed card holds a neutral 16:9 box for the instant before the
-> real ratio is known.
+**Dimensions are persisted as of migration 048** — `posts.media_meta_json`, an
+array *parallel* to `media_json` (`{width, height, duration?}` per item, entries
+nullable, array may be shorter). It is separate rather than folded into
+`media_json` because that is a plain string array in every shipped mobile build.
+The serializer exposes it as `mediaMeta`.
+
+Where the numbers come from: the upload route **probes images from their own
+bytes** (`lib/imageSize.ts` — pure header parse, no dependency, no decode), so
+image sizes are authoritative and not client-trusted. **Video is the exception** —
+reading a container needs a demuxer this deployment has no ffprobe for, so a
+clip's dimensions and duration are taken from multipart fields the client
+measures and sends.
+
+> **Reading it is still best-effort.** An entry can be null, the array can be
+> short, and every row written before 048 reports nothing. Clients must index
+> defensively and keep their measure-on-load fallback — which they all still
+> have (`onLoadedMetadata`, `AVPlayerItem.presentationSize`,
+> `Player.Listener.onVideoSizeChanged`).
+
+> **The last link is missing.** `POST /uploads` now receives and returns
+> dimensions, and `POST /posts` accepts a `mediaMeta` array — but **no client
+> sends it yet**, so in practice `media_meta_json` is still `[]` on every new
+> post. Web's `uploadFile` measures and ships the numbers to the upload
+> endpoint; what remains is threading the upload's response through the composer
+> into the post body, and the same on iOS and Android. Until that lands, §2 is
+> plumbed end-to-end but carries no data.
 
 ### Sharing a post into a DM
 
