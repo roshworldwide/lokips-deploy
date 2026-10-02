@@ -6,6 +6,12 @@ import SwiftUI
 /// Home · Videos · Opinions · Messages. Home is the page you're on, so tapping
 /// it opens the sidebar instead; Search is the header's magnifying glass and
 /// Profile is in the sidebar.
+///
+/// Drawn to the client's nav bar design (screenshot, 2026-10-02): outline
+/// icons 24 pt with a 1.75 stroke (Lucide's house, circle-play and
+/// message-square, and a ring with an up and a down arrow — the NavHome,
+/// NavVideos, NavMessages and NavOpinions assets), the page you're on in the
+/// design's blue and the others in ink, 10 pt system-font labels.
 struct LowerNavBar: View {
     var unreadMessages: Int = 0
     var openDrawer: () -> Void
@@ -13,12 +19,15 @@ struct LowerNavBar: View {
     var openOpinions: () -> Void
     var openMessages: () -> Void
 
+    /// The design's blue for the current item, lightened for dark mode.
+    static let activeTint = Color.lokipsAdaptive(light: 0x4065B3, dark: 0x749DEF)
+
     var body: some View {
         HStack(spacing: 0) {
-            item("Home", systemImage: "house.fill", active: true, hint: "Opens the menu", id: "lower-nav-home", action: openDrawer)
-            item("Videos", systemImage: "play.square.stack", id: "lower-nav-videos", action: openVideos)
-            item("Opinions", systemImage: "quote.bubble", id: "lower-nav-opinions", action: openOpinions)
-            item("Messages", systemImage: "envelope", badge: unreadMessages, id: "lower-nav-messages", action: openMessages)
+            item("Home", icon: "NavHome", active: true, hint: "Opens the menu", id: "lower-nav-home", action: openDrawer)
+            item("Videos", icon: "NavVideos", id: "lower-nav-videos", action: openVideos)
+            item("Opinions", icon: "NavOpinions", id: "lower-nav-opinions", action: openOpinions)
+            item("Messages", icon: "NavMessages", badge: unreadMessages, id: "lower-nav-messages", action: openMessages)
         }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
@@ -29,7 +38,7 @@ struct LowerNavBar: View {
 
     private func item(
         _ title: String,
-        systemImage: String,
+        icon: String,
         active: Bool = false,
         badge: Int = 0,
         hint: String? = nil,
@@ -38,9 +47,10 @@ struct LowerNavBar: View {
     ) -> some View {
         Button(action: action) {
             label(title, active: active) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 21, weight: active ? .semibold : .regular))
-                    .frame(height: 26)
+                Image(icon)
+                    .renderingMode(.template)
+                    .resizable()
+                    .frame(width: 24, height: 24)
                     .overlay(alignment: .topTrailing) {
                         if badge > 0 {
                             Text(badge > 9 ? "9+" : "\(badge)")
@@ -63,16 +73,16 @@ struct LowerNavBar: View {
     }
 
     private func label(_ title: String, active: Bool, @ViewBuilder icon: () -> some View) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 3.2) {
             icon()
             Text(title)
-                .font(LokipsFont.sans(11, active ? .semibold : .regular))
+                .font(.system(size: 10))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .foregroundStyle(active ? Color.lokipsInk : Color.lokipsMuted)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
+        .foregroundStyle(active ? Self.activeTint : Color.lokipsInk)
+        .padding(.top, 7.5)
+        .padding(.bottom, 3)
         .frame(maxWidth: .infinity, minHeight: 49)
         .contentShape(Rectangle())
     }
