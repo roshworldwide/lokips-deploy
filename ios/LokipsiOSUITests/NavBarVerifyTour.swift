@@ -512,4 +512,103 @@ final class NavBarVerifyTour: XCTestCase {
         assertBarShown("Social after drawer Videos → Web Network → back")
         shot("10-social-final")
     }
+
+    // MARK: - Followers / Following lists open the tapped profile
+
+    // Every stack a profile can be opened from: the Social feed, a chat in
+    // Messages, the Profile tab and Search. (2026-10-02: from a chat, tapping
+    // someone in a Followers / Following list showed SwiftUI's "no destination"
+    // warning screen instead of their profile.)
+
+    private func launchSignedIn() async throws {
+        var req = URLRequest(url: URL(string: "http://localhost:4000/health")!)
+        req.timeoutInterval = 3
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else {
+            throw XCTSkip("needs the local backend on localhost:4000 with the seeded navtester account")
+        }
+        app.launch()
+        signInIfNeeded()
+        dismissSystemAlerts()
+        closeDrawer()
+    }
+
+    /// On a profile: open its Followers or Following list, tap `target` in
+    /// it, and expect `target`'s own profile — not an error screen.
+    private func openFromList(_ list: String, target: (name: String, handle: String), context: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        // The count ("2 Following"), not the follow button, whose label can be
+        // just "Following" — tapping that would unfollow.
+        let count = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@ AND label != %@", list, list)).firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 15), "\(context): no \(list) count on the profile", file: file, line: line)
+        count.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "@\(target.handle)")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "\(context): @\(target.handle) missing from the \(list) list",
+                      file: file, line: line)
+        shot("follow-\(context)-1-list")
+        row.tap()
+        let opened = app.navigationBars[target.name].waitForExistence(timeout: 15)
+        sleep(1)
+        shot("follow-\(context)-2-tapped")
+        XCTAssertTrue(opened, "\(context): tapping @\(target.handle) in \(list) didn't open their profile", file: file, line: line)
+        XCTAssertFalse(app.staticTexts["Couldn't load this profile"].exists, "\(context): profile load error", file: file, line: line)
+        XCTAssertFalse(app.staticTexts["User not found"].exists, "\(context): user not found", file: file, line: line)
+    }
+
+    private func firstHittable(_ query: XCUIElementQuery) -> XCUIElement? {
+        _ = query.firstMatch.waitForExistence(timeout: 20)
+        return query.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+    }
+
+    func test_followList_fromSocialFeed() async throws {
+        try await launchSignedIn()
+        let author = firstHittable(app.buttons.matching(NSPredicate(format: "label == 'Priya Sharma'")))
+        XCTAssertNotNil(author, "no post by Priya on screen in the feed")
+        author?.tap()
+        XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 15), "Priya's profile didn't open from the feed")
+        openFromList("Following", target: ("Arjun Mehta", "arjunmehta"), context: "feed")
+    }
+
+    func test_followList_fromMessages() async throws {
+        try await launchSignedIn()
+        bar("lower-nav-messages").tap()
+        let chat = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Priya Sharma'")))
+        XCTAssertNotNil(chat, "no conversation with Priya in Messages")
+        chat?.tap()
+        let header = app.staticTexts["@priyasharma"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 15), "the chat header with @priyasharma is missing")
+        header.tap()
+        XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 15), "Priya's profile didn't open from the chat")
+        openFromList("Followers", target: ("Arjun Mehta", "arjunmehta"), context: "messages")
+        // The same stack takes a post opened from that profile, too. Tap the
+        // text's first line: it ends in a #hashtag link, which opens a search.
+        let post = firstHittable(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Arjun filler post'")))
+        XCTAssertNotNil(post, "none of Arjun's posts on screen")
+        post?.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.12)).tap()
+        let opened = app.navigationBars["Post"].waitForExistence(timeout: 15)
+        shot("follow-messages-3-post")
+        XCTAssertTrue(opened, "messages: a post on a profile opened from a chat didn't open")
+    }
+
+    func test_followList_fromProfileTab() async throws {
+        try await launchSignedIn()
+        openFromSidebar("Profile")
+        openFromList("Following", target: ("Priya Sharma", "priyasharma"), context: "profile-tab")
+    }
+
+    func test_followList_fromSearch() async throws {
+        try await launchSignedIn()
+        app.buttons["feed-header-search"].firstMatch.tap()
+        let search = app.textFields["Search for people, topics, or AI tools..."].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8), "Search screen didn't open")
+        search.tap()
+        search.typeText("priya\n")
+        let people = app.buttons["People"].firstMatch
+        if people.waitForExistence(timeout: 10) { people.tap() }
+        let person = firstHittable(app.buttons.matching(NSPredicate(format: "label CONTAINS '@priyasharma'")))
+        XCTAssertNotNil(person, "Priya isn't in the People results")
+        person?.tap()
+        XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 15), "Priya's profile didn't open from Search")
+        openFromList("Followers", target: ("Arjun Mehta", "arjunmehta"), context: "search")
+    }
 }
