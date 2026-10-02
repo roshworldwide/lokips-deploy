@@ -1,6 +1,5 @@
 package com.lokips.android.ui.feature.videos
 
-import android.content.Intent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -71,7 +71,7 @@ import androidx.media3.ui.PlayerView
 import androidx.compose.foundation.layout.height
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
-import com.lokips.android.core.common.ShareLinks
+import com.lokips.android.core.common.MediaAspect
 import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.LokipsIcons
@@ -90,9 +90,13 @@ fun VideosScreen(
     onOpenPost: (String) -> Unit = {},
     // Opens the post scrolled to its comments section (comment rail button).
     onOpenPostComments: (String) -> Unit = {},
+    /**
+     * Share spec §1 — opens the in-app Send video screen for this reel.
+     * Defaulted to a no-op so headless/screenshot renders need not supply it.
+     */
+    onSendVideo: (VideoReel) -> Unit = {},
     vm: VideosViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val store = LocalFeedStore.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
@@ -113,16 +117,10 @@ fun VideosScreen(
         onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) },
         onReelViewed = store::recordImpression,
         onPageSettled = vm::loadMoreIfNeeded,
-        onShare = { reel ->
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                // Path-based link (not the old hash route) so it gets a real
-                // Open-Graph preview — see ShareLinks.post (client 2026-08-14).
-                putExtra(Intent.EXTRA_TEXT, ShareLinks.post(reel.id))
-                putExtra(Intent.EXTRA_SUBJECT, reel.caption.ifEmpty { "Check this video" })
-            }
-            context.startActivity(Intent.createChooser(send, null))
-        },
+        // Share spec §1: the in-app Send video screen, not the OS chooser.
+        // Copy link and WhatsApp live in that screen's header, so leaving
+        // Lokips is still one tap from here.
+        onShare = { reel -> onSendVideo(reel) },
     )
 }
 
@@ -487,10 +485,15 @@ private fun VideoSurface(
     }
     var ready by remember { mutableStateOf(false) }
     var errored by remember { mutableStateOf(false) }
+    // The clip's own shape, learned from the decoder. Null until the first
+    // frame is sized, which resolves to FIT below — the safe default, so a
+    // horizontal clip is never briefly cropped before we know what it is.
+    var shape by remember { mutableStateOf<MediaAspect.Shape?>(null) }
 
     DisposableEffect(url) {
         ready = false
         errored = false
+        shape = null
         exo.setMediaItem(MediaItem.fromUri(url))
         exo.prepare()
         val listener = object : Player.Listener {
@@ -499,6 +502,16 @@ private fun VideoSurface(
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 errored = true
+            }
+            // Mirrors iOS's `presentationSize` observer and web's
+            // `onLoadedMetadata`: the resize mode can only be decided once the
+            // decoder reports the real dimensions.
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                shape = MediaAspect.classifySize(
+                    videoSize.width,
+                    videoSize.height,
+                    videoSize.pixelWidthHeightRatio,
+                )
             }
         }
         exo.addListener(listener)
@@ -528,20 +541,40 @@ private fun VideoSurface(
         }
     }
 
+    // This frame is always 9:16, so it is the one surface where filling is
+    // legal — and only for a clip that is itself vertical. A 16:9 talking head
+    // fits instead: centred, with the leftover area left black. Zooming it to
+    // fill is what cut foreheads off.
+    val fill = MediaAspect.shouldFill(shape, MediaAspect.Frame.VERTICAL)
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exo
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     setBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            // resizeMode is set here, not in `factory`: the factory runs once,
+            // but `fill` flips later when the decoder reports the video size.
+            update = { view ->
+                view.resizeMode = if (fill) {
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                } else {
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT
                 }
             },
             modifier = Modifier.fillMaxSize(),
         )
         if (!ready && !errored && !poster.isNullOrEmpty()) {
-            AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // Match the player, or the still and the moving video disagree.
+            AsyncImage(
+                model = poster,
+                contentDescription = null,
+                contentScale = if (fill) ContentScale.Crop else ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         // Hard error overlay — mirrors web's ⚠️ "Video failed to load".
         if (errored) {

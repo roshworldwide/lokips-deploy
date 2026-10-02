@@ -47,6 +47,70 @@ sub-projects that don't share a compiler.
 > updated, and you cannot roll them back the way you can a web deploy. Add new
 > fields; deprecate old ones over a release cycle.
 
+## Media shape is one rule in three copies
+
+Per the product spec *"Lokips — Media format (video and image posts)"*
+(1 Oct 2026): `aspect = width / height`, vertical `<= 0.7`, horizontal `>= 1.2`,
+square in between. Every surface **fits** the media — the single exception is a
+vertical file in the vertical reels frame, which may fill. A horizontal file is
+never cropped to fill; doing so is what cut faces off 16:9 talking-head clips
+inside the 9:16 player.
+
+| Client | File |
+|---|---|
+| web | `web/src/lib/mediaAspect.ts` + `mediaAspect.test.ts` |
+| iOS | `ios/LokipsiOS/Utilities/MediaAspect.swift` |
+| Android | `core/common/MediaAspect.kt` + `MediaAspectTest.kt` |
+
+**These are duplicates, not a shared module** — there is no cross-language
+source of truth available here. Change all three together or the same upload is
+shaped one way on one client and differently on the next. The web and Android
+tests assert the same boundary cases deliberately; they are the tripwire.
+
+**Dimensions are persisted as of migration 050** — `posts.media_meta_json`, an
+array *parallel* to `media_json` (`{width, height, duration?}` per item, entries
+nullable, array may be shorter). It is separate rather than folded into
+`media_json` because that is a plain string array in every shipped mobile build.
+The serializer exposes it as `mediaMeta`.
+
+Where the numbers come from: the upload route **probes images from their own
+bytes** (`lib/imageSize.ts` — pure header parse, no dependency, no decode), so
+image sizes are authoritative and not client-trusted. **Video is the exception** —
+reading a container needs a demuxer this deployment has no ffprobe for, so a
+clip's dimensions and duration are taken from multipart fields the client
+measures and sends.
+
+> **Reading it is still best-effort.** An entry can be null, the array can be
+> short, and every row written before 050 reports nothing. Clients must index
+> defensively and keep their measure-on-load fallback — which they all still
+> have (`onLoadedMetadata`, `AVPlayerItem.presentationSize`,
+> `Player.Listener.onVideoSizeChanged`).
+
+> **The last link is missing.** `POST /uploads` now receives and returns
+> dimensions, and `POST /posts` accepts a `mediaMeta` array — but **no client
+> sends it yet**, so in practice `media_meta_json` is still `[]` on every new
+> post. Web's `uploadFile` measures and ships the numbers to the upload
+> endpoint; what remains is threading the upload's response through the composer
+> into the post body, and the same on iOS and Android. Until that lands, §2 is
+> plumbed end-to-end but carries no data.
+
+### Sharing a post into a DM
+
+A message can carry a post (migration 049). Two **additive** fields on each
+message in `GET /conversations/:id/messages`:
+
+- `sharedPostId` — the id, or `null`
+- `sharedPost` — `{ id, media, mediaType, content, author }`, or `null`
+
+They are independent on purpose. Both `null` means nothing was shared; an id
+with a `null` object means the post was deleted after sending, which the client
+renders as an unavailable card rather than dropping the message. Older shipped
+iOS/Android builds ignore both and are unaffected.
+
+`GET /share-recipients?q=&limit=&cursor=` (keyset-paged; `nextCursor` is null on the last page) is the "Search people" list — eligibility
+filtered and ordered followers-first. It is **not** `/search?type=users`, which
+applies no messaging rules. See [backend.md](backend.md).
+
 ## Feature flags
 
 All default **off**, all live in `backend/src/env.ts`. A flag that's off means

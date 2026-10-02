@@ -44,6 +44,26 @@ struct MessageService {
         return (env.messages, env.nextCursor)
     }
 
+    /// The Send video / Send post "Search people" list (§4), keyset-paginated.
+    ///
+    /// Pass `cursor` from the previous page's `nextCursor` to load more. A nil
+    /// `nextCursor` back means the end of the list. Changing `q` invalidates the
+    /// cursor — the result set is different, so start a fresh scroll rather than
+    /// carrying the old position, or the server rejects it.
+    func shareRecipients(q: String? = nil, cursor: String? = nil, limit: Int = 20)
+        async throws -> (recipients: [ShareRecipient], nextCursor: String?)
+    {
+        var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        let term = q?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let term, !term.isEmpty { query.append(.init(name: "q", value: term)) }
+        if let cursor { query.append(.init(name: "cursor", value: cursor)) }
+        let env = try await client.request(
+            Endpoint(path: "/share-recipients", method: .GET, query: query),
+            as: ShareRecipientsEnvelope.self
+        )
+        return (env.recipients, env.nextCursor)
+    }
+
     func send(in conversationId: String, _ payload: SendMessagePayload) async throws -> Message {
         let env = try await client.request(
             Endpoint(

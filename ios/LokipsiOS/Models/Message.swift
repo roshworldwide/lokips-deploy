@@ -12,15 +12,43 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
     var readAt: Int64?
     var deletedForEveryone: Bool = false
     var sendFailed: Bool = false
+    /// Migration 047. Both are additive — a client built before the share
+    /// feature simply ignores them.
+    ///
+    /// The pair is deliberately independent: `sharedPostId` stays set while
+    /// `sharedPost` comes back nil once the post is deleted, which is how the
+    /// card tells "never shared" from "no longer available".
+    var sharedPostId: String?
+    var sharedPost: SharedPost?
 
     struct DocumentAttachment: Codable, Hashable, Sendable {
         let name: String
         let size: Int
     }
 
+    /// The hydrated post behind an inbox share card (§3).
+    struct SharedPost: Codable, Hashable, Sendable {
+        let id: String
+        var media: [String] = []
+        var mediaType: String?
+        var content: String = ""
+        var author: Author?
+
+        struct Author: Codable, Hashable, Sendable {
+            let id: String
+            var username: String = ""
+            var name: String = ""
+            var avatar: String?
+        }
+
+        var isVideo: Bool { mediaType == "video" }
+        var firstMediaURL: URL? { media.first.flatMap(URL.init(string:)) }
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, conversationId, senderId, body, mediaUrl, document, replyTo
         case createdAt, readAt, deletedForEveryone
+        case sharedPostId, sharedPost
     }
 }
 
@@ -37,6 +65,8 @@ extension Message {
         createdAt = try c.decode(Int64.self, forKey: .createdAt)
         readAt = try c.decodeIfPresent(Int64.self, forKey: .readAt)
         deletedForEveryone = try c.decodeIfPresent(Bool.self, forKey: .deletedForEveryone) ?? false
+        sharedPostId = try c.decodeIfPresent(String.self, forKey: .sharedPostId)
+        sharedPost = try c.decodeIfPresent(SharedPost.self, forKey: .sharedPost)
         sendFailed = false
     }
 }
@@ -50,6 +80,8 @@ extension Message {
         if !body.isEmpty { return body }
         if mediaUrl != nil { return "📷 Photo" }
         if let doc = document { return "📎 \(doc.name)" }
+        // A share with no note still needs an inbox preview line.
+        if sharedPostId != nil { return sharedPost?.isVideo == true ? "📹 Video" : "📷 Post" }
         return ""
     }
 }
@@ -84,4 +116,8 @@ struct SendMessagePayload: Encodable {
     var mediaUrl: String?
     var document: Message.DocumentAttachment?
     var replyTo: String?
+    /// Share a post into the thread (migration 047). The optional `body` rides
+    /// along as the sender's note, which the spec renders as a normal bubble
+    /// ABOVE the card rather than as a caption inside it.
+    var sharedPostId: String?
 }

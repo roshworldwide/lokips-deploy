@@ -86,6 +86,20 @@ lanes do that manually.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review
   friction. Read `IOS_REVIEW_LOG.md` before a resubmission.
+- **Share on a feed post with media opens `Features/Messages/SendPostView.swift`**
+  (share spec §1–§2) as a sheet from `Features/Feed/PostActionsBar.swift`;
+  text-only posts and the Clips player (`VideosView.swift`) still use the system
+  `ShareLink`. Focusing search drops the media preview. The 5-recipient cap is
+  enforced here in the client because there is no batch share endpoint: the
+  screen loops `findOrCreate` + `send` per recipient. Android must match it —
+  keep the two in step.
+- **`Utilities/MediaAspect.swift` is one of three copies** of the Fit-don't-crop
+  rule (web and Android hold the others) — see [monorepo.md](monorepo.md). The
+  video gravity in `Features/Videos/VideosView.swift` and
+  `Features/Feed/FeedVideoAutoplay.swift` must never go back to
+  `.resizeAspectFill` unconditionally; that cropped faces. Note the reels
+  observer hops to main *then* calls `MainActor.assumeIsolated`, because KVO
+  doesn't promise a thread and this target builds with strict concurrency.
 - Apple IAP receipts are **not** signature-verified server-side
   (`backend/src/routes/premium.routes.ts:95`) — the backend trusts device-side
   StoreKit validation. Relevant if you touch purchase flows.

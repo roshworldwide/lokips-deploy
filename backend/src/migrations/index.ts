@@ -32,6 +32,8 @@ import { m045 } from './045_feed_seen_index.js';
 import { m046 } from './046_opinions_reshape.js';
 import { m047 } from './047_opinions_repair.js';
 import { m048 } from './048_opinion_saves_by_user.js';
+import { m049 } from './049_message_shared_post.js';
+import { m050 } from './050_post_media_meta.js';
 
 /**
  * Forward migrations applied on top of the consolidated `schema.pg.sql` baseline
@@ -75,6 +77,8 @@ const ALL: Migration[] = [
   m046,
   m047,
   m048,
+  m049,
+  m050,
 ];
 ALL.sort((a, b) => a.version - b.version);
 

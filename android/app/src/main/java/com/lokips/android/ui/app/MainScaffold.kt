@@ -1,5 +1,9 @@
 package com.lokips.android.ui.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +19,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ModalNavigationDrawer
@@ -80,6 +85,8 @@ import com.lokips.android.core.navigation.RevenueAnalyticsRoute
 import com.lokips.android.core.navigation.SavedRoute
 import com.lokips.android.core.navigation.ScheduledPostsRoute
 import com.lokips.android.core.navigation.SearchRoute
+import com.lokips.android.core.navigation.SendPostRoute
+import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.core.navigation.SettingsRoute
 import com.lokips.android.core.navigation.SocialRoute
 import com.lokips.android.core.navigation.SupportRoute
@@ -97,6 +104,7 @@ import com.lokips.android.ui.feature.auth.SignupScreen
 import com.lokips.android.ui.feature.messages.ConversationScreen
 import com.lokips.android.ui.feature.messages.InboxScreen
 import com.lokips.android.ui.feature.messages.NewMessageScreen
+import com.lokips.android.ui.feature.messages.SendPostScreen
 import com.lokips.android.ui.feature.notifications.NotificationsScreen
 import com.lokips.android.ui.feature.profile.EditProfileScreen
 import com.lokips.android.ui.feature.profile.FollowTab
@@ -269,6 +277,37 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                 )
             }
+            composable<SendPostRoute> { e ->
+                val route = e.toRoute<SendPostRoute>()
+                val ctx = LocalContext.current
+                SendPostScreen(
+                    postId = route.postId,
+                    mediaUrl = route.mediaUrl,
+                    isVideo = route.isVideo,
+                    authorHandle = route.authorHandle,
+                    authorAvatarUrl = route.authorAvatarUrl,
+                    shareUrl = ShareLinks.post(route.postId),
+                    onBack = { nav.popBackStack() },
+                    onCopyLink = { url ->
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Lokips post", url))
+                    },
+                    // Leaves Lokips entirely, so it skips the recipient list and
+                    // its privacy rules — the spec is explicit that it does.
+                    onShareExternally = { url ->
+                        ctx.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, url)
+                                    setPackage("com.whatsapp")
+                                },
+                                "Share",
+                            ),
+                        )
+                    },
+                )
+            }
             composable<HashtagRoute> { e ->
                 HashtagFeedScreen(
                     tag = e.toRoute<HashtagRoute>().tag,
@@ -434,6 +473,20 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenPost = { nav.navigate(PostDetailRoute(it)) },
                     onOpenPostComments = { nav.navigate(PostDetailRoute(it)) },
+                    // Share spec §1 — the in-app Send video screen. `postId` is
+                    // nullable on a reel, so fall back to the reel id, which is
+                    // what ShareLinks already uses for the external link.
+                    onSendVideo = { reel ->
+                        nav.navigate(
+                            SendPostRoute(
+                                postId = reel.postId ?: reel.id,
+                                mediaUrl = reel.thumbnail ?: reel.video,
+                                isVideo = true,
+                                authorHandle = reel.authorHandle,
+                                authorAvatarUrl = reel.authorAvatar,
+                            ),
+                        )
+                    },
                 )
             }
             composable<ServicesListRoute> {

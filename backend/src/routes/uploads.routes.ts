@@ -6,6 +6,7 @@ import { BadRequest } from '../lib/errors.js';
 import { putObject, putPrivateObject } from '../lib/storage.js';
 import { scanArchive } from '../lib/archiveScan.js';
 import { sanitizeFilename } from '../lib/filenames.js';
+import { imageSize } from '../lib/imageSize.js';
 
 const ALLOWED_EXT = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
@@ -97,6 +98,51 @@ function readVisibility(fields: unknown): 'private' | 'public' {
   return part && typeof part.value === 'string' && part.value === 'private' ? 'private' : 'public';
 }
 
+/** A positive finite number from a multipart text field, else null. */
+function readNumberField(fields: unknown, key: string): number | null {
+  const part = (fields as Record<string, { value?: unknown } | undefined> | undefined)?.[key];
+  if (!part || typeof part.value !== 'string') return null;
+  const n = Number(part.value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+/**
+ * Media spec §2: "On upload store width, height, and for video also duration."
+ *
+ * Images are measured from their own bytes — already in hand, so the honest
+ * answer is free and does not depend on trusting the uploader. Video needs a
+ * demuxer this deployment does not have (no ffprobe), so its dimensions and
+ * duration are taken from the client, which measured them to render the picker
+ * preview anyway.
+ *
+ * Client-supplied values are bounded but never rejected: the spec forbids
+ * refusing a file over its shape, so an implausible number degrades to "unknown"
+ * and the client falls back to measuring on load, exactly as it does today.
+ */
+function mediaMeta(buffer: Buffer, fields: unknown): {
+  width?: number;
+  height?: number;
+  duration?: number;
+} {
+  const probed = imageSize(buffer);
+  if (probed) return { width: probed.width, height: probed.height };
+
+  const w = readNumberField(fields, 'width');
+  const h = readNumberField(fields, 'height');
+  const d = readNumberField(fields, 'duration');
+  const out: { width?: number; height?: number; duration?: number } = {};
+  // Width and height are only meaningful together — one alone cannot give an
+  // aspect, and storing half a pair invites a divide-by-undefined downstream.
+  if (w && h && w <= 100_000 && h <= 100_000) {
+    out.width = Math.round(w);
+    out.height = Math.round(h);
+  }
+  // 24h is far past any plausible upload and well past the 50MB size ceiling.
+  if (d && d <= 86_400) out.duration = d;
+  return out;
+}
+
 const routes: FastifyPluginAsync = async (app) => {
   app.post(
     '/',
@@ -144,7 +190,15 @@ const routes: FastifyPluginAsync = async (app) => {
       // (/uploads/<id>).
       const url = await putObject(id, body, storedType);
 
-      return { url, filename: safeName, mimeType: storedType, visibility: 'public' as const };
+      // Additive (media spec §2). Absent keys mean "not known", which is what
+      // every client already assumes, so older builds are unaffected.
+      return {
+        url,
+        filename: safeName,
+        mimeType: storedType,
+        visibility: 'public' as const,
+        ...mediaMeta(body, file.fields),
+      };
     },
   );
 };

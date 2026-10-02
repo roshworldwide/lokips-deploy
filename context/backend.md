@@ -85,7 +85,7 @@ job.** Scaling horizontally needs this addressed first.
 | Communities | `clubs` (837 — CRUD, moderation, membership) — **iOS only** since 2026-09-30; web + Android dropped Clubs, the routes stay for the shipped iOS app |
 | Opinions | `opinions` — L.Topics (public) + anonymous opinions; see "Opinions anonymity" below |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
-| Messaging | `messages`, `notifications`, `devices` |
+| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
@@ -106,7 +106,7 @@ reach the client (they did until 2026-10-01).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`048` in
+migrations 001–016 already baked in. Migrations `017`–`050` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -126,7 +126,47 @@ it. When a migration creates a table that might already exist, check its shape.
 
 65 tables. Core: `users`, `sessions`, `posts`, `replies`, `follows`, `clubs`,
 `club_members`, `tools`, `conversations`, `messages`, `notifications`, `orders`,
-`payouts`, `banking_details`. Engagement lives in side tables (`post_likes`,
+`payouts`, `banking_details`.
+
+Migration 050 adds `posts.media_meta_json` — per-item `{width, height,
+duration?}` parallel to `media_json`, exposed as `mediaMeta`. `POST /uploads`
+probes image dimensions from the file's own bytes (`lib/imageSize.ts`) and takes
+video dimensions/duration from client-sent multipart fields; `POST /posts`
+accepts an optional `mediaMeta` array. See [monorepo.md](monorepo.md) "Media
+shape" — no client sends `mediaMeta` yet.
+
+Migration 049 adds `messages.shared_post_id` (nullable FK → `posts`,
+**`ON DELETE SET NULL`** so deleting a post never deletes someone's message) for
+the inbox share card. Its `ALTER` lives in the POSTS section of
+`schema.pg.sql`, not beside the other `messages` columns, because `messages` is
+created *before* `posts` and the FK needs its target to exist.
+
+> **`/share-recipients` and `POST /conversations` must agree.** The list applies
+> the same block / `allow_messages` / `is_private` / `who_can_message` predicate
+> that the send path enforces. If they diverge, the app offers a row and then
+> rejects the send — the exact failure the share spec was written to prevent.
+> Change one, change both; `test/share-inbox.test.ts` asserts both halves.
+
+`/share-recipients` is **keyset-paginated**: `?limit&cursor`, returning
+`nextCursor` (null on the last page, so the client stops without a final empty
+request). The ordering is `(follows_me DESC, is_verified DESC, username ASC)`,
+normalised in SQL to three *ascending* ranks (`1 - flag`) so one row-value
+comparison expresses "everything after this row" instead of nested ORs. The
+eligibility set is an inner query because `follows_me` is computed per row and
+can't be referenced from the WHERE that produces it. `username` is
+`citext NOT NULL UNIQUE`, so the triple is unique and paging is exact — no
+repeats, nothing skipped.
+
+> A cursor that won't decode is a **400, not a silent restart**. Quietly serving
+> page 1 looks to the user like the scroll jumped back to the top, which is far
+> harder to diagnose than an error. Codec in `lib/paginate.ts`;
+> `test/shareRecipientCursor.test.ts` covers it with no database.
+
+**There is no batch share endpoint** — a share to N people is N× `findOrCreate`
++ `send`. The product's 5-recipient cap is therefore enforced client-side only;
+if that limit ever needs to be authoritative, it needs a batch route to live on.
+
+Engagement lives in side tables (`post_likes`,
 `post_reposts`, `post_saves`, `post_shares`, `post_impressions`) with
 **trigger-maintained denormalised counters on `posts`** — so writing to `posts.
 likes_count` directly desynchronises it. Same pattern for `tools.views_count`
@@ -261,7 +301,7 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 
 ## Tests
 
-40 files in `backend/test/`, Vitest + `app.inject()`.
+47 files in `backend/test/`, Vitest + `app.inject()`.
 
 They run against a **real Postgres**, not an in-memory DB. `test/helpers.ts`
 calls `resetSchema()` (`DROP SCHEMA CASCADE`, reapply `schema.pg.sql` + all

@@ -38,6 +38,24 @@ const CreatePostBody = z
   .object({
     content: z.string().max(5000).default(''),
     media: z.array(z.string().url()).max(8).default([]),
+    // Media spec §2. Parallel to `media`, one entry per item; `null` where the
+    // client could not measure. Optional, so a shipped build that knows nothing
+    // about it still posts successfully — the post simply reports no dimensions
+    // and clients fall back to measuring on load, as they all do today.
+    mediaMeta: z
+      .array(
+        z
+          .object({
+            width: z.number().int().positive().max(100_000),
+            height: z.number().int().positive().max(100_000),
+            // Video only. Seconds; 24h is far past the 50MB size ceiling.
+            duration: z.number().positive().max(86_400).optional(),
+          })
+          .strict()
+          .nullable(),
+      )
+      .max(8)
+      .optional(),
     mediaType: z.enum(['image', 'video']).optional(),
     clubId: z.string().min(1).max(128).optional(),
     threadId: z.string().min(1).max(128).optional(),
@@ -664,13 +682,17 @@ const routes: FastifyPluginAsync = async (app) => {
 
     await db.transaction(async () => {
       await db.prepare(
-        `INSERT INTO posts (id, user_id, content, media_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at, scheduled_at, poll_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO posts (id, user_id, content, media_json, media_meta_json, media_type, hashtags_json, club_id, thread_id, parent_id, is_thread_head, reply_permission, created_at, scheduled_at, poll_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         userId,
         body.content,
         JSON.stringify(body.media),
+        // Media spec §2. Trimmed to the media it describes, so a client that
+        // sends a longer array cannot smuggle entries for items that are not
+        // there; a shorter one stays short and reads as "unknown" per item.
+        JSON.stringify((body.mediaMeta ?? []).slice(0, body.media.length)),
         body.mediaType ?? null,
         JSON.stringify(hashtags),
         body.clubId ?? null,

@@ -84,6 +84,18 @@ These break quietly — no compiler error, no failing test. Verify against
   a Promise. A missing `await` yields a truthy Promise object instead of a row,
   so `if (row)` passes and the bug surfaces far away. ~429 call sites rely on
   this discipline.
+- **Opinions are pseudonymous; never pair an Opinion ID with an account.** Each
+  opinion is published with its author's `users.opinion_id` (migration 044) — a
+  stable per-account handle, `authorOpinionId` in `serializeOpinion`
+  (`routes/opinions.routes.ts`) — and never with the user id, a username or an
+  avatar. That pseudonym is worth something only while the mapping back to an
+  account stays server-side: `opinionId` appears in `selfUser()` and must never
+  reach `publicUser()`, a profile, search, follower or mention response, and no
+  endpoint may list a given user's opinions or put an opinion count on a
+  profile. One leak is retroactive and total — it attributes every opinion that
+  account has already written, and you cannot un-publish an association a client
+  has cached. L.Topics are the opposite — attributed on purpose, shown on the
+  creator's profile.
 - **One JSON contract, four clients.** Web, iOS, and Android all consume
   `/api/v1`. A response-shape change is a breaking change for two shipped mobile
   apps that cannot be redeployed with the web app. Change serializers additively.

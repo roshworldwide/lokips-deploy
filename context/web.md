@@ -158,6 +158,13 @@ alongside a change in those areas is worth more than a unit test on a helper.
   isn't in `package.json`. `tsconfig.app.json` now excludes `*.test.ts(x)`, so
   `npm run typecheck`/`build` pass, but `npm test` still fails until
   `npm i -D @testing-library/dom` is run.
+- **`object-cover` on post media is a bug, not a default.** `lib/mediaAspect.ts`
+  owns the Fit rule ([monorepo.md](monorepo.md) has the rule and the iOS/Android
+  copies). `pages/Videos.tsx` is the only surface allowed to cover, and only for
+  a vertical file. `components/feed/{FeedVideo,FeedImage}.tsx` are the feed's
+  only media components — don't inline a styled `<img>`/`<video>` in
+  `Cards.tsx`. Multi-image mosaics (2–4 up) still crop on purpose: equal cells
+  can't honour per-file ratios. Single media never crops.
 
 - **`src/pages/Services.tsx` is 3,302 lines** — roughly twice the next largest
   file. Then `ToolDetail.tsx` (1,732), `EnhancedDashboard.tsx` (1,592),

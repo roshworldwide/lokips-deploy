@@ -682,6 +682,19 @@ interface LokipsApi {
         @Body body: com.lokips.android.data.model.SendMessagePayload,
     ): MessageEnvelope
 
+    /**
+     * The Send video / Send post "Search people" list (§4), keyset-paginated.
+     * Pass the previous page's `nextCursor` to load more; a null one back means
+     * the end. Changing [q] invalidates the cursor — the result set differs, so
+     * start a fresh scroll or the server rejects it with a 400.
+     */
+    @GET("share-recipients")
+    suspend fun shareRecipients(
+        @Query("limit") limit: Int,
+        @Query("q") q: String? = null,
+        @Query("cursor") cursor: String? = null,
+    ): com.lokips.android.data.model.ShareRecipientsEnvelope
+
     /** Delete a message for me only, or tombstone it for everyone. */
     @POST("conversations/{conversationId}/messages/{messageId}/delete")
     suspend fun deleteMessage(

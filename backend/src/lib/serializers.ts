@@ -155,6 +155,9 @@ export type PostRow = {
   user_id: string;
   content: string;
   media_json: string;
+  /** Migration 050. Optional on the type: rows selected by queries written
+   *  before the column existed simply won't carry it. */
+  media_meta_json?: string | null;
   media_type: string | null;
   hashtags_json: string;
   club_id: string | null;
@@ -201,6 +204,12 @@ export function publicPost(
     ...authorBotBadge(author?.isBot),
     content: row.content,
     media: safeParse<unknown[]>(row.media_json) ?? [],
+    // Media spec §2 (migration 050). Parallel to `media`; entries may be null
+    // and the array may be shorter, so a client must index defensively and
+    // treat anything missing as "measure it on load" — which is exactly what
+    // every client does today, so this is additive in practice as well as in
+    // shape. Absent entirely on a row written before the migration.
+    mediaMeta: safeParse<unknown[]>(row.media_meta_json ?? null) ?? [],
     mediaType: row.media_type,
     hashtags: safeParse<string[]>(row.hashtags_json) ?? [],
     clubId: row.club_id,

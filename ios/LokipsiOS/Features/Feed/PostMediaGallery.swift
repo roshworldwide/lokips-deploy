@@ -7,6 +7,9 @@ struct PostMediaGallery: View {
     var inlinePlayer: FeedVideoPlayerController? = nil
 
     @State private var index = 0
+    // The clip's own ratio, clamped for the feed. Nil until the poster frame
+    // resolves, which renders as the neutral 16:9 box below.
+    @State private var videoAspect: CGFloat?
 
     var body: some View {
         if isVideo, let first = media.first {
@@ -47,7 +50,12 @@ struct PostMediaGallery: View {
     private func imageCell(_ s: String) -> some View {
         CachedImage(url: URL(string: s)) { phase in
             switch phase {
-            case .success(let img): img.resizable().scaledToFill()
+            // Fit, not fill. Filling cropped a wide photo into whatever box the
+            // caller gave it — the media spec forbids cover-cropping a
+            // horizontal file anywhere. For the single-image case below this
+            // also means SwiftUI sizes the cell from the photo's own intrinsic
+            // ratio, so the card shape follows the file for free.
+            case .success(let img): img.resizable().scaledToFit()
             default: Color.lokipsHover
             }
         }
@@ -68,7 +76,22 @@ struct PostMediaGallery: View {
                     .shadow(radius: 4)
             }
         }
-        .aspectRatio(16 / 9, contentMode: .fit)
+        // Card shape follows the clip: a 9:16 video gets a tall card, a 16:9
+        // one a wide card. Locking this to 16/9 — which it used to be — turned
+        // every vertical video into a thin letterboxed strip.
+        .aspectRatio(videoAspect ?? 16 / 9, contentMode: .fit)
+        // Measured from the poster frame rather than the player, because the
+        // player is only attached while this post is the active autoplay
+        // target. `PosterFrameCache` memoises, so this shares the fetch with
+        // `VideoPosterView` below instead of decoding twice, and
+        // `appliesPreferredTrackTransform` means the size is already rotated
+        // to display orientation.
+        .task(id: urlString) {
+            guard let url = URL(string: urlString) else { return }
+            if let poster = await PosterFrameCache.image(for: url) {
+                videoAspect = MediaAspect.feedCardAspect(size: poster.size)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { onVideoTap?() }
         .overlay(alignment: .bottomTrailing) {
@@ -103,7 +126,11 @@ private struct VideoPosterView: View {
                 if let poster {
                     Image(uiImage: poster)
                         .resizable()
-                        .scaledToFill()
+                        // The video area now carries the clip's own ratio, so
+                        // fitting paints edge to edge. Filling would crop the
+                        // poster away from the frame the player itself fits to,
+                        // making the still and the playing video disagree.
+                        .scaledToFit()
                 } else {
                     Color.black
                 }

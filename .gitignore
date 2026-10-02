@@ -125,3 +125,14 @@ android/build-archive/
 *.pem
 *.key
 deploy/ec2/ci-deploy-key*
+
+# Infrastructure topology — never commit these either. `tunnel.ps1` hardcodes
+# the EC2 bastion host, the production RDS endpoint and the path to a .pem,
+# which together map the private network. Keep local-only; if it ever needs
+# sharing, parameterise it from .env rather than tracking it.
+tunnel.ps1
+
+# Local scratch: an embedded-Postgres bootstrap and its cluster. The script
+# labels itself temporary and the data dir lives outside the repo.
+backend/__pgup.mjs
+.pgdata-lokips/

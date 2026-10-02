@@ -390,6 +390,13 @@ CREATE TABLE IF NOT EXISTS posts (
   user_id           text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   content           text NOT NULL DEFAULT '',
   media_json        text NOT NULL DEFAULT '[]',
+  -- migration 050: array PARALLEL to media_json, one entry per item —
+  -- {"width":1920,"height":1080,"duration":12.5}. Entries may be null and the
+  -- array may be shorter than media_json; a missing entry means "unknown" and
+  -- the client falls back to measuring on load. Kept separate rather than
+  -- enriching media_json, because that is a plain string array in every
+  -- shipped iOS/Android build and changing its element type would break them.
+  media_meta_json   text NOT NULL DEFAULT '[]',
   media_type        text,
   hashtags_json     text NOT NULL DEFAULT '[]',
   club_id           text REFERENCES clubs(id) ON DELETE SET NULL,
@@ -480,6 +487,19 @@ CREATE TABLE IF NOT EXISTS post_hashtags (
   PRIMARY KEY (post_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_post_hashtags_tag ON post_hashtags(tag);
+
+-- ─── MESSAGE SHARED POST (migration 049; references posts, so after posts) ────
+-- A DM can carry a shared post — the inbox share card. Lives here rather than
+-- beside the other `messages` columns because `messages` is created before
+-- `posts` and the foreign key needs the target to exist (same reason as CLUB
+-- POST REPORTS below).
+--
+-- SET NULL, not CASCADE: deleting the post must not delete someone else's
+-- message out of a thread. The card degrades to unavailable instead.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS shared_post_id text REFERENCES posts(id) ON DELETE SET NULL;
+-- Partial: almost no message shares anything, and the only read filters on
+-- IS NOT NULL. Indexing the NULLs would be most of the table for no reads.
+CREATE INDEX IF NOT EXISTS idx_messages_shared_post ON messages(shared_post_id) WHERE shared_post_id IS NOT NULL;
 
 -- ─── REPLIES ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS replies (

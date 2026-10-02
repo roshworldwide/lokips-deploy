@@ -129,6 +129,19 @@ artifacts.
 - The marketplace catalogue is served from `GET /tools`, so a catalogue import
   lands on Android with **no rebuild and no store release** — that's an explicit
   design goal of `backend/scripts/import-tools.ts`.
+- **Share in Clips opens `ui/feature/messages/SendPostScreen.kt`** (share spec
+  §1–§2, `SendPostRoute`), not the OS chooser — Copy link and WhatsApp sit in its
+  header. Focusing search drops the media preview; back, clear or dismissing the
+  keyboard restores it. The feed's post share still uses the chooser. The
+  5-recipient cap is client-side because there is no batch share endpoint: the
+  ViewModel loops `findOrCreate` + `send` per recipient. It must stay identical
+  to iOS `SendPostView.swift` — the spec requires the two to match.
+- **`core/common/MediaAspect.kt` is one of three copies** of the Fit-don't-crop
+  rule (web and iOS hold the others) — see [monorepo.md](monorepo.md).
+  `RESIZE_MODE_ZOOM` is reachable only for a vertical clip in the reels player;
+  everywhere else is `RESIZE_MODE_FIT` / `ContentScale.Fit`. In `VideosScreen.kt`
+  the resize mode is set in `AndroidView`'s `update`, not `factory`, because the
+  factory runs once and the shape is only known after `onVideoSizeChanged`.
 - `docs/ANDROID_PROGRESS.md` tracks parity against web/iOS. Check it before
   assuming a feature exists.
 - No Fastlane equivalent here; releases are manual via `bundleRelease` + Play

@@ -38,7 +38,9 @@ export function ReplyBody({ content, className }: { content: string; className?:
               key={`img-${i}`}
               src={src}
               alt=""
-              className="w-full object-cover max-h-[320px] rounded-xl border border-border/50"
+              // Contain, per the media spec — reply media is not cropped to
+              // the height cap.
+              className="w-full max-h-[320px] object-contain rounded-xl border border-border/50"
               loading="lazy"
             />
           ))}

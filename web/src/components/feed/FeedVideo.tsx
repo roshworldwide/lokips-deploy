@@ -3,6 +3,7 @@ import { Play, Volume2, VolumeX } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTE_PATHS } from '@/lib/index';
 import { saveFeedReturn } from '@/lib/feedReturn';
+import { feedCardAspect } from '@/lib/mediaAspect';
 
 interface FeedVideoProps {
   src: string;
@@ -76,13 +77,22 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   // Mirrors the element's muted flag for the lower-left speaker toggle.
   const [isMuted, setIsMuted] = useState(true);
+  // The card takes the clip's own ratio rather than imposing one. Null until
+  // metadata lands, which leaves the tile unconstrained for that first moment —
+  // better than committing to 16:9 and visibly snapping to tall a frame later.
+  const [cardAspect, setCardAspect] = useState<number | null>(null);
 
   // Seek a hair past the start once metadata lands so the browser decodes and
   // paints a real frame instead of leaving the element black. Skipped if the
   // observer already started playback.
   const handleLoadedMetadata = () => {
     const v = videoRef.current;
-    if (!v || !v.paused) return;
+    if (!v) return;
+    // Card shape follows the file: a 9:16 clip gets a tall card, a 16:9 clip a
+    // wide one. Measured before the early-return below, because the shape still
+    // matters for a clip the observer has already started playing.
+    setCardAspect(feedCardAspect(v.videoWidth, v.videoHeight));
+    if (!v.paused) return;
     try {
       if (v.currentTime === 0 && Number.isFinite(v.duration) && v.duration > 0.2) {
         v.currentTime = 0.1;
@@ -150,6 +160,12 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
   return (
     <div
       className={`relative bg-black overflow-hidden cursor-pointer group ${className}`}
+      // Shape comes from the file, clamped by `feedCardAspect` so a freak ratio
+      // can't produce a card several viewports tall. Before metadata lands we
+      // hold a neutral 16:9 box: `preload="metadata"` makes that window short,
+      // and a <video> with no explicit ratio defaults to an intrinsic 2:1, so
+      // letting it flow would jitter too — this way the one resize is ours.
+      style={{ aspectRatio: String(cardAspect ?? 16 / 9) }}
       onClick={openInVideos}
       role="button"
       tabIndex={0}
@@ -165,7 +181,10 @@ export function FeedVideo({ src, postId, className = '' }: FeedVideoProps) {
       <video
         ref={videoRef}
         src={src}
-        className="w-full max-h-[400px] object-cover"
+        // The tile already carries the clip's ratio, so `contain` fills it edge
+        // to edge with nothing cropped — a vertical clip is full bleed, a
+        // horizontal one is a wide card. Never `cover`: that cropped faces.
+        className="absolute inset-0 w-full h-full object-contain"
         preload="metadata"
         muted
         loop
