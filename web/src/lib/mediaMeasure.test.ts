@@ -43,10 +43,13 @@ describe('mediaMetaFor', () => {
     expect(mediaMetaFor(['https://cdn/empty.jpg'])).toBeUndefined();
   });
 
-  it('keeps a duration-only measurement', () => {
+  it('drops a measurement without both dimensions', () => {
     // An audio-ish or undecodable-frame video may yield duration but no size.
+    // POST /posts requires width + height in every entry, so sending it would
+    // reject the whole post.
     rememberMediaMeta('https://cdn/dur.mp4', { duration: 30 });
-    expect(mediaMetaFor(['https://cdn/dur.mp4'])).toEqual([{ duration: 30 }]);
+    rememberMediaMeta('https://cdn/half.jpg', { width: 640 });
+    expect(mediaMetaFor(['https://cdn/dur.mp4', 'https://cdn/half.jpg'])).toBeUndefined();
   });
 
   it('lets a re-upload of the same URL overwrite the old measurement', () => {

@@ -94,9 +94,14 @@ function measureImage(url: string): Promise<MeasuredMedia> {
 const MAX_REMEMBERED = 100;
 const remembered = new Map<string, MeasuredMedia>();
 
-/** Record what an upload turned out to be. Called by `uploadFile`. */
+/**
+ * Record what an upload turned out to be. Called by `uploadFile`. Only a full
+ * width + height pair is kept: `POST /posts` rejects a `mediaMeta` entry
+ * without both, so a duration-only measurement (an audio-only "video") would
+ * fail the whole post. iOS and Android apply the same rule.
+ */
 export function rememberMediaMeta(url: string, meta: MeasuredMedia): void {
-  if (!url || (!meta.width && !meta.duration)) return;
+  if (!url || !meta.width || !meta.height) return;
   // Re-inserting moves the key to the end, so the oldest is evicted first.
   remembered.delete(url);
   remembered.set(url, meta);
