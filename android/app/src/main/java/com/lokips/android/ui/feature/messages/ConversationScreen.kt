@@ -41,7 +41,9 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -466,6 +468,92 @@ private fun DateSeparator(ts: Long) {
     }
 }
 
+/**
+ * §3: "Card height = media height. No extra caption block." The card is only
+ * the photo or video — the post's own text is deliberately not rendered, and
+ * the sender's note is a separate bubble above. Overlays match the Send screen:
+ * handle pill lower-right, type badge upper-right. Port of iOS
+ * `ConversationView.sharedPostCard`; keep the two in step.
+ */
+@Composable
+private fun SharedPostCard(post: Message.SharedPost?, onOpenPost: (String) -> Unit) {
+    val colors = LokipsTheme.colors
+    if (post == null) {
+        // `sharedPostId` set but no post: deleted after sharing. Distinguishable
+        // from "never shared", which is why the id stays set.
+        Text(
+            "This post is no longer available",
+            style = LokipsType.sans(13),
+            color = colors.muted,
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.hover)
+                .padding(12.dp),
+        )
+        return
+    }
+    Box(
+        modifier = Modifier
+            .size(width = 240.dp, height = 260.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black)
+            // §3: "Tap card opens the original post."
+            .clickable { onOpenPost(post.id) },
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = post.firstMediaUrl,
+            contentDescription = null,
+            // Fit, never crop — the media rule applies here too.
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Play button only on video, per the spec.
+        if (post.isVideo) {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
+                .clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (post.isVideo) Icons.Filled.Videocam else Icons.Filled.Image,
+                contentDescription = if (post.isVideo) "Video" else "Photo",
+                tint = Color.White,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+        post.author?.let { author ->
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp)
+                    .clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    model = author.avatar,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(16.dp).clip(CircleShape),
+                )
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    "@${author.username}",
+                    style = LokipsType.sans(11, FontWeight.SemiBold),
+                    color = Color.White,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun MessageBubble(
     message: Message,
@@ -476,6 +564,11 @@ private fun MessageBubble(
     quotedFor: (String) -> Message?,
     onReply: (Message) -> Unit,
     onLongPress: (Message) -> Unit,
+    /**
+     * §3: tapping a share card opens the original post. Defaulted so existing
+     * call sites that don't route anywhere stay valid.
+     */
+    onOpenPost: (String) -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     val isMine = message.isMine(viewerId)
@@ -530,6 +623,13 @@ private fun MessageBubble(
                 quotedFor(replyId)?.let { quoted ->
                     QuotedReplyChip(quoted = quoted, viewerId = viewerId, otherName = otherName)
                 }
+            }
+
+            // §3 inbox share card. Above any note, because the spec renders the
+            // sender's note as a normal bubble above the card rather than as a
+            // caption attached to it — the body is emitted further down.
+            if (!message.deletedForEveryone && message.sharedPostId != null) {
+                SharedPostCard(post = message.sharedPost, onOpenPost = onOpenPost)
             }
 
             message.mediaUrl?.let { url ->

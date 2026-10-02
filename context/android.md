@@ -88,6 +88,13 @@ artifacts.
 - The marketplace catalogue is served from `GET /tools`, so a catalogue import
   lands on Android with **no rebuild and no store release** — that's an explicit
   design goal of `backend/scripts/import-tools.ts`.
+- **`ui/feature/messages/SendPostScreen.kt` is §1 only and not yet reachable.**
+  It implements the default Send video screen from the share spec, but nothing
+  navigates to it — `VideosScreen.kt` still fires an `Intent.ACTION_SEND`. §2
+  (hiding the preview when search takes focus) is unbuilt. The 5-recipient cap
+  is client-side because there is no batch share endpoint: the ViewModel loops
+  `findOrCreate` + `send` per recipient. It must stay identical to iOS
+  `SendPostView.swift` — the spec requires the two to match.
 - **`core/common/MediaAspect.kt` is one of three copies** of the Fit-don't-crop
   rule (web and iOS hold the others) — see [monorepo.md](monorepo.md).
   `RESIZE_MODE_ZOOM` is reachable only for a vertical clip in the reels player;

@@ -1,6 +1,5 @@
 package com.lokips.android.ui.feature.videos
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +65,6 @@ import androidx.compose.foundation.layout.height
 import coil3.compose.AsyncImage
 import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.MediaAspect
-import com.lokips.android.core.common.ShareLinks
 import kotlinx.coroutines.delay
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.UserAvatar
@@ -84,9 +82,13 @@ fun VideosScreen(
     onOpenPost: (String) -> Unit = {},
     // Opens the post scrolled to its comments section (comment rail button).
     onOpenPostComments: (String) -> Unit = {},
+    /**
+     * Share spec §1 — opens the in-app Send video screen for this reel.
+     * Defaulted to a no-op so headless/screenshot renders need not supply it.
+     */
+    onSendVideo: (VideoReel) -> Unit = {},
     vm: VideosViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val store = LocalFeedStore.current
     val ui by vm.ui.collectAsStateWithLifecycle()
 
@@ -106,16 +108,10 @@ fun VideosScreen(
         onFollow = { reel -> vm.toggleFollow(reel) },
         onOpenProfile = { reel -> onOpenProfile(reel.authorHandle) },
         onReelViewed = store::recordImpression,
-        onShare = { reel ->
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                // Path-based link (not the old hash route) so it gets a real
-                // Open-Graph preview — see ShareLinks.post (client 2026-08-14).
-                putExtra(Intent.EXTRA_TEXT, ShareLinks.post(reel.id))
-                putExtra(Intent.EXTRA_SUBJECT, reel.caption.ifEmpty { "Check this video" })
-            }
-            context.startActivity(Intent.createChooser(send, null))
-        },
+        // Share spec §1: the in-app Send video screen, not the OS chooser.
+        // Copy link and WhatsApp live in that screen's header, so leaving
+        // Lokips is still one tap from here.
+        onShare = { reel -> onSendVideo(reel) },
     )
 }
 

@@ -16,6 +16,16 @@ data class Message(
     val readAt: Long? = null,
     /** Tombstoned by "delete for everyone" — shown as "This message was deleted". */
     val deletedForEveryone: Boolean = false,
+    /**
+     * Migration 047. Both are additive — a client built before the share
+     * feature simply ignores them.
+     *
+     * The pair is deliberately independent: [sharedPostId] stays set while
+     * [sharedPost] comes back null once the post is deleted, which is how the
+     * card tells "never shared" from "no longer available".
+     */
+    val sharedPostId: String? = null,
+    val sharedPost: SharedPost? = null,
     /** Local-only: the send failed (e.g. recipient blocked me) — red "!" in the bubble. */
     @kotlinx.serialization.Transient val sendFailed: Boolean = false,
 ) {
@@ -28,6 +38,27 @@ data class Message(
         val name: String,
         val size: Int,
     )
+
+    /** The hydrated post behind an inbox share card (§3). */
+    @Serializable
+    data class SharedPost(
+        val id: String,
+        val media: List<String> = emptyList(),
+        val mediaType: String? = null,
+        val content: String = "",
+        val author: Author? = null,
+    ) {
+        @Serializable
+        data class Author(
+            val id: String,
+            val username: String = "",
+            val name: String = "",
+            val avatar: String? = null,
+        )
+
+        val isVideo: Boolean get() = mediaType == "video"
+        val firstMediaUrl: String? get() = media.firstOrNull()
+    }
 
     /**
      * True if the viewer authored this message — used for right-vs-left
@@ -82,4 +113,10 @@ data class SendMessagePayload(
     val mediaUrl: String? = null,
     val document: Message.DocumentAttachment? = null,
     val replyTo: String? = null,
+    /**
+     * Share a post into the thread (migration 047). The optional [body] rides
+     * along as the sender's note, which the spec renders as a normal bubble
+     * ABOVE the card rather than as a caption inside it.
+     */
+    val sharedPostId: String? = null,
 )

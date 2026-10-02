@@ -635,6 +635,9 @@ private struct MessageBubbleView: View {
     let quotedFor: (String) -> Message?
     let onReply: (Message) -> Void
     let onLongPress: (Message) -> Void
+    /// §3: tapping a share card opens the original post. Optional so existing
+    /// call sites that don't route anywhere stay valid.
+    var onOpenPost: ((String) -> Void)? = nil
 
     @State private var dragX: CGFloat = 0
     private let swipeTrigger: CGFloat = 40
@@ -677,11 +680,91 @@ private struct MessageBubbleView: View {
             }
     }
 
+    /// §3: "Card height = media height. No extra caption block." The card is
+    /// only the photo or video — the post's own text is deliberately not shown,
+    /// and the sender's note is a separate bubble above. Overlays match the Send
+    /// screen: handle pill lower-right, type badge upper-right.
+    @ViewBuilder
+    private var sharedPostCard: some View {
+        if let post = message.sharedPost {
+            ZStack {
+                Color.black
+                CachedImage(url: post.firstMediaURL) { phase in
+                    switch phase {
+                    // Fit, never fill — the media rule applies here too.
+                    case .success(let img): img.resizable().scaledToFit()
+                    default: Color.lokipsHover
+                    }
+                }
+                // Play button only on video, per the spec.
+                if post.isVideo {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 4)
+                }
+            }
+            .frame(width: 240, height: 260)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: post.isVideo ? "video.fill" : "photo.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(.black.opacity(0.6))
+                    .clipShape(Circle())
+                    .padding(6)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let author = post.author {
+                    HStack(spacing: 4) {
+                        CachedImage(url: author.avatar.flatMap(URL.init(string:))) { phase in
+                            switch phase {
+                            case .success(let img): img.resizable().scaledToFill()
+                            default: Color.lokipsHover
+                            }
+                        }
+                        .frame(width: 16, height: 16)
+                        .clipShape(Circle())
+                        Text("@\(author.username)")
+                            .font(LokipsFont.sans(11, .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.55))
+                    .clipShape(Capsule())
+                    .padding(6)
+                }
+            }
+            .contentShape(Rectangle())
+            // §3: "Tap card opens the original post."
+            .onTapGesture { onOpenPost?(post.id) }
+        } else {
+            // `sharedPostId` set but no post: it was deleted after sharing.
+            // Distinguishable from "never shared", which is why the id stays.
+            Text("This post is no longer available")
+                .font(LokipsFont.sans(13))
+                .foregroundStyle(.lokipsMuted)
+                .padding(12)
+                .frame(width: 240)
+                .background(Color.lokipsHover)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
     @ViewBuilder
     private func bubbleContent(isMine: Bool) -> some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
             if let replyId = message.replyTo, let quoted = quotedFor(replyId) {
                 quotedReplyChip(quoted)
+            }
+
+            // §3 inbox share card. Sits ABOVE any note, because the spec renders
+            // the sender's note as a normal bubble above the card rather than as
+            // a caption attached to it — `bubbleContent` emits the body last.
+            if !message.deletedForEveryone, message.sharedPostId != nil {
+                sharedPostCard
             }
 
             if !message.deletedForEveryone, let mediaUrl = message.mediaUrl, let url = URL(string: mediaUrl) {

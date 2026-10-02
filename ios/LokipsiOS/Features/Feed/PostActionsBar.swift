@@ -7,6 +7,7 @@ struct PostActionsBar: View {
     var showImpressions: Bool = true
 
     @Environment(\.feedStore) private var store
+    @State private var showSendSheet = false
 
     private var iconSize: CGFloat { compact ? 15 : 18 }
     private var countSize: CGFloat { compact ? 11 : 13 }
@@ -36,6 +37,25 @@ struct PostActionsBar: View {
             )
             Spacer(minLength: 0)
 
+            // A post with media opens the in-app Send screen (share spec §1);
+            // Copy link and WhatsApp live in that screen's header, so leaving
+            // Lokips is still one tap. A text-only post has nothing to preview,
+            // so it keeps the system share sheet.
+            if post.media.first != nil {
+                Button {
+                    showSendSheet = true
+                    Task {
+                        await Analytics.shared.track(.postShared, [
+                            "post_id": .string(post.id),
+                            "dest": .string("inbox"),
+                        ])
+                    }
+                } label: {
+                    actionLabel(icon: "square.and.arrow.up", count: nil, tint: .lokipsMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share")
+            } else {
             ShareLink(
                 item: ShareLinks.post(post.id),
                 subject: Text("Post by @\(post.authorHandle) on Lokips"),
@@ -54,6 +74,7 @@ struct PostActionsBar: View {
                     await Analytics.shared.track(.shareExternal, ["dest": .string("ios_share_sheet")])
                 }
             })
+            }
             Spacer(minLength: 0)
 
             if showImpressions {
@@ -68,6 +89,15 @@ struct PostActionsBar: View {
                 tint: post.isSaved ? .lokipsBlue : .lokipsMuted,
                 haptic: true,
                 onTap: { Task { await store.toggleSave(post.id) } }
+            )
+        }
+        .sheet(isPresented: $showSendSheet) {
+            SendPostView(
+                postId: post.id,
+                mediaURL: post.media.first.flatMap(URL.init(string:)),
+                isVideo: post.mediaType == .video,
+                authorHandle: post.authorHandle,
+                authorAvatarURL: post.authorAvatar.flatMap(URL.init(string:))
             )
         }
     }

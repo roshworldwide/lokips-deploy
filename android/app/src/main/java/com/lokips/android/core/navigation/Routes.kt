@@ -28,6 +28,20 @@ import kotlinx.serialization.Serializable
 /** [focusReplyId] set = X-style "reply as its own thread": same post header,
  *  but only that reply + its nested replies are shown. */
 @Serializable data class PostDetailRoute(val postId: String, val focusReplyId: String? = null)
+
+/**
+ * Send video / Send post — share spec §1. The media details ride in the route
+ * rather than being re-fetched: the caller (feed card or reels player) already
+ * has the post in hand, and §1's preview must render immediately.
+ */
+@Serializable data class SendPostRoute(
+    val postId: String,
+    val mediaUrl: String? = null,
+    val isVideo: Boolean = false,
+    val authorHandle: String = "",
+    val authorAvatarUrl: String? = null,
+)
+
 @Serializable data class ProfileRoute(val username: String)
 @Serializable data class HashtagRoute(val tag: String)
 

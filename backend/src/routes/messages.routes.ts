@@ -5,7 +5,13 @@ import { currentUserId, requireUser } from '../auth/middleware.js';
 import { AppError, BadRequest, Forbidden, NotFound } from '../lib/errors.js';
 import { isBlockedEitherWay, isMuted } from '../lib/blocks.js';
 import { parseBody, parseParams, parseQuery, Cursor, IdParam } from '../lib/validate.js';
-import { decodeCursor, encodeCursor, makeId } from '../lib/paginate.js';
+import {
+  decodeCursor,
+  decodeShareRecipientCursor,
+  encodeCursor,
+  encodeShareRecipientCursor,
+  makeId,
+} from '../lib/paginate.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { botBadge } from '../bots/badge.js';
 
@@ -20,6 +26,10 @@ const ShareRecipientsQuery = z
     // video screen shows before anyone types.
     q: z.string().max(120).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
+    // Opaque keyset cursor from the previous page's `nextCursor`. Omitted on
+    // the first page. Changing `q` invalidates it — the result set is different,
+    // so the client must start a new scroll rather than carry the old position.
+    cursor: z.string().max(512).optional(),
   })
   .strict();
 
@@ -214,34 +224,62 @@ const routes: FastifyPluginAsync = async (app) => {
       params.push(like, like);
     }
 
+    // A cursor that won't decode is rejected rather than quietly treated as
+    // "first page" — silently restarting the list looks to the user like the
+    // scroll jumped back to the top for no reason.
+    let after: ReturnType<typeof decodeShareRecipientCursor> = null;
+    if (q.cursor !== undefined) {
+      after = decodeShareRecipientCursor(q.cursor);
+      if (!after) throw BadRequest('invalid cursor');
+    }
+    let keyset = '';
+    if (after) {
+      // Row-value comparison over the SAME normalised ranks the ORDER BY uses,
+      // which is the whole reason the flags are inverted: three ascending
+      // components can be compared as one tuple, so "everything after this row"
+      // is a single predicate instead of nested ORs.
+      keyset =
+        ' WHERE ((1 - e.follows_me), (1 - e.is_verified), e.username) > (?, ?, ?)';
+      params.push(1 - after.followsMe, 1 - after.isVerified, after.username);
+    }
+
     const rows = (await getDb()
       .prepare(
-        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified,
-                CASE WHEN f_them_me.follower_id IS NOT NULL THEN 1 ELSE 0 END AS follows_me
-         FROM users u
-         -- they follow me  → ranks them first, and satisfies 'following'
-         LEFT JOIN follows f_them_me ON f_them_me.follower_id = u.id AND f_them_me.followed_id = ?
-         -- I follow them   → satisfies 'followers' and the private-account rule
-         LEFT JOIN follows f_me_them ON f_me_them.follower_id = ? AND f_me_them.followed_id = u.id
-         WHERE u.id <> ?
-           AND u.deleted_at IS NULL
-           AND COALESCE(u.status, 'active') = 'active'
-           AND u.allow_messages = 1
-           AND NOT EXISTS (
-             SELECT 1 FROM user_blocks b
-             WHERE (b.blocker_id = u.id AND b.blocked_id = ?)
-                OR (b.blocker_id = ? AND b.blocked_id = u.id)
-           )
-           AND CASE
-                 WHEN u.is_private = 1 THEN f_me_them.follower_id IS NOT NULL
-                 WHEN COALESCE(u.who_can_message, 'everyone') = 'followers' THEN f_me_them.follower_id IS NOT NULL
-                 WHEN COALESCE(u.who_can_message, 'everyone') = 'following' THEN f_them_me.follower_id IS NOT NULL
-                 ELSE TRUE
-               END
-           ${search}
+        // The eligibility set is an inner query so the outer one can filter on
+        // `follows_me`, which is computed per row and therefore not referenceable
+        // from the WHERE clause that produces it.
+        `SELECT e.id, e.name, e.username, e.avatar_url, e.is_bot, e.is_verified, e.follows_me
+         FROM (
+           SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified,
+                  CASE WHEN f_them_me.follower_id IS NOT NULL THEN 1 ELSE 0 END AS follows_me
+           FROM users u
+           -- they follow me  → ranks them first, and satisfies 'following'
+           LEFT JOIN follows f_them_me ON f_them_me.follower_id = u.id AND f_them_me.followed_id = ?
+           -- I follow them   → satisfies 'followers' and the private-account rule
+           LEFT JOIN follows f_me_them ON f_me_them.follower_id = ? AND f_me_them.followed_id = u.id
+           WHERE u.id <> ?
+             AND u.deleted_at IS NULL
+             AND COALESCE(u.status, 'active') = 'active'
+             AND u.allow_messages = 1
+             AND NOT EXISTS (
+               SELECT 1 FROM user_blocks b
+               WHERE (b.blocker_id = u.id AND b.blocked_id = ?)
+                  OR (b.blocker_id = ? AND b.blocked_id = u.id)
+             )
+             AND CASE
+                   WHEN u.is_private = 1 THEN f_me_them.follower_id IS NOT NULL
+                   WHEN COALESCE(u.who_can_message, 'everyone') = 'followers' THEN f_me_them.follower_id IS NOT NULL
+                   WHEN COALESCE(u.who_can_message, 'everyone') = 'following' THEN f_them_me.follower_id IS NOT NULL
+                   ELSE TRUE
+                 END
+             ${search}
+         ) e
+         ${keyset}
          -- §4's ordering: the sender's own followers first, then everyone else
-         -- who allows them. Verification and handle only break ties.
-         ORDER BY follows_me DESC, u.is_verified DESC, u.username ASC
+         -- who allows them. Verification and handle only break ties. Expressed
+         -- as ascending ranks so the keyset above can compare one tuple; both
+         -- flags are NOT NULL so no COALESCE is needed to keep that total.
+         ORDER BY (1 - e.follows_me) ASC, (1 - e.is_verified) ASC, e.username ASC
          LIMIT ?`,
       )
       .all(...params, q.limit)) as {
@@ -254,6 +292,7 @@ const routes: FastifyPluginAsync = async (app) => {
       follows_me: number;
     }[];
 
+    const last = rows[rows.length - 1];
     return {
       recipients: rows.map((r) => ({
         id: r.id,
@@ -266,6 +305,13 @@ const routes: FastifyPluginAsync = async (app) => {
         followsMe: r.follows_me === 1,
         ...botBadge(r.is_bot),
       })),
+      // Null on a short page: fewer rows than asked for means this was the end,
+      // so the client stops rather than firing one more request to learn that.
+      // Additive — clients built before pagination simply ignore it.
+      nextCursor:
+        last && rows.length === q.limit
+          ? encodeShareRecipientCursor(last.follows_me, last.is_verified, last.username)
+          : null,
     };
   });
 

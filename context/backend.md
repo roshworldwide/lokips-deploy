@@ -119,6 +119,25 @@ created *before* `posts` and the FK needs its target to exist.
 > rejects the send — the exact failure the share spec was written to prevent.
 > Change one, change both; `test/share-inbox.test.ts` asserts both halves.
 
+`/share-recipients` is **keyset-paginated**: `?limit&cursor`, returning
+`nextCursor` (null on the last page, so the client stops without a final empty
+request). The ordering is `(follows_me DESC, is_verified DESC, username ASC)`,
+normalised in SQL to three *ascending* ranks (`1 - flag`) so one row-value
+comparison expresses "everything after this row" instead of nested ORs. The
+eligibility set is an inner query because `follows_me` is computed per row and
+can't be referenced from the WHERE that produces it. `username` is
+`citext NOT NULL UNIQUE`, so the triple is unique and paging is exact — no
+repeats, nothing skipped.
+
+> A cursor that won't decode is a **400, not a silent restart**. Quietly serving
+> page 1 looks to the user like the scroll jumped back to the top, which is far
+> harder to diagnose than an error. Codec in `lib/paginate.ts`;
+> `test/shareRecipientCursor.test.ts` covers it with no database.
+
+**There is no batch share endpoint** — a share to N people is N× `findOrCreate`
++ `send`. The product's 5-recipient cap is therefore enforced client-side only;
+if that limit ever needs to be authoritative, it needs a batch route to live on.
+
 > **Name collision:** `opinion_votes.opinion_id` is a foreign key to
 > `opinions(id)`. `users.opinion_handle` is a user's public pseudonym. They are
 > unrelated — which is exactly why the user column is *not* called `opinion_id`.

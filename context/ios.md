@@ -86,6 +86,13 @@ lanes do that manually.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review
   friction. Read `IOS_REVIEW_LOG.md` before a resubmission.
+- **`Features/Messages/SendPostView.swift` is §1 only and not yet reachable.**
+  It implements the default Send video screen from the share spec, but nothing
+  navigates to it yet — `Features/Feed/PostActionsBar.swift:39` still hands off
+  to the system `ShareLink`. §2 (hiding the preview when search takes focus) is
+  also unbuilt. The 5-recipient cap is enforced here in the client because there
+  is no batch share endpoint: the screen loops `findOrCreate` + `send` per
+  recipient. Android must match it — keep the two in step.
 - **`Utilities/MediaAspect.swift` is one of three copies** of the Fit-don't-crop
   rule (web and Android hold the others) — see [monorepo.md](monorepo.md). The
   video gravity in `Features/Videos/VideosView.swift` and
