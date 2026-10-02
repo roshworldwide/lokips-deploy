@@ -85,15 +85,17 @@ class MyOpinionsViewModel @Inject constructor(
         }
     }
 
-    fun vote(opinion: Opinion, dir: String, onError: (String) -> Unit) {
-        val optimistic = opinion.withVote(dir)
+    /** Votes on [id], read from current state (see [LTopicDetailViewModel.vote]). */
+    fun vote(id: String, dir: String, onError: (String) -> Unit) {
+        val before = _ui.value.opinions.firstOrNull { it.id == id } ?: return
+        val optimistic = before.withVote(dir)
         replace(optimistic)
         viewModelScope.launch {
-            runCatching { repository.vote(opinion.id, optimistic.myVote) }
+            runCatching { repository.vote(id, optimistic.myVote) }
                 // The vote response has no `topic`; keep ours so the card keeps its header.
-                .onSuccess { fresh -> replace(fresh.copy(topic = opinion.topic)) }
+                .onSuccess { fresh -> replace(fresh.copy(topic = before.topic)) }
                 .onFailure { e ->
-                    replace(opinion)
+                    replace(before)
                     onError(e.userMessage("Couldn't save your vote."))
                 }
         }
@@ -198,7 +200,7 @@ fun MyOpinionsScreen(
                         )
                         OpinionCard(
                             opinion = opinion,
-                            onVote = { dir -> vm.vote(opinion, dir) { msg -> toast.show(msg) } },
+                            onVote = { dir -> vm.vote(opinion.id, dir) { msg -> toast.show(msg) } },
                             onShare = { copyLink(ShareLinks.opinion(topic.slug, opinion.id)) },
                             onToggleSave = { vm.toggleSave(opinion) { msg -> toast.show(msg) } },
                             onDelete = { vm.delete(opinion) { msg -> toast.show(msg) } },

@@ -520,6 +520,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
                     onOpenProfile = { nav.navigate(ProfileRoute(it)) { launchSingleTop = true } },
                     onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
+                    onOpenLTopic = { nav.navigate(LTopicRoute(it)) },
+                    onOpenOpinion = { slug, id -> nav.navigate(LTopicRoute(slug, focusOpinionId = id)) },
                 )
             }
             composable<SettingsRoute> { e ->

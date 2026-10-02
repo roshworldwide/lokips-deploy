@@ -106,7 +106,7 @@ reach the client (they did until 2026-10-01).
 ## Data model
 
 `src/schema.pg.sql` (983 lines) is an **idempotent consolidated baseline** with
-migrations 001–016 already baked in. Migrations `017`–`047` in
+migrations 001–016 already baked in. Migrations `017`–`048` in
 `src/migrations/` run forward on top; `initDb()` holds a Postgres **advisory
 lock** while applying them, so rolling deploys can't race.
 
@@ -148,7 +148,15 @@ L.Topics (`ltopics`) are `L.<slug>`: `slug` is `citext UNIQUE`, letters and
 digits only, and topics are **permanent** — there is no delete route, by
 design. The creator's handle is public and topics list on their profile.
 Logos are small `data:` URLs (clients crop to 160px). Opinions sort by
-`upvotes − downvotes`, then newest (offset pagination, since the score moves).
+`score` = `upvotes − downvotes`, then more upvotes, then newest (offset
+pagination, since the score moves); each opinion carries `score` so clients
+don't re-derive it. `POST /opinions/:id/vote` takes `{ dir: 'up'|'down'|null }`
+and writes only the opinion in the path — one row per (opinion, user), so up
+replaces down; the client sends `null` to clear (the server doesn't toggle, so
+a retried request is idempotent). Saving a topic and saving an opinion are
+independent; `GET /opinions/saved` lists both for the Saved page's Opinions
+tab (newest save first, 100 each, no cursor; migration 048 indexes the save
+tables by user).
 Views are batched through `POST /opinions/views` and count once per viewer per
 hour (`opinion_view_log`). Every opinions table with a `user_id` is in
 `OWNED_BY_USER` (`lib/accountLifecycle.ts`), so a permanent delete scrubs

@@ -12,6 +12,7 @@ import {
   formatCount,
   opinionPath,
   queueView,
+  scoreOf,
   topicCreatedLabel,
   topicLetter,
   topicPath,
@@ -233,7 +234,8 @@ export function OpinionCard({
     <article
       ref={ref}
       id={`opinion-${id}`}
-      className={`flex gap-3 px-5 py-4 transition-colors ${highlight ? 'bg-primary/5' : 'hover:bg-muted/30'}`}
+      // scroll-mt: a re-ranked card scrolled into view clears the sticky screen bar.
+      className={`flex scroll-mt-[calc(var(--op-top)_+_var(--op-bar)_+_1rem)] gap-3 px-5 py-4 transition-colors ${highlight ? 'bg-primary/5' : 'hover:bg-muted/30'}`}
     >
       {showIdentity ? <BtAvatar seed={opinion.avatarSeed} /> : null}
       <div className="min-w-0 flex-1">
@@ -312,13 +314,13 @@ export function TopicSave({ id }: { id: string }) {
  * profile "L.Topics" tab so both look identical. Without `onWrite` (the
  * profile), "Write opinion" opens the topic with the compose sheet up.
  */
-export function TopicCard({ id, onWrite }: { id: string; onWrite?: () => void }) {
+export function TopicCard({ id, onWrite, from }: { id: string; onWrite?: () => void; from?: 'saved' }) {
   const topic = useOpinions((s) => s.topics[id]);
   const navigate = useNavigate();
   const ref = useSeen(() => queueView('topic', id), true, 0.35);
   if (!topic) return null;
-  const open = () => navigate(topicPath(topic.slug));
-  const write = onWrite ?? (() => navigate(topicPath(topic.slug), { state: { compose: true } }));
+  const open = () => navigate(topicPath(topic.slug), { state: { from } });
+  const write = onWrite ?? (() => navigate(topicPath(topic.slug), { state: { compose: true, from } }));
 
   return (
     <section
@@ -553,6 +555,69 @@ export function UserLTopics({ userId }: { userId: string }) {
           ))}
         </div>
       )}
+      <OpinionsToast />
+    </div>
+  );
+}
+
+/**
+ * The Saved page's Opinions tab: saved L.Topics, then saved opinions. Each is
+ * saved on its own, and unsaving one anywhere drops it from here at once.
+ */
+export function SavedOpinions({ topicIds, opinionIds }: { topicIds: string[]; opinionIds: string[] }) {
+  const topics = useOpinions((s) => s.topics);
+  const opinions = useOpinions((s) => s.opinions);
+  const navigate = useNavigate();
+  const savedTopics = topicIds.filter((id) => topics[id]?.isSaved);
+  const savedOpinions = opinionIds.filter((id) => opinions[id]?.isSaved && opinions[id].topic);
+  const heading = (label: string, count: number) => (
+    <h2 className="mb-3 text-sm font-semibold text-muted-foreground">
+      {label} <span className="tabular-nums">({count})</span>
+    </h2>
+  );
+
+  return (
+    <div className="op-root space-y-8">
+      {savedTopics.length > 0 ? (
+        <section>
+          {heading('L.Topics', savedTopics.length)}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {savedTopics.map((id) => (
+              <TopicCard key={id} id={id} from="saved" />
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {savedOpinions.length > 0 ? (
+        <section>
+          {heading('Opinions', savedOpinions.length)}
+          <div className="space-y-4">
+            {savedOpinions.map((id) => {
+              const opinion = opinions[id];
+              const topic = opinion.topic!;
+              return (
+                <article key={id} className="overflow-hidden rounded-2xl border border-border bg-card">
+                  <button
+                    type="button"
+                    onClick={() => navigate(opinionPath(topic.slug, id), { state: { from: 'saved' } })}
+                    className="flex w-full items-center gap-3 border-b border-border px-5 py-3 text-left transition-colors hover:bg-muted/30"
+                  >
+                    <TopicMark name={topic.name} logo={topics[topic.id]?.logo} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-bold">{topic.name}</p>
+                      <p className="truncate text-sm text-muted-foreground">{topic.description}</p>
+                    </div>
+                    <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                      <span className="font-semibold text-foreground">{formatCount(scoreOf(opinion))}</span> score
+                    </span>
+                  </button>
+                  <OpinionCard id={id} slug={topic.slug} countView={false} />
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
       <OpinionsToast />
     </div>
   );

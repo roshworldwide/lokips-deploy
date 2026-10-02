@@ -83,7 +83,18 @@ Anything that means "reply" (action bars, reply counts and threads, reply
 notifications, who-can-reply) uses `components/icons/ReplyIcon.ts`, the same
 path as Android's `LokipsIcons.Reply` — not lucide `MessageSquare`/`MessageCircle`.
 `TopicCard` (`components/opinions/OpinionsUI.tsx`) is shared by the Opinions
-home and the profile's "L.Topics" tab. Clubs was removed
+home, the profile's "L.Topics" tab, and Saved.
+A thread is ranked by the server's order (score, then upvotes, then newest),
+and the store re-ranks `threads[id].ids` only on server-confirmed counts — a
+page load or a vote response, never the optimistic click. Re-ranking on the
+click slid the card out from under the pointer, so the vote looked like it had
+landed on the card below and a second click really did hit another opinion
+(bug report 2026-10-01). The voted card briefly highlights (`flashId`) and is
+scrolled into view if it moved. **Saved** (`pages/Saved.tsx`) has three tabs,
+Posts | Tools | Opinions; Opinions (`SavedOpinions` in `OpinionsUI.tsx`, from
+`GET /opinions/saved`) lists saved L.Topics, then saved opinions with their
+topic and score, all through the Opinions store so unsaving anywhere drops
+them at once. A thread opened from Saved goes back to Saved. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 

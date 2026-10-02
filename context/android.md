@@ -88,7 +88,13 @@ thread (`LTopicDetailScreen`, routed by slug via `LTopicRoute`), `MyOpinionsScre
 and `CreateTopicScreen`. `TopicCard` in `LTopicCard.kt` is shared with the
 profile "L.Topics" tab. Screens hold their own ViewModels rather than a shared
 store, because a singleton would carry one account's opinion ID across an
-account switch. Share copies the `ShareLinks.opinion*` URL to the clipboard,
+account switch. `LTopicDetailViewModel` keeps the thread ranked (`ThreadOrder`:
+score, upvotes, newest) and re-ranks only on the vote's server response, not
+the optimistic tap; votes go by opinion id read from current state, and rows
+`animateItem()` to their new rank (covered by `LTopicDetailViewModelTest`).
+**Saved** has Posts | Tools | Opinions tabs (Ideas is hidden); Opinions lists
+saved L.Topics and saved opinions from `GET /opinions/saved`, and a row opens
+the topic, or the opinion focused inside it. Share copies the `ShareLinks.opinion*` URL to the clipboard,
 matching web; it doesn't open the share sheet. Topic logos are `data:` URLs,
 decoded inline rather than through Coil.
 The Clubs feature was removed on 2026-09-30. `AdCampaignType.CLUBS` stays so

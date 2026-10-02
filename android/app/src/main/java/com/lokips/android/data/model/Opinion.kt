@@ -40,9 +40,10 @@ data class Opinion(
     val myVote: String? = null,
     val isSaved: Boolean = false,
     val isMine: Boolean = false,
-    /** Present on "My Opinions" rows only. */
+    /** Present on "My Opinions" and Saved rows only. */
     val topic: OpinionTopicRef? = null,
 ) {
+    /** The API's `score` (the thread's sort key), derived so an optimistic vote keeps it in step. */
     val score: Int get() = upvotes - downvotes
 }
 
@@ -73,6 +74,10 @@ data class MyOpinionsEnvelope(
     val opinions: List<Opinion>,
     val nextCursor: String? = null,
 )
+
+/** `GET /opinions/saved` — the Saved page's Opinions tab, newest save first. Opinions carry [Opinion.topic]. */
+@Serializable
+data class SavedOpinionsEnvelope(val topics: List<LTopic> = emptyList(), val opinions: List<Opinion> = emptyList())
 
 @Serializable
 data class SlugAvailability(val available: Boolean, val valid: Boolean)

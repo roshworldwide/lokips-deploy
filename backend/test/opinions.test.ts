@@ -93,6 +93,56 @@ describe('opinions', () => {
     expect(cleared).toMatchObject({ upvotes: 0, myVote: null });
   });
 
+  it('breaks score ties by upvotes, and a vote lands only on the opinion in the path', async () => {
+    const creator = await signup(app);
+    const u1 = await signup(app);
+    const u2 = await signup(app);
+    const s = slug();
+    await call(app, 'POST', '/opinions/topics', creator, { slug: s, description: 'x' });
+    const post = async (text: string) =>
+      (await call(app, 'POST', `/opinions/topics/${s}/opinions`, creator, { text })).json().opinion;
+    const quiet = await post('quiet');
+    const split = await post('split');
+    const last = await post('last');
+
+    await call(app, 'POST', `/opinions/${split.id}/vote`, u1, { dir: 'up' });
+    await call(app, 'POST', `/opinions/${split.id}/vote`, u2, { dir: 'down' });
+
+    const list = (await call(app, 'GET', `/opinions/topics/${s}`, creator)).json().opinions;
+    // All three score 0; `split` has the most upvotes, so it leads.
+    expect(list[0]).toMatchObject({ id: split.id, upvotes: 1, downvotes: 1, score: 0 });
+    for (const id of [quiet.id, last.id]) {
+      expect(list.find((o: { id: string }) => o.id === id)).toMatchObject({ upvotes: 0, downvotes: 0, score: 0 });
+    }
+
+    // Up replaces down for the same voter, on the same opinion.
+    const flipped = (await call(app, 'POST', `/opinions/${split.id}/vote`, u2, { dir: 'up' })).json().opinion;
+    expect(flipped).toMatchObject({ id: split.id, upvotes: 2, downvotes: 0, score: 2, myVote: 'up' });
+  });
+
+  it('lists saved topics and saved opinions independently, per viewer', async () => {
+    const a = await signup(app);
+    const b = await signup(app);
+    const s1 = slug();
+    const s2 = slug();
+    await call(app, 'POST', '/opinions/topics', a, { slug: s1, description: 'one' });
+    await call(app, 'POST', '/opinions/topics', a, { slug: s2, description: 'two' });
+    const op = (await call(app, 'POST', `/opinions/topics/${s2}/opinions`, a, { text: 'kept' })).json().opinion;
+    await call(app, 'POST', `/opinions/topics/${s1}/save`, b, { saved: true });
+    await call(app, 'POST', `/opinions/${op.id}/save`, b, { saved: true });
+
+    const saved = (await call(app, 'GET', '/opinions/saved', b)).json();
+    // Saving an opinion under L.<s2> did not save L.<s2>.
+    expect(saved.topics.map((t: { slug: string }) => t.slug)).toEqual([s1]);
+    expect(saved.opinions).toHaveLength(1);
+    expect(saved.opinions[0]).toMatchObject({ id: op.id, isSaved: true, score: 0, topic: { slug: s2, name: `L.${s2}` } });
+    expect(JSON.stringify(saved.opinions)).not.toContain(a.user.username);
+
+    expect((await call(app, 'GET', '/opinions/saved', a)).json()).toEqual({ topics: [], opinions: [] });
+    await call(app, 'POST', `/opinions/${op.id}/save`, b, { saved: false });
+    expect((await call(app, 'GET', '/opinions/saved', b)).json().opinions).toHaveLength(0);
+  });
+
   it('counts a view once per viewer per hour, and saves per viewer', async () => {
     const a = await signup(app);
     const b = await signup(app);

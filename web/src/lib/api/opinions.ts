@@ -71,6 +71,10 @@ export const fetchMyOpinions = (cursor?: string) =>
     `/opinions/me${qs({ cursor })}`,
   );
 
+/** The Saved page's Opinions tab; opinions carry `topic`. */
+export const fetchSavedOpinions = () =>
+  apiGet<{ topics: ApiLTopic[]; opinions: ApiOpinion[] }>('/opinions/saved');
+
 export const voteOpinion = async (id: string, dir: 'up' | 'down' | null) =>
   (await apiPost<{ opinion: ApiOpinion }>(`/opinions/${encodeURIComponent(id)}/vote`, { dir })).opinion;
 

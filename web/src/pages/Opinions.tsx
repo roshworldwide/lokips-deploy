@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { OpinionsIcon } from '@/components/icons/OpinionsIcon';
 import { ApiError, apiErrorMessage } from '@/lib/apiClient';
 import { fetchSlugAvailable } from '@/lib/api/opinions';
+import { ROUTE_PATHS } from '@/lib/index';
 import {
   ComposeModal,
   CreatorHandle,
@@ -17,7 +18,6 @@ import {
   TopicShare,
 } from '@/components/opinions/OpinionsUI';
 import {
-  byScore,
   formatCount,
   opinionPath,
   queueView,
@@ -324,6 +324,7 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
   const opinions = useOpinions((s) => s.opinions);
   const threads = useOpinions((s) => s.threads);
   const viewer = useOpinions((s) => s.viewer);
+  const flashId = useOpinions((s) => s.flashId);
   const [topicId, setTopicId] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -361,13 +362,17 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
 
   const topic = topicId ? topics[topicId] : undefined;
   const thread = topicId ? threads[topicId] : undefined;
-  // Re-sorted on every render so a vote moves an opinion, as in the prototype.
-  const list = useMemo(
-    () => (thread?.ids ?? []).map((id) => opinions[id]).filter(Boolean).sort(byScore),
-    [thread, opinions],
-  );
+  // The store keeps `ids` ranked on server counts (see `rank`); don't re-sort here
+  // on the optimistic ones, or a card moves under the pointer mid-click.
+  const list = useMemo(() => (thread?.ids ?? []).map((id) => opinions[id]).filter(Boolean), [thread, opinions]);
 
-  const back = () => navigate(from?.from === 'mine' ? '/opinions/my-opinions' : '/opinions');
+  // A vote just landed and may have re-ranked its card: keep it in view.
+  useEffect(() => {
+    if (flashId) document.getElementById(`opinion-${flashId}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [flashId]);
+
+  const back = () =>
+    navigate(from?.from === 'mine' ? '/opinions/my-opinions' : from?.from === 'saved' ? ROUTE_PATHS.SAVED : '/opinions');
 
   if (missing) {
     return (
@@ -410,7 +415,7 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
           ) : (
             <div className="divide-y divide-border">
               {list.map((o) => (
-                <OpinionCard key={o.id} id={o.id} slug={topic.slug} highlight={o.id === focusId} />
+                <OpinionCard key={o.id} id={o.id} slug={topic.slug} highlight={o.id === focusId || o.id === flashId} />
               ))}
             </div>
           )}

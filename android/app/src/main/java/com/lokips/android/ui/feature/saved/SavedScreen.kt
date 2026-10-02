@@ -43,15 +43,19 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lokips.android.data.model.InnovationIdea
+import com.lokips.android.data.model.LTopic
+import com.lokips.android.data.model.Opinion
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.feature.feed.PostCardView
+import com.lokips.android.ui.feature.opinions.TopicMark
+import com.lokips.android.ui.feature.opinions.formatCount
 import com.lokips.android.ui.feature.tools.AIToolCard
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
- * Saved bookmarks across three domains: Posts, Tools, Ideas — port of iOS
+ * Saved bookmarks: Posts, Tools, Opinions (Ideas is hidden) — port of iOS
  * `SavedView`. Segmented control on top, scroll list below. PUSHED → back arrow.
  *
  * Saved posts reuse [PostCardView] against the shared [LocalFeedStore] so
@@ -65,6 +69,8 @@ fun SavedScreen(
     onOpenTool: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    onOpenLTopic: (slug: String) -> Unit,
+    onOpenOpinion: (slug: String, opinionId: String) -> Unit,
     vm: SavedViewModel = hiltViewModel(),
 ) {
     val store = LocalFeedStore.current
@@ -82,6 +88,8 @@ fun SavedScreen(
         onOpenTool = onOpenTool,
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
+        onOpenLTopic = onOpenLTopic,
+        onOpenOpinion = onOpenOpinion,
     )
 }
 
@@ -96,6 +104,8 @@ internal fun SavedContent(
     onOpenTool: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    onOpenLTopic: (slug: String) -> Unit = {},
+    onOpenOpinion: (slug: String, opinionId: String) -> Unit = { _, _ -> },
 ) {
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -125,6 +135,7 @@ internal fun SavedContent(
             SavedTab("Tools", ui.tab == SavedTab.TOOLS, Modifier.weight(1f)) { onSelectTab(SavedTab.TOOLS) }
             // Ideas hidden along with the Innovation section.
             // SavedTab("Ideas", ui.tab == SavedTab.IDEAS, Modifier.weight(1f)) { onSelectTab(SavedTab.IDEAS) }
+            SavedTab("Opinions", ui.tab == SavedTab.OPINIONS, Modifier.weight(1f)) { onSelectTab(SavedTab.OPINIONS) }
         }
         HorizontalDivider(color = colors.border)
 
@@ -132,6 +143,7 @@ internal fun SavedContent(
             SavedTab.POSTS -> PostsList(ui, onOpenPost, onOpenProfile, onOpenHashtag)
             SavedTab.TOOLS -> ToolsList(ui, onOpenTool)
             SavedTab.IDEAS -> IdeasList(ui)
+            SavedTab.OPINIONS -> OpinionsList(ui, onOpenLTopic, onOpenOpinion)
         }
     }
 }
@@ -253,6 +265,97 @@ private fun IdeaRow(idea: InnovationIdea) {
         if (idea.body.isNotEmpty()) {
             Text(idea.body, style = LokipsType.sans(13), color = colors.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/**
+ * Saved L.Topics, then saved opinions (web `SavedOpinions`). Each is saved on
+ * its own: an opinion's topic only shows here if the topic itself was saved.
+ */
+@Composable
+private fun OpinionsList(
+    ui: SavedViewModel.UiState,
+    onOpenLTopic: (String) -> Unit,
+    onOpenOpinion: (String, String) -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    val topics = ui.savedTopics
+    val opinions = ui.savedOpinions.filter { it.topic != null }
+    val empty = topics.isEmpty() && opinions.isEmpty()
+    when {
+        ui.isLoading && empty -> Loading()
+        ui.error != null && empty -> ErrorState(ui.error)
+        empty -> EmptyStateView(
+            icon = Icons.Outlined.BookmarkBorder,
+            title = "No saved opinions yet",
+            message = "Save an L.Topic or an opinion with its bookmark and it'll show up here.",
+        )
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            if (topics.isNotEmpty()) {
+                item(key = "h-topics") { GroupHeader("L.Topics", topics.size) }
+                items(topics, key = { "t-${it.id}" }) { topic ->
+                    SavedTopicRow(topic) { onOpenLTopic(topic.slug) }
+                    HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
+                }
+            }
+            if (opinions.isNotEmpty()) {
+                item(key = "h-opinions") { GroupHeader("Opinions", opinions.size) }
+                items(opinions, key = { "o-${it.id}" }) { opinion ->
+                    SavedOpinionRow(opinion) { onOpenOpinion(opinion.topic!!.slug, opinion.id) }
+                    HorizontalDivider(color = colors.border, modifier = Modifier.padding(start = 16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(label: String, count: Int) {
+    Text(
+        "$label ($count)",
+        style = LokipsType.sans(13, FontWeight.SemiBold),
+        color = LokipsTheme.colors.muted,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+/** Topic name, opinion count, description; tap opens the L.Topic. */
+@Composable
+private fun SavedTopicRow(topic: LTopic, onOpen: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        TopicMark(topic.name, topic.logo)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(topic.name, style = LokipsType.sans(15, FontWeight.Bold), color = colors.blue, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${formatCount(topic.opinionCount)} opinions", style = LokipsType.sans(12), color = colors.muted)
+            Text(topic.description, style = LokipsType.sans(13), color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Parent topic + score, then the opinion text; tap opens the opinion inside its L.Topic. */
+@Composable
+private fun SavedOpinionRow(opinion: Opinion, onOpen: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                opinion.topic?.name.orEmpty(),
+                style = LokipsType.sans(13, FontWeight.Bold),
+                color = colors.blue,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text("${formatCount(opinion.score)} score", style = LokipsType.sans(12), color = colors.muted)
+        }
+        Text(opinion.text, style = LokipsType.sans(15), color = colors.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
     }
 }
 

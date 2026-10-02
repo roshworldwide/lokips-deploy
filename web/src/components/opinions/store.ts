@@ -6,6 +6,7 @@ import {
   fetchLTopic,
   fetchLTopics,
   fetchMyOpinions,
+  fetchSavedOpinions,
   postOpinion,
   recordOpinionViews,
   reportOpinion,
@@ -41,8 +42,12 @@ type OpinionsState = {
   mineLoaded: boolean;
   composeTopicId: string | null;
   toast: string | null;
+  /** The opinion whose vote just landed — flashed so the eye can follow it to its new rank. */
+  flashId: string | null;
 
   putTopics: (list: ApiLTopic[]) => void;
+  /** The Saved page's Opinions tab, newest save first. */
+  loadSaved: () => Promise<{ topicIds: string[]; opinionIds: string[] }>;
   loadHome: (more?: boolean) => Promise<void>;
   loadMine: (more?: boolean) => Promise<void>;
   /** Resolves the topic by slug (or id) and loads its first page of opinions. */
@@ -77,10 +82,25 @@ function mergeOpinions(map: Record<string, ApiOpinion>, list: ApiOpinion[]): Rec
   return next;
 }
 
+/** The API's `score`; derived the same way so an optimistic vote keeps it in step. */
 export const scoreOf = (o: ApiOpinion) => o.upvotes - o.downvotes;
 
-/** Thread order: best score first, then newest. */
-export const byScore = (a: ApiOpinion, b: ApiOpinion) => scoreOf(b) - scoreOf(a) || b.createdAt - a.createdAt;
+/** Thread order, as the server sorts it: best score, then more upvotes, then newest. */
+export const byScore = (a: ApiOpinion, b: ApiOpinion) =>
+  scoreOf(b) - scoreOf(a) || b.upvotes - a.upvotes || b.createdAt - a.createdAt;
+
+/**
+ * A thread's ids in rank order. Only called with server-confirmed counts
+ * (a page load, a vote response) — never on the optimistic click, or the
+ * card would jump out from under the pointer and the next click would land
+ * on whichever opinion slid into its place.
+ */
+const rank = (ids: string[], opinions: Record<string, ApiOpinion>) =>
+  ids
+    .map((id) => opinions[id])
+    .filter(Boolean)
+    .sort(byScore)
+    .map((o) => o.id);
 
 export const useOpinions = create<OpinionsState>((set, get) => ({
   viewer: null,
@@ -95,8 +115,15 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   mineLoaded: false,
   composeTopicId: null,
   toast: null,
+  flashId: null,
 
   putTopics: (list) => set((s) => ({ topics: { ...s.topics, ...byId(list) } })),
+
+  loadSaved: async () => {
+    const r = await fetchSavedOpinions();
+    set((s) => ({ topics: { ...s.topics, ...byId(r.topics) }, opinions: mergeOpinions(s.opinions, r.opinions) }));
+    return { topicIds: r.topics.map((t) => t.id), opinionIds: r.opinions.map((o) => o.id) };
+  },
 
   loadHome: async (more = false) => {
     const r = await fetchLTopics({ cursor: more ? get().homeCursor ?? undefined : undefined });
@@ -122,11 +149,14 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
   loadThread: async (slug, focus) => {
     const r = await fetchLTopic(slug, { focus });
     const list = r.focus ? [...r.opinions, r.focus] : r.opinions;
-    set((s) => ({
-      topics: { ...s.topics, [r.topic.id]: r.topic },
-      opinions: mergeOpinions(s.opinions, list),
-      threads: { ...s.threads, [r.topic.id]: { ids: uniq(list.map((o) => o.id)), cursor: r.nextCursor } },
-    }));
+    set((s) => {
+      const opinions = mergeOpinions(s.opinions, list);
+      return {
+        topics: { ...s.topics, [r.topic.id]: r.topic },
+        opinions,
+        threads: { ...s.threads, [r.topic.id]: { ids: rank(uniq(list.map((o) => o.id)), opinions), cursor: r.nextCursor } },
+      };
+    });
     return r.topic;
   },
 
@@ -134,13 +164,16 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
     const thread = get().threads[topicId];
     if (!thread?.cursor) return;
     const r = await fetchLTopic(topicId, { cursor: thread.cursor });
-    set((s) => ({
-      opinions: mergeOpinions(s.opinions, r.opinions),
-      threads: {
-        ...s.threads,
-        [topicId]: { ids: uniq([...thread.ids, ...r.opinions.map((o) => o.id)]), cursor: r.nextCursor },
-      },
-    }));
+    set((s) => {
+      const opinions = mergeOpinions(s.opinions, r.opinions);
+      return {
+        opinions,
+        threads: {
+          ...s.threads,
+          [topicId]: { ids: rank(uniq([...thread.ids, ...r.opinions.map((o) => o.id)]), opinions), cursor: r.nextCursor },
+        },
+      };
+    });
   },
 
   createTopic: async (slug, description, logo) => {
@@ -190,7 +223,19 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
     };
     set((s) => ({ opinions: { ...s.opinions, [id]: optimistic } }));
     voteOpinion(id, next).then(
-      (fresh) => set((s) => ({ opinions: mergeOpinions(s.opinions, [fresh]) })),
+      (fresh) => {
+        // Only the card whose id came back changes; then its thread re-ranks on the server's counts.
+        set((s) => {
+          const opinions = mergeOpinions(s.opinions, [fresh]);
+          const thread = s.threads[fresh.topicId];
+          return {
+            opinions,
+            threads: thread ? { ...s.threads, [fresh.topicId]: { ...thread, ids: rank(thread.ids, opinions) } } : s.threads,
+            flashId: fresh.id,
+          };
+        });
+        setTimeout(() => set((s) => (s.flashId === fresh.id ? { flashId: null } : {})), 1500);
+      },
       (e) => set((s) => ({ opinions: { ...s.opinions, [id]: before }, toast: apiErrorMessage(e) })),
     );
   },

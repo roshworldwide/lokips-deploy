@@ -144,6 +144,8 @@ function serializeOpinion(r: OpinionRow, viewerId: string) {
     avatarSeed: r.avatar_seed,
     upvotes: r.upvotes,
     downvotes: r.downvotes,
+    // The thread's sort key, so no client has to re-derive it its own way.
+    score: r.upvotes - r.downvotes,
     views: r.views,
     createdAt: r.created_at,
     myVote: r.my_vote === 1 ? 'up' : r.my_vote === -1 ? 'down' : null,
@@ -277,7 +279,7 @@ const routes: FastifyPluginAsync = async (app) => {
     const rows = (await getDb()
       .prepare(
         `SELECT * FROM (${opinionSelect()} WHERE o.topic_id = ? AND ${authorActiveSql('o')}) x
-          ORDER BY (x.upvotes - x.downvotes) DESC, x.created_at DESC, x.id DESC
+          ORDER BY (x.upvotes - x.downvotes) DESC, x.upvotes DESC, x.created_at DESC, x.id DESC
           LIMIT ? OFFSET ?`,
       )
       .all(me, me, topic.id, limit + 1, offset)) as OpinionRow[];
@@ -362,6 +364,37 @@ const routes: FastifyPluginAsync = async (app) => {
       handle: self.username,
       opinions: items.map((r) => serializeOpinion(r, me)),
       nextCursor: rows.length > limit && last ? encodeCursor(last.created_at, last.id) : null,
+    };
+  });
+
+  /**
+   * The Saved page's Opinions tab: saved L.Topics and saved opinions, newest
+   * save first. The two are independent — saving an opinion doesn't save its
+   * topic, and saving a topic doesn't save its opinions.
+   */
+  app.get('/saved', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const db = getDb();
+    // ponytail: newest 100 of each, no cursor; page it when someone saves more.
+    const topics = (await db
+      .prepare(
+        `${TOPIC_SELECT} JOIN ltopic_saves ls ON ls.topic_id = t.id AND ls.user_id = ?
+          WHERE ${authorActiveSql('t')} ORDER BY ls.created_at DESC LIMIT 100`,
+      )
+      .all(me, me)) as TopicRow[];
+    const opinions = (await db
+      .prepare(
+        `${opinionSelect(
+          ', t.slug AS topic_slug, t.description AS topic_description',
+          'JOIN ltopics t ON t.id = o.topic_id JOIN opinion_saves os ON os.opinion_id = o.id AND os.user_id = ?',
+        )}
+          WHERE ${authorActiveSql('o')} ORDER BY os.created_at DESC LIMIT 100`,
+      )
+      .all(me, me, me)) as OpinionRow[];
+    const hidden = await hiddenUserIds(me);
+    return {
+      topics: topics.filter((r) => !hidden.has(r.user_id)).map(serializeTopic),
+      opinions: opinions.map((r) => serializeOpinion(r, me)),
     };
   });
 

@@ -12,6 +12,7 @@ import com.lokips.android.data.model.OpinionViews
 import com.lokips.android.data.model.OpinionViewsPayload
 import com.lokips.android.data.model.OpinionVotePayload
 import com.lokips.android.data.model.ReportOpinionPayload
+import com.lokips.android.data.model.SavedOpinionsEnvelope
 import com.lokips.android.data.model.SlugAvailability
 import com.lokips.android.data.model.OkResponse
 import com.lokips.android.data.model.AccountLifecycleActionPayload
@@ -618,6 +619,9 @@ interface LokipsApi {
 
     @GET("opinions/me")
     suspend fun myOpinions(@Query("cursor") cursor: String? = null): MyOpinionsEnvelope
+
+    @GET("opinions/saved")
+    suspend fun savedOpinions(): SavedOpinionsEnvelope
 
     @POST("opinions/views")
     suspend fun recordOpinionViews(@Body body: OpinionViewsPayload): OpinionViews

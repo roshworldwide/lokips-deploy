@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,8 +60,9 @@ internal fun Opinion.withVote(dir: String): Opinion {
     )
 }
 
-/** Thread order: best score first, then newest (the prototype's `threadOpinions`). */
-internal val ThreadOrder: Comparator<Opinion> = compareByDescending<Opinion> { it.score }.thenByDescending { it.createdAt }
+/** Thread order, as the server sorts it: best score, then more upvotes, then newest. */
+internal val ThreadOrder: Comparator<Opinion> =
+    compareByDescending<Opinion> { it.score }.thenByDescending { it.upvotes }.thenByDescending { it.createdAt }
 
 /** One L.Topic and its anonymous opinions. */
 @HiltViewModel
@@ -105,7 +105,7 @@ class LTopicDetailViewModel @Inject constructor(
                     _ui.update {
                         it.copy(
                             topic = r.topic,
-                            opinions = list,
+                            opinions = list.sortedWith(ThreadOrder),
                             cursor = r.nextCursor,
                             missing = false,
                             composing = it.composing || openCompose,
@@ -125,21 +125,30 @@ class LTopicDetailViewModel @Inject constructor(
         val cursor = _ui.value.cursor ?: return
         viewModelScope.launch {
             runCatching { repository.topic(topic.id, cursor = cursor) }.onSuccess { r ->
-                _ui.update { s -> s.copy(opinions = (s.opinions + r.opinions).distinctBy { it.id }, cursor = r.nextCursor) }
+                _ui.update { s ->
+                    s.copy(opinions = (s.opinions + r.opinions).distinctBy { it.id }.sortedWith(ThreadOrder), cursor = r.nextCursor)
+                }
             }
         }
     }
 
     fun seen(opinionId: String) = views.opinion(opinionId)
 
-    fun vote(opinion: Opinion, dir: String, onError: (String) -> Unit) {
-        val optimistic = opinion.withVote(dir)
+    /**
+     * Votes on [id] — the tapped row's id, never a position. The current row is
+     * read from state rather than a captured copy, so a quick second tap toggles
+     * from what's on screen. The list re-ranks only on the server's answer, not
+     * the optimistic one, so the row doesn't move out from under the finger.
+     */
+    fun vote(id: String, dir: String, onError: (String) -> Unit) {
+        val before = _ui.value.opinions.firstOrNull { it.id == id } ?: return
+        val optimistic = before.withVote(dir)
         replace(optimistic)
         viewModelScope.launch {
-            runCatching { repository.vote(opinion.id, optimistic.myVote) }
-                .onSuccess { replace(it) }
+            runCatching { repository.vote(id, optimistic.myVote) }
+                .onSuccess { fresh -> replace(fresh, rerank = true) }
                 .onFailure { e ->
-                    replace(opinion)
+                    replace(before)
                     onError(e.userMessage("Couldn't save your vote."))
                 }
         }
@@ -217,8 +226,11 @@ class LTopicDetailViewModel @Inject constructor(
         }
     }
 
-    private fun replace(opinion: Opinion) =
-        _ui.update { s -> s.copy(opinions = s.opinions.map { if (it.id == opinion.id) opinion else it }) }
+    private fun replace(opinion: Opinion, rerank: Boolean = false) =
+        _ui.update { s ->
+            val next = s.opinions.map { if (it.id == opinion.id) opinion else it }
+            s.copy(opinions = if (rerank) next.sortedWith(ThreadOrder) else next)
+        }
 }
 
 /**
@@ -245,8 +257,8 @@ fun LTopicDetailScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(slug, focusOpinionId) { vm.load(slug, focusOpinionId, compose) }
 
-    // Re-sorted on every change so a vote moves an opinion, as in the prototype.
-    val sorted = remember(ui.opinions) { ui.opinions.sortedWith(ThreadOrder) }
+    // Already ranked by the VM on server counts; sorting here would rank on the optimistic ones.
+    val sorted = ui.opinions
     val topic = ui.topic
 
     // Two header items (description, pinned button) sit above the opinions.
@@ -324,10 +336,11 @@ fun LTopicDetailScreen(
                 }
                 items(sorted, key = { it.id }) { opinion ->
                     LaunchedEffect(opinion.id) { vm.seen(opinion.id) }
-                    Column(Modifier.padding(horizontal = 16.dp)) {
+                    // animateItem: a re-ranked row slides to its new place, so the eye can follow the vote.
+                    Column(Modifier.animateItem().padding(horizontal = 16.dp)) {
                         OpinionCard(
                             opinion = opinion,
-                            onVote = { dir -> vm.vote(opinion, dir) { msg -> toast.show(msg) } },
+                            onVote = { dir -> vm.vote(opinion.id, dir) { msg -> toast.show(msg) } },
                             onShare = { copyLink(ShareLinks.opinion(topic.slug, opinion.id)) },
                             onToggleSave = { vm.toggleSave(opinion) { msg -> toast.show(msg) } },
                             onDelete = { vm.delete(opinion) { msg -> toast.show(msg) } },

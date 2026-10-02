@@ -13,6 +13,7 @@ import com.lokips.android.data.model.OpinionViews
 import com.lokips.android.data.model.OpinionViewsPayload
 import com.lokips.android.data.model.OpinionVotePayload
 import com.lokips.android.data.model.ReportOpinionPayload
+import com.lokips.android.data.model.SavedOpinionsEnvelope
 import com.lokips.android.data.remote.LokipsApi
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
@@ -48,6 +49,10 @@ class OpinionRepository @Inject constructor(
 
     suspend fun mine(cursor: String? = null): MyOpinionsEnvelope =
         apiCall(json) { api.myOpinions(cursor) }
+
+    /** Saved L.Topics and saved opinions (the Saved page's Opinions tab). */
+    suspend fun saved(): SavedOpinionsEnvelope =
+        apiCall(json) { api.savedOpinions() }
 
     suspend fun recordViews(topicIds: List<String>, opinionIds: List<String>): OpinionViews =
         apiCall(json) { api.recordOpinionViews(OpinionViewsPayload(topicIds, opinionIds)) }
