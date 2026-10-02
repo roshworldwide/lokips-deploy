@@ -9,6 +9,7 @@ import { publicUser, type UserRow } from '../lib/serializers.js';
 import { pushTo } from '../lib/pushNotify.js';
 import { notifyEngagement } from '../lib/engagementPush.js';
 import { hasBlockedViewer } from '../lib/blocks.js';
+import { activeUserSql } from '../lib/accountStatus.js';
 
 const UserIdParam = z.object({ userId: z.string().min(1).max(128) }).strict();
 
@@ -155,12 +156,16 @@ const routes: FastifyPluginAsync = async (app) => {
     return { ok: true, removed: true };
   });
 
+  // Deactivated and pending-deletion accounts are left out, as they are from
+  // the follower / following counts on the profile: the list matches its
+  // number, and nobody taps through to an account that's gone.
   app.get('/users/:userId/followers', { preHandler: optionalUser }, async (req) => {
     const { userId } = parseParams(req, UserIdParam);
     await ensureListVisible(userId, tryCurrentUserId(req));
     const rows = (await getDb()
       .prepare(
-        `SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followed_id = ? ORDER BY f.created_at DESC LIMIT 200`,
+        `SELECT u.* FROM follows f JOIN users u ON u.id = f.follower_id
+          WHERE f.followed_id = ? AND ${activeUserSql('u')} ORDER BY f.created_at DESC LIMIT 200`,
       )
       .all(userId)) as UserRow[];
     return { users: await Promise.all(rows.map(async (r) => publicUser(r, await userExtras(r.id)))) };
@@ -171,7 +176,8 @@ const routes: FastifyPluginAsync = async (app) => {
     await ensureListVisible(userId, tryCurrentUserId(req));
     const rows = (await getDb()
       .prepare(
-        `SELECT u.* FROM follows f JOIN users u ON u.id = f.followed_id WHERE f.follower_id = ? ORDER BY f.created_at DESC LIMIT 200`,
+        `SELECT u.* FROM follows f JOIN users u ON u.id = f.followed_id
+          WHERE f.follower_id = ? AND ${activeUserSql('u')} ORDER BY f.created_at DESC LIMIT 200`,
       )
       .all(userId)) as UserRow[];
     return { users: await Promise.all(rows.map(async (r) => publicUser(r, await userExtras(r.id)))) };
