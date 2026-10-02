@@ -242,8 +242,10 @@ final class NavBarVerifyTour: XCTestCase {
         let badgeExp = XCTNSPredicateExpectation(predicate: badged, object: messages)
         XCTAssertEqual(XCTWaiter().wait(for: [badgeExp], timeout: 15), .completed,
                        "Messages badge missing, label: \(messages.label)")
-        XCTAssertTrue(bar("lower-nav-videos").images["play.square.stack"].exists, "bar Videos icon isn't play.square.stack")
-        XCTAssertTrue(bar("lower-nav-opinions").images["quote.bubble"].exists, "bar Opinions icon isn't quote.bubble")
+        // The design's icons (2026-10-02), from the asset catalog.
+        for (id, icon) in zip(barIds, ["NavHome", "NavVideos", "NavOpinions", "NavMessages"]) {
+            XCTAssertTrue(bar(id).images[icon].exists, "bar \(id) icon isn't \(icon)")
+        }
         let headerSearch = app.buttons["feed-header-search"].firstMatch
         XCTAssertTrue(headerSearch.exists, "header search button lost its identifier")
         XCTAssertEqual(headerSearch.label, "Search", "header search button label")
