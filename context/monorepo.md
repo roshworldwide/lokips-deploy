@@ -91,13 +91,21 @@ measures and sends.
 > have (`onLoadedMetadata`, `AVPlayerItem.presentationSize`,
 > `Player.Listener.onVideoSizeChanged`).
 
-> **The last link is missing.** `POST /uploads` now receives and returns
-> dimensions, and `POST /posts` accepts a `mediaMeta` array — but **no client
-> sends it yet**, so in practice `media_meta_json` is still `[]` on every new
-> post. Web's `uploadFile` measures and ships the numbers to the upload
-> endpoint; what remains is threading the upload's response through the composer
-> into the post body, and the same on iOS and Android. Until that lands, §2 is
-> plumbed end-to-end but carries no data.
+**All three clients populate it**, via the same trick rather than threading a
+parallel array through every composer: the upload remembers what it measured,
+keyed by the URL it returned, and the post-creation choke point looks it up when
+it builds the payload. So a composer that knows nothing about dimensions still
+posts them.
+
+| Client | Cache | Attached in |
+|---|---|---|
+| web | `lib/mediaMeasure.ts` | `lib/api/posts.ts` → `createPost` |
+| iOS | `Utilities/MediaMetaCache.swift` (actor) | `PostService.create` |
+| Android | `core/common/MediaMetaCache.kt` | `PostRepository.create` |
+
+All three are bounded (100 entries, oldest evicted) and a miss is harmless. The
+key is the **absolute** URL — the one that ends up in `media` — so normalise
+before looking up or every lookup silently misses.
 
 ### Sharing a post into a DM
 

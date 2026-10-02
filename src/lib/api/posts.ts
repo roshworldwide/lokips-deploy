@@ -1,5 +1,6 @@
 import type { Post } from '@/lib/index';
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/apiClient';
+import { mediaMetaFor } from '@/lib/mediaMeasure';
 
 export interface ApiPost {
   id: string;
@@ -167,7 +168,15 @@ export async function fetchPost(id: string): Promise<Post> {
 }
 
 export async function createPost(payload: CreatePostPayload): Promise<Post> {
-  const r = await apiPost<{ post: ApiPost }>('/posts', payload);
+  // Media spec §2. Attached here rather than in each composer: the dimensions
+  // are already keyed by the URL the upload returned, so this is the one place
+  // that sees the final `media` array and can align them index-for-index.
+  // Omitted entirely when nothing was measured, so an unmeasured post sends
+  // exactly the payload it sent before this existed.
+  const media = (payload as { media?: unknown }).media;
+  const mediaMeta = Array.isArray(media) ? mediaMetaFor(media as string[]) : undefined;
+  const body = mediaMeta ? { ...payload, mediaMeta } : payload;
+  const r = await apiPost<{ post: ApiPost }>('/posts', body);
   return adaptApiPost(r.post);
 }
 

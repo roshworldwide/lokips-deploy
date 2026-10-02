@@ -1,7 +1,7 @@
 import { apiGet } from '@/lib/apiClient';
 import { ApiUser } from '@/lib/api/auth';
 import { API_BASE_URL, getAuthToken } from '@/lib/apiClient';
-import { measureMedia } from '@/lib/mediaMeasure';
+import { measureMedia, rememberMediaMeta } from '@/lib/mediaMeasure';
 
 export interface ProfileResponse {
   user: ApiUser;
@@ -86,10 +86,24 @@ export async function uploadFile(file: File): Promise<string> {
     throw new Error((body as { message?: string }).message ?? `Upload failed (${res.status})`);
   }
 
-  const data = (await res.json()) as { url: string };
-  if (data.url.startsWith('/')) {
-    const base = new URL(API_BASE_URL);
-    return `${base.origin}${data.url}`;
-  }
-  return data.url;
+  const data = (await res.json()) as {
+    url: string;
+    width?: number;
+    height?: number;
+    duration?: number;
+  };
+  // Absolute form first: this is the URL that ends up in the post's `media`,
+  // so it has to be the key the cache is looked up by later.
+  const url = data.url.startsWith('/') ? `${new URL(API_BASE_URL).origin}${data.url}` : data.url;
+
+  // Prefer the server's numbers over ours. For an image it probed the actual
+  // bytes, which beats anything we measured; for a video it echoes back what we
+  // sent, so the two agree. `createPost` reads this when building `mediaMeta`.
+  rememberMediaMeta(url, {
+    width: data.width ?? measured.width,
+    height: data.height ?? measured.height,
+    duration: data.duration ?? measured.duration,
+  });
+
+  return url;
 }

@@ -150,6 +150,13 @@ data class PollVoteEnvelope(val poll: PostPoll)
 data class CreatePostPayload(
     val content: String,
     val media: List<String>? = null,
+    /**
+     * Media spec §2 — parallel to [media], one entry per item, null where the
+     * size is unknown. Populated from `MediaMetaCache` just before sending;
+     * omitted entirely when nothing was measured, so an unmeasured post encodes
+     * exactly the payload it did before this existed.
+     */
+    val mediaMeta: List<MediaMeta?>? = null,
     val mediaType: PostMediaType? = null,
     val clubId: String? = null,
     val threadId: String? = null,

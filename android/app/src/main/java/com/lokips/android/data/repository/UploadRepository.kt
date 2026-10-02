@@ -1,5 +1,6 @@
 package com.lokips.android.data.repository
 
+import com.lokips.android.core.common.MediaMetaCache
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.UploadResponse
 import com.lokips.android.data.remote.LokipsApi
@@ -32,6 +33,13 @@ class UploadRepository @Inject constructor(
             val body = bytes.toRequestBody(mime.toMediaTypeOrNull())
             val part = MultipartBody.Part.createFormData("file", filename, body)
             api.upload(part)
+        }.also {
+            // Media spec §2 — remember what this turned out to be, so
+            // PostRepository can attach it when the post is actually created.
+            // For images these are the server's own measurements of the bytes,
+            // not a guess of ours. A response carrying no dimensions is simply
+            // not recorded, and the post falls back to measuring on load.
+            MediaMetaCache.remember(it)
         }
 
     // TODO(upload-image): port iOS `uploadImage(UIImage)` — resize a Bitmap to

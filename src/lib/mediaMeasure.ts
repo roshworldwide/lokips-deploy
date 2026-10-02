@@ -76,6 +76,52 @@ function measureImage(url: string): Promise<MeasuredMedia> {
 }
 
 /**
+ * Dimensions remembered per uploaded URL, so post creation can attach them
+ * without every composer having to thread them through its own state.
+ *
+ * The alternative — adding a parallel meta array to `useComposerMedia`,
+ * `PostCreationModal`, `MobileCreatePost` and the reply composers — touches
+ * five components to carry a value that is already uniquely keyed by the URL
+ * the upload just returned. Keying on that URL means `createPost` can look it
+ * up at the moment it builds the payload, and a composer that knows nothing
+ * about dimensions still posts them correctly.
+ *
+ * Deliberately a plain module-level Map: this only has to outlive the gap
+ * between uploading and posting, usually seconds. It is bounded so a long
+ * session of uploads cannot grow it without limit, and a miss is harmless —
+ * the post simply carries no dimensions, exactly as before.
+ */
+const MAX_REMEMBERED = 100;
+const remembered = new Map<string, MeasuredMedia>();
+
+/** Record what an upload turned out to be. Called by `uploadFile`. */
+export function rememberMediaMeta(url: string, meta: MeasuredMedia): void {
+  if (!url || (!meta.width && !meta.duration)) return;
+  // Re-inserting moves the key to the end, so the oldest is evicted first.
+  remembered.delete(url);
+  remembered.set(url, meta);
+  while (remembered.size > MAX_REMEMBERED) {
+    const oldest = remembered.keys().next().value;
+    if (oldest === undefined) break;
+    remembered.delete(oldest);
+  }
+}
+
+/**
+ * The `mediaMeta` array for a post's `media`, aligned index-for-index, or
+ * `undefined` when nothing is known about any of it.
+ *
+ * Returning `undefined` rather than an array of nulls keeps the key off the
+ * payload entirely in the common case, so a post with no measured media sends
+ * exactly what it sent before this existed.
+ */
+export function mediaMetaFor(urls: string[]): (MeasuredMedia | null)[] | undefined {
+  if (!Array.isArray(urls) || urls.length === 0) return undefined;
+  const out = urls.map((u) => remembered.get(u) ?? null);
+  return out.some((m) => m !== null) ? out : undefined;
+}
+
+/**
  * Intrinsic size (and, for video, duration) of a `File`, or `{}` when it cannot
  * be determined. Never throws.
  */
