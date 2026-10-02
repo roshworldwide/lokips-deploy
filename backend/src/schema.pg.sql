@@ -481,6 +481,19 @@ CREATE TABLE IF NOT EXISTS post_hashtags (
 );
 CREATE INDEX IF NOT EXISTS idx_post_hashtags_tag ON post_hashtags(tag);
 
+-- ─── MESSAGE SHARED POST (migration 047; references posts, so after posts) ────
+-- A DM can carry a shared post — the inbox share card. Lives here rather than
+-- beside the other `messages` columns because `messages` is created before
+-- `posts` and the foreign key needs the target to exist (same reason as CLUB
+-- POST REPORTS below).
+--
+-- SET NULL, not CASCADE: deleting the post must not delete someone else's
+-- message out of a thread. The card degrades to unavailable instead.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS shared_post_id text REFERENCES posts(id) ON DELETE SET NULL;
+-- Partial: almost no message shares anything, and the only read filters on
+-- IS NOT NULL. Indexing the NULLs would be most of the table for no reads.
+CREATE INDEX IF NOT EXISTS idx_messages_shared_post ON messages(shared_post_id) WHERE shared_post_id IS NOT NULL;
+
 -- ─── REPLIES ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS replies (
   id                   text PRIMARY KEY,

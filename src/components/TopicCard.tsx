@@ -1,11 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { formatDistanceToNow } from 'date-fns';
-import { MessageSquare, Trash2 } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Share, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { VerifiedBadge } from '@/components/VerifiedBadge';
+import { useToast } from '@/hooks/use-toast';
+import {
+  formatCount,
+  topicCreatedLabel,
+  topicDisplayName,
+  topicLetter,
+} from '@/lib/opinionsFormat';
 import type { ApiTopic } from '@/lib/api/opinions';
 
 /**
@@ -17,14 +20,16 @@ import type { ApiTopic } from '@/lib/api/opinions';
  * looking identical — they are the same component, not two copies that have to
  * be kept in sync. Change it here and both move together.
  *
- * It shows a topic's creator, because topics are attributed. It shows an
- * *opinion count* but never opinion content or authors: `ApiTopic` carries no
- * way to reach them. See `lib/api/opinions.ts`.
+ * The layout follows the product prototype: square mark, name, count and age,
+ * description, the creator handle pinned top-right, then the two actions. It
+ * shows a creator because topics are attributed. It shows an *opinion count*
+ * but never opinion content or authors: `ApiTopic` carries no way to reach
+ * them. See `lib/api/opinions.ts`.
  */
 export interface TopicCardProps {
   topic: ApiTopic;
   /**
-   * Hide the creator row. Used on a profile, where every card belongs to the
+   * Hide the creator handle. Used on a profile, where every card belongs to the
    * profile owner shown in the header above and repeating the handle on each
    * card is noise.
    */
@@ -34,82 +39,131 @@ export interface TopicCardProps {
   onDelete?: (id: string) => void;
 }
 
-function formatCount(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
-  return String(count);
+/** The topic's square mark — its first letter after the `L.` prefix. */
+export function TopicMark({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-xl bg-primary font-bold text-primary-foreground ${
+        size === 'lg' ? 'w-16 h-16 text-lg' : 'w-10 h-10 text-base'
+      }`}
+    >
+      {topicLetter(name)}
+    </span>
+  );
 }
 
 export function TopicCard({ topic, hideCreator = false, canDelete = false, onDelete }: TopicCardProps) {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const creator = topic.creator;
+  const name = topicDisplayName(topic.title);
+
+  const open = () => navigate(`/topic/${topic.id}`);
+  // The composer lives on the topic page; the card just asks for it to be open
+  // on arrival, so there is one composer and one posting path, not two.
+  const write = () => navigate(`/topic/${topic.id}?compose=1`);
+
+  const share = async () => {
+    const url = `${window.location.origin}/topic/${topic.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: name, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast({ title: 'Link copied' });
+    } catch {
+      /* the user dismissed the share sheet, or the clipboard is blocked */
+    }
+  };
 
   return (
-    <div
-      className="border border-border rounded-2xl p-4 sm:p-6 hover:bg-muted/30 transition-colors cursor-pointer"
-      onClick={() => navigate(`/topic/${topic.id}`)}
-    >
-      {!hideCreator && creator && (
-        <div
-          className="flex items-center gap-2 mb-3"
-          onClick={(e) => {
-            // The creator row is its own link; don't also open the topic.
-            e.stopPropagation();
-            navigate(`/profile/${creator.username}`);
-          }}
-        >
-          <Avatar className="w-8 h-8 flex-shrink-0">
-            {creator.avatar ? <AvatarImage src={creator.avatar} alt={creator.name} /> : null}
-            <AvatarFallback className="text-xs font-bold">
-              {creator.name.charAt(0).toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex items-center gap-1 min-w-0">
-            <span className="font-semibold text-sm truncate hover:underline">{creator.name}</span>
-            {creator.isVerified && <VerifiedBadge size={14} />}
-            <span className="text-sm text-muted-foreground truncate">@{creator.username}</span>
+    <section className="relative border-b border-border px-4 py-4 lg:rounded-2xl lg:border lg:px-5 lg:py-5">
+      <button type="button" onClick={open} className="w-full text-left">
+        <div className="flex gap-3 pr-24">
+          <TopicMark name={name} />
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold text-primary">{name}</h2>
+            <p className="text-sm text-muted-foreground">
+              {formatCount(topic.opinionsCount)}{' '}
+              {topic.opinionsCount === 1 ? 'opinion' : 'opinions'} ·{' '}
+              {topicCreatedLabel(topic.createdAt)}
+            </p>
           </div>
+        </div>
+        {topic.description && (
+          <p className="mt-3 text-base font-semibold line-clamp-3">{topic.description}</p>
+        )}
+      </button>
+
+      {!hideCreator && creator && (
+        <div className="absolute top-4 right-4 lg:right-5">
+          <button
+            type="button"
+            onClick={(e) => {
+              // The handle is its own link; don't also open the topic.
+              e.stopPropagation();
+              navigate(`/profile/${creator.username}`);
+            }}
+            className="shrink-0 text-sm font-bold text-primary hover:underline"
+          >
+            by (@{creator.username})
+          </button>
         </div>
       )}
 
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="font-bold text-base sm:text-lg leading-snug flex-1">{topic.title}</h3>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="flex w-3/5 gap-1.5">
+          <button
+            type="button"
+            onClick={write}
+            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center rounded-full bg-foreground px-2 text-xs font-bold text-background hover:opacity-80"
+          >
+            Write opinion
+          </button>
+          <button
+            type="button"
+            onClick={open}
+            className="inline-flex h-8 min-w-0 flex-1 items-center justify-center rounded-full bg-foreground px-2 text-xs font-bold text-background hover:opacity-80"
+          >
+            View opinion thread
+          </button>
+        </div>
+
+        <button
+          type="button"
+          aria-label="Share topic"
+          onClick={(e) => {
+            e.stopPropagation();
+            void share();
+          }}
+          className="inline-flex w-8 h-8 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-muted"
+        >
+          <Share className="w-4 h-4" strokeWidth={1.75} />
+        </button>
+
         {canDelete && (
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
             aria-label="Delete topic"
             onClick={(e) => {
               e.stopPropagation();
               onDelete?.(topic.id);
             }}
-            className="h-8 w-8 p-0 flex-shrink-0 text-muted-foreground hover:text-destructive"
+            className="inline-flex w-8 h-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-destructive"
           >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+            <Trash2 className="w-4 h-4" />
+          </button>
         )}
-      </div>
 
-      {topic.description && (
-        <p className="text-sm text-muted-foreground mt-2 line-clamp-3">{topic.description}</p>
-      )}
-
-      <div className="flex items-center gap-3 mt-3 text-sm text-muted-foreground flex-wrap">
-        <span className="flex items-center gap-1">
-          <MessageSquare className="w-4 h-4" />
-          {formatCount(topic.opinionsCount)}{' '}
-          {topic.opinionsCount === 1 ? 'opinion' : 'opinions'}
-        </span>
         {topic.category && (
-          <Badge variant="secondary" className="text-xs">
+          <Badge variant="secondary" className="ml-auto text-xs">
             {topic.category}
           </Badge>
         )}
-        <span className="text-xs">
-          {formatDistanceToNow(new Date(topic.createdAt), { addSuffix: true })}
-        </span>
       </div>
-    </div>
+    </section>
   );
 }
 

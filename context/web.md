@@ -119,15 +119,31 @@ Two surfaces, one shared card, opposite privacy models:
 - **`components/TopicCard.tsx` is the only L.Topic card.** The Opinions feed and
   the profile tab both render it — that's what keeps them identical, rather than
   two copies that drift. The profile passes `hideCreator`.
-- **Opinions are pseudonymous, not anonymous.** Each renders the author's
-  Opinion ID (`opinion` + 6 alphanumerics, stable per account), so two opinions
-  with the same ID visibly came from one person. **Copy must say so** — calling
-  it "anonymous" is a promise the feature doesn't keep.
+- **The layout is the product prototype's**, not shadcn defaults: square letter
+  mark, name in primary, "N opinions · Created X ago", description, creator
+  handle pinned top-right, then Write opinion / View opinion thread. Labels come
+  from `lib/opinionsFormat.ts` — `formatAgo`, `topicCreatedLabel`,
+  `topicDisplayName`, `avatarBackground`. Put new Opinions copy helpers there,
+  not in a component, or the feed and the profile will word things differently.
+- **Topic names are `L.` + an alphanumeric slug** (`L.diwali2026`). The create
+  form enforces `TOPIC_SLUG_RE`; `topics.title` stores the bare slug and
+  `topicDisplayName()` adds the prefix at render. Topics created before this
+  convention hold free-form sentences, which that helper leaves alone.
+- Two URL contracts on `/topic/:id` — `?compose=1` opens the composer on arrival
+  (what `TopicCard`'s Write opinion uses, so there is one posting path), and
+  `#opinion-<id>` scrolls to and highlights one opinion.
+- **Opinions are anonymous to other users but not unlinkable.** Each renders the
+  author's Opinion ID (`opinion` + 6 alphanumerics, stable per account), so two
+  opinions with the same ID came from one person — nobody can say *which*
+  person. Product copy says "anonymous" (`Opinions.tsx`, the composer); it is
+  accurate about what readers can learn, and the composer names the exact ID
+  that will be published rather than leaving it vague.
 - **Never render an Opinion ID next to a username.** `ApiOpinion` carries no
   account, and `User.opinionId` is populated *only* for the signed-in user
   (`publicUser` omits it server-side, so it is undefined on every other
   profile). Pairing the two attributes every opinion that account has written.
-  `components/OpinionCard.tsx` has no avatar/name prop by design.
+  `components/OpinionCard.tsx` has no avatar/name prop by design — its coloured
+  mark is seeded from the Opinion ID itself, never from anything account-derived.
 - **Opinions never render on a profile**, and the backend exposes no per-user
   opinion listing. "My Opinions" (`GET /opinions/mine`) is the only list of one
   person's opinions and is gated to that person. See `lib/api/opinions.ts`.

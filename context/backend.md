@@ -85,7 +85,7 @@ job.** Scaling horizontally needs this addressed first.
 | Communities | `clubs` (837 — CRUD, moderation, membership). **Mobile-only as of 2026-09-27** — the web app dropped Clubs; iOS/Android still use these routes, so they must keep working |
 | Opinions | `opinions` (282 — mounts `/topics` *and* `/opinions`, registered with no prefix). L.Topics are attributed; opinions are **pseudonymous** (Opinion ID, never an account). **Read the serializer doc before touching it** |
 | Marketplace | `tools` (1,375 — CRUD, FTS search, collab invites, versions, reports) |
-| Messaging | `messages`, `notifications`, `devices` |
+| Messaging | `messages` (DMs, **plus `GET /share-recipients`** — the eligibility-filtered "Search people" list for sharing a post), `notifications`, `devices` |
 | Money | `payments` (Razorpay + webhook), `payouts` (encrypted banking), `premium`, `funding` |
 | Growth | `analytics`, `ads`, `search` |
 | Other | `users` (525), `professional` (634 — Corporate View, résumé parse/upload), `companies`, `services`, `innovation`, `support`, `uploads`, `media`, `webNetwork` |
@@ -106,6 +106,18 @@ lock** while applying them, so rolling deploys can't race.
 `payouts`, `banking_details`. Migration 044 adds `topics`, `opinions`,
 `opinion_votes`; 045 adds `users.opinion_handle` (backfilled, UNIQUE, with a
 `gen_opinion_handle()` DEFAULT so every insert path gets one).
+
+Migration 047 adds `messages.shared_post_id` (nullable FK → `posts`,
+**`ON DELETE SET NULL`** so deleting a post never deletes someone's message) for
+the inbox share card. Its `ALTER` lives in the POSTS section of
+`schema.pg.sql`, not beside the other `messages` columns, because `messages` is
+created *before* `posts` and the FK needs its target to exist.
+
+> **`/share-recipients` and `POST /conversations` must agree.** The list applies
+> the same block / `allow_messages` / `is_private` / `who_can_message` predicate
+> that the send path enforces. If they diverge, the app offers a row and then
+> rejects the send — the exact failure the share spec was written to prevent.
+> Change one, change both; `test/share-inbox.test.ts` asserts both halves.
 
 > **Name collision:** `opinion_votes.opinion_id` is a foreign key to
 > `opinions(id)`. `users.opinion_handle` is a user's public pseudonym. They are
@@ -207,7 +219,7 @@ surfaced with a badge; `lib/botFilter.ts` filters them out where needed.
 
 ## Tests
 
-41 files in `backend/test/`, Vitest + `app.inject()`.
+42 files in `backend/test/`, Vitest + `app.inject()`.
 
 `test/opinions.test.ts` pins the anonymity contract — it asserts that no opinion
 response carries an author under any key, for any viewer, and that the author's

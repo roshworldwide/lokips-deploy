@@ -1,7 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { getDb } from '../db.js';
 import { optionalUser } from '../auth/middleware.js';
-import { publishedSql, authorActiveSql } from './posts.routes.js';
+import { topTrendingTags } from './posts.routes.js';
 
 const TOPIC_LIMIT = 20;
 
@@ -13,28 +12,16 @@ const TOPIC_LIMIT = 20;
  * used it inside the window. Primary window is 72 hours; if that yields fewer
  * than 20 tags — likely on a young platform with little recent posting — we
  * widen to 7 days so the list isn't empty/thin.
+ *
+ * The ranking itself lives in `posts.routes.ts` as {@link topTrendingTags},
+ * because the feed's phase 2 is specified as "the top 4 trending topics from
+ * the trending section" — same query, different `limit`. Two copies would
+ * eventually disagree and the feed would be trending on something this endpoint
+ * never showed.
  */
 const routes: FastifyPluginAsync = async (app) => {
   app.get('/topics', { preHandler: optionalUser }, async () => {
-    const topicsSince = async (since: number) =>
-      (await getDb()
-        .prepare(
-          `SELECT h.tag, COUNT(DISTINCT h.post_id) AS count
-             FROM post_hashtags h
-             JOIN posts p ON p.id = h.post_id
-            WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
-              AND p.created_at >= ?
-            GROUP BY h.tag
-            ORDER BY count DESC, h.tag ASC
-            LIMIT ?`,
-        )
-        .all(since, TOPIC_LIMIT)) as { tag: string; count: number }[];
-
-    const now = Date.now();
-    let topics = await topicsSince(now - 72 * 60 * 60 * 1000);
-    // Fallback: fewer than 20 tags in 72h → widen the window to 7 days.
-    if (topics.length < TOPIC_LIMIT) topics = await topicsSince(now - 7 * 24 * 60 * 60 * 1000);
-    return { topics };
+    return { topics: await topTrendingTags(TOPIC_LIMIT) };
   });
 };
 

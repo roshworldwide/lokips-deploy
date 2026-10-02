@@ -93,9 +93,11 @@ These break quietly — no compiler error, no failing test. Verify against
   endpoint may list a given user's opinions or put an opinion count on a
   profile. One leak is retroactive and total — it attributes every opinion that
   account has already written, and you cannot un-publish an association a client
-  has cached. UI copy must say "pseudonymous", not "anonymous": the ID repeats
-  across every opinion a person writes. L.Topics are the opposite — attributed
-  on purpose, shown on the creator's profile.
+  has cached. Product copy says "anonymous" — accurate about what a reader can
+  learn — but the ID repeats across every opinion a person writes, so the
+  composer names the exact ID before anyone posts rather than implying each one
+  is unlinkable. L.Topics are the opposite — attributed on purpose, shown on the
+  creator's profile.
 - **One JSON contract, four clients.** Web, iOS, and Android all consume
   `/api/v1`. A response-shape change is a breaking change for two shipped mobile
   apps that cannot be redeployed with the web app. Change serializers additively.

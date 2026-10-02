@@ -1,18 +1,19 @@
-import React from 'react';
-import { formatDistanceToNow } from 'date-fns';
-import { ThumbsDown, ThumbsUp, Trash2, VenetianMask } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import React, { useEffect, useRef, useState } from 'react';
+import { Share, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { avatarBackground, formatAgo, formatCount } from '@/lib/opinionsFormat';
 import type { ApiOpinion } from '@/lib/api/opinions';
 
 /**
- * One pseudonymous opinion.
+ * One anonymous opinion, in the prototype's layout.
  *
  * The identity row shows the author's **Opinion ID** — a stable per-account
- * handle like `opinion7k2xq9m4rt` — and nothing else. **There is deliberately
- * no avatar, name, or username on this card, and no prop to add one.**
+ * handle like `opinion7k2xq9` — and nothing else. **There is deliberately no
+ * avatar image, name, or username on this card, and no prop to add one.**
  * `ApiOpinion` carries no account; the server's `publicOpinion()` drops
- * `author_id`, so there is nothing to render even if a future design asked.
+ * `author_id`, so there is nothing to render even if a future design asked. The
+ * coloured mark is derived from the Opinion ID itself, which reveals no more
+ * than the ID already does.
  *
  * Because the ID is stable, all of one person's opinions are visibly linked to
  * each other. That is the intended design, but it means the card must never
@@ -31,12 +32,83 @@ export interface OpinionCardProps {
   onDelete?: () => void;
   /** Voting is hidden on "My Opinions" — you can't usefully vote on yourself. */
   showVotes?: boolean;
+  /**
+   * Drop the Opinion ID row and show only the timestamp. Used on "My Opinions",
+   * where every card is yours and the header already names your ID.
+   */
+  showIdentity?: boolean;
+  /** Tint the card — the opinion the URL pointed at. */
+  highlight?: boolean;
 }
 
-function formatCount(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
-  return String(count);
+/** The prototype's chunky vote arrow. Filled when the viewer has voted. */
+export function VoteArrow({ dir, active }: { dir: 'up' | 'down'; active: boolean }) {
+  const up = dir === 'up';
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+      <path
+        d={
+          up
+            ? 'M12 3.2 19.2 13.2H15.4V20.8H8.6V13.2H4.8L12 3.2Z'
+            : 'M12 20.8 4.8 10.8H8.6V3.2H15.4V10.8H19.2L12 20.8Z'
+        }
+        fill={active ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** The author mark. Colour is seeded from the Opinion ID, never the account. */
+function OpinionMark({ seed }: { seed: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex w-10 h-10 shrink-0 items-center justify-center rounded-full text-base font-bold text-white"
+      style={{ background: avatarBackground(seed) }}
+    >
+      bt
+    </span>
+  );
+}
+
+/**
+ * Clamped to four lines with a Show more toggle. Measured after paint rather
+ * than guessed from the character count, because whether four lines overflow
+ * depends on the viewport.
+ */
+function OpinionBody({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    setOverflows(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+
+  return (
+    <div className="mt-1">
+      <p
+        ref={ref}
+        className={cn('text-base whitespace-pre-wrap break-words', !open && 'line-clamp-4')}
+      >
+        {text}
+      </p>
+      {overflows && (
+        <button
+          type="button"
+          className="mt-1 text-sm font-medium text-primary"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function OpinionCard({
@@ -46,87 +118,119 @@ export function OpinionCard({
   onVote,
   onDelete,
   showVotes = true,
+  showIdentity = true,
+  highlight = false,
 }: OpinionCardProps) {
+  const id = opinion.opinionId ?? 'unknown';
+
+  const share = async () => {
+    const url = `${window.location.origin}/topic/${opinion.topicId}#opinion-${opinion.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+    } catch {
+      /* the user dismissed the share sheet, or the clipboard is blocked */
+    }
+  };
+
+  const voteButton = (dir: 'up' | 'down', count: number, label: string) => {
+    const value = dir === 'up' ? 1 : -1;
+    const active = opinion.myVote === value;
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        aria-label={`${label}, ${count}`}
+        onClick={() => onVote?.(value as 1 | -1)}
+        className={cn(
+          'inline-flex h-11 items-center gap-1 rounded-full px-1 text-sm tabular-nums',
+          active
+            ? dir === 'up'
+              ? 'text-primary'
+              : 'text-destructive'
+            : 'text-muted-foreground hover:text-foreground',
+        )}
+      >
+        <VoteArrow dir={dir} active={active} />
+        {formatCount(count)}
+      </button>
+    );
+  };
+
   return (
-    <div className="border border-border rounded-2xl p-4 sm:p-5">
+    <article
+      id={`opinion-${opinion.id}`}
+      className={cn('scroll-mt-28 py-3', highlight && 'rounded-2xl bg-primary/5 px-2')}
+    >
       {topicTitle && (
         <button
           type="button"
           onClick={onTopicClick}
-          className="text-xs text-muted-foreground hover:underline mb-2 block text-left truncate max-w-full"
+          className="mb-2 block max-w-full truncate text-left text-xs text-muted-foreground hover:underline"
         >
           on “{topicTitle}”
         </button>
       )}
 
-      <div className="flex items-center gap-2 mb-2 flex-wrap">
-        <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
-          <VenetianMask className="w-4 h-4 text-muted-foreground" />
+      {showIdentity ? (
+        <div className="flex gap-3">
+          <OpinionMark seed={id} />
+          <div className="min-w-0">
+            {/* The pseudonym. Monospaced because it's an identifier people
+                compare across opinions to spot the same author twice. */}
+            <p className="truncate font-mono text-sm font-bold">
+              {id}
+              {opinion.isMine && (
+                <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 font-sans text-xs font-semibold text-primary">
+                  You
+                </span>
+              )}
+            </p>
+            <p className="text-sm text-muted-foreground">{formatAgo(opinion.createdAt)}</p>
+          </div>
         </div>
-        {/* The pseudonym. Monospaced because it's an identifier people will
-            compare across opinions to spot the same author twice. */}
-        <span className="text-sm font-semibold font-mono text-muted-foreground break-all">
-          {opinion.opinionId ?? 'unknown'}
-        </span>
-        {opinion.isMine && (
-          <span className="text-xs font-semibold text-primary bg-primary/10 rounded-full px-2 py-0.5">
-            You
+      ) : (
+        <p className="text-sm text-muted-foreground">{formatAgo(opinion.createdAt)}</p>
+      )}
+
+      <OpinionBody text={opinion.body} />
+
+      <div className="mt-1 flex items-center justify-between text-muted-foreground">
+        {showVotes ? (
+          <>
+            {voteButton('up', opinion.agreeCount, 'Agree')}
+            {voteButton('down', opinion.disagreeCount, 'Disagree')}
+          </>
+        ) : (
+          <span className="text-sm tabular-nums">
+            {formatCount(opinion.agreeCount)} agree · {formatCount(opinion.disagreeCount)} disagree
           </span>
         )}
-        <span className="text-xs text-muted-foreground">
-          · {formatDistanceToNow(new Date(opinion.createdAt), { addSuffix: true })}
-        </span>
-      </div>
 
-      <p className="text-sm sm:text-base whitespace-pre-wrap break-words">{opinion.body}</p>
-
-      <div className="flex items-center gap-2 mt-3">
-        {showVotes && (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Agree"
-              aria-pressed={opinion.myVote === 1}
-              onClick={() => onVote?.(1)}
-              className={cn(
-                'h-8 px-2 rounded-full text-muted-foreground hover:text-green-600',
-                opinion.myVote === 1 && 'text-green-600 bg-green-500/10',
-              )}
-            >
-              <ThumbsUp className="w-4 h-4 mr-1" />
-              {formatCount(opinion.agreeCount)}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Disagree"
-              aria-pressed={opinion.myVote === -1}
-              onClick={() => onVote?.(-1)}
-              className={cn(
-                'h-8 px-2 rounded-full text-muted-foreground hover:text-destructive',
-                opinion.myVote === -1 && 'text-destructive bg-destructive/10',
-              )}
-            >
-              <ThumbsDown className="w-4 h-4 mr-1" />
-              {formatCount(opinion.disagreeCount)}
-            </Button>
-          </>
-        )}
+        <button
+          type="button"
+          aria-label="Share opinion"
+          onClick={() => void share()}
+          className="inline-flex w-11 h-11 items-center justify-center rounded-full hover:text-foreground"
+        >
+          <Share className="w-5 h-5" strokeWidth={1.75} />
+        </button>
 
         {opinion.isMine && onDelete && (
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
             aria-label="Delete opinion"
             onClick={onDelete}
-            className="h-8 w-8 p-0 ml-auto text-muted-foreground hover:text-destructive"
+            className="inline-flex w-11 h-11 items-center justify-center rounded-full hover:text-destructive"
           >
-            <Trash2 className="w-4 h-4" />
-          </Button>
+            <Trash2 className="w-5 h-5" strokeWidth={1.75} />
+          </button>
         )}
       </div>
-    </div>
+    </article>
   );
 }
 

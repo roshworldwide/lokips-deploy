@@ -14,6 +14,14 @@ const DeleteMessageBody = z.object({ scope: z.enum(['me', 'everyone']) }).strict
 const MessageParams = z
   .object({ id: z.string().min(1).max(128), messageId: z.string().min(1).max(128) })
   .strict();
+const ShareRecipientsQuery = z
+  .object({
+    // Absent/empty = the default list (followers first), which is what the Send
+    // video screen shows before anyone types.
+    q: z.string().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  })
+  .strict();
 
 /** Parse a `deleted_for_json` array defensively — never throw on bad data. */
 function safeIdList(json: string | null): string[] {
@@ -31,10 +39,14 @@ const SendMessageBody = z
     mediaUrl: z.string().url().max(2048).nullable().optional(),
     document: z.object({ name: z.string().max(255), size: z.number().int().nonnegative() }).optional(),
     replyTo: z.string().min(1).max(128).optional(),
+    // Share a post into the thread (migration 047). The optional `body` rides
+    // along as the sender's note, which the spec renders as a normal bubble
+    // ABOVE the card rather than as a caption inside it.
+    sharedPostId: z.string().min(1).max(128).optional(),
   })
   .strict()
-  .refine((b) => b.body.trim().length > 0 || b.mediaUrl || b.document, {
-    message: 'message must have content, media, or a document',
+  .refine((b) => b.body.trim().length > 0 || b.mediaUrl || b.document || b.sharedPostId, {
+    message: 'message must have content, media, a document, or a shared post',
     path: ['body'],
   });
 
@@ -165,6 +177,98 @@ const routes: FastifyPluginAsync = async (app) => {
     return { conversationId: id, created: true };
   });
 
+  /**
+   * Who the caller may send a post to — the "Search people" list on the Send
+   * video screen (spec "Send video & inbox share v2" §4).
+   *
+   * This is NOT `/search?type=users`. That endpoint ranks by verification and
+   * account age and applies no messaging rules at all, so it happily lists
+   * people who cannot be messaged. Showing an ineligible account here and then
+   * rejecting the send is exactly the failure §5 is written to prevent.
+   *
+   * The eligibility predicate below is a deliberate mirror of the enforcement in
+   * `POST /conversations`. The two must agree; if you change one, change both.
+   *
+   * > **Spec conflict, resolved toward the shipped behaviour.** §4 says to hide
+   * > "private accounts that do not follow the sender", and the §5 table repeats
+   * > it. Read literally that means a *private* account is reachable when **it
+   * > follows you**. But every other row of that same table — and the live code
+   * > since migration 016 — defines `followers` as "only this user's followers
+   * > may message them", i.e. **you follow them**. Those are opposite
+   * > directions, and the literal reading would also contradict the table's own
+   * > "Private → Followers only" cell. This implements the shipped meaning
+   * > (sender must follow the private account), because the alternative is a
+   * > list that disagrees with the send API. Flagged for product sign-off.
+   */
+  app.get('/share-recipients', { preHandler: requireUser }, async (req) => {
+    const me = currentUserId(req);
+    const q = parseQuery(req, ShareRecipientsQuery);
+
+    // Join order matters for placeholders: both LEFT JOINs bind before WHERE.
+    const params: unknown[] = [me, me, me, me, me];
+    let search = '';
+    const term = q.q?.trim();
+    if (term) {
+      const like = `%${term}%`;
+      search = ' AND (u.username ILIKE ? OR u.name ILIKE ?)';
+      params.push(like, like);
+    }
+
+    const rows = (await getDb()
+      .prepare(
+        `SELECT u.id, u.name, u.username, u.avatar_url, u.is_bot, u.is_verified,
+                CASE WHEN f_them_me.follower_id IS NOT NULL THEN 1 ELSE 0 END AS follows_me
+         FROM users u
+         -- they follow me  → ranks them first, and satisfies 'following'
+         LEFT JOIN follows f_them_me ON f_them_me.follower_id = u.id AND f_them_me.followed_id = ?
+         -- I follow them   → satisfies 'followers' and the private-account rule
+         LEFT JOIN follows f_me_them ON f_me_them.follower_id = ? AND f_me_them.followed_id = u.id
+         WHERE u.id <> ?
+           AND u.deleted_at IS NULL
+           AND COALESCE(u.status, 'active') = 'active'
+           AND u.allow_messages = 1
+           AND NOT EXISTS (
+             SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = u.id AND b.blocked_id = ?)
+                OR (b.blocker_id = ? AND b.blocked_id = u.id)
+           )
+           AND CASE
+                 WHEN u.is_private = 1 THEN f_me_them.follower_id IS NOT NULL
+                 WHEN COALESCE(u.who_can_message, 'everyone') = 'followers' THEN f_me_them.follower_id IS NOT NULL
+                 WHEN COALESCE(u.who_can_message, 'everyone') = 'following' THEN f_them_me.follower_id IS NOT NULL
+                 ELSE TRUE
+               END
+           ${search}
+         -- §4's ordering: the sender's own followers first, then everyone else
+         -- who allows them. Verification and handle only break ties.
+         ORDER BY follows_me DESC, u.is_verified DESC, u.username ASC
+         LIMIT ?`,
+      )
+      .all(...params, q.limit)) as {
+      id: string;
+      name: string;
+      username: string;
+      avatar_url: string | null;
+      is_bot: number;
+      is_verified: number;
+      follows_me: number;
+    }[];
+
+    return {
+      recipients: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        username: r.username,
+        avatar: r.avatar_url,
+        isVerified: r.is_verified === 1,
+        // Lets the client group "Followers" above "Other people" without a
+        // second request, which is how the spec lays the list out.
+        followsMe: r.follows_me === 1,
+        ...botBadge(r.is_bot),
+      })),
+    };
+  });
+
   app.get('/conversations/:id/messages', { preHandler: requireUser }, async (req) => {
     const me = currentUserId(req);
     const { id } = parseParams(req, IdParam);
@@ -191,11 +295,63 @@ const routes: FastifyPluginAsync = async (app) => {
       media_url: string | null;
       document_json: string | null;
       reply_to: string | null;
+      shared_post_id: string | null;
       created_at: number;
       read_at: number | null;
       deleted_for_everyone: number;
       deleted_for_json: string;
     }[];
+
+    // Hydrate shared posts for the whole page in ONE query rather than per
+    // message — a thread of 50 shares would otherwise be 50 round trips through
+    // the async facade. Soft-deleted posts are excluded, so a share whose post
+    // was removed comes back as `sharedPost: null` while `sharedPostId` stays
+    // set: that is how a client tells "never shared" from "no longer available".
+    const sharedIds = [...new Set(rows.map((r) => r.shared_post_id).filter((v): v is string => !!v))];
+    const sharedPosts = new Map<string, unknown>();
+    if (sharedIds.length > 0) {
+      const placeholders = sharedIds.map(() => '?').join(', ');
+      const postRows = (await getDb()
+        .prepare(
+          `SELECT p.id, p.media_json, p.media_type, p.content,
+                  u.id AS author_id, u.username, u.name, u.avatar_url, u.is_bot
+           FROM posts p JOIN users u ON u.id = p.user_id
+           WHERE p.id IN (${placeholders}) AND p.deleted_at IS NULL`,
+        )
+        .all(...sharedIds)) as {
+        id: string;
+        media_json: string | null;
+        media_type: string | null;
+        content: string;
+        author_id: string;
+        username: string;
+        name: string;
+        avatar_url: string | null;
+        is_bot: number;
+      }[];
+      for (const p of postRows) {
+        let media: unknown[] = [];
+        try {
+          const parsed = p.media_json ? JSON.parse(p.media_json) : [];
+          if (Array.isArray(parsed)) media = parsed;
+        } catch {
+          /* a malformed media_json must not break the whole thread */
+        }
+        sharedPosts.set(p.id, {
+          id: p.id,
+          media,
+          mediaType: p.media_type,
+          content: p.content,
+          author: {
+            id: p.author_id,
+            username: p.username,
+            name: p.name,
+            avatar: p.avatar_url,
+            ...botBadge(p.is_bot),
+          },
+        });
+      }
+    }
     const next = rows.length === q.limit ? encodeCursor(rows[rows.length - 1].created_at, rows[rows.length - 1].id) : null;
     // Participants travel with the thread so a brand-new (message-less)
     // conversation can paint its header immediately, instead of the client
@@ -235,6 +391,9 @@ const routes: FastifyPluginAsync = async (app) => {
             mediaUrl: wiped ? null : r.media_url,
             document: wiped || !r.document_json ? null : JSON.parse(r.document_json),
             replyTo: wiped ? null : r.reply_to,
+            // Additive (migration 047) — older shipped clients ignore both.
+            sharedPostId: wiped ? null : r.shared_post_id,
+            sharedPost: wiped || !r.shared_post_id ? null : (sharedPosts.get(r.shared_post_id) ?? null),
             createdAt: r.created_at,
             readAt: r.read_at,
             deletedForEveryone: wiped,
@@ -261,13 +420,23 @@ const routes: FastifyPluginAsync = async (app) => {
         throw new AppError(403, 'Blocked', 'You can no longer message this account');
       }
     }
+    // A shared post must exist and still be live at send time. Without this the
+    // FK would reject a deleted post with a 500, and a soft-deleted one would be
+    // accepted and then render as a permanently broken card.
+    if (body.sharedPostId) {
+      const post = await db
+        .prepare('SELECT id FROM posts WHERE id = ? AND deleted_at IS NULL')
+        .get(body.sharedPostId);
+      if (!post) throw NotFound('post not found');
+    }
+
     const messageId = makeId('msg');
     const now = Date.now();
 
     await db.transaction(async () => {
       await db.prepare(
-        `INSERT INTO messages (id, conversation_id, sender_id, body, media_url, document_json, reply_to, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO messages (id, conversation_id, sender_id, body, media_url, document_json, reply_to, shared_post_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         messageId,
         conversationId,
@@ -276,6 +445,7 @@ const routes: FastifyPluginAsync = async (app) => {
         body.mediaUrl ?? null,
         body.document ? JSON.stringify(body.document) : null,
         body.replyTo ?? null,
+        body.sharedPostId ?? null,
         now,
       );
       await db.prepare('UPDATE conversations SET last_message_at = ? WHERE id = ?').run(now, conversationId);
