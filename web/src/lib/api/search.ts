@@ -3,7 +3,7 @@ import { ApiUser } from '@/lib/api/auth';
 import { ApiPost } from '@/lib/api/posts';
 import { ApiTool } from '@/lib/api/tools';
 
-export type SearchType = 'all' | 'users' | 'posts' | 'tools' | 'hashtags' | 'clubs';
+export type SearchType = 'all' | 'users' | 'posts' | 'tools' | 'hashtags' | 'clips' | 'clubs';
 
 export interface SearchClub {
   id: string;
@@ -21,6 +21,8 @@ export interface SearchResults {
   hashtag?: string;
   /** FULL decorated tool rows (backend upgraded 2026-07-27) — render real cards. */
   tools?: ApiTool[];
+  /** Video posts whose caption has the query as a keyword or hashtag (2026-10-02). */
+  clips?: ApiPost[];
   clubs?: SearchClub[];
 }
 

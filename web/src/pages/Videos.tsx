@@ -5,6 +5,7 @@ import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { useAuth } from '@/hooks/useAuth';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
+import { apiPostVideoUrl } from '@/components/feed/ClipGrid';
 import type { Post } from '@/lib/index';
 
 interface Reel {
@@ -800,21 +801,6 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
 }
 
 
-/** Best-effort video URL for an API post (media[] / videos[] / media string). */
-function apiPostVideoUrl(post: Post): string | null {
-  const anyPost = post as unknown as { videos?: string[]; media?: string | string[]; mediaType?: string };
-  if (Array.isArray(anyPost.videos) && anyPost.videos[0]) return anyPost.videos[0];
-  const media = anyPost.media;
-  const first = Array.isArray(media) ? media[0] : media;
-  if (!first) return null;
-  const looksVideo =
-    anyPost.mediaType === 'video' ||
-    /\.(mp4|webm|ogg|mov)(\?|$)/i.test(first) ||
-    first.startsWith('data:video/') ||
-    first.includes('video');
-  return looksVideo ? first : null;
-}
-
 function apiPostToReel(post: Post, video: string): Reel {
   return {
     id: post.id,
@@ -1090,9 +1076,9 @@ export default function Videos() {
             textAlign: 'center',
           }}>
             <div style={{ fontSize: 64, marginBottom: 16 }}>🎬</div>
-            <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>No Videos Yet</h2>
+            <h2 style={{ fontSize: 24, fontWeight: 700, marginBottom: 8 }}>No Clips Yet</h2>
             <p style={{ fontSize: 15, color: 'rgba(255,255,255,0.7)' }}>
-              When users post videos on the Social feed, they'll appear here as reels.
+              When people post videos on the Social feed, they'll appear here as clips.
             </p>
           </div>
         ) : (

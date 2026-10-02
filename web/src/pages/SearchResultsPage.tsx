@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, ArrowLeft, Users, Hash, Globe } from 'lucide-react';
+import { Search, ArrowLeft, Users, Hash, Globe, Clapperboard } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -10,6 +10,7 @@ import { searchAll, type SearchResults } from '@/lib/api/search';
 import { adaptApiPost } from '@/lib/api/posts';
 import { adaptApiTool } from '@/lib/api/tools';
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
+import { ClipGrid } from '@/components/feed/ClipGrid';
 import type { Post } from '@/lib/index';
 
 interface SearchResult {
@@ -41,24 +42,32 @@ interface AITool {
   logo: string;
 }
 
+type ResultsTab = 'posts' | 'accounts' | 'aitools' | 'clips';
+
 const SearchResultsPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.get('q') || '';
-  
-  // ✅ FIX: Default to 'posts' tab when query is a hashtag (starts with #)
-  const isHashtagSearch = query.startsWith('#') || query.startsWith('%23');
-  const [activeTab, setActiveTab] = useState<'accounts' | 'posts' | 'aitools' | 'work' | 'whoToFollow'>(isHashtagSearch ? 'posts' : 'accounts');
+
+  // Posts is first and the default. The tab lives in the URL (`&tab=clips`)
+  // so coming Back from a clip lands on the Clips tab again; a new search
+  // navigates without it and starts on Posts.
+  const tabParam = searchParams.get('tab');
+  const activeTab: ResultsTab = tabParam === 'accounts' || tabParam === 'aitools' || tabParam === 'clips' ? tabParam : 'posts';
+  const setActiveTab = (tab: ResultsTab) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === 'posts') next.delete('tab');
+      else next.set('tab', tab);
+      return next;
+    }, { replace: true });
   const [searchQuery, setSearchQuery] = useState(query);
   const [filter, setFilter] = useState<'top' | 'latest'>('top');
 
-  // Sync searchQuery and tab when URL query param changes (e.g., hashtag click navigates here)
+  // Sync the input when the URL query changes (e.g. a hashtag click navigates here).
   useEffect(() => {
     setSearchQuery(query);
-    if (query.startsWith('#') || query.startsWith('%23')) {
-      setActiveTab('posts');
-    }
   }, [query]);
 
   // Fetch EVERYTHING (posts, people, tools) from the backend whenever
@@ -90,18 +99,6 @@ const SearchResultsPage: React.FC = () => {
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>({});
 
 
-
-
-  // Who to Follow — real accounts relevant to the query (the backend matches
-  // profiles plus authors/likers of keyword posts), most-followed first.
-  const whoToFollowUsers = React.useMemo(() => {
-    return (apiResults?.users ?? [])
-      .filter((u) => u.id !== user?.id)
-      .slice()
-      .sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0))
-      .slice(0, 20);
-  }, [apiResults, user]);
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
@@ -117,11 +114,11 @@ const SearchResultsPage: React.FC = () => {
     req.catch(() => setFollowingMap((m) => ({ ...m, [accountId]: isFollowing })));
   };
 
-  const tabs = [
-    { id: 'accounts', label: 'People', icon: Users },
+  const tabs: { id: ResultsTab; label: string; icon: typeof Users }[] = [
     { id: 'posts', label: 'Posts', icon: Hash },
-    { id: 'aitools', label: 'Web Network', icon: Globe },
-    { id: 'whoToFollow', label: 'Who to Follow', icon: Users }
+    { id: 'accounts', label: 'People', icon: Users },
+    { id: 'aitools', label: 'Tools', icon: Globe },
+    { id: 'clips', label: 'Clips', icon: Clapperboard },
   ];
 
   // People tab — real users whose profile matches OR who posted/liked posts
@@ -212,7 +209,7 @@ const SearchResultsPage: React.FC = () => {
     );
   };
 
-  // Web Network tab — FULL tool cards from the real catalogue (was: demo-data
+  // Tools tab — FULL tool cards from the real catalogue (was: demo-data
   // name filtering). Backend /search now returns decorated ApiTool rows.
   const renderAITools = () => {
     if (apiPostsLoading) {
@@ -227,58 +224,29 @@ const SearchResultsPage: React.FC = () => {
           ))
         ) : (
           <div className="col-span-2 text-center py-12">
-            <p className="text-muted-foreground">No Web Network tools found for '{query}'</p>
+            <p className="text-muted-foreground">No tools found for '{query}'</p>
           </div>
         )}
       </div>
     );
   };
 
-  const renderWhoToFollow = () => (
-    <div className="space-y-4">
-      {whoToFollowUsers.length > 0 ? (
-        whoToFollowUsers.map((user) => (
-        <div key={user.id} className="bg-card rounded-lg border p-4">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => navigate(`/profile/${user.username}`)}
-              className="flex items-center gap-3 flex-1 text-left"
-            >
-              <UserAvatar 
-                name={user.name}
-                imageUrl={user.avatar ?? undefined}
-                size="md"
-              />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1">
-                  <span className="font-medium truncate">{user.name}</span>
-                  {user.isVerified && (
-                    <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center">
-                      <span className="text-white text-xs">✓</span>
-                    </div>
-                  )}
-                </div>
-                <p className="text-sm text-muted-foreground truncate">@{user.username}</p>
-                <p className="text-xs text-muted-foreground truncate">{user.bio}</p>
-                <p className="text-xs text-muted-foreground">{user.followers.toLocaleString()} followers</p>
-              </div>
-            </button>
-            <button
-              onClick={() => handleFollowToggle(user.id)}
-              className="px-4 py-1.5 bg-primary text-primary-foreground rounded-full text-sm font-medium hover:bg-primary/90 transition-colors"
-            >
-              Follow
-            </button>
-          </div>
-        </div>
-      ))
-      ) : (
+  // Clips tab — video posts whose caption has the query as a keyword or a
+  // hashtag (backend `clips` bucket, 2026-10-02). A tap plays it in Clips.
+  const renderClips = () => {
+    if (apiPostsLoading) {
+      return <div className="text-center py-12 text-muted-foreground">Searching…</div>;
+    }
+    const clips = (apiResults?.clips ?? []).map(adaptApiPost);
+    if (clips.length === 0) {
+      return (
         <div className="text-center py-12">
-          <p className="text-muted-foreground">No recommendations found for '{query}'. Try a different search.</p>
+          <p className="text-muted-foreground">No clips found for '{query}'</p>
         </div>
-      )}
-    </div>
-  );
+      );
+    }
+    return <ClipGrid posts={clips} />;
+  };
 
   const renderContent = () => {
     switch (activeTab) {
@@ -288,10 +256,10 @@ const SearchResultsPage: React.FC = () => {
         return renderPosts();
       case 'aitools':
         return renderAITools();
-      case 'whoToFollow':
-        return renderWhoToFollow();
+      case 'clips':
+        return renderClips();
       default:
-        return renderAccounts();
+        return renderPosts();
     }
   };
 
@@ -329,7 +297,7 @@ const SearchResultsPage: React.FC = () => {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => setActiveTab(tab.id)}
                 className={cn(
                   "flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors relative",
                   activeTab === tab.id

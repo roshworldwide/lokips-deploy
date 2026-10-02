@@ -25,11 +25,11 @@ export interface NavigationItem {
   isMore?: boolean; // Flag for "More" menu item
 }
 
-// Videos = play-in-circle, Messages = round speech bubble, Opinions = up/down
+// Clips = play-in-circle, Messages = round speech bubble, Opinions = up/down
 // arrows in a circle — same icons as the Android nav (client design 2026-09-30).
 export const getNavigationItems = (username?: string, userType?: string): NavigationItem[] => [
   { icon: Users, label: 'Social', path: ROUTE_PATHS.HOME },
-  { icon: PlayCircle, label: 'Videos', path: ROUTE_PATHS.VIDEOS },
+  { icon: PlayCircle, label: 'Clips', path: ROUTE_PATHS.VIDEOS },
   { icon: Globe, label: 'Web Network', path: ROUTE_PATHS.AI_NETWORK },
   { icon: MessageCircle, label: 'Messages', path: ROUTE_PATHS.MESSAGES },
   { icon: UserIcon, label: 'Profile', path: `/profile/${username || 'user'}` },

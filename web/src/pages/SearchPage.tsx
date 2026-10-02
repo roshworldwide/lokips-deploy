@@ -1,20 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Search, TrendingUp, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2 } from 'lucide-react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Search, TrendingUp, Users, Newspaper, ArrowLeft, X, Mic, Square, Hash, Loader2, Clapperboard } from 'lucide-react';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useVoiceSearch } from '@/hooks/useVoiceSearch';
 import { ROUTE_PATHS, Post } from '@/lib/index';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { TrendingTopics } from '@/components/TrendingTopics';
 import { UserAvatar } from '@/components/UserAvatar';
-import { User as UserType } from '@/lib/followSystem';
-import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { useDebounce } from '@/hooks/useDebounce';
 import { searchAll } from '@/lib/api/search';
-import { adaptApiPost, fetchNewsPosts } from '@/lib/api/posts';
+import { adaptApiPost, fetchFeed, fetchNewsPosts } from '@/lib/api/posts';
 import { fetchTrendingTopics, type ApiTrendingTopic } from '@/lib/api/trending';
 import { adaptApiUser } from '@/hooks/useAuth';
 import { PostCard } from '@/components/Cards';
+import { ClipGrid, apiPostVideoUrl } from '@/components/feed/ClipGrid';
 
 interface SearchUser {
   id: string;
@@ -27,11 +26,13 @@ interface SearchUser {
   isFollowing: boolean;
 }
 
-type SearchTab = 'trending' | 'news' | 'people';
+type SearchTab = 'trending' | 'news' | 'clips';
+
+/** One full 3-column grid of clips (the brief asks for at least 20). */
+const CLIPS_GRID = 21;
 
 const SearchPage: React.FC = () => {
   const navigate = useNavigate();
-  const { posts: allPosts } = usePostDistribution();
   const [searchQuery, setSearchQuery] = useState('');
   const debouncedQuery = useDebounce(searchQuery, 300);
   const [isSearching, setIsSearching] = useState(false);
@@ -41,9 +42,18 @@ const SearchPage: React.FC = () => {
     hashtags: string[];
   }>({ users: [], posts: [], hashtags: [] });
   const [showSearchResults, setShowSearchResults] = useState(false);
-  const [suggestedUsers, setSuggestedUsers] = useState<UserType[]>([]);
-  const [activeTab, setActiveTab] = useState<SearchTab>('trending');
-  const [forceUpdate, setForceUpdate] = useState(0);
+  // The tab lives in the URL (`?tab=clips`) so coming Back from a clip lands
+  // on the Clips grid again instead of resetting to Trending.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const activeTab: SearchTab = tabParam === 'news' || tabParam === 'clips' ? tabParam : 'trending';
+  const setActiveTab = (tab: SearchTab) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (tab === 'trending') next.delete('tab');
+      else next.set('tab', tab);
+      return next;
+    }, { replace: true });
   
   // ✅ Voice search
   const { isListening, transcript, startListening, stopListening, isSupported } = useVoiceSearch();
@@ -52,7 +62,7 @@ const SearchPage: React.FC = () => {
   const tabs = [
     { id: 'trending', label: 'Trending', icon: TrendingUp },
     { id: 'news', label: 'News', icon: Newspaper },
-    { id: 'people', label: 'People', icon: Users },
+    { id: 'clips', label: 'Clips', icon: Clapperboard },
   ];
 
   // ── Trending: server-ranked hashtags from GET /trending/topics ──────────────
@@ -102,18 +112,32 @@ const SearchPage: React.FC = () => {
     if (activeTab === 'news' && !newsLoaded && !newsLoading) void loadNews();
   }, [activeTab, newsLoaded, newsLoading, loadNews]);
 
-  const allUsers: SearchUser[] = [];
+  // ── Clips: a fresh grid every time the tab is opened (and on every visit,
+  // since the page remounts). It is the Clips stream's first page: random
+  // across everyone, clips the viewer already played anywhere in the app last
+  // — they appear only once nothing unplayed is left. ponytail: random until
+  // there's a ranking model; swap the source here when there is.
+  const [clips, setClips] = useState<Post[]>([]);
+  const [clipsLoading, setClipsLoading] = useState(false);
 
   useEffect(() => {
-    setSuggestedUsers([]);
-  }, [forceUpdate]);
+    if (activeTab !== 'clips') return;
+    let cancelled = false;
+    setClips([]);
+    setClipsLoading(true);
+    fetchFeed({ contentType: 'video', limit: CLIPS_GRID })
+      .then((page) => { if (!cancelled) setClips(page.posts.filter((p) => apiPostVideoUrl(p))); })
+      .catch(() => { if (!cancelled) setClips([]); })
+      .finally(() => { if (!cancelled) setClipsLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeTab]);
 
   // Read query parameter from URL and auto-search
   // ✅ FIX: If query starts with '#' (hashtag click), redirect to /search/results immediately
   const location = useLocation();
+  const queryParam = new URLSearchParams(location.search).get('q');
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const query = params.get('q');
+    const query = queryParam;
     if (query) {
       if (query.startsWith('#') || query.startsWith('%23')) {
         // Hashtag click — go directly to full results page, no autocomplete
@@ -124,7 +148,7 @@ const SearchPage: React.FC = () => {
       setSearchQuery(query);
       setShowSearchResults(true);
     }
-  }, [location.search]);
+  }, [queryParam]);
 
   // Debounced API search — fires only after 300ms of silence.
   useEffect(() => {
@@ -196,15 +220,6 @@ const SearchPage: React.FC = () => {
     navigate(`/profile/${user.username}`);
     setSearchQuery('');
     setShowSearchResults(false);
-  };
-
-  const handleFollow = (_userId: string) => {
-    setSuggestedUsers([]);
-    setForceUpdate(prev => prev + 1);
-  };
-
-  const handleUserClick = (user: UserType) => {
-    navigate(`/profile/${user.username}`);
   };
 
   const renderTabContent = () => {
@@ -280,131 +295,19 @@ const SearchPage: React.FC = () => {
           </div>
         );
 
-      case 'people':
-        const displayUsers = searchQuery.length > 0 ? searchResults.users : allUsers.slice(0, 8);
-        const bioMatches = displayUsers;
-        const postAuthorMatches: typeof displayUsers = [];
-        
-        return (
-          <div className="space-y-3">
-            {displayUsers.length === 0 && searchQuery.length > 0 ? (
-              <div className="text-center py-12 text-muted-foreground">
-                No people found for '{searchQuery}'
-              </div>
-            ) : (
-              <>
-                {/* Bio matches */}
-                {bioMatches.map((user) => (
-              <div key={user.id} className="p-4 hover:bg-muted/50 rounded-lg transition-colors">
-                <div className="flex items-start gap-3">
-                  <UserAvatar 
-                    name={user.name}
-                    imageUrl={user.avatar}
-                    size="md"
-                    onClick={() => navigate(`/profile/${user.username}`)}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-1">
-                      <div className="flex items-center gap-1">
-                        <span 
-                          className="font-semibold text-sm cursor-pointer hover:underline"
-                          onClick={() => navigate(`/profile/${user.username}`)}
-                        >
-                          {user.name}
-                        </span>
-                        {user.isVerified && (
-                          <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-                            <span className="text-white text-xs">✓</span>
-                          </div>
-                        )}
-                      </div>
-                      <Button 
-                        variant={user.isFollowing ? "outline" : "default"}
-                        size="sm"
-                        className="rounded-full text-xs h-8 px-4"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          // Toggle follow status
-                        }}
-                      >
-                        {user.isFollowing ? 'Following' : 'Follow'}
-                      </Button>
-                    </div>
-                    <p 
-                      className="text-sm text-muted-foreground cursor-pointer hover:underline mb-1"
-                      onClick={() => navigate(`/profile/${user.username}`)}
-                    >
-                      @{user.username}
-                    </p>
-                    <p className="text-xs text-muted-foreground mb-2 line-clamp-2">{user.bio}</p>
-                    <p className="text-xs text-muted-foreground">{user.followers.toLocaleString()} followers</p>
-                  </div>
-                </div>
-              </div>
-                ))}
-                
-                {/* Separator and post author matches */}
-                {postAuthorMatches.length > 0 && searchQuery.length > 0 && (
-                  <>
-                    <div className="flex items-center gap-3 py-4 px-2">
-                      <div className="flex-1 h-px bg-border"></div>
-                      <span className="text-xs text-muted-foreground px-2">
-                        People who post about "{searchQuery}"
-                      </span>
-                      <div className="flex-1 h-px bg-border"></div>
-                    </div>
-                    
-                    {postAuthorMatches.map((user) => (
-                      <div key={user.id} className="p-4 hover:bg-muted/50 rounded-lg transition-colors">
-                        <div className="flex items-start gap-3">
-                          <UserAvatar 
-                            name={user.name}
-                            imageUrl={user.avatar}
-                            size="md"
-                            onClick={() => navigate(`/profile/${user.username}`)}
-                          />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between mb-1">
-                              <div className="flex items-center gap-1">
-                                <span 
-                                  className="font-semibold text-sm cursor-pointer hover:underline"
-                                  onClick={() => navigate(`/profile/${user.username}`)}
-                                >
-                                  {user.name}
-                                </span>
-                                {user.isVerified && (
-                                  <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-                                    <span className="text-white text-xs">✓</span>
-                                  </div>
-                                )}
-                              </div>
-                              <Button 
-                                variant={user.isFollowing ? "outline" : "default"}
-                                size="sm"
-                                className="rounded-full text-xs h-8 px-4"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                }}
-                              >
-                                {user.isFollowing ? 'Following' : 'Follow'}
-                              </Button>
-                            </div>
-                            <p 
-                              className="text-sm text-muted-foreground cursor-pointer hover:underline mb-1"
-                              onClick={() => navigate(`/profile/${user.username}`)}
-                            >
-                              @{user.username}
-                            </p>
-                            <p className="text-xs text-muted-foreground mb-2 line-clamp-2">{user.bio}</p>
-                            <p className="text-xs text-muted-foreground">{user.followers.toLocaleString()} followers</p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </>
-                )}
-              </>
-            )}
+      case 'clips':
+        return clipsLoading ? (
+          <div className="flex justify-center py-12">
+            <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          </div>
+        ) : clips.length === 0 ? (
+          <div className="text-center py-12 text-muted-foreground">
+            <p>No clips yet</p>
+            <p className="text-xs mt-1">Videos people post show up here as clips</p>
+          </div>
+        ) : (
+          <div className="-mx-4">
+            <ClipGrid posts={clips} />
           </div>
         );
 
@@ -638,51 +541,6 @@ const SearchPage: React.FC = () => {
         <div className="w-80 p-4 space-y-4 hidden lg:block">
           {/* Trending Topics */}
           <TrendingTopics />
-
-          {/* Who to Follow - Fixed Layout with UserAvatar */}
-          <div className="bg-card rounded-2xl border border-black/20 p-4">
-            <h3 className="text-xl font-bold mb-4">Who to follow</h3>
-            <div className="space-y-4">
-              {suggestedUsers.slice(0, 3).map((user) => (
-                <div key={user.id} className="flex items-center gap-3">
-                  <UserAvatar 
-                    name={user.name}
-                    size="sm"
-                    onClick={() => handleUserClick(user)}
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <div 
-                        className="cursor-pointer flex-1 min-w-0" 
-                        onClick={() => handleUserClick(user)}
-                      >
-                        <div className="flex items-center gap-1 mb-1">
-                          <p className="font-semibold hover:underline text-sm truncate">{user.name}</p>
-                          {user.verified && (
-                            <div className="w-4 h-4 bg-primary rounded-full flex items-center justify-center flex-shrink-0">
-                              <span className="text-primary-foreground text-xs">✓</span>
-                            </div>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground hover:underline truncate">@{user.username}</p>
-                      </div>
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        className="rounded-full hover:bg-primary hover:text-primary-foreground transition-colors text-xs h-8 px-4 ml-3 flex-shrink-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleFollow(user.id);
-                        }}
-                      >
-                        Follow
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
       
