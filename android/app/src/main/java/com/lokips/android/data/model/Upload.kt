@@ -11,4 +11,25 @@ data class UploadResponse(
     val url: String,
     val filename: String? = null,
     val mimeType: String? = null,
+    /**
+     * Media spec §2. Present when the server could determine them: it probes
+     * images from their own bytes and echoes back what the client sent for
+     * video. Absent means "unknown" — never an error.
+     */
+    val width: Int? = null,
+    val height: Int? = null,
+    val duration: Double? = null,
+)
+
+/**
+ * One media item's intrinsic shape, as sent to `POST /posts`.
+ *
+ * Media spec §2. Mirrors iOS `MediaMeta` and the web app's `MeasuredMedia`.
+ */
+@Serializable
+data class MediaMeta(
+    val width: Int,
+    val height: Int,
+    /** Seconds, video only. */
+    val duration: Double? = null,
 )

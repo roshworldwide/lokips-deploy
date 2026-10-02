@@ -125,6 +125,11 @@ struct PostEnvelope: Decodable {
 struct CreatePostPayload: Encodable {
     var content: String
     var media: [String]?
+    /// Media spec §2 — parallel to `media`, one entry per item, `nil` where the
+    /// size is unknown. Populated from `MediaMetaCache` just before sending;
+    /// omitted entirely when nothing was measured, so an unmeasured post encodes
+    /// exactly the payload it did before this existed.
+    var mediaMeta: [MediaMeta?]?
     var mediaType: PostMediaType?
     var threadId: String?
     var parentId: String?

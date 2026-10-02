@@ -2,6 +2,9 @@ import Foundation
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
 
 struct UploadService {
     let client: HTTPClient
@@ -11,8 +14,40 @@ struct UploadService {
     }
 
     func upload(data: Data, filename: String, mime: String) async throws -> UploadResponse {
-        try await client.upload(fileData: data, filename: filename, mime: mime)
+        let response = try await client.upload(fileData: data, filename: filename, mime: mime)
+        // Media spec §2 — remember what this turned out to be, so `PostService`
+        // can attach it when the post is actually created. For images these are
+        // the server's own measurements of the bytes, not a guess of ours. A
+        // response with no dimensions is simply not recorded.
+        await MediaMetaCache.shared.remember(response: response)
+        return response
     }
+
+    #if canImport(AVFoundation)
+    /// Upload a video, recording its shape and duration.
+    ///
+    /// Media spec §2. The backend cannot read a container without a demuxer, so
+    /// unlike an image, a clip's dimensions and duration have to come from here.
+    /// `naturalSize` is pre-rotation, so the track transform is applied before
+    /// measuring — skipping it reports a portrait clip as landscape.
+    func uploadVideo(data: Data, filename: String, mime: String, asset: AVAsset?) async throws -> UploadResponse {
+        let response = try await upload(data: data, filename: filename, mime: mime)
+        guard let asset else { return response }
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return response }
+        guard let size = try? await track.load(.naturalSize),
+              let transform = try? await track.load(.preferredTransform) else { return response }
+        let oriented = size.applying(transform)
+        let w = Int(abs(oriented.width).rounded())
+        let h = Int(abs(oriented.height).rounded())
+        guard w > 0, h > 0 else { return response }
+        let seconds = (try? await asset.load(.duration).seconds).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        await MediaMetaCache.shared.remember(
+            url: response.url,
+            meta: MediaMeta(width: w, height: h, duration: seconds)
+        )
+        return response
+    }
+    #endif
 
     #if canImport(UIKit)
     func uploadImage(_ image: UIImage, quality: CGFloat = 0.85) async throws -> UploadResponse {

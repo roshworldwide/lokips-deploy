@@ -147,6 +147,15 @@ struct PostService {
     }
 
     func create(_ payload: CreatePostPayload) async throws -> Post {
+        // Media spec §2. Attached here rather than in each composer: the
+        // dimensions are already keyed by the URL the upload returned, so this
+        // is the one place that sees the final `media` array and can align them
+        // index-for-index. Left alone if the caller already set it, and omitted
+        // entirely when nothing was measured.
+        var payload = payload
+        if payload.mediaMeta == nil, let media = payload.media, !media.isEmpty {
+            payload.mediaMeta = await MediaMetaCache.shared.meta(for: media)
+        }
         let env = try await client.request(
             Endpoint(path: "/posts", method: .POST, body: payload),
             as: PostEnvelope.self

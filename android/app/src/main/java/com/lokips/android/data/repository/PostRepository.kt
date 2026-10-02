@@ -1,6 +1,7 @@
 package com.lokips.android.data.repository
 
 import com.lokips.android.core.network.Page
+import com.lokips.android.core.common.MediaMetaCache
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.CreatePostPayload
 import com.lokips.android.data.model.PollVotePayload
@@ -91,8 +92,20 @@ class PostRepository @Inject constructor(
     suspend fun votePoll(id: String, optionIndex: Int): PostPoll =
         apiCall(json) { api.votePoll(id, PollVotePayload(optionIndex)).poll }
 
-    suspend fun create(payload: CreatePostPayload): Post =
-        apiCall(json) { api.createPost(payload).post }
+    suspend fun create(payload: CreatePostPayload): Post {
+        // Media spec §2. Attached here rather than in each composer: the
+        // dimensions are already keyed by the URL the upload returned, so this
+        // is the one place that sees the final `media` list and can align them
+        // index-for-index. Left alone if the caller already set it, and omitted
+        // entirely when nothing was measured.
+        val withMeta =
+            if (payload.mediaMeta == null && !payload.media.isNullOrEmpty()) {
+                payload.copy(mediaMeta = MediaMetaCache.metaFor(payload.media))
+            } else {
+                payload
+            }
+        return apiCall(json) { api.createPost(withMeta).post }
+    }
 
     suspend fun update(id: String, payload: UpdatePostPayload): Post =
         apiCall(json) { api.updatePost(id, payload).post }

@@ -284,6 +284,12 @@ struct UploadResponse: Decodable, Sendable {
     let url: String
     let filename: String?
     let mimeType: String?
+    /// Media spec §2. Present when the server could determine them: it probes
+    /// images from their own bytes and echoes back what the client sent for
+    /// video. Absent means "unknown" — never an error.
+    let width: Int?
+    let height: Int?
+    let duration: Double?
 }
 
 extension Notification.Name {
