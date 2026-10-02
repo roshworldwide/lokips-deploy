@@ -436,7 +436,10 @@ export function InlinePostDetail({
                               key={imgIndex}
                               src={image} 
                               alt="" 
-                              className="w-full object-cover max-h-[400px]"
+                              // Contain, per the media spec. These stack full
+                              // width, so each is a single piece of media and
+                              // must not be cropped to the height cap.
+                              className="w-full max-h-[400px] bg-black object-contain"
                             />
                           ))}
                         </div>

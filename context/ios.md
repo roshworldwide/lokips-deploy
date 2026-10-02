@@ -86,6 +86,13 @@ lanes do that manually.
 - `docs/APP_STORE_READINESS.md`, `docs/IOS_REVIEW_LOG.md`, and
   `docs/IOS_STRESS_TEST_REPORT.md` carry submission history and known review
   friction. Read `IOS_REVIEW_LOG.md` before a resubmission.
+- **`Utilities/MediaAspect.swift` is one of three copies** of the Fit-don't-crop
+  rule (web and Android hold the others) — see [monorepo.md](monorepo.md). The
+  video gravity in `Features/Videos/VideosView.swift` and
+  `Features/Feed/FeedVideoAutoplay.swift` must never go back to
+  `.resizeAspectFill` unconditionally; that cropped faces. Note the reels
+  observer hops to main *then* calls `MainActor.assumeIsolated`, because KVO
+  doesn't promise a thread and this target builds with strict concurrency.
 - Apple IAP receipts are **not** signature-verified server-side
   (`backend/src/routes/premium.routes.ts:95`) — the backend trusts device-side
   StoreKit validation. Relevant if you touch purchase flows.

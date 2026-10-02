@@ -107,7 +107,12 @@ struct FeedPlayerLayerView: UIViewRepresentable {
         let view = PlayerLayerHostView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .black
-        view.playerLayer.videoGravity = .resizeAspectFill
+        // Always fit. The feed card is sized to the clip's own ratio by
+        // `PostMediaGallery`, so fitting paints edge to edge with no bars —
+        // and when the ratio was clamped, bars beat cropping the subject.
+        // This is a `natural` frame in `MediaAspect` terms, never a vertical
+        // one, so fill is not reachable here.
+        view.playerLayer.videoGravity = .resizeAspect
         view.playerLayer.player = player
         return view
     }

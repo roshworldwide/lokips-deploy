@@ -38,17 +38,23 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import com.lokips.android.core.common.MediaAspect
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
  * A post's media — port of iOS `PostMediaGallery`: single image (fit width,
  * 16dp corners, hairline border), a swipeable 4:3 carousel with a 1/N counter
- * for multiple images, or a 16:9 video area. The video area shows the clip's
- * real first frame as its poster (Coil's `coil-video` decoder, registered on
- * the app's ImageLoader) with a small play glyph; when the feed marks this
- * post as the active autoplay target it passes [inlinePlayer] and the poster
- * is swapped for a live, muted, looping ExoPlayer surface.
+ * for multiple images, or a video area that takes the clip's own ratio. The
+ * video area shows the clip's real first frame as its poster (Coil's
+ * `coil-video` decoder, registered on the app's ImageLoader) with a small play
+ * glyph; when the feed marks this post as the active autoplay target it passes
+ * [inlinePlayer] and the poster is swapped for a live, muted, looping ExoPlayer
+ * surface.
+ *
+ * Nothing here crops. Per the media spec ("Lokips — Media format", 1 Oct 2026)
+ * the card shape follows the file and the media is fit inside it — see
+ * [MediaAspect], and keep this in step with the web and iOS ports named there.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -72,11 +78,16 @@ fun PostMediaGallery(
 
     when {
         isVideo && media.isNotEmpty() -> {
+            // Card shape follows the clip: a 9:16 video gets a tall card, a
+            // 16:9 one a wide card. Locking this to 16f/9f — which it used to
+            // be — turned every vertical video into a thin letterboxed strip.
+            // Null until the poster decodes, which holds the neutral 16:9 box.
+            var videoAspect by remember(media[0]) { mutableStateOf<Float?>(null) }
             Box(
                 modifier = modifier
                     .then(frame)
                     .background(Color.Black)
-                    .aspectRatio(16f / 9f),
+                    .aspectRatio(videoAspect ?: (16f / 9f)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (inlinePlayer != null && !LocalInspectionMode.current) {
@@ -86,7 +97,12 @@ fun PostMediaGallery(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
-                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                // Always FIT here. This box already carries the
+                                // clip's own ratio, so fitting fills it edge to
+                                // edge; and where the ratio was clamped, bars
+                                // beat cropping the subject. A NATURAL frame in
+                                // MediaAspect terms — never a vertical one.
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 setBackgroundColor(android.graphics.Color.BLACK)
                             }
                         },
@@ -96,10 +112,22 @@ fun PostMediaGallery(
                     )
                 } else {
                     // Poster: the video's decoded first frame (coil-video).
+                    // Doubles as the dimension source for the card shape —
+                    // cheaper than attaching a player just to measure, and the
+                    // frame is being fetched anyway.
                     AsyncImage(
                         model = media[0],
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
+                        onSuccess = { state ->
+                            // `result.image` carries exact Int dimensions;
+                            // `painter.intrinsicSize` is a Float Size that can
+                            // be Unspecified (NaN) and would measure as zero.
+                            videoAspect = MediaAspect.feedCardAspect(
+                                state.result.image.width,
+                                state.result.image.height,
+                            )
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                     Icon(Icons.Filled.PlayArrow, "Play video", tint = Color.White, modifier = Modifier.size(24.dp))
@@ -151,11 +179,16 @@ fun PostMediaGallery(
         media.size > 1 -> {
             val pager = rememberPagerState(pageCount = { media.size })
             Box(modifier = modifier.then(frame).border(0.5.dp, colors.border, RoundedCornerShape(16.dp))) {
+                // The pager keeps one ratio across pages — it cannot resize per
+                // page without the card jumping as you swipe — but each photo
+                // is FIT inside it rather than cropped. A wide shot letterboxes
+                // instead of losing its edges, which is what the media spec
+                // requires: never cover-crop a horizontal file.
                 HorizontalPager(state = pager, modifier = Modifier.aspectRatio(4f / 3f)) { page ->
                     AsyncImage(
                         model = media[page],
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

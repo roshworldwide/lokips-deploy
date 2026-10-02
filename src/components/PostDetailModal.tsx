@@ -145,17 +145,21 @@ export function PostDetailModal({
                 {/* Media (video or image) */}
                 {mediaResolved ? (
                   <div className="rounded-2xl overflow-hidden mb-4">
+                    {/* Both contain, per the media spec: this box is capped at
+                        max-h-96 regardless of the file, so cropping to fill it
+                        would cut a tall photo or a wide clip. Bars on the black
+                        background are the intended result. */}
                     {mediaResolved.isVideo ? (
                       <video
                         src={mediaResolved.url}
                         controls
-                        className="w-full max-h-96 bg-black"
+                        className="w-full max-h-96 bg-black object-contain"
                       />
                     ) : (
                       <img
                         src={mediaResolved.url}
                         alt=""
-                        className="w-full max-h-96 object-cover"
+                        className="w-full max-h-96 bg-black object-contain"
                       />
                     )}
                   </div>

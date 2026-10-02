@@ -52,6 +52,52 @@ sub-projects that don't share a compiler.
 > updated, and you cannot roll them back the way you can a web deploy. Add new
 > fields; deprecate old ones over a release cycle.
 
+## Media shape is one rule in three copies
+
+Per the product spec *"Lokips — Media format (video and image posts)"*
+(1 Oct 2026): `aspect = width / height`, vertical `<= 0.7`, horizontal `>= 1.2`,
+square in between. Every surface **fits** the media — the single exception is a
+vertical file in the vertical reels frame, which may fill. A horizontal file is
+never cropped to fill; doing so is what cut faces off 16:9 talking-head clips
+inside the 9:16 player.
+
+| Client | File |
+|---|---|
+| web | `src/lib/mediaAspect.ts` + `mediaAspect.test.ts` |
+| iOS | `ios/LokipsiOS/Utilities/MediaAspect.swift` |
+| Android | `core/common/MediaAspect.kt` + `MediaAspectTest.kt` |
+
+**These are duplicates, not a shared module** — there is no cross-language
+source of truth available here. Change all three together or the same upload is
+shaped one way on one client and differently on the next. The web and Android
+tests assert the same boundary cases deliberately; they are the tripwire.
+
+> **Dimensions are not persisted.** `posts.media_json` is a bare URL array — no
+> width, height or duration anywhere in the schema or the serializer. So each
+> client measures at load time instead (`onLoadedMetadata` on web,
+> `AVPlayerItem.presentationSize` on iOS, `Player.Listener.onVideoSizeChanged`
+> on Android). The spec's §2 asks for dimensions to be stored on upload and
+> that is **unbuilt** — it needs a migration plus additive serializer fields.
+> Until then a feed card holds a neutral 16:9 box for the instant before the
+> real ratio is known.
+
+### Sharing a post into a DM
+
+A message can carry a post (migration 047). Two **additive** fields on each
+message in `GET /conversations/:id/messages`:
+
+- `sharedPostId` — the id, or `null`
+- `sharedPost` — `{ id, media, mediaType, content, author }`, or `null`
+
+They are independent on purpose. Both `null` means nothing was shared; an id
+with a `null` object means the post was deleted after sending, which the client
+renders as an unavailable card rather than dropping the message. Older shipped
+iOS/Android builds ignore both and are unaffected.
+
+`GET /share-recipients?q=&limit=` is the "Search people" list — eligibility
+filtered and ordered followers-first. It is **not** `/search?type=users`, which
+applies no messaging rules. See [backend.md](backend.md).
+
 ## Feature flags
 
 All default **off**, all live in `backend/src/env.ts`. A flag that's off means

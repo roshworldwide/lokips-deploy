@@ -88,6 +88,12 @@ artifacts.
 - The marketplace catalogue is served from `GET /tools`, so a catalogue import
   lands on Android with **no rebuild and no store release** — that's an explicit
   design goal of `backend/scripts/import-tools.ts`.
+- **`core/common/MediaAspect.kt` is one of three copies** of the Fit-don't-crop
+  rule (web and iOS hold the others) — see [monorepo.md](monorepo.md).
+  `RESIZE_MODE_ZOOM` is reachable only for a vertical clip in the reels player;
+  everywhere else is `RESIZE_MODE_FIT` / `ContentScale.Fit`. In `VideosScreen.kt`
+  the resize mode is set in `AndroidView`'s `update`, not `factory`, because the
+  factory runs once and the shape is only known after `onVideoSizeChanged`.
 - `docs/ANDROID_PROGRESS.md` tracks parity against web/iOS. Check it before
   assuming a feature exists.
 - No Fastlane equivalent here; releases are manual via `bundleRelease` + Play

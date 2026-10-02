@@ -192,7 +192,10 @@ export function PostCreationModal({ isOpen, onClose }: PostCreationModalProps) {
                   <img 
                     src={selectedImage} 
                     alt="Selected" 
-                    className="w-full max-h-64 object-cover"
+                    // Contain: the composer must show what will actually be
+                    // posted. Cropping the preview here while the post itself
+                    // renders uncropped is how you ship a surprise.
+                    className="w-full max-h-64 bg-black object-contain"
                   />
                   <button
                     onClick={() => { setSelectedImage(null); setMediaType(null); }}

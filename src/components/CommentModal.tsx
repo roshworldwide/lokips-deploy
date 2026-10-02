@@ -151,7 +151,10 @@ export function CommentModal({ isOpen, onClose, post, onSubmit }: CommentModalPr
                       <img 
                         src={post.media} 
                         alt="Post media" 
-                        className="w-full object-cover max-h-80"
+                        // Contain, per the media spec — this box is capped at
+                        // max-h-80 whatever the photo is, so filling it would
+                        // crop a tall or wide shot.
+                        className="w-full max-h-80 bg-black object-contain"
                       />
                     </div>
                   )}

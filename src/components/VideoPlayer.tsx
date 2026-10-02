@@ -214,7 +214,12 @@ export function VideoPlayer({ src, poster, className = '', autoPlay = false }: V
           ref={videoRef}
           src={src}
           poster={poster}
-          className="w-full h-full object-cover"
+          // Always `contain`. This player is sized by its caller (composer
+          // preview, post detail), never by the clip, so cover-cropping here
+          // would cut whatever doesn't match the caller's box — exactly the
+          // forehead-crop the media spec forbids. The black container shows
+          // through as the leftover area.
+          className="w-full h-full object-contain"
           preload="metadata"
           autoPlay={autoPlay}
           muted={isMuted}

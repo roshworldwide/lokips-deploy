@@ -160,7 +160,10 @@ export default function SinglePostPage() {
             <div className="px-6 pb-4">
               <div className="rounded-xl overflow-hidden border border-border">
                 {images.length === 1 ? (
-                  <img src={images[0]} alt="Post image" className="w-full object-cover max-h-[500px]" />
+                  /* Contain, per the media spec: a single photo is never
+                     cropped to the height cap. The 2+ grid below keeps cover
+                     because equal mosaic cells can't honour each file's ratio. */
+                  <img src={images[0]} alt="Post image" className="w-full max-h-[500px] bg-black object-contain" />
                 ) : (
                   <div className="grid gap-2 grid-cols-2">
                     {images.map((image, index) => (

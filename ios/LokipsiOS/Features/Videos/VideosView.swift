@@ -458,6 +458,7 @@ struct ReelPlayer: UIViewRepresentable {
         private var current: String?
         private var statusObs: NSKeyValueObservation?
         private var itemStatusObs: NSKeyValueObservation?
+        private var sizeObs: NSKeyValueObservation?
         private var timeObs: Any?
         private var noteTokens: [NSObjectProtocol] = []
         override class var layerClass: AnyClass { AVPlayerLayer.self }
@@ -471,9 +472,31 @@ struct ReelPlayer: UIViewRepresentable {
             p.actionAtItemEnd = .none
             player = p
             playerLayer.player = p
-            playerLayer.videoGravity = .resizeAspectFill
+            // Fit is the default and the safe one: a horizontal clip must never
+            // be cover-cropped into this 9:16 frame (that cut the subject's
+            // forehead off). Only once `presentationSize` tells us the file is
+            // itself vertical do we switch to fill — see the observer below.
+            playerLayer.videoGravity = .resizeAspect
             onLoadingChange(true)
             onErrorChange(false)
+            // `presentationSize` is .zero until the first frame is decoded, so
+            // this fires once the real dimensions are known. Mirrors web's
+            // `onLoadedMetadata` → `objectFitFor(shape, 'vertical')`.
+            sizeObs = p.currentItem?.observe(\.presentationSize, options: [.initial, .new]) { item, _ in
+                // Classified out here, on whatever thread KVO fired on, so only
+                // a Bool crosses the hop — the AVPlayerItem itself is not
+                // Sendable and must not be captured into the main-queue block.
+                let shape = MediaAspect.classify(size: item.presentationSize)
+                let fill = MediaAspect.shouldFill(shape: shape, in: .vertical)
+                // KVO does not promise the main thread, so hop first and only
+                // then assert isolation — `playerLayer` is MainActor-isolated
+                // UIView state and the target builds with strict concurrency.
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+                    }
+                }
+            }
             statusObs = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
                 let loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 DispatchQueue.main.async { [weak self] in self?.onLoadingChange(loading) }
@@ -504,6 +527,7 @@ struct ReelPlayer: UIViewRepresentable {
         private func releaseObservers() {
             statusObs?.invalidate(); statusObs = nil
             itemStatusObs?.invalidate(); itemStatusObs = nil
+            sizeObs?.invalidate(); sizeObs = nil
             if let timeObs { player?.removeTimeObserver(timeObs) }
             timeObs = nil
             noteTokens.forEach { NotificationCenter.default.removeObserver($0) }

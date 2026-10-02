@@ -4,6 +4,7 @@ import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, MessageSquare, Share
 import { useAuth } from '@/hooks/useAuth';
 import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
+import { measureAspect, objectFitFor, type MediaShape } from '@/lib/mediaAspect';
 import type { Post } from '@/lib/index';
 
 interface Reel {
@@ -69,6 +70,10 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
   const [isLoading, setIsLoading] = useState(true);
   // Playback progress 0..1 for the Instagram-style bar below "View Post".
   const [progress, setProgress] = useState(0);
+  // The file's own shape, read off the element once metadata lands. Null until
+  // then, which `objectFitFor` renders as Fit — the safe default, so a
+  // horizontal clip is never briefly cropped before we know what it is.
+  const [shape, setShape] = useState<MediaShape | null>(null);
   const isSelf = reel.authorId === currentUserId;
 
   // ── Engagement state ─────────────────────────────────────────────────────────
@@ -355,6 +360,10 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           loop
           muted={isMuted}
           playsInline
+          onLoadedMetadata={(e) => {
+            const measured = measureAspect(e.currentTarget.videoWidth, e.currentTarget.videoHeight);
+            setShape(measured?.shape ?? null);
+          }}
           onLoadedData={() => { setIsLoading(false); setVideoError(false); }}
           onCanPlay={() => { setIsLoading(false); setVideoError(false); }}
           onPlay={() => setIsPaused(false)}
@@ -376,7 +385,11 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           style={{
             width: '100%',
             height: '100%',
-            objectFit: 'cover',
+            // The reels frame is always 9:16, so this is the one surface where
+            // `cover` is legal — and only for a file that is itself vertical.
+            // A 16:9 talking head contains instead: centred, with the leftover
+            // area left black. Cover-cropping it here is what cut foreheads off.
+            objectFit: objectFitFor(shape, 'vertical'),
             position: 'absolute',
             top: 0,
             left: 0,

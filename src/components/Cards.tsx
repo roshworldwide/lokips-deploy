@@ -138,6 +138,7 @@ import { PostReplyThread } from '@/components/PostReplyThread';
 import { ThreadCreator } from '@/components/ThreadCreator';
 import { UniversalPostActions } from '@/components/UniversalPostActions';
 import { FeedVideo } from '@/components/feed/FeedVideo';
+import { FeedImage } from '@/components/feed/FeedImage';
 import { cn } from '@/lib/utils';
 
 /**
@@ -1163,7 +1164,7 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
                     className="w-full rounded-xl"
                   />
                 ) : (
-                  <img src={mediaUrl} alt="" className="w-full object-cover max-h-[400px] hover:opacity-95 transition-opacity" />
+                  <FeedImage src={mediaUrl} />
                 )}
               </div>
             );
@@ -1187,22 +1188,26 @@ export function PostCard({ post, onPostClick, hideRepost = false }: { post: Post
           {!post.media && (post as any).images && (post as any).images.length > 0 && (
             <div className="mt-3 grid gap-2 rounded-xl overflow-hidden">
               {(post as any).images.length === 1 ? (
-                <img 
-                  src={(post as any).images[0]} 
-                  alt="Post image" 
-                  className="w-full object-cover max-h-[400px] hover:opacity-95 transition-opacity" 
-                />
+                <FeedImage src={(post as any).images[0]} alt="Post image" />
               ) : (
+                // Multi-image mosaics keep `object-cover` on purpose. The media
+                // spec's "card shape follows the file ratio" rule describes ONE
+                // piece of media filling one card; a 2–4 up grid has fixed,
+                // equal cells, so per-file ratios cannot all be honoured at
+                // once and containing each one instead gives ragged letterboxed
+                // tiles. Single-media posts — the case the spec is actually
+                // about, and where the forehead-cropping was visible — go
+                // through `FeedImage` above and are never cropped.
                 <div className={`grid gap-2 ${
-                  (post as any).images.length === 2 ? 'grid-cols-2' : 
-                  (post as any).images.length === 3 ? 'grid-cols-2' : 
+                  (post as any).images.length === 2 ? 'grid-cols-2' :
+                  (post as any).images.length === 3 ? 'grid-cols-2' :
                   'grid-cols-2'
                 }`}>
                   {(post as any).images.map((image: string, index: number) => (
-                    <img 
+                    <img
                       key={index}
-                      src={image} 
-                      alt={`Post image ${index + 1}`} 
+                      src={image}
+                      alt={`Post image ${index + 1}`}
                       className={`w-full object-cover hover:opacity-95 transition-opacity ${
                         (post as any).images.length === 3 && index === 0 ? 'row-span-2 h-full' : 'h-48'
                       }`}
