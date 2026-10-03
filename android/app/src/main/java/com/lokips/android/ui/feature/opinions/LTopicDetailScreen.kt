@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,9 +116,20 @@ class LTopicDetailViewModel @Inject constructor(
                     views.topic(r.topic.id)
                 }
                 .onFailure { _ui.update { it.copy(missing = true) } }
-            if (_ui.value.opinionId == null) {
-                runCatching { repository.mine() }.onSuccess { m -> _ui.update { it.copy(opinionId = m.opinionId) } }
-            }
+            ensureOpinionId()
+        }
+    }
+
+    private var fetchingOpinionId = false
+
+    /** The viewer's anonymous opinion ID for the compose sheet; asked for again if an earlier try failed. */
+    fun ensureOpinionId() {
+        if (!_ui.value.opinionId.isNullOrBlank() || fetchingOpinionId) return
+        fetchingOpinionId = true
+        viewModelScope.launch {
+            runCatching { repository.mine() }
+                .onSuccess { m -> if (m.opinionId.isNotBlank()) _ui.update { it.copy(opinionId = m.opinionId) } }
+            fetchingOpinionId = false
         }
     }
 
@@ -239,7 +252,6 @@ class LTopicDetailViewModel @Inject constructor(
  * opinions best-first. [focusOpinionId] highlights and scrolls to one opinion
  * (shared links, and "My Opinions" → topic).
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LTopicDetailScreen(
     slug: String,
@@ -250,7 +262,6 @@ fun LTopicDetailScreen(
     onOpenProfile: (String) -> Unit,
     vm: LTopicDetailViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val copyLink = rememberCopyLink()
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -268,6 +279,62 @@ fun LTopicDetailScreen(
         if (index >= 0) listState.scrollToItem(index + 2)
     }
 
+    LTopicDetailContent(
+        ui = ui,
+        focusOpinionId = focusOpinionId,
+        listState = listState,
+        onBack = onBack,
+        onCreateTopic = onCreateTopic,
+        onOpenProfile = onOpenProfile,
+        onShareTopic = { t -> copyLink(ShareLinks.opinionTopic(t.slug)) },
+        onToggleSaveTopic = { vm.toggleSaveTopic { msg -> toast.show(msg) } },
+        onWrite = vm::openCompose,
+        onSeen = vm::seen,
+        onVote = { id, dir -> vm.vote(id, dir) { msg -> toast.show(msg) } },
+        onShare = { t, opinion -> copyLink(ShareLinks.opinion(t.slug, opinion.id)) },
+        onToggleSave = { opinion -> vm.toggleSave(opinion) { msg -> toast.show(msg) } },
+        onDelete = { opinion -> vm.delete(opinion) { msg -> toast.show(msg) } },
+        onReport = { opinion -> vm.report(opinion) { msg -> toast.show(msg) } },
+        onLoadMore = vm::loadMore,
+    )
+
+    if (ui.composing && topic != null) {
+        ComposeOpinionDialog(
+            topic = topic,
+            opinionId = ui.opinionId,
+            posting = ui.posting,
+            onDismiss = vm::closeCompose,
+            onPost = { text, seed -> vm.post(text, seed) { msg -> toast.show(msg) } },
+            onNeedOpinionId = vm::ensureOpinionId,
+        )
+    }
+}
+
+/** Stateless body of [LTopicDetailScreen] — renderable headlessly (screenshot tests) with a mock state. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun LTopicDetailContent(
+    ui: LTopicDetailViewModel.UiState,
+    focusOpinionId: String?,
+    listState: LazyListState,
+    onBack: () -> Unit,
+    onCreateTopic: () -> Unit,
+    onOpenProfile: (String) -> Unit,
+    onShareTopic: (LTopic) -> Unit,
+    onToggleSaveTopic: () -> Unit,
+    onWrite: () -> Unit,
+    onSeen: (String) -> Unit,
+    onVote: (id: String, dir: String) -> Unit,
+    onShare: (LTopic, Opinion) -> Unit,
+    onToggleSave: (Opinion) -> Unit,
+    onDelete: (Opinion) -> Unit,
+    onReport: (Opinion) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
+    // Already ranked by the VM on server counts; sorting here would rank on the optimistic ones.
+    val sorted = ui.opinions
+    val topic = ui.topic
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -287,9 +354,10 @@ fun LTopicDetailScreen(
                 )
                 if (topic != null) CreatorHandle(topic.creatorHandle, onOpenProfile)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                VoteArrow(up = true, active = true, tint = colors.blue)
-                VoteArrow(up = false, active = true, tint = colors.blue)
+            // The reference header's small filled ▲▼ pair (decorative).
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clearAndSetSemantics { }) {
+                VoteTriangle(up = true, tint = colors.blue, size = 13.dp, filled = true)
+                VoteTriangle(up = false, tint = colors.blue, size = 13.dp, filled = true)
             }
             Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onCreateTopic), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Add, "Create a topic", tint = colors.blue, modifier = Modifier.size(24.dp))
@@ -314,8 +382,8 @@ fun LTopicDetailScreen(
                         ) {
                             Text("${formatCount(topic.opinionCount)} opinions", style = LokipsType.sans(14), color = colors.muted)
                             ViewsCount(topic.views)
-                            ShareButton({ copyLink(ShareLinks.opinionTopic(topic.slug)) })
-                            SaveButton(topic.isSaved, { vm.toggleSaveTopic { msg -> toast.show(msg) } })
+                            ShareButton({ onShareTopic(topic) })
+                            SaveButton(topic.isSaved, onToggleSaveTopic)
                         }
                     }
                 }
@@ -326,7 +394,7 @@ fun LTopicDetailScreen(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                             height = 40.dp,
                             textSize = 14,
-                            onClick = vm::openCompose,
+                            onClick = onWrite,
                         )
                         HorizontalDivider(color = colors.line)
                     }
@@ -335,16 +403,16 @@ fun LTopicDetailScreen(
                     item(key = "empty") { Centered("No opinions yet. Be the first.") }
                 }
                 items(sorted, key = { it.id }) { opinion ->
-                    LaunchedEffect(opinion.id) { vm.seen(opinion.id) }
+                    LaunchedEffect(opinion.id) { onSeen(opinion.id) }
                     // animateItem: a re-ranked row slides to its new place, so the eye can follow the vote.
                     Column(Modifier.animateItem().padding(horizontal = 16.dp)) {
                         OpinionCard(
                             opinion = opinion,
-                            onVote = { dir -> vm.vote(opinion.id, dir) { msg -> toast.show(msg) } },
-                            onShare = { copyLink(ShareLinks.opinion(topic.slug, opinion.id)) },
-                            onToggleSave = { vm.toggleSave(opinion) { msg -> toast.show(msg) } },
-                            onDelete = { vm.delete(opinion) { msg -> toast.show(msg) } },
-                            onReport = { vm.report(opinion) { msg -> toast.show(msg) } },
+                            onVote = { dir -> onVote(opinion.id, dir) },
+                            onShare = { onShare(topic, opinion) },
+                            onToggleSave = { onToggleSave(opinion) },
+                            onDelete = { onDelete(opinion) },
+                            onReport = { onReport(opinion) },
                             highlight = opinion.id == focusOpinionId,
                         )
                         HorizontalDivider(color = colors.line)
@@ -353,7 +421,7 @@ fun LTopicDetailScreen(
                 if (ui.cursor != null) {
                     item(key = "more") {
                         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            OutlinePill("Show more", onClick = vm::loadMore)
+                            OutlinePill("Show more", onClick = onLoadMore)
                         }
                     }
                 }
@@ -361,13 +429,4 @@ fun LTopicDetailScreen(
         }
     }
 
-    if (ui.composing && topic != null) {
-        ComposeOpinionDialog(
-            topic = topic,
-            opinionId = ui.opinionId,
-            posting = ui.posting,
-            onDismiss = vm::closeCompose,
-            onPost = { text, seed -> vm.post(text, seed) { msg -> toast.show(msg) } },
-        )
-    }
 }

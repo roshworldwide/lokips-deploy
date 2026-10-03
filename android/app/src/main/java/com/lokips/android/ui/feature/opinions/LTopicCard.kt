@@ -92,23 +92,31 @@ private fun decodeDataUrl(url: String): ImageBitmap? = runCatching {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 }.getOrNull()
 
-/** Up / down vote arrow — the prototype's SVG path on a 24-unit grid. */
+/**
+ * Up / down vote triangle — the reference design's SF Symbols
+ * `arrowtriangle.up` / `arrowtriangle.down`, drawn on a 24-unit grid with
+ * round joins (SF's soft corners). The vote buttons always use the OUTLINE and
+ * show the vote by colour; [filled] is the `.fill` variant, used for the
+ * thread header's small ▲▼ pair.
+ */
 @Composable
-internal fun VoteArrow(up: Boolean, active: Boolean, tint: Color, size: Dp = 20.dp) {
+internal fun VoteTriangle(up: Boolean, tint: Color, size: Dp = 18.dp, filled: Boolean = false) {
     Canvas(Modifier.size(size)) {
         val s = this.size.width / 24f
-        val pts = if (up) {
-            listOf(12f to 3.2f, 19.2f to 13.2f, 15.4f to 13.2f, 15.4f to 20.8f, 8.6f to 20.8f, 8.6f to 13.2f, 4.8f to 13.2f)
-        } else {
-            listOf(12f to 20.8f, 4.8f to 10.8f, 8.6f to 10.8f, 8.6f to 3.2f, 15.4f to 3.2f, 15.4f to 10.8f, 19.2f to 10.8f)
-        }
         val path = Path().apply {
-            moveTo(pts[0].first * s, pts[0].second * s)
-            pts.drop(1).forEach { (x, y) -> lineTo(x * s, y * s) }
+            if (up) {
+                moveTo(12f * s, 4.5f * s)
+                lineTo(20.5f * s, 18.5f * s)
+                lineTo(3.5f * s, 18.5f * s)
+            } else {
+                moveTo(12f * s, 19.5f * s)
+                lineTo(3.5f * s, 5.5f * s)
+                lineTo(20.5f * s, 5.5f * s)
+            }
             close()
         }
-        if (active) drawPath(path, tint)
-        drawPath(path, tint, style = Stroke(width = 1.6f * s, join = StrokeJoin.Round))
+        if (filled) drawPath(path, tint)
+        drawPath(path, tint, style = Stroke(width = 2f * s, join = StrokeJoin.Round))
     }
 }
 

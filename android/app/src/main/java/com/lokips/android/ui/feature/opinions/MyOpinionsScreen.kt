@@ -132,12 +132,36 @@ fun MyOpinionsScreen(
     onOpenTopic: (slug: String, focusOpinionId: String?) -> Unit,
     vm: MyOpinionsViewModel = hiltViewModel(),
 ) {
-    val colors = LokipsTheme.colors
     val toast = LocalToastController.current
     val copyLink = rememberCopyLink()
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.load() }
 
+    MyOpinionsContent(
+        ui = ui,
+        onBack = onBack,
+        onOpenTopic = onOpenTopic,
+        onVote = { id, dir -> vm.vote(id, dir) { msg -> toast.show(msg) } },
+        onShare = { slug, opinion -> copyLink(ShareLinks.opinion(slug, opinion.id)) },
+        onToggleSave = { opinion -> vm.toggleSave(opinion) { msg -> toast.show(msg) } },
+        onDelete = { opinion -> vm.delete(opinion) { msg -> toast.show(msg) } },
+        onLoadMore = vm::loadMore,
+    )
+}
+
+/** Stateless body of [MyOpinionsScreen] — renderable headlessly (screenshot tests) with a mock state. */
+@Composable
+internal fun MyOpinionsContent(
+    ui: MyOpinionsViewModel.UiState,
+    onBack: () -> Unit,
+    onOpenTopic: (slug: String, focusOpinionId: String?) -> Unit,
+    onVote: (id: String, dir: String) -> Unit,
+    onShare: (slug: String, Opinion) -> Unit,
+    onToggleSave: (Opinion) -> Unit,
+    onDelete: (Opinion) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -200,10 +224,10 @@ fun MyOpinionsScreen(
                         )
                         OpinionCard(
                             opinion = opinion,
-                            onVote = { dir -> vm.vote(opinion.id, dir) { msg -> toast.show(msg) } },
-                            onShare = { copyLink(ShareLinks.opinion(topic.slug, opinion.id)) },
-                            onToggleSave = { vm.toggleSave(opinion) { msg -> toast.show(msg) } },
-                            onDelete = { vm.delete(opinion) { msg -> toast.show(msg) } },
+                            onVote = { dir -> onVote(opinion.id, dir) },
+                            onShare = { onShare(topic.slug, opinion) },
+                            onToggleSave = { onToggleSave(opinion) },
+                            onDelete = { onDelete(opinion) },
                             onReport = {},
                             showIdentity = false,
                         )
@@ -214,7 +238,7 @@ fun MyOpinionsScreen(
                 }
                 if (ui.cursor != null) {
                     item(key = "more") {
-                        LaunchedEffect(ui.cursor) { vm.loadMore() }
+                        LaunchedEffect(ui.cursor) { onLoadMore() }
                         Spacer(Modifier.size(40.dp))
                     }
                 }
