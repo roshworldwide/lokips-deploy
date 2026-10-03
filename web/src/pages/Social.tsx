@@ -43,6 +43,10 @@ import { springPresets, staggerContainer, staggerItem } from '@/lib/motion';
 import { resetScrollPosition } from '@/lib/scrollUtils';
 import { consumeFeedReturn, restoreFeedPosition } from '@/lib/feedReturn';
 import { friendlyErrorMessage, isOfflineError } from '@/lib/apiClient';
+import { useToast } from '@/hooks/use-toast';
+import { REFRESH_INDICATOR_MIN_MS, useFeedFreshness } from '@/hooks/useFeedFreshness';
+import { FeedRefreshChip, NewPostsPill } from '@/components/feed/NewPostsPill';
+import { dedupeFeedPosts } from '@/lib/feedOrder';
 
 /**
  * Lokips Social Feed - X.com Style
@@ -70,10 +74,11 @@ export default function Social() {
     hasMore: feedHasMore,
     loadMore: loadMoreFeed,
     refreshPosts: refreshFeedFromApi,
-    newPostsCount,
-    applyNewPosts,
-    checkForNewPosts,
+    newPosts,
+    checkNewPosts,
+    showNewPosts,
   } = usePostDistribution();
+  const { toast } = useToast();
   
   // Add global function for testing onboarding reset
   useEffect(() => {
@@ -99,6 +104,21 @@ export default function Social() {
   // Sentinel for infinite-scroll: when this div enters the viewport, load more posts.
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
+
+  // The tab header's height: on desktop it is sticky, and the "N new posts"
+  // pill floats just under it.
+  const feedHeaderRef = useRef<HTMLDivElement | null>(null);
+  const [feedHeaderHeight, setFeedHeaderHeight] = useState(64);
+  useEffect(() => {
+    const el = feedHeaderRef.current;
+    if (!el) return;
+    const measure = () => setFeedHeaderHeight(el.offsetHeight || 64);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, []);
   
   // Posts come straight from PostDistributionContext (which fetches from the API).
   // Filter to thread heads outside any club; the context already handles auth/loading state.
@@ -285,65 +305,11 @@ export default function Social() {
   
   
   
-  // Sort posts by priority: user's new posts first, then by recency and engagement
-  const sortedPosts = useMemo(() => {
-    console.log('🔄 Sorting posts, total count:', posts.length);
-    
-    // Log thread posts for debugging
-    const threadPosts = posts.filter(p => p.threadId);
-    if (threadPosts.length > 0) {
-      console.log('🧵 Thread posts found:', threadPosts.map(p => ({
-        id: p.id,
-        threadId: p.threadId,
-        isThreadHead: p.isThreadHead,
-        content: p.content.substring(0, 20)
-      })));
-    }
-    
-    // Deduplicate posts by ID first
-    const seenIds = new Set<string>();
-    const uniquePosts = posts.filter(post => {
-      if (seenIds.has(post.id)) {
-        console.warn('⚠️ Duplicate post detected and removed:', post.id);
-        return false;
-      }
-      seenIds.add(post.id);
-      return true;
-    });
-    
-    console.log('✅ Deduplicated:', posts.length, '→', uniquePosts.length, 'posts');
-    
-    const sorted = [...uniquePosts].sort((a, b) => {
-      const currentUserId = user?.id || '';
-      
-      // Prioritize user's own new posts at the very top
-      const aIsUserNew = a.userId === currentUserId && (a as any).isNew;
-      const bIsUserNew = b.userId === currentUserId && (b as any).isNew;
-      
-      if (aIsUserNew && !bIsUserNew) return -1;
-      if (!aIsUserNew && bIsUserNew) return 1;
-      
-      // Then prioritize refresh posts
-      const aIsRefresh = a.id.startsWith('refresh-');
-      const bIsRefresh = b.id.startsWith('refresh-');
-      
-      if (aIsRefresh && !bIsRefresh) return -1;
-      if (!aIsRefresh && bIsRefresh) return 1;
-      
-      // Then sort by timestamp (most recent first)
-      const timeA = new Date(a.timestamp).getTime();
-      const timeB = new Date(b.timestamp).getTime();
-      
-      if (timeA !== timeB) return timeB - timeA;
-      
-      // Finally by engagement
-      const engagementA = a.likes + (a.reposts || 0) + a.shares;
-      const engagementB = b.likes + (b.reposts || 0) + b.shares;
-      return engagementB - engagementA;
-    });
-    console.log('✅ Sorted posts, first 3 IDs:', sorted.slice(0, 3).map(p => p.id));
-    return sorted;
-  }, [posts, user?.id]);
+  // The server's batch in the order it was sent (followed → trending → everyone
+  // else; new posts first after the pill) — deduplicated, never re-sorted. A
+  // newest-first sort here used to undo the server's ordering. The viewer's own
+  // new post stays on top because `addPost` prepends it.
+  const sortedPosts = useMemo(() => dedupeFeedPosts(posts), [posts]);
 
   // ── Return from the Videos page ────────────────────────────────────────────
   // Clicking a video in the feed navigates to /videos?post=<id> after stashing
@@ -392,15 +358,54 @@ export default function Social() {
     await triggerFeedRefresh(false);
   };
 
-  // Show the buffered posts and scroll back to the top of the feed.
-  const handleShowNewPosts = useCallback(() => {
-    applyNewPosts();
-    requestAnimationFrame(() => {
-      const container = document.getElementById('main-scroll-container');
-      if (container) container.scrollTo({ top: 0, behavior: 'smooth' });
-      else window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
-  }, [applyNewPosts]);
+  // ── Visible refresh: the "N new posts" pill's tap and "app reopen" ─────────
+  // The old feed stays on screen under a "Refreshing…" chip at the top for at
+  // least REFRESH_INDICATOR_MIN_MS; then the new batch replaces it and the feed
+  // goes back to the top. (Pull-to-refresh and "Refresh Feed" keep their own
+  // indicators.) The pill's batch is `GET /feed?since=<servedAt>`: the posts
+  // it announced first. A reopen gets a plain new batch, like the apps.
+  const [isTopRefreshing, setIsTopRefreshing] = useState(false);
+  const topRefreshBusy = useRef(false);
+  const scrollTopOnNextBatch = useRef(false);
+
+  const runVisibleRefresh = useCallback(async (kind: 'pill' | 'reopen') => {
+    if (topRefreshBusy.current) return;
+    topRefreshBusy.current = true;
+    setIsTopRefreshing(true);
+    try {
+      const ok =
+        kind === 'pill'
+          ? await showNewPosts({ minDurationMs: REFRESH_INDICATOR_MIN_MS })
+          : await refreshFeedFromApi({ minDurationMs: REFRESH_INDICATOR_MIN_MS });
+      if (ok) scrollTopOnNextBatch.current = true;
+      else if (kind === 'pill') {
+        // The count is still there, so the pill comes back for another try.
+        toast({ title: "Couldn't load new posts", description: 'Check your connection and try again.' });
+      }
+    } finally {
+      topRefreshBusy.current = false;
+      setIsTopRefreshing(false);
+    }
+  }, [showNewPosts, refreshFeedFromApi, toast]);
+
+  // The new batch is committed: read it from the top.
+  useEffect(() => {
+    if (!scrollTopOnNextBatch.current) return;
+    scrollTopOnNextBatch.current = false;
+    const container = document.getElementById('main-scroll-container');
+    if (container) container.scrollTop = 0;
+    else window.scrollTo(0, 0);
+  }, [allPosts]);
+
+  // "N new posts": ask `GET /feed/new` when the feed comes into view and every
+  // 2 minutes while it stays there; a tab that comes back from the background
+  // ("app reopen") gets the visible refresh instead. A post open over the feed
+  // counts as the feed being out of view.
+  useFeedFreshness({
+    active: !!user && !selectedPost,
+    check: () => { void checkNewPosts(); },
+    onReopen: () => { void runVisibleRefresh('reopen'); },
+  });
 
   // Listen for refresh-feed event (dispatched on double-click of sidebar social button)
   useEffect(() => {
@@ -695,7 +700,7 @@ export default function Social() {
       {/* Header with Tabs. On mobile it scrolls with the feed (NOT sticky) so
          it never overlaps the first post; on desktop it's sticky so the tabs
          stay visible while the sidebar column scrolls. */}
-      <div className="lg:sticky lg:top-0 z-40 bg-background border-b border-border">
+      <div ref={feedHeaderRef} className="lg:sticky lg:top-0 z-40 bg-background border-b border-border">
         <div className="relative flex items-center p-3">
           {/* Centred pill tabs */}
           <div className="flex items-center justify-center gap-2 flex-1">
@@ -741,23 +746,29 @@ export default function Social() {
         </div>
       </div>
 
-      {/* "N new posts" pill — floats over the feed so nothing reflows, and
-          prepends the buffered posts only when the user opts in. */}
-      <AnimatePresence>
-        {newPostsCount > 0 && !selectedPost && (
-          <motion.button
-            key="new-posts-pill"
-            initial={{ opacity: 0, y: -12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            onClick={handleShowNewPosts}
-            className="absolute left-1/2 -translate-x-1/2 z-50 rounded-full px-4 py-2 text-sm font-semibold shadow-lg"
-            style={{ top: 64, background: '#1D9BF0', color: '#FFFFFF' }}
-          >
-            {newPostsCount === 1 ? '1 new post' : `${newPostsCount} new posts`}
-          </motion.button>
-        )}
-      </AnimatePresence>
+      {/* The "N new posts" pill, or the visible refresh's chip in its place.
+          A zero-height sticky layer, so it floats over the top of the feed
+          while it scrolls and nothing reflows. On phones `top-0` is just under
+          the top bar (sticky offsets start inside the scroll container's 52px
+          padding); on desktop it sits under the sticky tab row. Mind the class
+          names here, CSS variable included: legacy ≤768px rules match class
+          substrings — "header" pinned this layer `fixed` at the very top,
+          "tabs" gave it `overflow-x: auto` (clipping the pill to nothing),
+          "feed" forces width and margins. */}
+      {!selectedPost && (isTopRefreshing || newPosts.count > 0) && (
+        <div
+          className="lk-reset pointer-events-none sticky top-0 lg:top-[var(--lk-strip-h)] z-40 h-0"
+          style={{ ['--lk-strip-h' as string]: `${feedHeaderHeight}px` }}
+        >
+          <div className="flex justify-center pt-3" data-testid="feed-float">
+            {isTopRefreshing ? (
+              <FeedRefreshChip />
+            ) : (
+              <NewPostsPill summary={newPosts} onClick={() => { void runVisibleRefresh('pill'); }} />
+            )}
+          </div>
+        </div>
+      )}
 
       {/* X.com Style Pull-to-Refresh - Wraps Feed Content Only */}
       <RefreshableContent onRefresh={handleRefresh}>
@@ -850,13 +861,16 @@ export default function Social() {
         {sortedPosts.length > 0 && (
           <>
             {feedIsLoadingMore && <FeedLoadingMore />}
+            {/* The feed is one batch with no next page, so an error with
+                posts still on screen is a refresh that failed — retry that
+                (this used to retry `loadMore`, which had no page to load). */}
             {!feedIsLoadingMore && feedError && (
               <div className="px-4 py-4">
                 <FeedErrorState
-                  message={friendlyErrorMessage(feedError, 'Could not load more posts.')}
+                  message={friendlyErrorMessage(feedError, 'Could not refresh the feed.')}
                   isOffline={feedIsOffline}
-                  onRetry={() => { void loadMoreFeed(); }}
-                  isRetrying={feedIsLoadingMore}
+                  onRetry={() => { void triggerFeedRefresh(true); }}
+                  isRetrying={isFeedRefreshing}
                 />
               </div>
             )}

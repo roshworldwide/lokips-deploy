@@ -113,7 +113,7 @@ reaching for a new pattern.
 
 | Context | Owns |
 |---|---|
-| `PostDistributionContext` | Feed posts, trending, profile. The social feed is one server-built batch of ≤20 (no load-more, no background poll, no client shuffle — see `context/backend.md` "The feed"); pull-to-refresh and "Refresh Feed" fetch the next batch |
+| `PostDistributionContext` | Feed posts, trending, profile. The social feed is one server-built batch of ≤20, rendered in the server's order (no load-more, no client shuffle or re-sort — see `context/backend.md` "The feed"); pull-to-refresh and "Refresh Feed" fetch the next batch. It keeps the batch's `servedAt` for the "N new posts" pill (`checkNewPosts` → `GET /feed/new`, `showNewPosts` → `GET /feed?since=`) |
 | `UniversalPostActionsContext` | Like / repost / save counts + viewer flags, optimistic with revert-on-failure |
 | `PostsContext` | Legacy, largely superseded by `PostDistributionContext` |
 | `ReplyContext`, `ReplyNotificationContext` | Reply threads and reply notifications |
@@ -125,6 +125,21 @@ reaching for a new pattern.
 > reconcile server responses against optimistic local edits by applying *deltas*
 > rather than overwriting. Change one and check the other, or you'll get counters
 > that snap back on the next poll.
+
+**Feed freshness** (`hooks/useFeedFreshness.ts`, client spec 2026-10-03).
+While the Social feed is on screen (the page open, no post covering it, the
+tab visible) it asks `GET /feed/new?since=<servedAt>` at once and every 2
+minutes; a count shows the Twitter-style pill (`components/feed/NewPostsPill.tsx`:
+up to three authors' avatars + "N new posts", 99+), and a tap loads
+`GET /feed?since=` — the new posts first — and goes back to the top. A tab that
+comes back from the background is the web's "app reopen": the old feed stays
+up, ~0.5 s later a "Refreshing…" chip shows at the top for at least 0.8 s
+while a plain new batch loads, then the feed starts from the top. (iOS waits
+for more than 2 minutes away before a reopen refreshes; the web refreshes on
+every return — `useFeedFreshness` is the one place to add a threshold.)
+Pull-to-refresh (`usePullToRefresh`) starts only when XLayout's scroll
+container is at the top; it used to check `window.scrollY`, which never moves
+in the app shell, so any downward swipe mid-feed refreshed instead of scrolling.
 
 ## API layer
 
@@ -153,11 +168,12 @@ alongside a change in those areas is worth more than a unit test on a helper.
 
 - **The "More" menu is written twice** — desktop `XLayout.tsx` and mobile
   `LogoDropdownMenu.tsx` — and neither reads `navigationConfig.ts`. Change both.
-- **`src/pages/EnhancedDashboard.test.tsx` is broken** (as of 2026-09-30):
-  `@testing-library/react` 16 needs the `@testing-library/dom` peer, which
-  isn't in `package.json`. `tsconfig.app.json` now excludes `*.test.ts(x)`, so
-  `npm run typecheck`/`build` pass, but `npm test` still fails until
-  `npm i -D @testing-library/dom` is run.
+- **`@testing-library/dom` is not in `package.json`**: `@testing-library/react`
+  16 needs it as a peer, which `npm install` (npm 7+) adds on its own.
+  `tsconfig.app.json` excludes `*.test.ts(x)`, so `npm run typecheck`/`build`
+  never see the tests. (The EnhancedDashboard tests that failed with "React is
+  not defined" pass since `vitest.config.ts` got `esbuild.jsx = 'automatic'`,
+  2026-10-03.)
 - **`object-cover` on post media is a bug, not a default.** `lib/mediaAspect.ts`
   owns the Fit rule ([monorepo.md](monorepo.md) has the rule and the iOS/Android
   copies). `pages/Videos.tsx` is the only surface allowed to cover, and only for

@@ -4,8 +4,10 @@ import {
   createPost,
   deletePostApi,
   fetchFeed,
+  fetchNewPostsSummary,
   fetchPostsByHashtag,
   type CreatePostPayload,
+  type NewPostsSummary,
   type PostPage,
 } from '@/lib/api/posts';
 import { followUserApi, unfollowUserApi } from '@/lib/api/follows';
@@ -19,7 +21,8 @@ import { shuffleFeedWindows } from '@/lib/feedShuffle';
  *
  * The previous implementation kept the entire feed in memory + localStorage and
  * computed personalization client-side. The backend now owns:
- *   - personalized feed: GET /api/v1/feed (cursor-paginated)
+ *   - personalized feed: GET /api/v1/feed (one batch of ≤20, stamped `servedAt`)
+ *   - "N new posts":     GET /api/v1/feed/new?since=<servedAt>
  *   - hashtag feed:      GET /api/v1/posts/by-hashtag/:tag
  *   - post creation:     POST /api/v1/posts
  *   - post deletion:     DELETE /api/v1/posts/:id
@@ -82,16 +85,23 @@ interface PostDistributionContextType {
   /** True when the last call failed because the API was unreachable. */
   isOffline: boolean;
   hasMore: boolean;
-  refreshPosts: () => Promise<void>;
+  /**
+   * Replace the feed with a brand-new server batch. Resolves `true` once the
+   * new batch is on screen, `false` if the request failed (the old feed stays).
+   * `since` puts the posts that went live after it first (the pill's refresh);
+   * `minDurationMs` keeps the old feed up until that long after the call, so a
+   * visible refresh indicator never just flickers.
+   */
+  refreshPosts: (opts?: RefreshOptions) => Promise<boolean>;
   loadMore: () => Promise<void>;
 
-  // Background "someone else posted" updates
-  /** Posts fetched by the background poller that the user hasn't seen yet. */
-  newPostsCount: number;
-  /** Prepend the buffered posts to the top of the feed (called by the pill). */
-  applyNewPosts: () => void;
-  /** Poll once for new posts without disturbing the current scroll position. */
-  checkForNewPosts: () => Promise<void>;
+  // The "N new posts" pill (GET /feed/new, client spec 2026-10-03)
+  /** Unseen posts that went live since the batch on screen was served. */
+  newPosts: NewPostsSummary;
+  /** Ask the server once how many new posts there are. Never disturbs the feed. */
+  checkNewPosts: () => Promise<void>;
+  /** The pill's tap: a new batch with those posts first. Same contract as `refreshPosts`. */
+  showNewPosts: (opts?: Pick<RefreshOptions, 'minDurationMs'>) => Promise<boolean>;
 
   // CRUD
   addPost: (payload: Post | CreatePostPayload) => Promise<Post | null>;
@@ -121,6 +131,22 @@ interface PostDistributionContextType {
 const PostDistributionContext = createContext<PostDistributionContextType | undefined>(undefined);
 
 const PAGE_SIZE = 20;
+
+export interface RefreshOptions {
+  /** A previous batch's `servedAt`: the posts that went live after it come first. */
+  since?: number;
+  /** Keep the old feed on screen until at least this long after the call began. */
+  minDurationMs?: number;
+}
+
+const NO_NEW_POSTS: NewPostsSummary = Object.freeze({ count: 0, authors: [] }) as NewPostsSummary;
+
+const sameSummary = (a: NewPostsSummary, b: NewPostsSummary) =>
+  a.count === b.count &&
+  a.authors.length === b.authors.length &&
+  a.authors.every((x, i) => x.id === b.authors[i].id && x.avatar === b.authors[i].avatar);
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function extractHashtags(content: string): string[] {
   const out = new Set<string>();
@@ -158,22 +184,46 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
 
   const refreshInflight = useRef<boolean>(false);
 
-  const refreshPosts = useCallback(async () => {
-    if (refreshInflight.current) return;
+  // ── The "N new posts" pill ────────────────────────────────────────────────
+  // `servedAt` is the server's clock when it built the batch on screen; the
+  // Social page polls `GET /feed/new?since=<servedAt>` (every 2 minutes and
+  // whenever the feed comes back into view) and the pill's tap refreshes with
+  // the same `since`, which puts those posts first. A ref, not state: nothing
+  // renders from it, and the poll must read the latest value.
+  const servedAtRef = useRef<number | null>(null);
+  const [newPosts, setNewPosts] = useState<NewPostsSummary>(NO_NEW_POSTS);
+  const newPostsInflight = useRef<boolean>(false);
+
+  const refreshPosts = useCallback(async (opts: RefreshOptions = {}): Promise<boolean> => {
+    if (refreshInflight.current) return false;
     refreshInflight.current = true;
+    const startedAt = Date.now();
     if (posts.length === 0) setIsLoading(true);
     else setIsRefreshing(true);
     setError(null);
     try {
-      const page: PostPage = await fetchFeed({ limit: PAGE_SIZE });
+      const page: PostPage = await fetchFeed({
+        limit: PAGE_SIZE,
+        ...(opts.since !== undefined ? { since: opts.since } : {}),
+      });
+      // The old feed stays up until the indicator has been seen (see `minDurationMs`).
+      const hold = (opts.minDurationMs ?? 0) - (Date.now() - startedAt);
+      if (hold > 0) await delay(hold);
       // One server-built batch (followed → trending → random, ≤20, nothing
-      // already seen). Keep its order: shuffling here would scatter the phases.
+      // already seen; with `since`, the new posts ahead of all that). Keep its
+      // order: shuffling or re-sorting here would scatter the phases.
       setPosts(page.posts);
       setCursor(page.nextCursor);
       setHasMore(!!page.nextCursor);
+      // A new batch starts a new count. A server that predates the pill sends
+      // no `servedAt`, and then the pill simply never shows.
+      servedAtRef.current = typeof page.servedAt === 'number' ? page.servedAt : null;
+      setNewPosts(NO_NEW_POSTS);
+      return true;
     } catch (err) {
       const apiErr = err instanceof ApiError ? err : new ApiError(0, 'NetworkError', 'failed to load feed');
       setError(apiErr);
+      return false;
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -209,92 +259,41 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated]);
 
-  // ── Background "someone else posted" polling ──────────────────────────────
-  // New posts are buffered rather than spliced straight in, so the feed never
-  // jumps under the user's thumb. Social renders a "N new posts" pill that
-  // calls `applyNewPosts()`.
-  const [pendingPosts, setPendingPosts] = useState<Post[]>([]);
-  const postsRef = useRef<Post[]>(posts);
-  postsRef.current = posts;
-  const pendingRef = useRef<Post[]>(pendingPosts);
-  pendingRef.current = pendingPosts;
-  const pollInflight = useRef<boolean>(false);
-
-  const checkForNewPosts = useCallback(async () => {
-    if (!isAuthenticated) return;
-    if (pollInflight.current || refreshInflight.current) return;
-    pollInflight.current = true;
+  /**
+   * One `GET /feed/new`. It only reports a count — the feed itself never moves
+   * until the reader taps the pill. (Polling `/feed` instead, as this used to,
+   * can't work: every call builds a different batch, so it would announce old
+   * posts as "new".) The Social page decides when to call it.
+   */
+  const checkNewPosts = useCallback(async () => {
+    const since = servedAtRef.current;
+    if (!isAuthenticated || since === null) return;
+    if (newPostsInflight.current || refreshInflight.current) return;
+    newPostsInflight.current = true;
     try {
-      const page = await fetchFeed({ limit: PAGE_SIZE });
-      const fresh = page.posts.map((p) => p);
-      const byId = new Map(fresh.map((p) => [p.id, p]));
-
-      // 1. Refresh the engagement counters of posts we already show, so reply /
-      //    like counts stay truthful without a disruptive full reload.
-      setPosts((prev) =>
-        prev.map((p) => {
-          const server = byId.get(p.id);
-          if (!server) return p;
-          if (
-            server.likes === p.likes &&
-            server.reposts === p.reposts &&
-            server.comments === p.comments &&
-            server.shares === p.shares
-          ) {
-            return p;
-          }
-          return {
-            ...p,
-            likes: server.likes,
-            reposts: server.reposts,
-            comments: server.comments,
-            shares: server.shares,
-            impressions: server.impressions ?? p.impressions,
-          };
-        }),
-      );
-
-      // 2. Buffer genuinely new posts. Our own posts are already prepended by
-      //    `addPost`, so they'd only produce a bogus "1 new post" pill.
-      const known = new Set([
-        ...postsRef.current.map((p) => p.id),
-        ...pendingRef.current.map((p) => p.id),
-      ]);
-      const incoming = fresh.filter((p) => !known.has(p.id) && p.userId !== user?.id);
-      if (incoming.length > 0) {
-        setPendingPosts((prev) => {
-          const seen = new Set(prev.map((p) => p.id));
-          return [...incoming.filter((p) => !seen.has(p.id)), ...prev];
-        });
-      }
-      setError(null);
-    } catch (err) {
-      // Background poll — surface offline state but never a blocking error.
-      if (err instanceof ApiError && err.status === 0) setError(err);
+      const summary = await fetchNewPostsSummary(since);
+      // A refresh that landed meanwhile served a newer batch: this answer is stale.
+      if (servedAtRef.current !== since) return;
+      const next = summary.count > 0 ? summary : NO_NEW_POSTS;
+      setNewPosts((prev) => (sameSummary(prev, next) ? prev : next));
+    } catch {
+      /* a background check — the next one tries again */
     } finally {
-      pollInflight.current = false;
+      newPostsInflight.current = false;
     }
-  }, [isAuthenticated, user?.id]);
+  }, [isAuthenticated]);
 
-  const applyNewPosts = useCallback(() => {
-    const buffered = pendingRef.current;
-    if (buffered.length === 0) return;
-    setPosts((prev) => {
-      const seen = new Set(prev.map((p) => p.id));
-      return [...shuffleFeedWindows(buffered.filter((p) => !seen.has(p.id))), ...prev];
-    });
-    setPendingPosts([]);
-  }, []);
+  const showNewPosts = useCallback(
+    (opts: Pick<RefreshOptions, 'minDurationMs'> = {}) =>
+      refreshPosts({ ...opts, ...(servedAtRef.current !== null ? { since: servedAtRef.current } : {}) }),
+    [refreshPosts],
+  );
 
-  // No background polling any more (client spec 2026-09-30): the social feed
-  // is a single batch of ≤20 and the reader refreshes for the next one. Every
-  // call to /feed now returns a *different* random batch, so a poll would
-  // announce random old posts as "new". `checkForNewPosts` stays exported for
-  // callers but nothing schedules it.
-
-  // Clear the buffer on sign-in/out — it belongs to the previous session.
+  // A sign-in/out (or another account) starts over: the old batch's `since`
+  // and count belong to the previous session.
   useEffect(() => {
-    setPendingPosts([]);
+    servedAtRef.current = null;
+    setNewPosts(NO_NEW_POSTS);
   }, [isAuthenticated, user?.id]);
 
   // Trending — derived locally from the feed we already have.
@@ -516,9 +515,9 @@ export function PostDistributionProvider({ children }: { children: React.ReactNo
         hasMore,
         refreshPosts,
         loadMore,
-        newPostsCount: pendingPosts.length,
-        applyNewPosts,
-        checkForNewPosts,
+        newPosts,
+        checkNewPosts,
+        showNewPosts,
         addPost,
         updatePost,
         deletePost,
