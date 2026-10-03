@@ -224,6 +224,16 @@
   text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
 }
 
+/* The Opinions compose sheet (ComposeSheet in components/opinions/OpinionsUI.tsx)
+   places itself inside an overlay that spans the VISIBLE viewport, so the
+   on-screen keyboard never covers it. The legacy ≤640px rule further down pins
+   every [role="dialog"] `fixed` to the bottom of the LAYOUT viewport — under
+   the keyboard — so take this one back out of it. */
+.op-root [role='dialog'].op-compose {
+  position: relative !important;
+  inset: auto !important;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

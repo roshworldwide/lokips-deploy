@@ -76,6 +76,19 @@ keeps what is on screen. Home's infinite scroll falls back to a "Show more"
 button after a failed page. The compose dialog and Create Topic show a failed
 submit inline and keep the draft; the store's `postOpinion` throws rather than
 toasting.
+Votes are OUTLINE triangles (`VoteTriangle`, like the apps' SF Symbols
+`arrowtriangle.up/down`), never filled: a cast vote shows only in the colour —
+`#1D9BF0` up, `#F4212E` down, muted otherwise — with the count beside each;
+up and down sit 12px apart and the views (eye + count) 24px after them
+(2026-10-03). The compose sheet shows "You'll appear as <opinionId>. Anonymous
+to others, always." with the draft's "bt" mark in a row under its title, above
+the text box (`ComposeIdentity`; the ID from `GET /opinions/me` via the store's
+deduplicated `ensureViewer`, with loading and fallback + Retry lines). On phones
+the sheet sits in an overlay sized to the VISUAL viewport, so the keyboard
+never covers that line or the buttons. The store is bound to the signed-in
+account (`bindAccount`, called by `OpinionsAccountGate` and Saved): the "add
+account" flow signs in without a page reload, and the store used to keep the
+first account's opinion ID, My Opinions, votes and saves.
 Nav icons: Clips (the former Videos; the route is still `/videos`) `PlayCircle`, Messages `MessageCircle`, and Opinions
 `components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
 match the Android nav. Web has no bottom bar; that bar is Android-only.
@@ -94,7 +107,8 @@ scrolled into view if it moved. **Saved** (`pages/Saved.tsx`) has three tabs,
 Posts | Tools | Opinions; Opinions (`SavedOpinions` in `OpinionsUI.tsx`, from
 `GET /opinions/saved`) lists saved L.Topics, then saved opinions with their
 topic and score, all through the Opinions store so unsaving anywhere drops
-them at once. A thread opened from Saved goes back to Saved. Clubs was removed
+them at once. Saved's tab lives in the URL (`/saved?tab=opinions`), and a
+thread opened from Saved goes back to that tab. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 
@@ -166,13 +180,20 @@ likes and impressions — and only slots near the one on screen mount a `<video>
 
 ## Tests
 
-12 test files, all Vitest: `apiClient`, `api/{auth,analytics,mediaAnalysis}`,
-`useAuth`, `payments`, `timezone`, `storageUtils`, `feedShuffle`,
-`multiAccountStore`, `composer/attachments`, `pages/EnhancedDashboard`.
+All Vitest (`npx vitest run`, 23 files as of 2026-10-03): helpers (`apiClient`,
+`api/{auth,analytics,mediaAnalysis}`, `useAuth`, `payments`, `timezone`,
+`storageUtils`, `feedShuffle`, `feedOrder`, `reelList`, `mediaAspect`,
+`mediaMeasure`, `multiAccountStore`, `composer/attachments`,
+`usePullToRefresh`), the feed (`contexts/PostDistributionContext`,
+`hooks/useFeedFreshness`, `feed/NewPostsPill`), Opinions (`opinions/store`,
+`opinions/OpinionsUI`) and pages (`EnhancedDashboard`, `SearchPage` — which
+also covers the search results' tabs). `vitest.config.ts` compiles JSX with the
+automatic runtime, like the app; without it every component render failed with
+"React is not defined".
 
-Coverage is thin relative to 42 pages and ~103 components: no tests on the
-contexts, and no integration test for login → feed or post creation. Adding one
-alongside a change in those areas is worth more than a unit test on a helper.
+Coverage is still thin relative to 42 pages and ~103 components: no
+integration test for login → feed or post creation. Adding one alongside a
+change in those areas is worth more than a unit test on a helper.
 
 ## Gotchas
 
@@ -204,15 +225,29 @@ alongside a change in those areas is worth more than a unit test on a helper.
 - **The legacy CSS restyles bare elements and class substrings with
   `!important`, and it beats Tailwind** (utilities are layered; these rules
   aren't). All widths: every `button`/`a` gets a 44px min-height/min-width and
-  `img` gets `height: auto`. ≤768px: `header` → `position: fixed` + white,
+  `img` gets `height: auto`. ≤768px: `header` — and any element whose class
+  contains `header` (a CSS variable name in a class counts) — → `position: fixed` + white,
   `main` → 52px padding + `transform`, any class containing `topic` is painted
   white, `cover` (so `object-cover`) forced 120px tall, `.grid` → one column,
-  `button:focus` loses its background. ≤640px: buttons get `10px 16px` padding
-  + 14px text; h1/h2 fixed sizes. Touch screens: `button:hover` loses its
-  background. A page that needs its own look should do what Opinions does —
-  a scoped `revert-layer !important` block (`.op-root` in `index.css`) plus
-  avoiding those tags and substrings — rather than editing the global rules,
-  which other pages depend on.
+  `button:focus` loses its background, and a header with exactly
+  `sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border`
+  is pinned 80px down (Notifications, FollowersFollowing… still match; Saved
+  steps out with `backdrop-blur`). Plain `top-0` is already right on phones:
+  sticky offsets start inside the scroll container's 52px top padding, so a
+  `top: 52px` lands 104px down (as Opinions' `--op-top` does on phones — its
+  layout is laptop-only). ≤640px: buttons get `10px 16px`
+  padding + 14px text; h1/h2 fixed sizes; every `[role="dialog"]` (and class
+  containing `dialog`/`modal`) becomes a sheet `fixed` to the bottom of the
+  LAYOUT viewport — under the on-screen keyboard. Touch screens: `button:hover`
+  loses its background. Dozens more class SUBSTRINGS have rules (`tabs` →
+  `overflow-x: auto`, which clips a zero-height layer's content to nothing;
+  `feed` → full width, no margins; the exact `.ml-6` → 16px + 10px padding…):
+  grep `class*=` in the three live CSS files before naming a class, and count
+  CSS-variable names inside arbitrary-value classes. A page that needs its own look should do what Opinions
+  does — a scoped `revert-layer !important` block (`.op-root` in `index.css`;
+  `.lk-reset` is the same opt-out for any subtree, used by the new-posts pill
+  and the Clips grid) plus avoiding those tags and substrings — rather than
+  editing the global rules, which other pages depend on.
 - **Tailwind v4 has no config file.** Theme tokens are declared in
   `@theme inline` inside `src/index.css` (oklch colour space, indigo hue 260).
   Creating a `tailwind.config.ts` is wrong here. Fonts are self-hosted via

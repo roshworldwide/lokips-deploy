@@ -10,6 +10,7 @@ import {
   ComposeModal,
   CreatorHandle,
   OpinionCard,
+  OpinionsAccountGate,
   OpinionsToast,
   TEXT_BODY,
   TopicCard,
@@ -72,6 +73,14 @@ const STICKY_TOP = 'top-[var(--op-top)]';
 const scrollTop = () => document.getElementById('main-scroll-container')?.scrollTo(0, 0);
 
 export default function Opinions() {
+  return (
+    <OpinionsAccountGate>
+      <OpinionsScreens />
+    </OpinionsAccountGate>
+  );
+}
+
+function OpinionsScreens() {
   const location = useLocation();
   const route = useMemo(() => resolveOpinionPath(location.pathname), [location.pathname]);
   const mineLoaded = useOpinions((s) => s.mineLoaded);
@@ -371,8 +380,11 @@ function ThreadView({ slug, focusId }: { slug: string; focusId: string | null })
     if (flashId) document.getElementById(`opinion-${flashId}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [flashId]);
 
+  // From Saved, back lands on Saved's Opinions tab, where the viewer came from.
   const back = () =>
-    navigate(from?.from === 'mine' ? '/opinions/my-opinions' : from?.from === 'saved' ? ROUTE_PATHS.SAVED : '/opinions');
+    navigate(
+      from?.from === 'mine' ? '/opinions/my-opinions' : from?.from === 'saved' ? `${ROUTE_PATHS.SAVED}?tab=opinions` : '/opinions',
+    );
 
   if (missing) {
     return (
