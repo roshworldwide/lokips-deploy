@@ -25,13 +25,14 @@ export function apiPostVideoUrl(post: Post): string | null {
  * scrolls on from there exactly as in the Clips section.
  *
  * Styled inline on purpose: the legacy mobile CSS turns any `.grid` into one
- * column and forces anything with `cover` in its class 120px tall (see
+ * column and forces anything with `cover` in its class 120px tall, and
+ * `.lk-reset` keeps its button padding / font rules off the tiles (see
  * context/web.md "Gotchas").
  */
 export function ClipGrid({ posts }: { posts: Post[] }) {
   const navigate = useNavigate();
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}>
+    <div className="lk-reset" data-testid="clip-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 2 }}>
       {posts.map((post) => {
         const url = apiPostVideoUrl(post);
         if (!url) return null;

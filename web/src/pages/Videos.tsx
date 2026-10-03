@@ -3,10 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, Share2 } from 'lucide-react';
 import { ReplyIcon } from '@/components/icons/ReplyIcon';
 import { useAuth } from '@/hooks/useAuth';
-import { usePostDistribution } from '@/contexts/PostDistributionContext';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
 import { apiPostVideoUrl } from '@/components/feed/ClipGrid';
 import { measureAspect, objectFitFor, type MediaShape } from '@/lib/mediaAspect';
+import { buildReelList, toReelSlot, type ReelSlot as Slot } from '@/lib/reelList';
 import type { Post } from '@/lib/index';
 
 interface Reel {
@@ -49,6 +49,12 @@ function purgeLegacyDemoReels(allPosts: any[]): any[] {
 interface ReelItemProps {
   reel: Reel;
   isActive: boolean;
+  /**
+   * Within a couple of slots of the one on screen. Only these mount a <video>:
+   * the stream is endless (it laps), and a <video> per slot ever scrolled past
+   * would pile up decoders and buffers.
+   */
+  isNear?: boolean;
   currentUserId: string;
   isFollowing: boolean;
   onFollow: () => void;
@@ -163,7 +169,7 @@ function ReelScrubber({
   );
 }
 
-function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onViewPost, onBack }: ReelItemProps) {
+function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, onFollow, onViewPost, onBack }: ReelItemProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   // Mirrors the element's own paused flag via onPlay/onPause, so the Play
   // overlay always matches reality (blocked autoplay included) instead of a
@@ -325,7 +331,8 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
       setShowUnmuteHint(false);
       setProgress(0);
     }
-  }, [isActive]);
+    // `isNear`: a slot that comes near mounts its <video> — make sure it waits.
+  }, [isActive, isNear]);
 
   // React doesn't reliably re-apply the `muted` prop after the first render,
   // so mirror the state onto the element imperatively.
@@ -391,6 +398,8 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
     <div
       onClick={handleTap}
       className="reel-item"
+      data-post-id={reel.id}
+      data-active={isActive ? 'true' : undefined}
       style={{
         height: '100vh',
         width: '100%',
@@ -457,12 +466,15 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
         </button>
       )}
 
-      {/* Video — always render, show graceful overlay for expired blob URLs */}
+      {/* Video — rendered for the slots near the one on screen (see `isNear`),
+          with a graceful overlay for expired blob URLs. Only the active slot
+          autoplays; the effect above starts and stops the rest. */}
+      {isNear ? (
       <>
         <video
           ref={videoRef}
           src={videoUrl}
-          autoPlay
+          autoPlay={isActive}
           loop
           muted={isMuted}
           playsInline
@@ -544,6 +556,7 @@ function ReelItem({ reel, isActive, currentUserId, isFollowing, onFollow, onView
           </div>
         )}
       </>
+      ) : null}
 
 
       {/* Play affordance — element is paused (tap-paused or autoplay blocked) */}
@@ -831,43 +844,51 @@ function apiPostToReel(post: Post, video: string): Reel {
   };
 }
 
+type ReelSlot = Slot<Reel>;
+
+/** How many slots either side of the one on screen keep a <video> mounted. */
+const NEAR_SLOTS = 2;
+
 export default function Videos() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  // Deep link from the social feed: /videos?post=<id> opens positioned on it.
+  // Deep link (a feed video, a Search grid tile): /videos?post=<id> opens on
+  // that clip, then carries on with the stream.
   const requestedPostId = searchParams.get('post');
 
-  const { posts: apiPosts, isLoading: feedLoading } = usePostDistribution();
-  const [reels, setReels] = useState<Reel[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  // `false` until the first load pass has actually run. Without this the empty
-  // state renders on the very first paint (reels still []) and flashes
-  // "No Videos Yet" before the list arrives.
-  const [hasLoaded, setHasLoaded] = useState(false);
-  // A requested post that wasn't in the feed page we already have — fetched
-  // on demand so a deep link always resolves.
-  const [extraReel, setExtraReel] = useState<Reel | null>(null);
+  const [, forceRender] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // The only source: the server's Videos stream (client spec 2026-09-30) —
-  // unwatched videos first, in a random order, never the same account twice
+  // The tab title (this page has no <SEO>: its history.replaceState would wipe
+  // the router state). Put back on the way out so "Clips" doesn't linger.
+  useEffect(() => {
+    const previous = document.title;
+    document.title = 'Clips | Lokips';
+    return () => {
+      document.title = previous;
+    };
+  }, []);
+
+  // The only source: the server's Clips stream (client spec 2026-09-30) —
+  // unwatched clips first, in a random order, never the same account twice
   // in a row (the server spaces them, across pages too), then replays once
-  // nothing unwatched is left. It is continuous: the next page loads as the
-  // viewer nears the end. Nothing is merged in from the social feed or local
-  // storage any more — extra items would break that ordering.
-  const [videoFeedReels, setVideoFeedReels] = useState<Reel[]>([]);
-  const [videoFeedSettled, setVideoFeedSettled] = useState(false);
+  // nothing unwatched is left, lap after lap. It is continuous: the next page
+  // loads as the viewer nears the end. Nothing is merged in from the social
+  // feed or local storage — extra items would break that ordering.
+  const [streamSlots, setStreamSlots] = useState<ReelSlot[]>([]);
+  const [streamSettled, setStreamSettled] = useState(false);
   const videoCursor = useRef<string | null>(null);
   const loadingMoreVideos = useRef(false);
 
   const fetchVideoPage = useCallback(async (cursor?: string) => {
     const page = await fetchFeed({ contentType: 'video', limit: 20, cursor });
     videoCursor.current = page.nextCursor;
-    const out: Reel[] = [];
+    const out: ReelSlot[] = [];
     for (const p of page.posts) {
       const v = apiPostVideoUrl(p);
-      if (v) out.push(apiPostToReel(p, v));
+      if (v) out.push(toReelSlot(apiPostToReel(p, v)));
     }
     return out;
   }, []);
@@ -876,97 +897,81 @@ export default function Videos() {
     let cancelled = false;
     fetchVideoPage()
       .then((out) => {
-        if (!cancelled) setVideoFeedReels(out);
+        if (!cancelled) setStreamSlots(out);
       })
       .catch(() => {
         /* offline / error: the empty state offers nothing to play */
       })
       .finally(() => {
-        if (!cancelled) setVideoFeedSettled(true);
+        if (!cancelled) setStreamSettled(true);
       });
     return () => {
       cancelled = true;
     };
   }, [fetchVideoPage]);
 
-  const loadReels = useCallback(() => {
-    const seen = new Set<string>();
-    const combined: Reel[] = [];
-    const push = (r: Reel) => {
-      if (!r?.id || seen.has(r.id)) return;
-      seen.add(r.id);
-      combined.push(r);
+  // The deep-linked clip, fetched directly (in parallel with the stream) so it
+  // is always the first slot — whether or not the stream's first page has it.
+  const [deepLink, setDeepLink] = useState<ReelSlot | null>(null);
+  const [deepLinkSettled, setDeepLinkSettled] = useState(!requestedPostId);
+  useEffect(() => {
+    if (!requestedPostId) {
+      setDeepLink(null);
+      setDeepLinkSettled(true);
+      return;
+    }
+    let cancelled = false;
+    setDeepLinkSettled(false);
+    fetchPost(requestedPostId)
+      .then((post) => {
+        const v = apiPostVideoUrl(post);
+        if (!cancelled) setDeepLink(v ? toReelSlot(apiPostToReel(post, v)) : null);
+      })
+      .catch(() => {
+        /* post gone / not a video — the stream alone */
+        if (!cancelled) setDeepLink(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDeepLinkSettled(true);
+      });
+    return () => {
+      cancelled = true;
     };
-    if (extraReel) push(extraReel);
-    videoFeedReels.forEach(push);
+  }, [requestedPostId]);
 
-    setReels(combined);
-    // Don't declare the list "loaded" until the first page settled —
-    // otherwise the empty state flashes before the list arrives.
-    if (videoFeedSettled) setHasLoaded(true);
-  }, [extraReel, videoFeedReels, videoFeedSettled]);
+  const reels = useMemo(() => buildReelList(deepLink, streamSlots), [deepLink, streamSlots]);
+  // Nothing renders until both have settled, so the first clip to play is the
+  // right one (and "No Clips Yet" never flashes before the list arrives).
+  const hasLoaded = streamSettled && deepLinkSettled;
 
-  // Continuous scrolling: fetch the next page when the viewer is 3 reels from the end.
+  // Continuous scrolling: fetch the next page when the viewer is 3 slots from
+  // the end. Appended as new slots even when they repeat earlier clips (a new lap).
   useEffect(() => {
     if (!videoCursor.current || loadingMoreVideos.current) return;
     if (reels.length === 0 || currentIndex < reels.length - 3) return;
     loadingMoreVideos.current = true;
     fetchVideoPage(videoCursor.current)
-      .then((more) =>
-        setVideoFeedReels((prev) => {
-          const have = new Set(prev.map((r) => r.id));
-          return [...prev, ...more.filter((r) => !have.has(r.id))];
-        }),
-      )
+      .then((more) => setStreamSlots((prev) => [...prev, ...more]))
       .catch(() => {})
       .finally(() => {
         loadingMoreVideos.current = false;
       });
   }, [currentIndex, reels.length, fetchVideoPage]);
 
-  // Load on mount; reload when social feed posts change
+  // The slot the viewer should be looking at: the deep-linked clip until they
+  // scroll, then whatever they scrolled to. Tracked by slot key — never by
+  // index (the list can still change around it) and never by post id (a later
+  // lap holds another slot with the same id, and jumping to the first copy
+  // sent the viewer back up the list).
+  const targetKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    loadReels();
-    window.addEventListener('lokips-posts-changed', loadReels);
-    return () => window.removeEventListener('lokips-posts-changed', loadReels);
-  }, [loadReels]);
-
-  // Deep link: if the requested post isn't in anything we've loaded, fetch it
-  // directly so the link still resolves to the right video.
-  useEffect(() => {
-    if (!requestedPostId) return;
-    if (reels.some((r) => r.id === requestedPostId)) return;
-    if (extraReel?.id === requestedPostId) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const post = await fetchPost(requestedPostId);
-        const v = apiPostVideoUrl(post);
-        if (!cancelled && v) setExtraReel(apiPostToReel(post, v));
-      } catch {
-        /* post gone / not a video — fall through to the normal list */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [requestedPostId, reels, extraReel]);
-
-  // The reel the viewer should be looking at: the deep-linked post until they
-  // scroll, then whatever they scrolled to. Tracked by ID, not index, because
-  // the list is rebuilt and RE-ORDERED after first paint (mixed feed first,
-  // then the personalized video feed lands on top) — a one-shot index-based
-  // jump left `currentIndex`/scrollTop pointing at whichever reel ended up in
-  // that slot, so every feed video "opened" the same first personalized reel.
-  const targetIdRef = useRef<string | null>(requestedPostId);
-  useEffect(() => {
-    if (requestedPostId) targetIdRef.current = requestedPostId;
-  }, [requestedPostId]);
+    targetKeyRef.current = deepLink?.key ?? null;
+  }, [deepLink]);
   useEffect(() => {
     // Not until the reels are actually rendered: while the spinner shows, the
     // container has nothing to scroll and the jump clamps to 0.
-    if (!hasLoaded || reels.length === 0 || !targetIdRef.current) return;
-    const index = reels.findIndex((r) => r.id === targetIdRef.current);
+    if (!hasLoaded || reels.length === 0 || !targetKeyRef.current) return;
+    const index = reels.findIndex((r) => r.key === targetKeyRef.current);
     if (index < 0) return;
     if (index !== currentIndex) setCurrentIndex(index);
     const el = containerRef.current;
@@ -989,7 +994,7 @@ export default function Videos() {
     const newIndex = Math.round(scrollTop / reelHeight);
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < reels.length) {
       setCurrentIndex(newIndex);
-      targetIdRef.current = reels[newIndex]?.id ?? null;
+      targetKeyRef.current = reels[newIndex]?.key ?? null;
     }
   }
 
@@ -1023,12 +1028,12 @@ export default function Videos() {
     }
     
     // Force re-render
-    setReels(prev => [...prev]);
+    forceRender((n) => n + 1);
   }
 
-  // "Still loading" = we haven't run a load pass yet, OR the feed request that
-  // supplies the real videos is still in flight and we have nothing to show.
-  const isVideosLoading = !hasLoaded || (feedLoading && reels.length === 0);
+  // "Still loading" = the stream's first page (and the deep-linked clip, if
+  // any) hasn't settled yet.
+  const isVideosLoading = !hasLoaded;
 
   function isFollowing(userId: string): boolean {
     if (!user) return false;
@@ -1053,10 +1058,10 @@ export default function Videos() {
         }}
       >
         {/* Three distinct states, in order:
-              1. not loaded yet (or the feed is still fetching) → spinner
-              2. loaded AND genuinely empty                     → empty state
-              3. otherwise                                      → the reels
-            Gating (2) on both flags is what stops "No Videos Yet" flashing for
+              1. not settled yet (first page / deep-linked clip) → spinner
+              2. settled AND genuinely empty                     → empty state
+              3. otherwise                                       → the reels
+            Gating (2) on settling is what stops "No Clips Yet" flashing for
             a frame before the list arrives. */}
         {isVideosLoading ? (
           <div style={{
@@ -1095,11 +1100,12 @@ export default function Videos() {
             </p>
           </div>
         ) : (
-          reels.map((reel, index) => (
+          reels.map(({ key, reel }, index) => (
             <ReelItem
-              key={reel.id}
+              key={key}
               reel={reel}
               isActive={index === currentIndex}
+              isNear={Math.abs(index - currentIndex) <= NEAR_SLOTS}
               currentUserId={user?.id || ''}
               isFollowing={isFollowing(reel.authorId)}
               onFollow={() => toggleFollow(reel.authorId)}

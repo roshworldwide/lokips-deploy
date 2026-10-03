@@ -76,7 +76,7 @@ keeps what is on screen. Home's infinite scroll falls back to a "Show more"
 button after a failed page. The compose dialog and Create Topic show a failed
 submit inline and keep the draft; the store's `postOpinion` throws rather than
 toasting.
-Nav icons: Videos `PlayCircle`, Messages `MessageCircle`, and Opinions
+Nav icons: Clips (the former Videos; the route is still `/videos`) `PlayCircle`, Messages `MessageCircle`, and Opinions
 `components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
 match the Android nav. Web has no bottom bar; that bar is Android-only.
 Anything that means "reply" (action bars, reply counts and threads, reply
@@ -140,6 +140,16 @@ every return — `useFeedFreshness` is the one place to add a threshold.)
 Pull-to-refresh (`usePullToRefresh`) starts only when XLayout's scroll
 container is at the top; it used to check `window.scrollY`, which never moves
 in the app shell, so any downward swipe mid-feed refreshed instead of scrolling.
+
+**Search and Clips.** Search before a query has Trending | News | Clips; the
+Clips tab is an Instagram-style grid (`components/feed/ClipGrid.tsx`, 3 × 9:16
+tiles) of a NEW `GET /feed?contentType=video&limit=21` set each time the tab
+opens. Search results have Posts | People | Tools | Clips, the last from its own
+`GET /search?type=clips`. A tile opens `/videos?post=<id>`: the Clips page
+fetches that clip itself and plays it first, then the stream. The stream laps
+(it repeats once everything has played), so list slots are keyed per
+occurrence (`lib/reelList.ts`), never by post id — the post id still drives
+likes and impressions — and only slots near the one on screen mount a `<video>`.
 
 ## API layer
 
