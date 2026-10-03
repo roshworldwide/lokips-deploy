@@ -33,6 +33,8 @@ struct MainTabView: View {
         ZStack(alignment: .leading) {
             ZStack {
                 tabShell
+                    // Saved → Opinions lists what was saved in Opinions.
+                    .environment(\.opinionsStore, opinionsStore)
                 if opinionsShown {
                     // Modal for VoiceOver, like the drawer: the feed's bar and
                     // compose button are still under it.
@@ -144,6 +146,13 @@ struct MainTabView: View {
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenSearch)) { _ in
             opinionsShown = false
             selection = .search
+        }
+        // Saved → Opinions: open Opinions at that topic's thread.
+        .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenOpinion)) { note in
+            guard let topicId = note.userInfo?["topicId"] as? String else { return }
+            opinionsStore.openRequest = .init(topicId: topicId, opinionId: note.userInfo?["opinionId"] as? String)
+            closeDrawer()
+            opinionsShown = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .lokipsOpenDrawer)) { _ in
             withAnimation(.snappy(duration: 0.25)) { drawerOpen = true }

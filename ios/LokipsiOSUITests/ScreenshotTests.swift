@@ -282,7 +282,7 @@ final class ScreenshotTests: XCTestCase {
         }
 
         openDrawer()
-        if app.buttons["Videos"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Videos"].firstMatch.tap() }
+        if app.buttons["Clips"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Clips"].firstMatch.tap() }
         sleep(4); snap("82-videos")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
         sleep(1); snap("83-videos-paused")

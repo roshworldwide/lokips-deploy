@@ -136,10 +136,11 @@ final class NavBarVerifyTour: XCTestCase {
         if navBack.exists, navBack.isHittable, navBack.frame.minX < 100 {
             navBack.tap()
         } else {
-            let arrow = app.buttons.matching(NSPredicate(
+            // Each Videos page has its arrow: take the one on screen.
+            let arrows = app.buttons.matching(NSPredicate(
                 format: "identifier == 'arrow.left' OR label IN {'Back', 'Left', 'Left Arrow', 'arrow.left', 'Go Back'}"
-            )).firstMatch
-            if arrow.exists { arrow.tap() } else { app.swipeRight() }
+            )).allElementsBoundByIndex
+            if let arrow = arrows.first(where: { $0.exists && $0.isHittable }) { arrow.tap() } else { app.swipeRight() }
         }
         sleep(1)
     }
@@ -223,7 +224,7 @@ final class NavBarVerifyTour: XCTestCase {
         let xs = barIds.map { bar($0).frame.midX }
         XCTAssertEqual(xs, xs.sorted(), "items must read Home, Videos, Opinions, Messages left to right")
         XCTAssertEqual(barIds.map { bar($0).label }.map { $0.components(separatedBy: ",").first ?? $0 },
-                       ["Home", "Videos", "Opinions", "Messages"])
+                       ["Home", "Clips", "Opinions", "Messages"])
         // (a) every bar button is a full-size touch target.
         for id in barIds {
             let frame = bar(id).frame
@@ -276,9 +277,9 @@ final class NavBarVerifyTour: XCTestCase {
         sleep(1)
         XCTAssertTrue(drawerOpen, "Home didn't open the sidebar")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Log out @'")).firstMatch.exists)
-        let videosRow = app.buttons["Videos"].firstMatch
+        let videosRow = app.buttons["Clips"].firstMatch
         XCTAssertTrue(videosRow.exists, "drawer Videos row missing")
-        XCTAssertTrue(videosRow.images["play.square.stack"].exists, "drawer Videos icon isn't play.square.stack")
+        XCTAssertTrue(videosRow.images["NavVideos"].exists, "drawer Videos icon isn't the bar's NavVideos play circle")
         XCTAssertFalse(app.images["play.rectangle"].exists, "old play.rectangle icon still on screen")
         noClubs("drawer")
         // (d) with the sidebar open the page behind it — bar and compose button
@@ -296,7 +297,7 @@ final class NavBarVerifyTour: XCTestCase {
                        "feed posts are still in the accessibility tree behind the sidebar")
         // At the largest text sizes the drawer scrolls, so lower rows exist but
         // sit below the fold.
-        for row in ["Social", "Videos", "Web Network", "Messages", "Profile"] {
+        for row in ["Social", "Clips", "Web Network", "Messages", "Profile"] {
             let el = app.buttons[row].firstMatch
             XCTAssertTrue(el.exists && (xxxl || el.isHittable), "drawer row \(row) not hittable")
         }
@@ -322,7 +323,7 @@ final class NavBarVerifyTour: XCTestCase {
         // 03 — Videos: bar gone; back brings it back.
         bar("lower-nav-videos").tap()
         sleep(2)
-        let noVideos = app.staticTexts["No Videos Yet"].firstMatch
+        let noVideos = app.staticTexts["No Clips Yet"].firstMatch
         XCTAssertTrue(noVideos.waitForExistence(timeout: 8), "Videos didn't open")
         assertBarHidden("Videos")
         shot("03a-videos")
@@ -499,7 +500,7 @@ final class NavBarVerifyTour: XCTestCase {
         home.tap()
         sleep(1)
         XCTAssertTrue(drawerOpen, "Home didn't open the sidebar (step 10)")
-        app.buttons["Videos"].firstMatch.tap()
+        app.buttons["Clips"].firstMatch.tap()
         XCTAssertTrue(noVideos.waitForExistence(timeout: 8), "drawer Videos didn't open Videos")
         edgeSwipeOpenDrawer()
         XCTAssertTrue(drawerOpen, "the left-edge swipe on Videos didn't open the sidebar (step 10)")
@@ -610,5 +611,327 @@ final class NavBarVerifyTour: XCTestCase {
         person?.tap()
         XCTAssertTrue(app.navigationBars["Priya Sharma"].waitForExistence(timeout: 15), "Priya's profile didn't open from Search")
         openFromList("Followers", target: ("Arjun Mehta", "arjunmehta"), context: "search")
+    }
+
+    // MARK: - Blank 65: Clips in Search
+
+    // Needs the clips too: `tools/seed_clips.sh` after seed_navbar_tour.sh
+    // (40 videos captioned "Clip N: … #cricket", every third "… #beach").
+
+    private let searchPlaceholder = "Search for people, topics, or AI tools..."
+
+    private func openSearch(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        app.buttons["feed-header-search"].firstMatch.tap()
+        let field = app.textFields[searchPlaceholder].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "Search screen didn't open", file: file, line: line)
+        return field
+    }
+
+    /// A tab on screen by its title. The browse tabs' labels start with their
+    /// icon's name ("Line Chart, Trending"); the results tabs' are the title.
+    private func tab(_ title: String) -> XCUIElement? {
+        let query = app.buttons.matching(NSPredicate(format: "label == %@ OR label ENDSWITH %@", title, ", \(title)"))
+        return query.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+    }
+
+    private var tiles: [XCUIElement] {
+        app.buttons.matching(identifier: "clip-tile").allElementsBoundByIndex
+            .filter(\.exists)
+            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
+
+    /// The grid's top row, once it has loaded (the labels: "Play clip: <caption>").
+    private func topRow(file: StaticString = #filePath, line: UInt = #line) -> [String] {
+        let tile = app.buttons["clip-tile"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 15), "no clip tiles", file: file, line: line)
+        sleep(1)
+        return tiles.prefix(3).map(\.label)
+    }
+
+    /// Every tile's label, scrolling the grid to its end, then back to the top.
+    private func allClipLabels() -> [String] {
+        var seen: [String] = []
+        for _ in 0..<12 {
+            let before = seen.count
+            for t in tiles where !seen.contains(t.label) { seen.append(t.label) }
+            if seen.count == before { break }
+            app.swipeUp()
+            sleep(1)
+        }
+        for _ in 0..<12 { app.swipeDown(velocity: .fast) }
+        sleep(1)
+        return seen
+    }
+
+    private func caption(_ tileLabel: String) -> String {
+        tileLabel.hasPrefix("Play clip: ") ? String(tileLabel.dropFirst("Play clip: ".count)) : tileLabel
+    }
+
+    /// The caption of the clip filling the player now.
+    private func playingCaption() -> String? {
+        let screen = app.windows.firstMatch.frame
+        return app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Clip '")).allElementsBoundByIndex
+            .first { $0.exists && $0.isHittable && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }?
+            .label
+    }
+
+    func test_searchClipsGrid() async throws {
+        try await launchSignedIn()
+        // Clips nobody has watched yet, more than two grids' worth, so the
+        // check below holds whatever earlier tests played (unplayed clips come
+        // first; played ones only once those run out).
+        let stamp = Int(Date().timeIntervalSince1970)
+        for i in 1...25 {
+            try await apiPost(as: i % 2 == 0 ? "priyasharma" : "arjunmehta", "Clip grid \(stamp) no. \(i)",
+                              video: "http://localhost:8765/clip\(i).mp4")
+        }
+        _ = openSearch()
+        // Before a search: Trending | News | Clips, and no People.
+        for title in ["Trending", "News", "Clips"] {
+            XCTAssertNotNil(tab(title), "Search has no \(title) tab")
+        }
+        XCTAssertNil(tab("People"), "Search still has a People tab before a search")
+        let tabs = ["Trending", "News", "Clips"].compactMap { tab($0)?.frame.minX }
+        XCTAssertEqual(tabs, tabs.sorted(), "the tabs aren't in the order Trending | News | Clips")
+        shot("b65-01-search")
+
+        tab("Clips")?.tap()
+        let first = topRow()
+        sleep(2) // first frames
+        shot("b65-02-clips-grid")
+        dump("b65-02-clips-grid")
+        let firstSet = allClipLabels()
+        note("clips grid: \(firstSet.count) clips; top row \(first.map(caption))")
+        XCTAssertGreaterThanOrEqual(firstSet.count, 20, "the Clips grid has fewer than 20 clips")
+        // Three across, 9:16.
+        let row = tiles.prefix(3)
+        XCTAssertEqual(Set(row.map { Int($0.frame.minY) }).count, 1, "the top row isn't three tiles side by side")
+        if let t = row.first {
+            XCTAssertEqual(t.frame.height / t.frame.width, 16.0 / 9.0, accuracy: 0.05, "tiles aren't 9:16")
+            XCTAssertLessThan(t.frame.width, app.windows.firstMatch.frame.width / 3 + 1, "more than a third wide")
+        }
+
+        // A tap plays that clip in the Clips player, and the stream goes on.
+        let picked = try XCTUnwrap(tiles.dropFirst().first, "no second tile")
+        let pickedCaption = caption(picked.label)
+        picked.tap()
+        let playing = app.staticTexts[pickedCaption].firstMatch
+        XCTAssertTrue(playing.waitForExistence(timeout: 10), "the player didn't open on \(pickedCaption)")
+        sleep(2)
+        XCTAssertEqual(playingCaption(), pickedCaption, "the player isn't showing the tapped clip")
+        shot("b65-03-player-at-tapped-clip")
+        var played = [pickedCaption]
+        app.swipeUp()
+        sleep(2)
+        let next = playingCaption()
+        XCTAssertNotNil(next, "no clip after scrolling on")
+        XCTAssertNotEqual(next, pickedCaption, "scrolling didn't move on to another clip")
+        if let next { played.append(next) }
+        shot("b65-04-player-next-clip")
+        note("played from the grid: \(played)")
+
+        // Back on Search: a new set, without what was just played.
+        goBack()
+        let back = topRow()
+        let backSet = allClipLabels()
+        note("back from the player: \(backSet.count) clips; top row \(back.map(caption))")
+        XCTAssertNotEqual(back, first, "coming back to Search didn't bring a new set of clips")
+        XCTAssertGreaterThanOrEqual(backSet.count, 20)
+        for clip in played {
+            XCTAssertFalse(backSet.map(caption).contains(clip), "\(clip) was played but came back while unplayed clips are left")
+        }
+        shot("b65-05-clips-back-from-player")
+
+        // Another tab and back: a new set again.
+        tab("Trending")?.tap()
+        sleep(1)
+        tab("Clips")?.tap()
+        let second = topRow()
+        let secondSet = allClipLabels()
+        note("after a tab switch: \(secondSet.count) clips; top row \(second.map(caption))")
+        XCTAssertNotEqual(second, back, "switching tabs didn't bring a new set of clips")
+        XCTAssertGreaterThanOrEqual(secondSet.count, 20)
+        for clip in played {
+            XCTAssertFalse(secondSet.map(caption).contains(clip), "\(clip) was played but came back while unplayed clips are left")
+        }
+        shot("b65-05b-clips-after-tab-switch")
+
+        // Leaving Search and opening it again: another new set.
+        backToSocial()
+        assertBarShown("Social after Search")
+        _ = openSearch()
+        if let clipsTab = tab("Clips") { clipsTab.tap() }
+        let third = topRow()
+        note("search opened again: top row \(third.map(caption))")
+        XCTAssertNotEqual(third, second, "opening Search again didn't bring a new set of clips")
+        shot("b65-06-clips-search-reopened")
+    }
+
+    func test_searchResultsClips() async throws {
+        try await launchSignedIn()
+        let field = openSearch()
+        field.tap()
+        field.typeText("beach\n")
+        let posts = app.buttons["Posts"].firstMatch
+        XCTAssertTrue(posts.waitForExistence(timeout: 10), "no search results")
+        sleep(2)
+        let titles = ["Posts", "People", "Tools", "Clips"]
+        let frames = titles.map { tab($0)?.frame.minX ?? -1 }
+        XCTAssertFalse(frames.contains(-1), "results tabs: \(zip(titles, frames).map { "\($0)=\($1)" })")
+        XCTAssertEqual(frames, frames.sorted(), "the results tabs aren't Posts | People | Tools | Clips")
+        XCTAssertNil(tab("Web Network"), "the results still have a Web Network tab")
+        XCTAssertFalse(app.staticTexts["Who to follow"].exists, "the results still show Who to follow")
+        shot("b65-07-results-posts")
+
+        tab("Clips")?.tap()
+        _ = topRow()
+        sleep(2)
+        shot("b65-08-results-clips")
+        let found = allClipLabels().map(caption)
+        note("results clips for 'beach': \(found)")
+        XCTAssertEqual(found.count, 13, "13 seeded clips have #beach")
+        XCTAssertTrue(found.allSatisfy { $0.localizedCaseInsensitiveContains("beach") }, "a clip without 'beach': \(found)")
+
+        let picked = try XCTUnwrap(tiles.first, "no tile")
+        let pickedCaption = caption(picked.label)
+        picked.tap()
+        XCTAssertTrue(app.staticTexts[pickedCaption].firstMatch.waitForExistence(timeout: 10),
+                      "the player didn't open on \(pickedCaption)")
+        sleep(2)
+        XCTAssertEqual(playingCaption(), pickedCaption, "the player isn't showing the tapped clip")
+        shot("b65-09-results-player")
+        app.swipeUp()
+        sleep(2)
+        XCTAssertNotEqual(playingCaption(), pickedCaption, "scrolling didn't move on to another clip")
+        goBack()
+
+        // A #hashtag query finds clips too (its main search is hashtag-only).
+        let clear = app.buttons["Clear"].firstMatch
+        XCTAssertTrue(clear.waitForExistence(timeout: 5), "no Clear button in the search field")
+        clear.tap()
+        field.tap()
+        field.typeText("#cricket\n")
+        XCTAssertTrue(posts.waitForExistence(timeout: 10), "no results for #cricket")
+        sleep(2)
+        tab("Clips")?.tap()
+        _ = topRow()
+        let cricket = allClipLabels().map(caption)
+        note("results clips for '#cricket': \(cricket.count)")
+        XCTAssertEqual(cricket.count, 27, "27 seeded clips have #cricket")
+        XCTAssertTrue(cricket.allSatisfy { $0.contains("#cricket") }, "a clip without #cricket")
+        shot("b65-10-results-hashtag-clips")
+    }
+
+    // MARK: - The "N new posts" pill and the reopen refresh
+
+    /// Posts as one of the seeded accounts, straight through the local API
+    /// (`video`: a clip's URL, which makes it a video post).
+    private func apiPost(as handle: String, _ content: String, video: String? = nil) async throws {
+        func call(_ path: String, _ body: [String: Any], token: String? = nil) async throws -> [String: Any] {
+            var req = URLRequest(url: URL(string: "http://localhost:4000/api/v1\(path)")!)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, _) = try await URLSession.shared.data(for: req)
+            return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
+        let login = try await call("/auth/login", ["identifier": handle, "password": password])
+        let token = try XCTUnwrap(login["token"] as? String, "couldn't log in as \(handle)")
+        var post: [String: Any] = ["content": content]
+        if let video { post["media"] = [video]; post["mediaType"] = "video" }
+        let created = try await call("/posts", post, token: token)
+        XCTAssertNotNil(created["post"], "posting as \(handle) failed: \(created)")
+    }
+
+    func test_newPostsPill() async throws {
+        try await launchSignedIn()
+        let firstPost = firstHittable(app.buttons.matching(NSPredicate(format: "label == 'Priya Sharma' OR label == 'Arjun Mehta'")))
+        XCTAssertNotNil(firstPost, "the feed has no posts")
+        let pill = app.buttons["feed-new-posts-pill"].firstMatch
+        XCTAssertFalse(pill.exists, "a pill with nothing new")
+
+        let stamp = Int(Date().timeIntervalSince1970)
+        let one = "Pill check one \(stamp)"
+        let two = "Pill check two \(stamp)"
+        try await apiPost(as: "priyasharma", one)
+        try await apiPost(as: "arjunmehta", two)
+        // The feed asks when it comes back into view (and every 2 minutes).
+        _ = openSearch()
+        backToSocial()
+        XCTAssertTrue(pill.waitForExistence(timeout: 10), "no new posts pill after two new posts")
+        XCTAssertEqual(pill.label, "2 new posts")
+        XCTAssertLessThan(pill.frame.minY, app.windows.firstMatch.frame.height * 0.3, "the pill isn't at the top")
+        shot("pill-01-shown")
+
+        pill.tap()
+        let top = app.staticTexts[two].firstMatch
+        XCTAssertTrue(top.waitForExistence(timeout: 10), "the newest post isn't in the feed after the tap")
+        sleep(1)
+        XCTAssertFalse(pill.exists, "the pill stayed after its tap")
+        let second = app.staticTexts[one].firstMatch
+        XCTAssertTrue(second.exists, "the other new post isn't in the feed")
+        XCTAssertLessThan(top.frame.minY, second.frame.minY, "the new posts aren't newest first")
+        XCTAssertLessThan(top.frame.minY, app.windows.firstMatch.frame.height * 0.4, "the new posts aren't at the top")
+        shot("pill-02-after-tap")
+
+        // Pulling down from the top still refreshes: a new feed, without the
+        // posts just seen.
+        sleep(2) // long enough on screen to count as seen
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)),
+                    withVelocity: .slow, thenHoldForDuration: 0.6)
+        var swapped = false
+        for _ in 0..<20 where !swapped {
+            swapped = !top.exists || top.frame.minY > 400
+            if !swapped { usleep(500_000) }
+        }
+        XCTAssertTrue(swapped, "pulling down didn't bring a new feed (the seen post is still on top)")
+        sleep(1)
+        XCTAssertNotNil(firstHittable(app.buttons.matching(NSPredicate(format: "label == 'Priya Sharma' OR label == 'Arjun Mehta'"))),
+                        "no posts after pulling to refresh")
+        XCTAssertFalse(pill.exists, "a pill after pulling to refresh")
+        shot("pill-03-after-pull")
+    }
+
+    /// Whether any of `query` is on screen, by its frame: isHittable fails the
+    /// test outright on a row that is mid-swap.
+    private func onScreen(_ query: XCUIElementQuery) -> Bool {
+        let screen = app.windows.firstMatch.frame
+        return query.allElementsBoundByIndex.contains {
+            $0.exists && !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+        }
+    }
+
+    func test_reopenRefreshesVisibly() async throws {
+        try await launchSignedIn()
+        let authors = app.buttons.matching(NSPredicate(format: "label == 'Priya Sharma' OR label == 'Arjun Mehta'"))
+        XCTAssertNotNil(firstHittable(authors), "the feed has no posts")
+        sleep(2)
+        shot("reopen-01-before")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        // The chip is up for about a second: watch for it closely (a wait
+        // polls only once a second), and take it as soon as it shows.
+        let opened = Date()
+        let chip = app.descendants(matching: .any)["feed-reopen-refresh"].firstMatch
+        var seenAt: Date?
+        while seenAt == nil, Date().timeIntervalSince(opened) < 4 {
+            if chip.exists { seenAt = Date() } else { usleep(50_000) }
+        }
+        XCTAssertNotNil(seenAt, "no visible refresh after reopening the app")
+        if let seenAt {
+            shot("reopen-02-refreshing")
+            // The feed that was left is still on screen under it.
+            XCTAssertTrue(onScreen(authors), "the old feed wasn't on screen while it refreshed")
+            while chip.exists, Date().timeIntervalSince(seenAt) < 8 { usleep(50_000) }
+            XCTAssertFalse(chip.exists, "the refresh never finished")
+            note(String(format: "reopen: refresh shown %.1f s after the app opened, for about %.1f s",
+                        seenAt.timeIntervalSince(opened), Date().timeIntervalSince(seenAt)))
+        }
+        sleep(1)
+        XCTAssertTrue(onScreen(authors), "no posts after the reopen refresh")
+        shot("reopen-03-after")
     }
 }

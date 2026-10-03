@@ -215,14 +215,14 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertEqual(stub.requests(to: "/posts/p1/impression").count, 1)
     }
 
-    // MARK: A new feed after 2 minutes away (away = out of the app)
+    // MARK: A new feed on every return to the app (away = out of the app)
 
     func test_coldStartLoadsTheFeed() {
         let store = FeedStore()
         XCTAssertTrue(store.takeNewFeedDue(.forYou), "nothing loaded yet")
     }
 
-    func test_backAfterMoreThanTwoMinutesOutOfTheAppGetsANewFeed() {
+    func test_reopeningTheAppGetsANewFeed() {
         let store = Self.loadedStore()
         let left = Date()
         // Leaving and coming back go through .inactive both ways.
@@ -237,12 +237,13 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertFalse(store.takeNewFeedDue(.forYou), "one new feed per trip away")
     }
 
-    func test_underTwoMinutesOutOfTheAppKeepsTheFeed() {
+    func test_evenAQuickTripOutOfTheAppGetsANewFeed() {
+        // "An app reopen means the feed auto-refreshes" — however short.
         let store = Self.loadedStore()
         let left = Date()
         store.scenePhaseChanged(to: .background, at: left)
-        store.scenePhaseChanged(to: .active, at: left.addingTimeInterval(90))
-        XCTAssertFalse(store.takeNewFeedDue(.forYou))
+        store.scenePhaseChanged(to: .active, at: left.addingTimeInterval(5))
+        XCTAssertTrue(store.takeNewFeedDue(.forYou))
     }
 
     func test_controlCenterIsNotAway() {
@@ -254,16 +255,53 @@ final class FeedStoreTests: XCTestCase {
         XCTAssertFalse(store.takeNewFeedDue(.forYou))
     }
 
-    func test_readingAPostForThreeMinutesKeepsTheFeed() {
-        // Feed → post, 3 minutes reading it, back: time inside the app never
-        // counts, even with a quick trip out of the app while on the post.
+    func test_readingAPostKeepsTheFeed() {
+        // Feed → post → back: time inside the app never counts. Leaving the
+        // app while on the post does: the feed is new when it's next shown.
         let store = Self.loadedStore()
         XCTAssertFalse(store.takeNewFeedDue(.forYou), "straight back from the post")
 
         let openedPost = Date()
         store.scenePhaseChanged(to: .background, at: openedPost.addingTimeInterval(180))
         store.scenePhaseChanged(to: .active, at: openedPost.addingTimeInterval(190))
-        XCTAssertFalse(store.takeNewFeedDue(.forYou), "10 seconds out of the app")
+        XCTAssertTrue(store.takeNewFeedDue(.forYou), "out of the app while on the post")
+    }
+
+    // MARK: The "N new posts" pill
+
+    func test_newPostsPillCountsSinceTheFeedWasServedAndItsTapPutsThemFirst() async throws {
+        let stub = FeedStub()
+        stub.reply("/feed", json: try Self.page(["a", "b"], servedAt: 1_000), try Self.page(["n1", "a"], servedAt: 2_000))
+        stub.reply("/feed/new", json: Data(#"{"count":3,"authors":[{"id":"u9","name":"Priya","username":"priya","avatar":null}]}"#.utf8))
+        let store = stub.makeStore()
+
+        await store.refresh(.forYou)
+        XCTAssertEqual(store.servedAt, 1_000)
+        XCTAssertEqual(store.newPosts.count, 0)
+
+        await store.checkNewPosts()
+        let asked = try XCTUnwrap(stub.requests(to: "/feed/new").first?.url)
+        XCTAssertEqual(URLComponents(url: asked, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "since" }?.value, "1000")
+        XCTAssertEqual(store.newPosts.count, 3)
+        XCTAssertEqual(store.newPosts.authors.map(\.username), ["priya"])
+
+        // The pill's tap: a new feed with those posts first; the pill goes.
+        await store.refresh(.forYou, since: store.servedAt)
+        let refreshed = try XCTUnwrap(stub.requests(to: "/feed").last?.url)
+        XCTAssertEqual(URLComponents(url: refreshed, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "since" }?.value, "1000")
+        XCTAssertEqual(store.posts(.forYou).map(\.id), ["n1", "a"])
+        XCTAssertEqual(store.newPosts.count, 0)
+        XCTAssertEqual(store.servedAt, 2_000)
+    }
+
+    func test_aServerWithoutServedAtNeverAsksForNewPosts() async throws {
+        let stub = FeedStub()
+        stub.reply("/feed", json: try Self.page(["a"]))
+        let store = stub.makeStore()
+        await store.refresh(.forYou)
+        await store.checkNewPosts()
+        XCTAssertNil(store.servedAt)
+        XCTAssertTrue(stub.requests(to: "/feed/new").isEmpty)
     }
 
     func test_resetForgetsATripAway() {
@@ -374,9 +412,9 @@ final class FeedStoreTests: XCTestCase {
                        "a newline inside an entry would split it in two")
     }
 
-    private static func page(_ ids: [String], nextCursor: String? = nil) throws -> Data {
-        struct Page: Encodable { let posts: [Post]; let nextCursor: String? }
-        return try JSONEncoder().encode(Page(posts: ids.map { makePost(id: $0, likes: 0) }, nextCursor: nextCursor))
+    private static func page(_ ids: [String], nextCursor: String? = nil, servedAt: Int64? = nil) throws -> Data {
+        struct Page: Encodable { let posts: [Post]; let nextCursor: String?; let servedAt: Int64? }
+        return try JSONEncoder().encode(Page(posts: ids.map { makePost(id: $0, likes: 0) }, nextCursor: nextCursor, servedAt: servedAt))
     }
 
     private static func makePost(id: String, likes: Int) -> Post {

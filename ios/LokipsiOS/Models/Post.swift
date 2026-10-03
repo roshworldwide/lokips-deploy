@@ -116,6 +116,22 @@ extension Post {
 struct PostListEnvelope: Decodable {
     let posts: [Post]
     let nextCursor: String?
+    /// The Social feed only: the server's clock when it served the batch — the
+    /// "N new posts" pill asks for posts after it (`GET /feed/new?since=`).
+    var servedAt: Int64?
+}
+
+/// `GET /feed/new`: unseen posts that went live after the feed was served,
+/// and up to three of their authors — the "N new posts" pill.
+struct NewPostsSummary: Decodable, Equatable, Sendable {
+    struct Author: Decodable, Equatable, Sendable, Identifiable {
+        let id: String
+        let name: String
+        let username: String
+        let avatar: String?
+    }
+    var count: Int = 0
+    var authors: [Author] = []
 }
 
 struct PostEnvelope: Decodable {

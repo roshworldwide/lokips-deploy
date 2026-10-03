@@ -30,6 +30,8 @@ struct FeedTabView: View {
     @State private var videoController = FeedVideoPlayerController()
     @State private var activeVideoPostId: String?
     @State private var isFeedVisible = true
+    /// The visible refresh after the app reopens (see `reopenRefresh`).
+    @State private var reopenRefreshing = false
     @State private var videoFrames: [String: CGRect] = [:]
     @State private var feedViewportHeight: CGFloat = 0
 
@@ -183,7 +185,7 @@ struct FeedTabView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        if state.isRefreshing && !posts.isEmpty {
+                        if state.isRefreshing && !posts.isEmpty && !reopenRefreshing {
                             HStack(spacing: 8) {
                                 ProgressView().tint(.lokipsBlue)
                                 Text("Refreshing your feed…")
@@ -245,7 +247,10 @@ struct FeedTabView: View {
                     feedViewportHeight = geo.size.height
                     updateActiveVideo()
                 }
-                .refreshable { await refreshFeed() }
+                // In a task of its own: the refresh redraws the feed, and SwiftUI
+                // cancels the pull's task when that happens mid-refresh — the
+                // request then never went out and the feed stayed as it was.
+                .refreshable { await Task { await refreshFeed() }.value }
                 // A new scroll view for each new feed, so it's read from the top
                 // (a failed refresh keeps the old one where it was). Opening at
                 // the top means only the rows there are laid out and reported as
@@ -256,17 +261,29 @@ struct FeedTabView: View {
                 .id(store.feedRound)
             }
         }
+        .overlay(alignment: .top) { feedTopOverlay }
         // A new feed, the same way the Refresh button gets one: the first
-        // time the feed is on screen, and when the app is back after more than
-        // 2 minutes out of it (FeedStore.newFeedDue): at once if the feed is
-        // on screen, else when it next is. Coming back from a post or another
-        // tab keeps the feed, however long it took.
+        // time the feed is on screen, and every time the app is opened again
+        // (FeedStore.newFeedDue): at once if the feed is on screen, else when it
+        // next is — visibly, over the feed that was left. Coming back from a
+        // post or another tab keeps the feed, however long it took.
         .task {
-            if store.takeNewFeedDue(feedKind) { await refreshFeed() }
+            if store.takeNewFeedDue(feedKind) { await reopenRefresh() }
         }
         .onChange(of: store.newFeedDue) { _, due in
             guard due, isFeedVisible, store.takeNewFeedDue(feedKind) else { return }
-            Task { await refreshFeed() }
+            Task { await reopenRefresh() }
+        }
+        // The "N new posts" pill: ask as soon as the feed is in view (back from
+        // a page, a tab or a tag), then every 2 minutes while it stays there.
+        .task(id: isFeedVisible) {
+            guard isFeedVisible else { return }
+            await store.checkNewPosts()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(120))
+                if Task.isCancelled { return }
+                await store.checkNewPosts()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -294,7 +311,7 @@ struct FeedTabView: View {
             } else {
                 isFeedVisible = true
                 updateActiveVideo()
-                if store.takeNewFeedDue(feedKind) { Task { await refreshFeed() } }
+                if store.takeNewFeedDue(feedKind) { Task { await reopenRefresh() } }
             }
         }
     }
@@ -332,6 +349,79 @@ struct FeedTabView: View {
 
     private func refreshFeed() async {
         await store.refresh(feedKind)
+    }
+
+    /// The app opened again: the feed that was left stays on screen under a
+    /// "Refreshing your feed…" chip for about a second, then the new feed
+    /// replaces it from the top (client spec 2026-10-03). With nothing on
+    /// screen yet it's a plain first load.
+    private func reopenRefresh() async {
+        guard !visiblePosts.isEmpty else { return await refreshFeed() }
+        withAnimation(.easeOut(duration: 0.2)) { reopenRefreshing = true }
+        try? await Task.sleep(for: .milliseconds(600))
+        await store.refresh(feedKind)
+        withAnimation(.easeOut(duration: 0.2)) { reopenRefreshing = false }
+    }
+
+    /// The pill's tap: a new feed with the posts it announced first.
+    private func refreshFromPill() async {
+        await store.refresh(feedKind, since: store.servedAt)
+    }
+
+    private var newPostsLabel: String {
+        let n = store.newPosts.count
+        if n == 1 { return "1 new post" }
+        return "\(n > 99 ? "99+" : String(n)) new posts"
+    }
+
+    /// Pinned to the top of the feed, wherever it's scrolled: the reopen
+    /// refresh chip, or else Twitter-style "N new posts" with the authors.
+    @ViewBuilder
+    private var feedTopOverlay: some View {
+        if reopenRefreshing {
+            HStack(spacing: 8) {
+                ProgressView().tint(.white)
+                Text("Refreshing your feed…")
+                    .font(LokipsFont.sans(13, .semibold))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Color.lokipsBlue, in: Capsule())
+            .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+            .padding(.top, 10)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("feed-reopen-refresh")
+        } else if store.newPosts.count > 0 && !currentState.isRefreshing {
+            Button { Task { await refreshFromPill() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                    if !store.newPosts.authors.isEmpty {
+                        HStack(spacing: -8) {
+                            ForEach(store.newPosts.authors) { author in
+                                // On white, as in the feed: the initials' tint is see-through.
+                                UserAvatar(name: author.name, imageURL: author.avatar, size: 24)
+                                    .background(Circle().fill(Color.white))
+                                    .overlay(Circle().stroke(Color.lokipsBlue, lineWidth: 2))
+                            }
+                        }
+                    }
+                    Text(newPostsLabel).font(LokipsFont.sans(14, .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Color.lokipsBlue, in: Capsule())
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .accessibilityLabel(newPostsLabel)
+            .accessibilityHint("Shows them at the top of your feed")
+            .accessibilityIdentifier("feed-new-posts-pill")
+        }
     }
 
     private func updateActiveVideo() {

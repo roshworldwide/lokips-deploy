@@ -2,7 +2,9 @@ import XCTest
 
 /// Blank 64 harness. The Social feed is one server-built feed of at most 20
 /// posts that ends in a Refresh: no load-more, no automatic refresh at post
-/// 20, no "new posts" pill. The Videos progress bar scrubs like Instagram's.
+/// 20. (The "N new posts" pill, back since 2026-10-03, only shows when posts
+/// went live after the feed was served: NavBarVerifyTour checks it.) The
+/// Videos progress bar scrubs like Instagram's.
 /// (Replaces FeedCheckpointTests, which asserted the auto-refresh at post 20
 /// that this spec removes.)
 /// Needs the local backend on localhost:4000 (NODE_ENV=development, a
@@ -34,7 +36,7 @@ final class FeedOneFeedTests: XCTestCase {
         print("B64: one feed showed \(seen.count) seeded posts before the end card")
         shot("feed-end")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'new post'")).firstMatch.exists,
-                       "no 'new posts' pill injects posts into the feed")
+                       "nothing went live since the feed was served, yet there's a 'new posts' pill")
         XCTAssertFalse(app.staticTexts["Loading more posts…"].exists, "the social feed doesn't load more")
 
         // Refresh from the end: a new feed, read from the top.
@@ -51,11 +53,11 @@ final class FeedOneFeedTests: XCTestCase {
                           "after Refresh the new feed should start at the top")
     }
 
-    /// "A new feed after 2 minutes away" counts time out of the app. Reading a
-    /// post for longer than that and coming back keeps the feed where it was;
-    /// more than 2 minutes in the background brings a new feed. (Takes about
-    /// five minutes: it waits out the limit twice.)
-    func test_feedIsKeptAfterAPostAndNewAfterTwoMinutesAway() async throws {
+    /// Only time out of the app counts. Reading a post for over 2 minutes and
+    /// coming back keeps the feed where it was; going out of the app, however
+    /// briefly, brings a new feed (client spec 2026-10-03; it used to take more
+    /// than 2 minutes away). Takes about two and a half minutes.
+    func test_feedIsKeptAfterAPostAndNewAfterLeavingTheApp() async throws {
         try await launchSignedIn()
         let seeded = NSPredicate(format: "label BEGINSWITH 'B64 '")
         XCTAssertTrue(app.staticTexts.matching(seeded).firstMatch.waitForExistence(timeout: 20), "seeded feed didn't load")
@@ -78,7 +80,7 @@ final class FeedOneFeedTests: XCTestCase {
 
         XCUIDevice.shared.press(.home)
         print("B64-away: out of the app from \(Date().timeIntervalSince1970)")
-        sleep(130)
+        sleep(5)
         app.activate()
         print("B64-away: back in the app at \(Date().timeIntervalSince1970)")
         let deadline = Date().addingTimeInterval(20)
@@ -87,7 +89,7 @@ final class FeedOneFeedTests: XCTestCase {
             usleep(500_000)
             after = try onScreenPosts()
         }
-        XCTAssertNotEqual(after, before, "more than 2 minutes out of the app should bring a new feed")
+        XCTAssertNotEqual(after, before, "going out of the app and back should bring a new feed")
         print("B64-away: new feed shows \(after)")
     }
 

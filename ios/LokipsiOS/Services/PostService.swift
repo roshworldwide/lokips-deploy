@@ -30,7 +30,31 @@ struct PostService {
     }
 
     func feed(_ kind: FeedKind, cursor: String? = nil, limit: Int = 20, contentType: String? = nil, seed: String? = nil) async throws -> (posts: [Post], nextCursor: String?) {
+        let env = try await feedEnvelope(kind, cursor: cursor, limit: limit, contentType: contentType, seed: seed)
+        return (env.posts, env.nextCursor)
+    }
+
+    /// The Social feed with the server's clock when it was served (`servedAt`);
+    /// `since` puts the posts that went live after it first — the "N new posts"
+    /// pill's refresh.
+    func socialFeed(seed: String?, since: Int64? = nil) async throws -> (posts: [Post], servedAt: Int64?) {
+        let env = try await feedEnvelope(.forYou, cursor: nil, limit: 20, contentType: nil, seed: seed, since: since)
+        return (env.posts, env.servedAt)
+    }
+
+    /// The "N new posts" pill: unseen posts that went live after `since`.
+    func newPosts(since: Int64) async throws -> NewPostsSummary {
+        try await client.request(
+            Endpoint(path: "/feed/new", method: .GET, query: [.init(name: "since", value: String(since))]),
+            as: NewPostsSummary.self
+        )
+    }
+
+    private func feedEnvelope(
+        _ kind: FeedKind, cursor: String?, limit: Int, contentType: String?, seed: String?, since: Int64? = nil
+    ) async throws -> PostListEnvelope {
         var query: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if let since, kind == .forYou { query.append(.init(name: "since", value: String(since))) }
         if let cursor { query.append(.init(name: "cursor", value: cursor)) }
         if let contentType, kind != .trending {
             query.append(.init(name: "contentType", value: contentType))
@@ -61,12 +85,11 @@ struct PostService {
         }
     }
 
-    private func feedPage(_ path: String, _ query: [URLQueryItem]) async throws -> (posts: [Post], nextCursor: String?) {
-        let env = try await client.request(
+    private func feedPage(_ path: String, _ query: [URLQueryItem]) async throws -> PostListEnvelope {
+        try await client.request(
             Endpoint(path: path, method: .GET, query: query),
             as: PostListEnvelope.self
         )
-        return (env.posts, env.nextCursor)
     }
 
     func newsPosts(cursor: String? = nil, limit: Int = 20) async throws -> (posts: [Post], nextCursor: String?) {

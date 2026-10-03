@@ -22,6 +22,9 @@ final class OpinionsTour: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var shotDir: String? { env["SHOT_DIR"] }
     private var prefix = ""
+    /// The Lokips app, not the package's bare host app: its copy of the
+    /// screens carries the client's 2026-10-03 changes.
+    private var inLokips = false
 
     private func shot(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
@@ -162,6 +165,7 @@ final class OpinionsTour: XCTestCase {
             throw XCTSkip("the Lokips app is signed out: sign in once (any account) so the tour can reach the lower nav bar")
         }
         if tab.exists {
+            inLokips = true
             note("host: Lokips app — opening Opinions from the lower nav bar")
             XCTAssertTrue(tab.isHittable, "lower nav bar Opinions item isn't tappable")
             tab.tap()
@@ -271,6 +275,7 @@ final class OpinionsTour: XCTestCase {
         XCTAssertTrue(waitLabel(downVotes[1], "7"), "second opinion's downvote didn't count")
         XCTAssertEqual(threadAuthors, ["opnion4K2X9P", "opnionM3Q8L1", "opnion7X9K2M"], "ranking after votes")
         shot("o05-thread-voted")
+        votesAndViewsSpacing()
 
         // Save the first opinion (the rows under "Write opinion").
         let writeBottom = button("Write opinion").frame.maxY
@@ -283,6 +288,21 @@ final class OpinionsTour: XCTestCase {
         shot("o06-thread-opinion-saved")
     }
 
+    /// Lokips (client 2026-10-03): the two votes close together, then a clear
+    /// gap before the views — on the thread page and every opinion card.
+    private func votesAndViewsSpacing() {
+        guard inLokips, let up = upVotes.first, let down = downVotes.first else { return }
+        let views = app.staticTexts.allElementsBoundByIndex
+            .filter { abs($0.frame.midY - down.frame.midY) < 8 && $0.frame.minX > down.frame.maxX + 1 }
+            .min { $0.frame.minX < $1.frame.minX }
+        XCTAssertNotNil(views, "no view count beside the votes")
+        let voteGap = down.frame.minX - up.frame.maxX
+        let viewsGap = (views?.frame.minX ?? 0) - down.frame.maxX
+        note("thread spacing: up→down \(Int(voteGap)) pt, down→views \(Int(viewsGap)) pt (views \(views?.label ?? "?"))")
+        XCTAssertGreaterThanOrEqual(voteGap, 10, "the votes are crammed together")
+        XCTAssertGreaterThanOrEqual(viewsGap, 20, "the views sit right against the votes")
+    }
+
     // 07–10: compose from the thread; the new opinion is highlighted in place.
     private func composeFromThread() {
         button("Write opinion").tap()
@@ -290,7 +310,17 @@ final class OpinionsTour: XCTestCase {
         sleep(1)
         XCTAssertTrue(text("Writing in L.Delhiprotest2026").exists)
         XCTAssertTrue(text("0/5000").exists, "counter")
-        XCTAssertTrue(text("You'll appear as opnion7X9K2M. Anonymous to others, always.").exists)
+        // Lokips (client 2026-10-03): who you'll appear as, above the editor;
+        // the package has it as a line under it.
+        let identity = app.descendants(matching: .any)["compose-identity"].firstMatch
+        if inLokips {
+            XCTAssertTrue(identity.exists, "the compose sheet doesn't say who you'll appear as")
+            XCTAssertTrue(identity.label.contains("You'll appear as opnion7X9K2M"), "identity: \(identity.label)")
+            XCTAssertTrue(identity.label.contains("Anonymous to others, always."), "identity: \(identity.label)")
+            XCTAssertLessThanOrEqual(identity.frame.maxY, app.textViews.firstMatch.frame.minY + 1, "the identity isn't above the editor")
+        } else {
+            XCTAssertTrue(text("You'll appear as opnion7X9K2M. Anonymous to others, always.").exists)
+        }
         XCTAssertFalse(button("Post opinion").isEnabled, "Post must be disabled when empty")
         shot("o07-compose-empty")
         dump("o07-compose-empty")
@@ -300,6 +330,14 @@ final class OpinionsTour: XCTestCase {
         app.textViews.firstMatch.typeText(body)
         XCTAssertTrue(text("\(body.count)/5000").waitForExistence(timeout: 3), "counter didn't follow the text")
         XCTAssertTrue(button("Post opinion").isEnabled, "Post must be enabled with text")
+        // Still in view while typing: not under the keyboard.
+        if inLokips {
+            XCTAssertTrue(identity.isHittable, "who you'll appear as is hidden while typing")
+            let keyboard = app.keyboards.firstMatch
+            if keyboard.exists {
+                XCTAssertLessThanOrEqual(identity.frame.maxY, keyboard.frame.minY, "the keyboard covers who you'll appear as")
+            }
+        }
         shot("o08-compose-typed")
 
         // The toast's 2.2 s start when Post is tapped, under the closing sheet:
@@ -571,6 +609,89 @@ final class OpinionsTour: XCTestCase {
         note("logo picked: \(replaced)")
         shot("o26b-logo-picked")
         if app.navigationBars["Create a Topic"].exists { back() }
+    }
+
+    // MARK: - Saved → Opinions
+
+    /// Lokips app only (client 2026-10-03): the L.Topics and opinions saved in
+    /// Opinions show under Saved → Opinions, and open back in their thread.
+    func test_savedOpinions() throws {
+        continueAfterFailure = true
+        try launch()
+        guard inLokips else { throw XCTSkip("Saved is the Lokips app's page") }
+
+        // Save the Delhi topic and its top opinion.
+        let delhi = card("L.Delhiprotest2026")
+        XCTAssertTrue(delhi.waitForExistence(timeout: 5), "Delhi card missing")
+        row(delhi, app.buttons.matching(identifier: "bookmark")).first?.tap()
+        pill("View opinion thread", on: delhi)?.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["L.Delhiprotest2026"].waitForExistence(timeout: 5), "thread didn't open")
+        sleep(1)
+        let writeBottom = button("Write opinion").frame.maxY
+        byY(app.buttons.matching(identifier: "bookmark")).first { $0.frame.minY > writeBottom }?.tap()
+        sleep(1)
+        back()
+
+        openSavedOpinions()
+        XCTAssertTrue(text("L.Topics").exists, "no L.Topics section")
+        let topicRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'saved-topic-'")).firstMatch
+        XCTAssertTrue(topicRow.exists, "the saved topic isn't in Saved")
+        XCTAssertTrue(topicRow.label.contains("L.Delhiprotest2026"), "saved topic row: \(topicRow.label)")
+        let opinionRow = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'saved-opinion-'")).firstMatch
+        XCTAssertTrue(opinionRow.exists, "the saved opinion isn't in Saved")
+        XCTAssertTrue(texts(containing: "opnion4K2X9P").firstMatch.exists, "the saved opinion's author ID isn't shown")
+        // A row's identifier is on each of its parts too: count the rows.
+        let rows = Set(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'saved-'"))
+            .allElementsBoundByIndex.map(\.identifier))
+        XCTAssertEqual(rows.count, 2, "Saved → Opinions should list exactly the two saved items: \(rows)")
+        shot("s01-saved-opinions")
+        dump("s01-saved-opinions")
+
+        // The topic opens its thread in Opinions.
+        topicRow.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["L.Delhiprotest2026"].waitForExistence(timeout: 8),
+                      "the saved topic didn't open its thread")
+        sleep(1)
+        shot("s02-topic-opened")
+        back()
+        XCTAssertTrue(button("My Opinions").waitForExistence(timeout: 5), "back from the thread isn't the Opinions home")
+
+        // "View in thread" opens the thread at that opinion.
+        openSavedOpinions()
+        let viewInThread = button("View in thread")
+        XCTAssertTrue(viewInThread.waitForExistence(timeout: 5), "no View in thread")
+        viewInThread.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts["L.Delhiprotest2026"].waitForExistence(timeout: 8),
+                      "View in thread didn't open the thread")
+        sleep(1)
+        shot("s03-opinion-opened")
+
+        // Unsaved there, gone from Saved.
+        for _ in 0..<3 {
+            guard let saved = byY(app.buttons.matching(identifier: "bookmark.fill")).first(where: \.isHittable) else { break }
+            saved.tap()
+            sleep(1)
+        }
+        back()
+        openSavedOpinions()
+        XCTAssertTrue(text("No saved opinions yet").waitForExistence(timeout: 5), "Saved → Opinions isn't empty after unsaving")
+        shot("s04-saved-opinions-empty")
+    }
+
+    /// From the Opinions home: the drawer's Saved, then its Opinions tab.
+    private func openSavedOpinions(file: StaticString = #filePath, line: UInt = #line) {
+        let avatar = app.buttons.matching(NSPredicate(format: "label == 'Open navigation'"))
+            .allElementsBoundByIndex.first(where: \.isHittable)
+        XCTAssertNotNil(avatar, "no drawer avatar on the Opinions home", file: file, line: line)
+        avatar?.tap()
+        sleep(1)
+        let saved = button("Saved")
+        XCTAssertTrue(saved.waitForExistence(timeout: 5), "no Saved row in the drawer", file: file, line: line)
+        saved.tap()
+        let tab = app.buttons.matching(NSPredicate(format: "label == 'Opinions' AND identifier != 'lower-nav-opinions'"))
+        XCTAssertTrue(tab.firstMatch.waitForExistence(timeout: 8), "Saved has no Opinions tab", file: file, line: line)
+        tab.allElementsBoundByIndex.first(where: \.isHittable)?.tap()
+        sleep(1)
     }
 
     // MARK: - Themes

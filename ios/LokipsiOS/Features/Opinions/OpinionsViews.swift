@@ -8,7 +8,11 @@ import UIKit
 // HomeView's `open` is wrapped in a closure, and the logo picker's label
 // captures its values — the first two to fit the app (state that survives
 // leaving Opinions, a way back), the other two so this builds (the package as
-// shipped didn't) with no strict-concurrency warnings.
+// shipped didn't) with no strict-concurrency warnings. Since 2026-10-03, at the
+// client's request: more room between an opinion's votes and its views, the
+// writer's anonymous identity at the top of the compose sheet (it was under
+// the editor, behind the keyboard), and OpinionsRootView opening a thread the
+// Saved page asks for (`OpinionsStore.openRequest`).
 public struct OpinionsRootView: View {
     @State private var store = OpinionsStore()
     @State private var path: [OpinionsRoute] = []
@@ -26,6 +30,13 @@ public struct OpinionsRootView: View {
             // A closure: HomeView's `open` takes only the topic, and a function
             // reference keeps openThread's defaulted second parameter.
             HomeView(store: store, open: { openThread($0) }, compose: { composeTopic = $0 })
+                // Lokips: the Saved page opens a saved topic or opinion here.
+                .onChange(of: store.openRequest, initial: true) { _, request in
+                    guard let request else { return }
+                    store.openRequest = nil
+                    focusOpinion = request.opinionId
+                    path = [.thread(request.topicId)]
+                }
                 .navigationDestination(for: OpinionsRoute.self) { route in
                     switch route {
                     case .thread(let id):
@@ -313,10 +324,13 @@ struct OpinionCard: View {
                 Text(OpinionsFormat.ago(opinion.createdAt)).font(.subheadline).foregroundStyle(LokipsColor.muted)
             }
             Text(opinion.text).font(.body).foregroundStyle(LokipsColor.ink)
-            HStack {
+            // Lokips (client 2026-10-03): the votes 12 pt apart, the views
+            // 24 pt after them, so the counts don't read as one row of numbers.
+            HStack(spacing: 12) {
                 voteButton(.up, up, vote == .up ? LokipsColor.blue : LokipsColor.muted)
                 voteButton(.down, down, vote == .down ? LokipsColor.danger : LokipsColor.muted)
                 Label(OpinionsFormat.count(opinion.views), systemImage: "eye").foregroundStyle(LokipsColor.muted)
+                    .padding(.leading, 12)
                 Spacer()
                 if let topic = store.topic(id: opinion.topicId) {
                     ShareLink(item: store.shareURL(topic: topic, opinionId: opinion.id)) {
@@ -487,6 +501,21 @@ struct ComposeView: View {
                 Text(topic.name).font(.title3.weight(.bold)).foregroundStyle(LokipsColor.blue)
                 Text(topic.description).font(.body.weight(.semibold))
                 Text("Writing in \(topic.name)").font(.subheadline).foregroundStyle(LokipsColor.blue)
+                // Lokips (client 2026-10-03): who you'll appear as, above the
+                // editor so it stays in view while the keyboard is up.
+                HStack(spacing: 10) {
+                    BtMark(seed: store.viewer.opinionId)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("You'll appear as \(store.viewer.opinionId)")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(LokipsColor.ink)
+                        Text("Anonymous to others, always.")
+                            .font(.subheadline)
+                            .foregroundStyle(LokipsColor.muted)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("compose-identity")
                 ZStack(alignment: .bottomTrailing) {
                     TextEditor(text: $text)
                         .frame(minHeight: 180)
@@ -502,9 +531,6 @@ struct ComposeView: View {
                         .font(.caption)
                         .foregroundStyle(LokipsColor.muted)
                 }
-                Text("You'll appear as \(store.viewer.opinionId). Anonymous to others, always.")
-                    .font(.subheadline)
-                    .foregroundStyle(LokipsColor.muted)
                 if blocked {
                     Text("Max 5000 characters.").font(.subheadline).foregroundStyle(LokipsColor.danger)
                 }

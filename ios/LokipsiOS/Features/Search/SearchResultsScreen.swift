@@ -7,6 +7,7 @@ struct SearchResultsPane: View {
     @Environment(\.feedStore) private var feedStore
 
     @State private var results: SearchResults?
+    @State private var clipResults: [Post] = []
     @State private var resultsLoading = false
     @State private var resultTab: SearchView.ResultTab = .posts
     @State private var postSort: SearchView.PostSortOption = .top
@@ -59,10 +60,11 @@ struct SearchResultsPane: View {
                 Spacer()
             } else {
                 switch resultTab {
-                case .posts:      resultPostsTab
-                case .webNetwork: resultToolsTab
-                case .people:     resultPeopleTab
-                    }
+                case .posts:  resultPostsTab
+                case .people: resultPeopleTab
+                case .tools:  resultToolsTab
+                case .clips:  resultClipsTab
+                }
             }
         }
         .task(id: query) { await run() }
@@ -73,7 +75,13 @@ struct SearchResultsPane: View {
         guard !q.isEmpty else { return }
         resultsLoading = true
         results = nil
+        clipResults = []
+        // Clips ask on their own: a #tag query's main search is hashtag-only.
+        async let clipsCall = try? searchService.search(q, scope: .clips, limit: 30)
         let res = try? await searchService.search(q, scope: .all, limit: 25)
+        let foundClips = (await clipsCall)?.clips ?? []
+        if !foundClips.isEmpty { feedStore.cache(foundClips) }
+        clipResults = foundClips
         var posts = res?.posts ?? []
         posts += res?.hashtagPosts ?? []
         if !posts.isEmpty { feedStore.cache(posts) }
@@ -166,6 +174,26 @@ struct SearchResultsPane: View {
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
+            }
+        }
+    }
+
+    /// Clips (Blank 65): videos whose caption has the query as a keyword or
+    /// #hashtag, in the same grid as Search → Clips; a tap plays that clip.
+    @ViewBuilder
+    private var resultClipsTab: some View {
+        if clipResults.isEmpty {
+            resultsEmpty("No clips found for \"\(trimmedQuery)\"")
+        } else {
+            ScrollView {
+                ClipsGrid(clips: clipResults) { post in
+                    Task {
+                        await Analytics.shared.track(.searchResultClicked, [
+                            "tab": .string("clips"), "object_id": .string(post.id),
+                        ])
+                    }
+                    path.openClip(post)
+                }
             }
         }
     }

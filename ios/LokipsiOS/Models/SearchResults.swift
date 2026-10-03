@@ -6,6 +6,8 @@ struct SearchResults: Decodable, Sendable {
     var hashtag: String?
     var hashtagPosts: [Post]?
     var tools: [Tool]?
+    /// Video posts whose caption has the query as a keyword or #hashtag.
+    var clips: [Post]?
 }
 
 struct TrendingTopic: Decodable, Identifiable, Hashable, Sendable {
@@ -32,6 +34,7 @@ enum SearchScope: String, CaseIterable, Sendable {
     case posts
     case hashtags
     case tools
+    case clips
 
     var label: String {
         switch self {
@@ -40,6 +43,7 @@ enum SearchScope: String, CaseIterable, Sendable {
         case .posts:    return "Posts"
         case .hashtags: return "Tags"
         case .tools:    return "Tools"
+        case .clips:    return "Clips"
         }
     }
 }

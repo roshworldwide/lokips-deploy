@@ -206,9 +206,9 @@ struct VideosView: View {
             Color.black
             VStack(spacing: 8) {
                 Text("🎬").font(.system(size: 64)).padding(.bottom, 8)
-                Text("No Videos Yet")
+                Text("No Clips Yet")
                     .font(LokipsFont.sans(24, .bold)).foregroundStyle(.white)
-                Text("When users post videos on the Social feed, they'll appear here as reels.")
+                Text("When users post videos on the Social feed, they'll appear here as clips.")
                     .font(LokipsFont.sans(15)).foregroundStyle(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
             }

@@ -37,6 +37,8 @@ final class FeedStore {
     func reset() {
         backgroundedAt = nil
         newFeedDue = false
+        servedAt = nil
+        newPosts = NewPostsSummary()
         generation += 1
         forYou = TabState()
         following = TabState()
@@ -49,29 +51,32 @@ final class FeedStore {
         state(kind).postIds.compactMap { postsById[$0] }
     }
 
-    /// "A new feed after more than 2 minutes away." Away is out of the app:
-    /// from going to the background to being active again. Time on another
-    /// page or tab of the app never counts (coming back from a post keeps the
-    /// feed), and neither does .inactive on its own (Control Center, a system
-    /// alert). The phases come from the app (LokipsApp), which sees them
-    /// whichever screen is showing.
-    static let awayLimit: TimeInterval = 120
-
-    /// When the app went to the background; nil while it's in front.
+    /// "An app reopen means the feed auto-refreshes" (client spec 2026-10-03):
+    /// every return to the app from the background, however short, brings a
+    /// new feed — shown refreshing over the old one (FeedTabView). Time on
+    /// another page or tab of the app never counts (coming back from a post
+    /// keeps the feed), and neither does .inactive on its own (Control Center,
+    /// a system alert). The phases come from the app (LokipsApp), which sees
+    /// them whichever screen is showing.
     private var backgroundedAt: Date?
 
-    /// Back after more than `awayLimit` out of the app: the Social feed loads
-    /// a new feed now if it's on screen, or else the next time it is.
+    /// Back in the app from the background: the Social feed loads a new feed
+    /// now if it's on screen, or else the next time it is.
     private(set) var newFeedDue = false
+
+    /// The server's clock when the Social feed on screen was served; the
+    /// "N new posts" pill counts the posts that went live after it.
+    private(set) var servedAt: Int64?
+
+    /// The "N new posts" pill (count 0 hides it).
+    private(set) var newPosts = NewPostsSummary()
 
     func scenePhaseChanged(to phase: ScenePhase, at now: Date = Date()) {
         switch phase {
         case .background:
             if backgroundedAt == nil { backgroundedAt = now }
         case .active:
-            if let since = backgroundedAt, now.timeIntervalSince(since) > Self.awayLimit {
-                newFeedDue = true
-            }
+            if backgroundedAt != nil { newFeedDue = true }
             backgroundedAt = nil
         case .inactive:
             break
@@ -81,15 +86,28 @@ final class FeedStore {
     }
 
     /// Asked when the feed is on screen: load a new feed if none is loaded
-    /// yet (a cold start, a new account) or the app is back after more than
-    /// 2 minutes away. Asking clears the "away" flag.
+    /// yet (a cold start, a new account) or the app is back from the
+    /// background. Asking clears the "away" flag.
     func takeNewFeedDue(_ kind: PostService.FeedKind) -> Bool {
         let due = newFeedDue
         newFeedDue = false
         return due || state(kind).postIds.isEmpty
     }
 
-    func refresh(_ kind: PostService.FeedKind) async {
+    /// Like Twitter's "N new posts": how many unseen posts went live since the
+    /// feed on screen was served. Asked every 2 minutes while the feed is on
+    /// screen and whenever it comes back into view. A server without the count
+    /// (no `servedAt` on the feed) just never shows the pill.
+    func checkNewPosts() async {
+        guard let since = servedAt, !forYou.isRefreshing else { return }
+        let gen = generation
+        guard let summary = try? await service.newPosts(since: since) else { return }
+        guard gen == generation, since == servedAt, !forYou.isRefreshing else { return }
+        newPosts = summary
+    }
+
+    /// `since` (the pill's tap) puts the posts that went live after it first.
+    func refresh(_ kind: PostService.FeedKind, since: Int64? = nil) async {
         // Each request builds a whole new feed; a second one while one is in
         // flight (open and foreground both fire at launch) would swap the list twice.
         var s = state(kind)
@@ -105,10 +123,18 @@ final class FeedStore {
         guard gen == generation else { return }
 
         do {
-            let (posts, _) = try await service.feed(
-                kind, cursor: nil, limit: 20, seed: UUID().uuidString
-            )
+            let posts: [Post]
+            var served: Int64?
+            if kind == .forYou {
+                (posts, served) = try await service.socialFeed(seed: UUID().uuidString, since: since)
+            } else {
+                (posts, _) = try await service.feed(kind, cursor: nil, limit: 20, seed: UUID().uuidString)
+            }
             guard gen == generation else { return }
+            if kind == .forYou {
+                servedAt = served
+                newPosts = NewPostsSummary()
+            }
             mergePosts(posts)
             ImagePrefetch.warm(posts.flatMap { post -> [URL] in
                 var urls: [URL] = []

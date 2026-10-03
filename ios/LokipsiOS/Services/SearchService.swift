@@ -11,7 +11,8 @@ struct SearchService {
         let q = query.trimmingCharacters(in: .whitespaces)
         let isHashtag = q.hasPrefix("#")
         let effectiveQuery = isHashtag ? String(q.dropFirst()) : q
-        let effectiveScope: SearchScope = isHashtag ? .hashtags : scope
+        // Clips match a #tag or the bare word alike, so they keep their scope.
+        let effectiveScope: SearchScope = isHashtag && scope != .clips ? .hashtags : scope
 
         return try await client.request(
             Endpoint(

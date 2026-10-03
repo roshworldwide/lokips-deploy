@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The bottom navigation on the Social landing page — and only there: it lives
 /// in FeedTabView's root, so pushing anything onto the feed's stack (a post, a
-/// profile, Videos, Web Network) replaces it, and the other tabs never show it.
-/// Home · Videos · Opinions · Messages. Home is the page you're on, so tapping
+/// profile, Clips, Web Network) replaces it, and the other tabs never show it.
+/// Home · Clips · Opinions · Messages. Home is the page you're on, so tapping
 /// it opens the sidebar instead; Search is the header's magnifying glass and
 /// Profile is in the sidebar.
 ///
@@ -25,7 +25,7 @@ struct LowerNavBar: View {
     var body: some View {
         HStack(spacing: 0) {
             item("Home", icon: "NavHome", active: true, hint: "Opens the menu", id: "lower-nav-home", action: openDrawer)
-            item("Videos", icon: "NavVideos", id: "lower-nav-videos", action: openVideos)
+            item("Clips", icon: "NavVideos", id: "lower-nav-videos", action: openVideos)
             item("Opinions", icon: "NavOpinions", id: "lower-nav-opinions", action: openOpinions)
             item("Messages", icon: "NavMessages", badge: unreadMessages, id: "lower-nav-messages", action: openMessages)
         }

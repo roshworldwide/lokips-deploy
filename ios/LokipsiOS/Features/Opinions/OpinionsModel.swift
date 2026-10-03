@@ -80,6 +80,13 @@ public final class OpinionsStore {
     public var savedOpinions: Set<String> = []
     public var savedTopics: Set<String> = []
     public var toast: String?
+    /// Lokips: a thread the Saved page asked to open (OpinionsRootView takes it).
+    var openRequest: OpenRequest?
+
+    struct OpenRequest: Equatable {
+        let topicId: String
+        let opinionId: String?
+    }
 
     private let cooldown: TimeInterval = 60 * 60
     private let defaults = UserDefaults.standard
