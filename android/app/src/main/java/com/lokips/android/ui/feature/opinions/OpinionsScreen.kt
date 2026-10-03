@@ -82,9 +82,20 @@ class OpinionsViewModel @Inject constructor(
                 .onFailure { e ->
                     _ui.update { it.copy(loaded = true, error = if (it.topics.isEmpty()) e.userMessage("Couldn't load opinions.") else null) }
                 }
-            if (_ui.value.opinionId == null) {
-                runCatching { repository.mine() }.onSuccess { m -> _ui.update { it.copy(opinionId = m.opinionId) } }
-            }
+            ensureOpinionId()
+        }
+    }
+
+    private var fetchingOpinionId = false
+
+    /** The viewer's anonymous opinion ID for the compose sheet; asked for again if an earlier try failed. */
+    fun ensureOpinionId() {
+        if (!_ui.value.opinionId.isNullOrBlank() || fetchingOpinionId) return
+        fetchingOpinionId = true
+        viewModelScope.launch {
+            runCatching { repository.mine() }
+                .onSuccess { m -> if (m.opinionId.isNotBlank()) _ui.update { it.copy(opinionId = m.opinionId) } }
+            fetchingOpinionId = false
         }
     }
 
@@ -179,6 +190,7 @@ fun OpinionsScreen(
             posting = ui.posting,
             onDismiss = vm::closeCompose,
             onPost = { text, seed -> vm.post(text, seed) { msg -> toast.show(msg) } },
+            onNeedOpinionId = vm::ensureOpinionId,
         )
     }
 }
