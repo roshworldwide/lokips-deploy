@@ -29,8 +29,20 @@ import {
 
 type Thread = { ids: string[]; cursor: string | null };
 
+export type Viewer = { opinionId: string; handle: string };
+
+/** Where the viewer's own opinion ID stands (`GET /opinions/me`). */
+export type ViewerStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 type OpinionsState = {
-  viewer: { opinionId: string; handle: string } | null;
+  /**
+   * The Lokips account this store's data belongs to. Viewer-specific state
+   * (the opinion ID, My Opinions, votes, saves, `isMine`) must never outlive
+   * a change of account — see `bindAccount`.
+   */
+  ownerId: string | null;
+  viewer: Viewer | null;
+  viewerStatus: ViewerStatus;
   topics: Record<string, ApiLTopic>;
   opinions: Record<string, ApiOpinion>;
   homeIds: string[];
@@ -45,6 +57,14 @@ type OpinionsState = {
   /** The opinion whose vote just landed — flashed so the eye can follow it to its new rank. */
   flashId: string | null;
 
+  /**
+   * Point the store at the signed-in account (`null` = signed out). Moving to
+   * a different account clears everything; the first bind just adopts the
+   * account, since whatever loaded before it was loaded with that session.
+   */
+  bindAccount: (userId: string | null) => void;
+  /** Load the viewer's opinion ID (`GET /opinions/me`) unless it's already here. Never throws. */
+  ensureViewer: () => Promise<void>;
   putTopics: (list: ApiLTopic[]) => void;
   /** The Saved page's Opinions tab, newest save first. */
   loadSaved: () => Promise<{ topicIds: string[]; opinionIds: string[] }>;
@@ -102,20 +122,74 @@ const rank = (ids: string[], opinions: Record<string, ApiOpinion>) =>
     .sort(byScore)
     .map((o) => o.id);
 
-export const useOpinions = create<OpinionsState>((set, get) => ({
-  viewer: null,
-  topics: {},
-  opinions: {},
-  homeIds: [],
-  homeCursor: null,
+/** `GET /opinions/me`'s identity, or null when it carries no usable opinion ID. */
+export function viewerFrom(r: { opinionId?: unknown; handle?: unknown }): Viewer | null {
+  if (typeof r.opinionId !== 'string' || r.opinionId.trim() === '') return null;
+  return { opinionId: r.opinionId, handle: typeof r.handle === 'string' ? r.handle : '' };
+}
+
+/** Everything that belongs to one signed-in account. */
+const accountData = () => ({
+  viewer: null as Viewer | null,
+  viewerStatus: 'idle' as ViewerStatus,
+  topics: {} as Record<string, ApiLTopic>,
+  opinions: {} as Record<string, ApiOpinion>,
+  homeIds: [] as string[],
+  homeCursor: null as string | null,
   homeLoaded: false,
-  threads: {},
-  mineIds: [],
-  mineCursor: null,
+  threads: {} as Record<string, Thread>,
+  mineIds: [] as string[],
+  mineCursor: null as string | null,
   mineLoaded: false,
-  composeTopicId: null,
-  toast: null,
-  flashId: null,
+  composeTopicId: null as string | null,
+  toast: null as string | null,
+  flashId: null as string | null,
+});
+
+/** The one in-flight `ensureViewer` request, shared by every caller. */
+let viewerRequest: Promise<void> | null = null;
+
+export const useOpinions = create<OpinionsState>((set, get) => ({
+  ownerId: null,
+  ...accountData(),
+
+  bindAccount: (userId) => {
+    const { ownerId } = get();
+    if (ownerId === userId) return;
+    if (ownerId === null) {
+      set({ ownerId: userId });
+      return;
+    }
+    // Another account (the web's "add account" flow signs in without a page
+    // reload): the previous one's opinion ID would otherwise stay up in
+    // "You'll appear as …", with its My Opinions, votes and saves.
+    viewerRequest = null;
+    resetViewQueue();
+    set({ ...accountData(), ownerId: userId });
+  },
+
+  ensureViewer: () => {
+    if (get().viewer) return Promise.resolve();
+    if (viewerRequest) return viewerRequest;
+    const owner = get().ownerId;
+    set({ viewerStatus: 'loading' });
+    const request = fetchMyOpinions()
+      .then(
+        (r) => {
+          if (get().ownerId !== owner) return;
+          const viewer = viewerFrom(r);
+          set(viewer ? { viewer, viewerStatus: 'ready' } : { viewerStatus: 'error' });
+        },
+        () => {
+          if (get().ownerId === owner) set({ viewerStatus: 'error' });
+        },
+      )
+      .finally(() => {
+        if (viewerRequest === request) viewerRequest = null;
+      });
+    viewerRequest = request;
+    return request;
+  },
 
   putTopics: (list) => set((s) => ({ topics: { ...s.topics, ...byId(list) } })),
 
@@ -137,8 +211,9 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
 
   loadMine: async (more = false) => {
     const r = await fetchMyOpinions(more ? get().mineCursor ?? undefined : undefined);
+    const viewer = viewerFrom(r);
     set((s) => ({
-      viewer: { opinionId: r.opinionId, handle: r.handle },
+      ...(viewer ? { viewer, viewerStatus: 'ready' as const } : {}),
       opinions: mergeOpinions(s.opinions, r.opinions),
       mineIds: uniq([...(more ? s.mineIds : []), ...r.opinions.map((o) => o.id)]),
       mineCursor: r.nextCursor,
@@ -314,6 +389,13 @@ export const useOpinions = create<OpinionsState>((set, get) => ({
 const seen = new Set<string>();
 const pending = { topicIds: new Set<string>(), opinionIds: new Set<string>() };
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** A new account starts its own count: nothing it sees has been reported yet. */
+function resetViewQueue() {
+  seen.clear();
+  pending.topicIds.clear();
+  pending.opinionIds.clear();
+}
 
 export function queueView(kind: 'topic' | 'opinion', id: string) {
   const key = `${kind}:${id}`;

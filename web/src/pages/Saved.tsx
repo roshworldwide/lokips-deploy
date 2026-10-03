@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Bookmark } from 'lucide-react';
 import { AIToolCard, PostCard } from '@/components/Cards';
 import { SavedOpinions } from '@/components/opinions/OpinionsUI';
 import { useOpinions } from '@/components/opinions/store';
+import { useAuth } from '@/hooks/useAuth';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { fetchSavedPosts } from '@/lib/api/posts';
 import { adaptApiTool, fetchSavedTools } from '@/lib/api/tools';
@@ -11,7 +13,23 @@ import type { AITool, Post } from '@/lib/index';
 type SavedTab = 'posts' | 'tools' | 'opinions';
 
 export default function Saved() {
-  const [tab, setTab] = useState<SavedTab>('posts');
+  // The tab lives in the URL (`?tab=opinions`), so Back from a saved topic or
+  // opinion lands on the Opinions tab again instead of resetting to Posts.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: SavedTab = tabParam === 'tools' || tabParam === 'opinions' ? tabParam : 'posts';
+  const setTab = (next: SavedTab) =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === 'posts') params.delete('tab');
+        else params.set('tab', next);
+        return params;
+      },
+      { replace: true },
+    );
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
 
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,17 +63,22 @@ export default function Saved() {
   // Saved L.Topics + opinions live in the Opinions store, so (un)saving one
   // anywhere updates this tab and its count.
   const loadSavedOpinions = useOpinions((s) => s.loadSaved);
+  const bindOpinionsAccount = useOpinions((s) => s.bindAccount);
   const [saved, setSaved] = useState<{ topicIds: string[]; opinionIds: string[] }>({ topicIds: [], opinionIds: [] });
   const [opinionsLoading, setOpinionsLoading] = useState(true);
   const [opinionsError, setOpinionsError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
+    // The store must belong to this account before its saves go in (see bindAccount).
+    bindOpinionsAccount(userId);
+    setOpinionsLoading(true);
+    setOpinionsError(null);
     loadSavedOpinions()
       .then((ids) => { if (!cancelled) setSaved(ids); })
       .catch((e) => { if (!cancelled) setOpinionsError(apiErrorMessage(e)); })
       .finally(() => { if (!cancelled) setOpinionsLoading(false); });
     return () => { cancelled = true; };
-  }, [loadSavedOpinions]);
+  }, [loadSavedOpinions, bindOpinionsAccount, userId]);
   const opinionsCount = useOpinions(
     (s) =>
       saved.topicIds.filter((id) => s.topics[id]?.isSaved).length +
@@ -81,7 +104,11 @@ export default function Saved() {
 
   return (
     <div className="min-h-screen">
-      <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-sm border-b border-border">
+      {/* `backdrop-blur`, not `-sm`: with `-sm` these classes matched a legacy
+          ≤768px rule that pins the header 80px down, and the list scrolled
+          into the gap above it. `top-0` is right on phones too: the scroll
+          container's 52px padding (for the top bar) already offsets it. */}
+      <div className="sticky top-0 z-10 bg-background/80 backdrop-blur border-b border-border">
         <div className="p-4">
           <h1 className="text-2xl font-bold">Saved ({posts.length + tools.length + opinionsCount})</h1>
           <p className="text-muted-foreground">Posts, tools and opinions you've saved for later</p>

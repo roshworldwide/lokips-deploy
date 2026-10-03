@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bookmark, Eye, Loader2, MoreHorizontal, Share, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useAuth } from '@/hooks/useAuth';
 import { apiErrorMessage } from '@/lib/apiClient';
 import { cn } from '@/lib/utils';
 import { fetchLTopics, type ApiLTopic, type ApiOpinion } from '@/lib/api/opinions';
@@ -31,14 +32,25 @@ export const TEXT_BODY = 'text-[15px] leading-relaxed';
 const ICON_BTN =
   'inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary';
 
-function VoteArrow({ dir, active }: { dir: 'up' | 'down'; active: boolean }) {
+/** The apps' colours for a cast vote (iOS/Android `LokipsColor.blue` / `.danger`). */
+const VOTE_UP = 'text-[#1D9BF0]';
+const VOTE_DOWN = 'text-[#F4212E]';
+
+/**
+ * A vote mark: an OUTLINE triangle, as in the Opinions reference and the apps
+ * (SF Symbols `arrowtriangle.up` / `arrowtriangle.down`). It is never filled —
+ * a cast vote shows only in the colour (Lokips blue up, red down, otherwise
+ * muted), which the button sets as `currentColor`. (It used to be a filled
+ * arrow with a shaft.)
+ */
+export function VoteTriangle({ dir }: { dir: 'up' | 'down' }) {
   return (
-    <svg viewBox="0 0 24 24" className="size-[18px] shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="size-[18px] shrink-0" aria-hidden="true" data-vote-icon={dir}>
       <path
-        d={dir === 'up' ? 'M12 3.2 19.2 13.2H15.4V20.8H8.6V13.2H4.8L12 3.2Z' : 'M12 20.8 4.8 10.8H8.6V3.2H15.4V10.8H19.2L12 20.8Z'}
-        fill={active ? 'currentColor' : 'none'}
+        d={dir === 'up' ? 'M12 5 20 18.5H4Z' : 'M12 19 4 5.5H20Z'}
+        fill="none"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="1.8"
         strokeLinejoin="round"
       />
     </svg>
@@ -141,34 +153,43 @@ function OpinionActions({ id, slug }: { id: string; slug: string }) {
     const active = opinion.myVote === dir;
     const tone =
       dir === 'up'
-        ? `hover:bg-primary/10 hover:text-primary ${active ? 'text-primary' : ''}`
-        : `hover:bg-destructive/10 hover:text-destructive ${active ? 'text-destructive' : ''}`;
+        ? cn('hover:bg-[#1D9BF0]/10 hover:text-[#1D9BF0]', active && VOTE_UP)
+        : cn('hover:bg-[#F4212E]/10 hover:text-[#F4212E]', active && VOTE_DOWN);
+    // `-mx-1.5` cancels the padding, so the hit area grows without moving the
+    // marks: the gaps below are measured between what you see.
     return (
       <button
         type="button"
         aria-pressed={active}
         aria-label={`${label}, ${count}`}
         onClick={() => vote(id, dir)}
-        className={cn('inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-sm tabular-nums text-muted-foreground transition-colors', tone)}
+        data-vote={dir}
+        className={cn('-mx-1.5 inline-flex h-9 items-center gap-1 rounded-full px-1.5 text-sm tabular-nums text-muted-foreground transition-colors', tone)}
       >
-        <VoteArrow dir={dir} active={active} />
+        <VoteTriangle dir={dir} />
         {formatCount(count)}
       </button>
     );
   };
 
+  // Up and down sit 12px apart, then a clear 24px before the views — they used
+  // to be spread evenly (justify-between), so views read as a third vote.
+  // `ms-6`, not `ml-6`: a legacy ≤768px rule restyles the exact `.ml-6` class.
   return (
-    <div className="mt-2 -ml-2.5 flex max-w-lg items-center justify-between">
-      {voteBtn('up', opinion.upvotes, 'Upvote')}
-      {voteBtn('down', opinion.downvotes, 'Downvote')}
+    <div className="mt-2 flex max-w-lg items-center" data-testid="opinion-actions">
+      <div className="flex items-center gap-3">
+        {voteBtn('up', opinion.upvotes, 'Upvote')}
+        {voteBtn('down', opinion.downvotes, 'Downvote')}
+      </div>
       <span
-        className="inline-flex h-9 items-center gap-1.5 px-2.5 text-sm tabular-nums text-muted-foreground"
+        className="ms-6 inline-flex h-9 items-center gap-1 text-sm tabular-nums text-muted-foreground"
         aria-label={`${opinion.views} views`}
+        data-testid="opinion-views"
       >
         <Eye className="size-[18px]" strokeWidth={1.75} />
         {formatCount(opinion.views)}
       </span>
-      <div className="flex items-center">
+      <div className="-mr-2 ml-auto flex items-center">
         <button type="button" aria-label="Share opinion" onClick={() => share(opinionPath(slug, id))} className={ICON_BTN}>
           <Share className="size-[18px]" strokeWidth={1.75} />
         </button>
@@ -388,6 +409,74 @@ function useDismiss(onClose: () => void) {
   }, [onClose]);
 }
 
+/**
+ * The part of the screen not covered by the on-screen keyboard (the visual
+ * viewport), or null where the browser can't tell. A `fixed` sheet anchored to
+ * the layout viewport sits UNDER the keyboard on iOS and Android, which is how
+ * the compose sheet's "You'll appear as …" line went missing while typing.
+ */
+function useVisibleViewport(): { top: number; height: number } | null {
+  const read = () => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    return vv ? { top: vv.offsetTop, height: vv.height } : null;
+  };
+  const [box, setBox] = useState(read);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => setBox({ top: vv.offsetTop, height: vv.height });
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
+  return box;
+}
+
+/**
+ * "You'll appear as <opinionId>. Anonymous to others, always." — the viewer's
+ * anonymous identity, from `GET /opinions/me`, with the "bt" mark the opinion
+ * will carry. Loading and failure have their own lines (the post itself still
+ * goes out under the right ID: the server stamps it).
+ */
+export function ComposeIdentity({ seed }: { seed: string }) {
+  const viewer = useOpinions((s) => s.viewer);
+  const status = useOpinions((s) => s.viewerStatus);
+  const ensureViewer = useOpinions((s) => s.ensureViewer);
+  useEffect(() => {
+    void ensureViewer();
+  }, [ensureViewer]);
+
+  return (
+    <div className="flex items-center gap-3 border-b border-border bg-muted/40 px-6 py-3" data-testid="compose-identity">
+      <BtAvatar seed={seed} />
+      <div className="min-w-0 flex-1 text-sm leading-snug" aria-live="polite">
+        {viewer ? (
+          <p className="truncate">
+            You'll appear as <span className="font-bold text-foreground">{viewer.opinionId}</span>.
+          </p>
+        ) : status === 'error' ? (
+          <p>You'll appear under your anonymous opinion ID.</p>
+        ) : (
+          <p className="flex items-center gap-1.5 text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            Loading your opinion ID…
+          </p>
+        )}
+        <p className="text-muted-foreground">Anonymous to others, always.</p>
+      </div>
+      {!viewer && status === 'error' ? (
+        <Button variant="ghost" size="sm" className="shrink-0 rounded-full text-primary" onClick={() => void ensureViewer()}>
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** "Write your opinion" dialog. Mounted by the Opinions page; opened via `openCompose`. */
 export function ComposeModal() {
   const topicId = useOpinions((s) => s.composeTopicId);
@@ -399,7 +488,6 @@ export function ComposeModal() {
 function ComposeSheet({ topic }: { topic: ApiLTopic }) {
   const closeCompose = useOpinions((s) => s.closeCompose);
   const postOpinion = useOpinions((s) => s.postOpinion);
-  const viewer = useOpinions((s) => s.viewer);
   const [text, setText] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [posting, setPosting] = useState(false);
@@ -407,6 +495,7 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
   const [avatarSeed] = useState(() => `draft-${Math.random().toString(36).slice(2, 10)}`);
   const titleId = useId();
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const viewport = useVisibleViewport();
   useDismiss(closeCompose);
   useEffect(() => {
     areaRef.current?.focus();
@@ -442,19 +531,24 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
     });
   };
 
+  // Phones: a bottom sheet sitting right on top of the keyboard (the overlay
+  // spans only the visible viewport, and the sheet may use all of it, its body
+  // scrolling). Wider: the centred dialog. The header, the identity line and
+  // the buttons never scroll away — only the topic and the text do.
   return (
     <div
-      className={`fixed inset-0 ${Z_OVERLAY} flex items-center justify-center bg-black/50 p-6 backdrop-blur-sm`}
+      className={`fixed inset-x-0 top-0 ${Z_OVERLAY} flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center sm:p-6`}
+      style={viewport ? { top: viewport.top, height: viewport.height } : { bottom: 0 }}
       onMouseDown={closeCompose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[85dvh] w-full max-w-xl animate-in flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl fade-in-0 zoom-in-95 duration-200"
+        className="op-compose flex max-h-full w-full max-w-xl animate-in flex-col overflow-hidden rounded-t-2xl border border-border bg-card text-card-foreground shadow-2xl fade-in-0 zoom-in-95 duration-200 sm:max-h-[85dvh] sm:rounded-2xl"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-3 sm:py-4">
           <h2 id={titleId} className="text-xl font-bold">
             Write your opinion
           </h2>
@@ -462,30 +556,27 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
             <X />
           </Button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <div className="flex gap-3 rounded-xl bg-muted/50 p-4">
+        <ComposeIdentity seed={avatarSeed} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <div className="flex gap-3 rounded-xl bg-muted/50 p-3">
             <TopicMark name={topic.name} logo={topic.logo} />
             <div className="min-w-0">
               <p className="truncate font-bold">{topic.name}</p>
               <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{topic.description}</p>
             </div>
           </div>
-          <div className="mt-5 flex gap-3">
-            <BtAvatar seed={avatarSeed} />
-            <div className="min-w-0 flex-1">
-              <textarea
-                ref={areaRef}
-                value={text}
-                rows={7}
-                placeholder="What do you think? Speak freely."
-                onChange={(event) => onChange(event.target.value)}
-                className={`w-full resize-none bg-transparent pt-2 ${TEXT_BODY} outline-none placeholder:text-muted-foreground`}
-              />
-              <div className="flex justify-between gap-3 text-xs">
-                <span className="text-destructive">{truncated ? 'Max 5000 characters.' : ''}</span>
-                <span className="tabular-nums text-muted-foreground">{text.length}/5000</span>
-              </div>
-            </div>
+          <textarea
+            ref={areaRef}
+            value={text}
+            rows={6}
+            aria-label="Your opinion"
+            placeholder="What do you think? Speak freely."
+            onChange={(event) => onChange(event.target.value)}
+            className={`mt-4 w-full resize-none bg-transparent ${TEXT_BODY} outline-none placeholder:text-muted-foreground`}
+          />
+          <div className="flex justify-between gap-3 text-xs">
+            <span className="text-destructive">{truncated ? 'Max 5000 characters.' : ''}</span>
+            <span className="tabular-nums text-muted-foreground">{text.length}/5000</span>
           </div>
           {error ? (
             <p role="alert" className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -493,17 +584,7 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
             </p>
           ) : null}
         </div>
-        <div className="flex items-center gap-4 border-t border-border px-6 py-4">
-          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-            {viewer ? (
-              <>
-                You'll appear as <span className="font-semibold text-foreground">{viewer.opinionId}</span>. Anonymous
-                to others, always.
-              </>
-            ) : (
-              "You'll appear under your opinion ID. Anonymous to others, always."
-            )}
-          </p>
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-6 py-3">
           <Button variant="ghost" className="rounded-full" onClick={closeCompose}>
             Cancel
           </Button>
@@ -517,8 +598,35 @@ function ComposeSheet({ topic }: { topic: ApiLTopic }) {
   );
 }
 
+/**
+ * Binds the Opinions store to the signed-in account before anything inside
+ * loads (`bindAccount`). After the "add account" flow — a sign-in with no page
+ * reload — the store still held the first account's opinion ID, so the compose
+ * sheet said "You'll appear as" someone else. For the one frame it takes to
+ * reset, nothing renders.
+ */
+export function OpinionsAccountGate({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const ownerId = useOpinions((s) => s.ownerId);
+  const bindAccount = useOpinions((s) => s.bindAccount);
+  useEffect(() => {
+    bindAccount(userId);
+  }, [userId, bindAccount]);
+  if (ownerId !== null && ownerId !== userId) return null;
+  return <>{children}</>;
+}
+
 /** The profile "L.Topics" tab: topics this user started. Their (anonymous) opinions never show here. */
 export function UserLTopics({ userId }: { userId: string }) {
+  return (
+    <OpinionsAccountGate>
+      <UserLTopicsList userId={userId} />
+    </OpinionsAccountGate>
+  );
+}
+
+function UserLTopicsList({ userId }: { userId: string }) {
   const putTopics = useOpinions((s) => s.putTopics);
   const [ids, setIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
