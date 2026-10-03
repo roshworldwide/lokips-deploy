@@ -9,8 +9,10 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.video.VideoFrameDecoder
+import com.lokips.android.core.common.AppForegroundTracker
 import com.lokips.android.core.push.notificationSoundUri
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
 /**
  * Application entry — Hilt root. Firebase auto-initializes via FirebaseInitProvider
@@ -25,6 +27,8 @@ import dagger.hilt.android.HiltAndroidApp
 @HiltAndroidApp
 class LokipsApplication : Application(), SingletonImageLoader.Factory {
 
+    @Inject lateinit var foregroundTracker: AppForegroundTracker
+
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(VideoFrameDecoder.Factory()) }
@@ -33,6 +37,8 @@ class LokipsApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         createDefaultNotificationChannel()
+        // Before any activity starts, so the first ON_START is seen as a launch.
+        foregroundTracker.start()
     }
 
     /**

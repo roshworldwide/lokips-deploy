@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,18 +48,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.lokips.android.R
 import com.lokips.android.data.model.Post
@@ -65,6 +71,7 @@ import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.DrawerAvatar
 import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.PostCardSkeleton
+import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -72,7 +79,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 /**
  * Social home — port of iOS `FeedTabView`. Hamburger/logo/bell header, centered
  * Social | Web Network pills + search, the feed, a blue compose FAB, and the
- * Home / Videos / Opinions / Messages bottom bar (this screen only). Tapping the
+ * Home / Clips / Opinions / Messages bottom bar (this screen only). Tapping the
  * "Web Network" pill navigates straight to the Tools marketplace (mirrors web's
  * `navigate(AI_NETWORK)` on pill tap).
  */
@@ -96,12 +103,20 @@ fun FeedScreen(
 ) {
     val posts by viewModel.posts.collectAsStateWithLifecycle()
     val tab by viewModel.tabState.collectAsStateWithLifecycle()
-    val newPostsCount by viewModel.newPostsCount.collectAsStateWithLifecycle()
+    val newPosts by viewModel.newPosts.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
 
-    // No background "new posts" poll (client spec 2026-09-30): the feed is one
-    // server-built batch of ≤20 unseen posts, and pull-to-refresh / "Refresh"
-    // fetches the next batch. Every /feed call now returns a different random
-    // batch, so a poll would announce random old posts as "new".
+    // On screen = resumed. The "N new posts" check runs now and every two
+    // minutes while it stays that way; coming back from the background with
+    // the feed showing also kicks off the reopen refresh (see FeedViewModel).
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onFeedVisible()
+        onPauseOrDispose { viewModel.onFeedHidden() }
+    }
+    // A fresh batch reads from its first post.
+    LaunchedEffect(viewModel) {
+        viewModel.scrollToTop.collect { listState.scrollToItem(0) }
+    }
 
     FeedContent(
         posts = posts,
@@ -118,11 +133,12 @@ fun FeedScreen(
         onOpenVideo = onOpenVideo,
         onRefresh = { viewModel.refresh() },
         onLoadMore = { viewModel.loadMore() },
-        newPostsCount = newPostsCount,
+        newPosts = newPosts,
         onShowNewPosts = { viewModel.showNewPosts() },
         onOpenVideos = onOpenVideos,
         onOpenOpinions = onOpenOpinions,
         onOpenMessages = onOpenMessages,
+        listState = listState,
     )
 }
 
@@ -144,18 +160,18 @@ internal fun FeedContent(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenVideo: (String) -> Unit = {},
-    // Buffered posts found by the background poll — rendered as a floating pill.
-    newPostsCount: Int = 0,
+    // "N new posts" found by the check — rendered as a floating pill.
+    newPosts: NewPostsPill? = null,
     onShowNewPosts: () -> Unit = {},
     // Bottom bar destinations (Home opens the drawer via onOpenDrawer).
     onOpenVideos: () -> Unit = {},
     onOpenOpinions: () -> Unit = {},
     onOpenMessages: () -> Unit = {},
+    // Hoisted so a fresh batch / the pill can scroll to the top; it is saveable,
+    // so the feed's scroll position also survives navigation + back.
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = LokipsTheme.colors
-    // Hoisted so the "new posts" pill can scroll to top; rememberLazyListState is
-    // saveable, so the feed's scroll position also survives navigation + back.
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     // Feed video autoplay: the predominant (>=60%) visible video post plays
@@ -177,10 +193,23 @@ internal fun FeedContent(
             HomeTabBar(onOpenWebNetwork = onOpenWebNetwork, onOpenSearch = onOpenSearch)
             HorizontalDivider(color = colors.border)
 
+            // The spinner also shows on its own when the app comes back to
+            // the foreground (the reopen refresh), so it wears the brand blue.
+            val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = tab.isRefreshing,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = tab.isRefreshing,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        containerColor = colors.background,
+                        color = colors.blue,
+                    )
+                },
             ) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     when {
@@ -262,30 +291,17 @@ internal fun FeedContent(
                     }
                 }
 
-                // Floating "N new posts" pill — tapping prepends the buffered
-                // posts and returns to the top of the feed.
-                if (newPostsCount > 0) {
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(colors.blue)
-                            .clickable {
-                                onShowNewPosts()
-                                scope.launch { listState.animateScrollToItem(0) }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text(
-                            if (newPostsCount == 1) "1 new post" else "$newPostsCount new posts",
-                            style = LokipsType.sans(13, FontWeight.SemiBold),
-                            color = Color.White,
-                        )
-                    }
+                // Floating "N new posts" pill — tapping refreshes with those
+                // posts first and returns to the top of the feed.
+                if (newPosts != null) {
+                    NewPostsPillView(
+                        pill = newPosts,
+                        onClick = {
+                            onShowNewPosts()
+                            scope.launch { listState.animateScrollToItem(0) }
+                        },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                    )
                 }
             }
         }
@@ -320,7 +336,7 @@ private val SocialBarHeight = 64.dp
  * The lower nav bar (client design 2026-09-30) — only on this landing Social
  * screen, nowhere else. Home is the current screen, so it's always the
  * highlighted item, and tapping it opens the side menu rather than
- * navigating. Videos / Opinions / Messages open their sections.
+ * navigating. Clips / Opinions / Messages open their sections.
  */
 @Composable
 private fun SocialBottomBar(
@@ -335,7 +351,7 @@ private fun SocialBottomBar(
         HorizontalDivider(color = colors.border)
         Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
             SocialBarItem(LokipsIcons.House, "Home", selected = true, onClick = onHome)
-            SocialBarItem(LokipsIcons.CirclePlay, "Videos", selected = false, onClick = onVideos)
+            SocialBarItem(LokipsIcons.CirclePlay, "Clips", selected = false, onClick = onVideos)
             SocialBarItem(LokipsIcons.Opinions, "Opinions", selected = false, onClick = onOpinions)
             SocialBarItem(LokipsIcons.MessageCircle, "Messages", selected = false, onClick = onMessages)
         }
@@ -353,6 +369,47 @@ private fun RowScope.SocialBarItem(icon: ImageVector, label: String, selected: B
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(26.dp))
         Text(label, style = LokipsType.sans(12), color = tint, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/**
+ * The "N new posts" pill (Twitter-style): up arrow, up to three of the new
+ * posts' authors as overlapping avatars, and the count (99+ cap).
+ */
+@Composable
+internal fun NewPostsPillView(pill: NewPostsPill, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LokipsTheme.colors
+    Row(
+        modifier = modifier
+            .shadow(6.dp, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .background(colors.blue)
+            .clickable(onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = "${pill.label}. Show them"
+                role = Role.Button
+            }
+            .padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        if (pill.authors.isNotEmpty()) {
+            // Each face sits in a ring of the pill's blue so the overlap reads.
+            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                pill.authors.take(3).forEach { author ->
+                    Box(
+                        Modifier.size(26.dp).clip(CircleShape).background(colors.blue),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(colors.background)) {
+                            UserAvatar(name = author.name.ifBlank { author.username }, imageUrl = author.avatar, size = 22.dp)
+                        }
+                    }
+                }
+            }
+        }
+        Text(pill.label, style = LokipsType.sans(14, FontWeight.SemiBold), color = Color.White)
     }
 }
 

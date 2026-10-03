@@ -22,7 +22,9 @@ import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.app.LocalFeedStore
 import com.lokips.android.ui.components.LocalToastController
 import com.lokips.android.ui.components.ToastController
+import com.lokips.android.data.model.NewPostAuthor
 import com.lokips.android.ui.feature.feed.FeedContent
+import com.lokips.android.ui.feature.feed.NewPostsPill
 import com.lokips.android.ui.theme.LokipsTheme
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -91,8 +93,21 @@ class FeedScreenshotTest {
         ),
     )
 
+    private val pill = NewPostsPill(
+        count = 12,
+        authors = listOf(
+            NewPostAuthor("u1", "Meera Shah", "meera"),
+            NewPostAuthor("u2", "Arjun Rao", "arjun"),
+            NewPostAuthor("u3", "Diya Kapoor", "diya"),
+        ),
+    )
+
     @Composable
-    private fun Frame(dark: Boolean) {
+    private fun Frame(
+        dark: Boolean,
+        newPosts: NewPostsPill? = null,
+        tab: FeedStore.TabState = FeedStore.TabState(hasMore = false),
+    ) {
         val ctx = RuntimeEnvironment.getApplication()
         val store = FeedStore(
             mockk<PostRepository>(relaxed = true),
@@ -110,7 +125,7 @@ class FeedScreenshotTest {
                 Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) {
                     FeedContent(
                         posts = posts,
-                        tab = FeedStore.TabState(hasMore = false),
+                        tab = tab,
                         onOpenDrawer = {},
                         unreadNotifications = 3,
                         onOpenNotifications = {},
@@ -122,6 +137,7 @@ class FeedScreenshotTest {
                         onOpenHashtag = {},
                         onRefresh = {},
                         onLoadMore = {},
+                        newPosts = newPosts,
                     )
                 }
             }
@@ -133,4 +149,24 @@ class FeedScreenshotTest {
 
     @Test
     fun feed_dark() = captureRoboImage("screenshots/phase7/feed_dark.png") { Frame(true) }
+
+    // ── Blank 65 ─────────────────────────────────────────────────────────────
+
+    /** The "N new posts" pill: three authors' faces and the count. */
+    @Test
+    fun feed_new_posts_light() = captureRoboImage("screenshots/blank65/feed_new_posts_light.png") { Frame(false, pill) }
+
+    @Test
+    fun feed_new_posts_dark() = captureRoboImage("screenshots/blank65/feed_new_posts_dark.png") { Frame(true, pill) }
+
+    @Test
+    fun feed_new_posts_99_plus_light() = captureRoboImage("screenshots/blank65/feed_new_posts_99plus_light.png") {
+        Frame(false, NewPostsPill(140, pill.authors.take(1)))
+    }
+
+    /** Coming back to the app: the last feed stays, with the refresh spinner over it. */
+    @Test
+    fun feed_reopen_refreshing_light() = captureRoboImage("screenshots/blank65/feed_reopen_refreshing_light.png") {
+        Frame(false, tab = FeedStore.TabState(hasMore = false, isRefreshing = true))
+    }
 }

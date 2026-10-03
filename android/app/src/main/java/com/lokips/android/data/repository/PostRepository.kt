@@ -4,6 +4,7 @@ import com.lokips.android.core.network.Page
 import com.lokips.android.core.common.MediaMetaCache
 import com.lokips.android.core.network.apiCall
 import com.lokips.android.data.model.CreatePostPayload
+import com.lokips.android.data.model.NewPostsResponse
 import com.lokips.android.data.model.PollVotePayload
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.PostPoll
@@ -29,18 +30,30 @@ class PostRepository @Inject constructor(
     /**
      * The personalized feed (followed → interest-matched → recent, ranked
      * server-side). [contentType] = "video" restricts it to video posts in the
-     * same priority order (the Videos screen); null = the mixed social feed.
-     * TRENDING has no contentType filter server-side.
+     * same priority order (the Clips screen); null = the mixed social feed.
+     * TRENDING has no contentType filter server-side. [since] (FOR_YOU only) is
+     * a previous batch's `servedAt`: the posts that went live after it come
+     * first. The page carries the new batch's own `servedAt`.
      */
-    suspend fun feed(kind: FeedKind, cursor: String?, limit: Int = 20, contentType: String? = null): Page<Post> =
+    suspend fun feed(
+        kind: FeedKind,
+        cursor: String?,
+        limit: Int = 20,
+        contentType: String? = null,
+        since: Long? = null,
+    ): Page<Post> =
         apiCall(json) {
             val env = when (kind) {
-                FeedKind.FOR_YOU -> api.feedForYou(limit, cursor, contentType)
+                FeedKind.FOR_YOU -> api.feedForYou(limit, cursor, contentType, since)
                 FeedKind.FOLLOWING -> api.feedFollowing(limit, cursor, contentType)
                 FeedKind.TRENDING -> api.feedTrending(limit, cursor)
             }
-            Page(env.posts, env.nextCursor)
+            Page(env.posts, env.nextCursor, env.servedAt)
         }
+
+    /** The "N new posts" pill: unseen posts that went live after [since] (the batch's `servedAt`). */
+    suspend fun newPostsSince(since: Long): NewPostsResponse =
+        apiCall(json) { api.feedNewPosts(since) }
 
     /** Editorial/news posts (`GET posts/news`) — same [Post] shape + cursor as the feed. */
     suspend fun newsPosts(cursor: String?, limit: Int = 20): Page<Post> =

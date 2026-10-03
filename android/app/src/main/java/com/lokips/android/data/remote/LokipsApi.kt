@@ -304,13 +304,23 @@ interface LokipsApi {
 
     // `contentType` ("social" | "video" | null = everything) filters the
     // personalized feed server-side while keeping its priority ranking
-    // (followed → interest-matched → recent). The Videos screen passes "video".
+    // (followed → interest-matched → recent). The Clips screen passes "video".
+    // `since` (a previous batch's `servedAt`) puts the posts that went live
+    // after it first — the "N new posts" pill's refresh.
     @GET("feed")
     suspend fun feedForYou(
         @Query("limit") limit: Int,
         @Query("cursor") cursor: String?,
         @Query("contentType") contentType: String? = null,
+        @Query("since") since: Long? = null,
     ): PostListEnvelope
+
+    /** How many unseen posts went live after [since] (a batch's `servedAt`), plus up to three authors. */
+    @GET("feed/new")
+    suspend fun feedNewPosts(
+        @Query("since") since: Long,
+        @Query("contentType") contentType: String? = null,
+    ): com.lokips.android.data.model.NewPostsResponse
 
     @GET("feed/following")
     suspend fun feedFollowing(
