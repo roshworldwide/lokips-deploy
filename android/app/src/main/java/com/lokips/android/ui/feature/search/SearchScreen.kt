@@ -1,7 +1,6 @@
 package com.lokips.android.ui.feature.search
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,12 +33,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Newspaper
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.lokips.android.core.common.CompactNumber
@@ -75,8 +72,8 @@ import com.lokips.android.data.model.User
 import com.lokips.android.data.repository.FollowRepository
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.SearchRepository
-import com.lokips.android.data.repository.UserRepository
 import com.lokips.android.ui.app.LocalFeedStore
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.components.UserAvatar
 import com.lokips.android.ui.components.VerifiedBadge
 import com.lokips.android.ui.feature.feed.PostCardView
@@ -94,27 +91,29 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** The Search page's tab set — mirrors web `SearchPage` (`SearchTab`). */
+/** The Search page's browse tabs, before a query — web `SearchPage` (Blank 65). */
 enum class SearchTab(val label: String) {
     TRENDING("Trending"),
     NEWS("News"),
-    PEOPLE("People"),
+    CLIPS("Clips"),
 }
 
 /**
- * The Search section — rebuilt to match the desktop `src/pages/SearchPage.tsx`:
- * a rounded pill search bar, then exactly three tabs (Trending | News | People,
- * default Trending). Trending is the ranked list from `GET trending/topics`
- * (tap → hashtag feed); News pages `GET posts/news` as standard post cards;
- * People is the live user search (typing also filters News client-side).
- * Section → hamburger top bar; the voice-search mic affordance is kept.
+ * The Search section — matches the desktop `src/pages/SearchPage.tsx`: a rounded
+ * pill search bar, then three tabs (Trending | News | Clips, default Trending).
+ * Trending is the ranked list from `GET trending/topics` (tap → hashtag
+ * results); News pages `GET posts/news` as standard post cards; Clips is an
+ * Instagram-style grid of clips from the Clips stream — a new set every time
+ * the tab is opened and every time this page comes back into view. Typing
+ * shows live suggestions; submitting shows Posts | People | Tools | Clips
+ * results. Section → hamburger top bar; the voice-search mic is kept.
  */
 @Composable
 fun SearchScreen(
     /**
      * Set = open straight into submitted RESULTS for this query. Hashtag taps
-     * pass `#tag` so they land on the same Posts / Web Network / People / Work
-     * results a typed search gives (client 2026-08-10).
+     * pass `#tag` so they land on the same results a typed search gives
+     * (client 2026-08-10).
      */
     initialQuery: String? = null,
     onOpenDrawer: () -> Unit,
@@ -122,6 +121,8 @@ fun SearchScreen(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenTool: (String) -> Unit = {},
+    /** A clip tile: open the Clips player on that post. */
+    onOpenClip: (String) -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -134,6 +135,13 @@ fun SearchScreen(
             viewModel.onQueryChange(initialQuery)
             viewModel.submitSearch()
         }
+    }
+
+    // Back on this page — from a clip, another screen or the background: the
+    // Clips grid deals a new set (the first start is the page opening).
+    LifecycleStartEffect(viewModel) {
+        viewModel.onScreenStarted()
+        onStopOrDispose { }
     }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -158,15 +166,15 @@ fun SearchScreen(
         onClear = { viewModel.clearQuery() },
         onVoice = { voiceLauncher.launch(voiceIntent()) },
         onSelectTab = { viewModel.selectTab(it) },
-        onTapRecent = { viewModel.onQueryChange(it) },
-        onRemoveRecent = { viewModel.removeRecent(it) },
-        onClearRecents = { viewModel.clearRecents() },
         onLoadMoreNews = { viewModel.loadMoreNews() },
+        onRetryClips = { viewModel.loadClips() },
+        onRetryResultClips = { viewModel.loadResultClips() },
         onToggleFollow = { viewModel.toggleFollow(it) },
         onOpenPost = onOpenPost,
         onOpenProfile = onOpenProfile,
         onOpenHashtag = onOpenHashtag,
         onOpenTool = onOpenTool,
+        onOpenClip = onOpenClip,
         cachePosts = { feedStore.cache(it) },
     )
 }
@@ -189,14 +197,14 @@ internal fun SearchContent(
     onClear: () -> Unit = {},
     onVoice: () -> Unit = {},
     onSelectTab: (SearchTab) -> Unit = {},
-    onTapRecent: (String) -> Unit = {},
-    onRemoveRecent: (String) -> Unit = {},
-    onClearRecents: () -> Unit = {},
     onLoadMoreNews: () -> Unit = {},
+    onRetryClips: () -> Unit = {},
+    onRetryResultClips: () -> Unit = {},
     onToggleFollow: (String) -> Unit = {},
     onOpenPost: (String) -> Unit = {},
     onOpenProfile: (String) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
+    onOpenClip: (String) -> Unit = {},
     cachePosts: (List<Post>) -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
@@ -215,16 +223,16 @@ internal fun SearchContent(
         SearchTopBar(onOpenDrawer)
         SearchField(
             query = ui.query,
-            isSearching = ui.isSearching,
+            isSearching = ui.suggestLoading,
             onQueryChange = onQueryChange,
             onSubmit = onSubmit,
             onClear = onClear,
             onVoice = onVoice,
         )
 
-        // ── RESULTS mode: Posts / Web Network / People / Work ───────────────
-        // The browse tabs (Trending / News / People) stay browse-only; a
-        // submitted search shows its own sectioned results (desktop/iOS parity).
+        // ── RESULTS mode: Posts / People / Tools / Clips ────────────────────
+        // The browse tabs (Trending / News / Clips) stay browse-only; a
+        // submitted search shows its own sectioned results (desktop parity).
         if (ui.searchSubmitted) {
             SearchResultsSection(
                 ui = ui,
@@ -234,6 +242,8 @@ internal fun SearchContent(
                 onOpenProfile = onOpenProfile,
                 onOpenHashtag = onOpenHashtag,
                 onOpenTool = onOpenTool,
+                onOpenClip = onOpenClip,
+                onRetryClips = onRetryResultClips,
                 onToggleToolLike = onToggleToolLike,
                 onToggleFollow = onToggleFollow,
                 cachePosts = cachePosts,
@@ -279,17 +289,13 @@ internal fun SearchContent(
                 cachePosts = cachePosts,
             )
 
-            SearchTab.PEOPLE -> PeopleTab(
-                query = ui.query,
-                users = ui.people,
-                isSearching = ui.isSearching,
-                recents = ui.recents,
-                followState = ui.followState,
-                onTapRecent = onTapRecent,
-                onRemoveRecent = onRemoveRecent,
-                onClearRecents = onClearRecents,
-                onToggleFollow = onToggleFollow,
-                onOpenProfile = onOpenProfile,
+            SearchTab.CLIPS -> ClipsTab(
+                clips = ui.clips,
+                isLoading = ui.clipsLoading,
+                failed = ui.clipsFailed,
+                onOpenClip = onOpenClip,
+                onRetry = onRetryClips,
+                cachePosts = cachePosts,
             )
         }
     }
@@ -418,7 +424,7 @@ private fun SearchSuggestions(
     }
 }
 
-/** Sectioned results of a submitted search — Posts / Web Network / People / Work. */
+/** Sectioned results of a submitted search — Posts / People / Tools / Clips. */
 @Composable
 private fun SearchResultsSection(
     ui: SearchViewModel.UiState,
@@ -428,6 +434,8 @@ private fun SearchResultsSection(
     onOpenProfile: (String) -> Unit,
     onOpenHashtag: (String) -> Unit,
     onOpenTool: (String) -> Unit,
+    onOpenClip: (String) -> Unit,
+    onRetryClips: () -> Unit,
     onToggleToolLike: (com.lokips.android.data.model.Tool) -> Unit,
     onToggleFollow: (String) -> Unit,
     cachePosts: (List<Post>) -> Unit,
@@ -454,6 +462,22 @@ private fun SearchResultsSection(
         }
     }
     HorizontalDivider(color = colors.border)
+
+    // Clips come from their own call (`type=clips`), so they don't wait on the rest.
+    if (ui.resultTab == ResultTab.CLIPS) {
+        val clips = ui.resultClips.orEmpty()
+        LaunchedEffect(clips) { if (clips.isNotEmpty()) cachePosts(clips) }
+        when {
+            (ui.resultClipsLoading || ui.resultClips == null) && clips.isEmpty() ->
+                Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
+                    CircularProgressIndicator(color = colors.blue)
+                }
+            ui.resultClipsFailed && clips.isEmpty() -> ClipsFailed(onRetryClips)
+            clips.isEmpty() -> ResultsEmpty("No clips found for \"${ui.submittedQuery}\"")
+            else -> ClipGrid(clips = clips, onOpenClip = onOpenClip)
+        }
+        return
+    }
 
     if (ui.resultsLoading) {
         Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
@@ -513,11 +537,11 @@ private fun SearchResultsSection(
             }
         }
 
-        ResultTab.WEB_NETWORK -> {
+        ResultTab.TOOLS -> {
             // FULL tool cards, exactly like the Web Network grid — not names.
             val tools = results.tools ?: emptyList()
             if (tools.isEmpty()) {
-                ResultsEmpty("No tools or projects found for \"${ui.query.trim()}\"")
+                ResultsEmpty("No tools found for \"${ui.query.trim()}\"")
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
@@ -555,6 +579,9 @@ private fun SearchResultsSection(
                 }
             }
         }
+
+        // Rendered above, ahead of the shared loading / failed states.
+        ResultTab.CLIPS -> Unit
     }
 }
 
@@ -645,7 +672,7 @@ private fun SearchField(
     }
 }
 
-/** Trending | News | People — icon + label with an underline, like web's X-style tabs. */
+/** Trending | News | Clips — icon + label with an underline, like web's X-style tabs. */
 @Composable
 private fun TabBar(selected: SearchTab, onSelect: (SearchTab) -> Unit) {
     val colors = LokipsTheme.colors
@@ -693,7 +720,7 @@ private val SearchTab.icon: ImageVector
     get() = when (this) {
         SearchTab.TRENDING -> Icons.AutoMirrored.Filled.TrendingUp
         SearchTab.NEWS -> Icons.Filled.Newspaper
-        SearchTab.PEOPLE -> Icons.Filled.People
+        SearchTab.CLIPS -> LokipsIcons.Clapperboard
     }
 
 // ─────────────────────────────── TRENDING ───────────────────────────────
@@ -809,86 +836,66 @@ private fun NewsTab(
     }
 }
 
-// ─────────────────────────────── PEOPLE ───────────────────────────────
+// ─────────────────────────────── CLIPS ───────────────────────────────
 
+/** The browse Clips tab: a 3-column grid of clips, or its loading / empty / failed state. */
 @Composable
-private fun PeopleTab(
-    query: String,
-    users: List<User>,
-    isSearching: Boolean,
-    recents: List<String>,
-    followState: Map<String, Boolean>,
-    onTapRecent: (String) -> Unit,
-    onRemoveRecent: (String) -> Unit,
-    onClearRecents: () -> Unit,
-    onToggleFollow: (String) -> Unit,
-    onOpenProfile: (String) -> Unit,
+private fun ClipsTab(
+    clips: List<Post>,
+    isLoading: Boolean,
+    failed: Boolean,
+    onOpenClip: (String) -> Unit,
+    onRetry: () -> Unit,
+    cachePosts: (List<Post>) -> Unit,
 ) {
     val colors = LokipsTheme.colors
-    val trimmed = query.trim()
-
+    // The player looks the tapped clip up in the shared store before fetching it.
+    LaunchedEffect(clips) { if (clips.isNotEmpty()) cachePosts(clips) }
     when {
-        // No query yet: recent searches (existing pattern), else a hint.
-        trimmed.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
-            if (recents.isEmpty()) {
-                item {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
-                        Text("Search for people to connect with", style = LokipsType.sans(15), color = colors.muted)
-                    }
-                }
-            } else {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Recent", style = LokipsType.sans(15, FontWeight.Bold), color = colors.ink)
-                        Box(Modifier.weight(1f))
-                        Text(
-                            "Clear",
-                            style = LokipsType.sans(14, FontWeight.SemiBold),
-                            color = colors.blue,
-                            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { onClearRecents() },
-                        )
-                    }
-                }
-                items(recents, key = { "r-$it" }) { term ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onTapRecent(term) }
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(Icons.Filled.History, null, tint = colors.muted, modifier = Modifier.size(20.dp))
-                        Text(term, style = LokipsType.sans(15), color = colors.ink, modifier = Modifier.weight(1f))
-                        Icon(
-                            Icons.Filled.Close, "Remove", tint = colors.muted,
-                            modifier = Modifier.size(16.dp).clickable(remember { MutableInteractionSource() }, null) { onRemoveRecent(term) },
-                        )
-                    }
-                }
-            }
-        }
-
-        isSearching && users.isEmpty() ->
+        isLoading && clips.isEmpty() ->
             Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) {
                 CircularProgressIndicator(color = colors.blue)
             }
 
-        users.isEmpty() ->
-            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), Alignment.Center) {
-                Text("No people found for '$trimmed'", style = LokipsType.sans(15), color = colors.muted)
+        failed && clips.isEmpty() -> ClipsFailed(onRetry)
+
+        clips.isEmpty() ->
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("No clips yet", style = LokipsType.sans(15), color = colors.muted)
+                Text("Videos people post show up here as clips", style = LokipsType.sans(12), color = colors.muted)
             }
 
-        else -> LazyColumn(Modifier.fillMaxSize()) {
-            items(users, key = { it.id }) { user ->
-                UserRow(user, followState[user.id] == true, onToggleFollow, onOpenProfile)
-            }
-        }
+        else -> ClipGrid(clips = clips, onOpenClip = onOpenClip)
     }
 }
+
+@Composable
+private fun ClipsFailed(onRetry: () -> Unit) {
+    val colors = LokipsTheme.colors
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Couldn't load clips", style = LokipsType.sans(15), color = colors.muted)
+        Text(
+            "Try again",
+            style = LokipsType.sans(14, FontWeight.SemiBold),
+            color = colors.blue,
+            modifier = Modifier
+                .clip(LokipsShapes.pill)
+                .border(1.dp, colors.blue, LokipsShapes.pill)
+                .clickable { onRetry() }
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+        )
+    }
+}
+
+// ─────────────────────────── PEOPLE (results) ───────────────────────────
 
 @Composable
 private fun UserRow(
@@ -946,42 +953,14 @@ private fun FollowButton(isFollowing: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Recent search terms, most-recent first, capped at 10 — port of iOS `RecentSearches`. */
-private object RecentSearches {
-    private const val PREFS = "lokips_search"
-    private const val KEY = "recent_searches"
-    private const val SEP = " "
-
-    fun all(context: Context): List<String> =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, null)
-            ?.split(SEP)
-            ?.filter { it.isNotEmpty() }
-            ?: emptyList()
-
-    fun add(context: Context, term: String) {
-        val list = (listOf(term) + all(context).filter { !it.equals(term, ignoreCase = true) }).take(10)
-        write(context, list)
-    }
-
-    fun remove(context: Context, term: String) = write(context, all(context).filter { it != term })
-
-    fun clear(context: Context) = write(context, emptyList())
-
-    private fun write(context: Context, list: List<String>) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, list.joinToString(SEP)).apply()
-    }
-}
-
 private fun voiceIntent(): Intent =
     Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Lokips")
     }
 
-/** Tabs of the submitted-search results view (desktop/iOS parity). */
-enum class ResultTab(val label: String) { POSTS("Posts"), WEB_NETWORK("Web Network"), PEOPLE("People") }
+/** Tabs of the submitted-search results view (web `SearchResultsPage`, Blank 65). */
+enum class ResultTab(val label: String) { POSTS("Posts"), PEOPLE("People"), TOOLS("Tools"), CLIPS("Clips") }
 
 /** Sort for the Posts results: Top = most engaged, Latest = newest. */
 enum class PostSort(val label: String) { TOP("Top"), LATEST("Latest") }
@@ -990,12 +969,10 @@ enum class PostSort(val label: String) { TOP("Top"), LATEST("Latest") }
 class SearchViewModel @Inject constructor(
     private val searchRepository: SearchRepository,
     private val postRepository: PostRepository,
-    private val userRepository: UserRepository,
     private val followRepository: FollowRepository,
     private val toolRepository: com.lokips.android.data.repository.ToolRepository,
     private val searchCache: com.lokips.android.store.SearchCache,
     private val profileCache: com.lokips.android.store.ProfileCache,
-    @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     data class UiState(
@@ -1009,25 +986,29 @@ class SearchViewModel @Inject constructor(
         val newsCursor: String? = null,
         val newsLoading: Boolean = false,
         val newsLoadingMore: Boolean = false,
-        // People
-        val people: List<User> = emptyList(),
-        val isSearching: Boolean = false,
-        /** Per-user follow state, keyed by user id (default = not following). */
+        // Clips — one grid's worth from the Clips stream, dealt anew on every visit.
+        val clips: List<Post> = emptyList(),
+        val clipsLoading: Boolean = false,
+        val clipsFailed: Boolean = false,
+        /** Per-user follow state for the results' People tab, keyed by user id (default = not following). */
         val followState: Map<String, Boolean> = emptyMap(),
-        val recents: List<String> = emptyList(),
-        val error: ApiError? = null,
-        // ── Submitted-search RESULTS mode (desktop/iOS parity) ──────────────
-        // Searching shows Posts / Web Network / People / Work sections; the
-        // browse tabs (Trending / News / People) never absorb search results.
         // ── Live autocomplete (desktop parity): suggestions appear AS YOU TYPE,
         // before submitting. Hashtags + people, debounced 300 ms.
         val suggestions: SearchResults? = null,
         val suggestLoading: Boolean = false,
+        // ── Submitted-search RESULTS mode: Posts / People / Tools / Clips.
+        // The browse tabs (Trending / News / Clips) never absorb search results.
         val searchSubmitted: Boolean = false,
+        /** The query the results on screen are for (the field may be edited since). */
+        val submittedQuery: String = "",
         val results: SearchResults? = null,
         val resultsLoading: Boolean = false,
         val resultTab: ResultTab = ResultTab.POSTS,
         val postSort: PostSort = PostSort.TOP,
+        /** The results' Clips tab (`GET /search?type=clips`); null = not fetched for this query yet. */
+        val resultClips: List<Post>? = null,
+        val resultClipsLoading: Boolean = false,
+        val resultClipsFailed: Boolean = false,
     ) {
         /** News, filtered client-side by the live query (web parity). */
         val filteredNews: List<Post>
@@ -1043,26 +1024,26 @@ class SearchViewModel @Inject constructor(
     }
 
     // Every section opens on whatever the app already fetched, so re-entering
-    // Search paints instantly instead of spinning through the same three
-    // requests again (client 2026-08-16, issue 6).
+    // Search paints instantly instead of spinning through the same requests
+    // again (client 2026-08-16, issue 6). Clips are the exception: the brief
+    // wants a new set on every visit.
     private val _ui = MutableStateFlow(
         UiState(
-            recents = RecentSearches.all(context),
             topics = searchCache.topics.orEmpty(),
             news = searchCache.news?.posts.orEmpty(),
             newsCursor = searchCache.news?.cursor,
-            people = searchCache.suggestedPeople.orEmpty(),
         )
     )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
 
-    private var searchJob: Job? = null
+    private var suggestJob: Job? = null
+    private var clipsJob: Job? = null
+    private var resultClipsJob: Job? = null
+    private var startedBefore = false
 
     init {
         loadTrending()
         loadNews()
-        // Seed the People tab so it shows who-to-follow before anything is typed.
-        schedulePeopleSearch()
     }
 
     private fun loadTrending() {
@@ -1112,14 +1093,49 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    fun onQueryChange(query: String) {
-        _ui.update { it.copy(query = query) }
-        schedulePeopleSearch()
+    /**
+     * A new set of clips for the grid: the Clips stream's first page without a
+     * cursor, which the server treats as a new random session — clips the
+     * viewer hasn't played first, already-played ones only once those run out.
+     */
+    fun loadClips() {
+        clipsJob?.cancel()
+        _ui.update { it.copy(clips = emptyList(), clipsLoading = true, clipsFailed = false) }
+        clipsJob = viewModelScope.launch {
+            val page = runCatching {
+                postRepository.feed(PostRepository.FeedKind.FOR_YOU, cursor = null, limit = CLIPS_GRID, contentType = "video")
+            }.getOrNull()
+            _ui.update {
+                it.copy(
+                    clips = page?.items.orEmpty().filter { p -> p.heroMediaUrl != null },
+                    clipsLoading = false,
+                    clipsFailed = page == null,
+                )
+            }
+        }
     }
 
+    /**
+     * The page came back into view (its nav entry started again): returning
+     * from a clip, another screen or the background deals the Clips grid anew.
+     * The first start is the page opening, which the tab switch covers.
+     */
+    fun onScreenStarted() {
+        val s = _ui.value
+        if (startedBefore && s.tab == SearchTab.CLIPS && !s.searchSubmitted && s.query.isBlank()) loadClips()
+        startedBefore = true
+    }
+
+    fun onQueryChange(query: String) {
+        _ui.update { it.copy(query = query) }
+        scheduleSuggestions()
+    }
+
+    /** Switching to Clips always deals a new set. */
     fun selectTab(tab: SearchTab) {
         if (_ui.value.tab == tab) return
         _ui.update { it.copy(tab = tab) }
+        if (tab == SearchTab.CLIPS) loadClips()
     }
 
     /** Follow / unfollow a matched account. */
@@ -1138,34 +1154,27 @@ class SearchViewModel @Inject constructor(
 
     fun clearQuery() {
         exitResults()
-        searchJob?.cancel()
-        searchJob = null
-        _ui.update { it.copy(query = "", people = emptyList(), isSearching = false, suggestions = null, suggestLoading = false) }
+        suggestJob?.cancel()
+        suggestJob = null
+        _ui.update { it.copy(query = "", suggestions = null, suggestLoading = false) }
     }
 
-    /** On submit: persist the term as a recent (matches iOS `.onSubmit`). */
-    fun commitRecent() {
-        val q = _ui.value.query.trim()
-        if (q.length >= 2) {
-            RecentSearches.add(context, q)
-            _ui.update { it.copy(recents = RecentSearches.all(context)) }
-        }
-    }
-
-    /**
-     * Run the submitted search → RESULTS mode (Posts / Web Network / People),
-     * leaving the browse tabs untouched. Desktop/iOS parity.
-     */
+    /** Run the submitted search → RESULTS mode, leaving the browse tabs untouched. */
     fun submitSearch() {
         val q = _ui.value.query.trim()
         if (q.isEmpty()) return
-        commitRecent()
         // A repeat of a query already run lands instantly; only a stale one goes
         // back to the network, and then behind the results already on screen.
         val cached = searchCache.results(q)
+        resultClipsJob?.cancel()
         _ui.update {
-            it.copy(searchSubmitted = true, resultsLoading = cached == null, results = cached)
+            it.copy(
+                searchSubmitted = true, submittedQuery = q,
+                resultsLoading = cached == null, results = cached,
+                resultClips = null, resultClipsLoading = false, resultClipsFailed = false,
+            )
         }
+        if (_ui.value.resultTab == ResultTab.CLIPS) loadResultClips()
         cached?.let { adoptUsers(it) }
         if (cached != null && searchCache.resultsAreFresh(q)) return
         viewModelScope.launch {
@@ -1178,6 +1187,24 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /** The results' Clips tab: video posts matching the submitted query (`type=clips`). */
+    fun loadResultClips() {
+        val q = _ui.value.submittedQuery
+        if (q.isEmpty()) return
+        resultClipsJob?.cancel()
+        _ui.update { it.copy(resultClipsLoading = true, resultClipsFailed = false) }
+        resultClipsJob = viewModelScope.launch {
+            val clips = runCatching { searchRepository.clips(q, limit = RESULT_CLIPS) }.getOrNull()
+            _ui.update {
+                it.copy(
+                    resultClips = clips?.filter { p -> p.heroMediaUrl != null } ?: emptyList(),
+                    resultClipsLoading = false,
+                    resultClipsFailed = clips == null,
+                )
+            }
+        }
+    }
+
     /**
      * Seed the profile cache with the accounts a search matched. Opening one of
      * them then paints its header in the same frame instead of waiting on
@@ -1187,20 +1214,28 @@ class SearchViewModel @Inject constructor(
         results.users?.let { profileCache.seed(it) }
     }
 
-    /** Leave results mode (system back / X) — back to Trending/News/People. */
+    /** Leave results mode (system back / X) — back to Trending / News / Clips. */
     fun exitResults() {
-        _ui.update { it.copy(searchSubmitted = false, results = null, resultsLoading = false) }
+        resultClipsJob?.cancel()
+        _ui.update {
+            it.copy(
+                searchSubmitted = false, results = null, resultsLoading = false,
+                resultClips = null, resultClipsLoading = false, resultClipsFailed = false,
+            )
+        }
     }
 
     fun selectResultTab(tab: ResultTab) {
         _ui.update { it.copy(resultTab = tab) }
+        val s = _ui.value
+        if (tab == ResultTab.CLIPS && s.searchSubmitted && s.resultClips == null && !s.resultClipsLoading) loadResultClips()
     }
 
     fun selectPostSort(sort: PostSort) {
         _ui.update { it.copy(postSort = sort) }
     }
 
-    /** Like/unlike a tool card shown in the Web Network results. */
+    /** Like/unlike a tool card shown in the Tools results. */
     fun toggleToolLike(tool: com.lokips.android.data.model.Tool) {
         viewModelScope.launch {
             val liked = tool.isLiked
@@ -1214,78 +1249,32 @@ class SearchViewModel @Inject constructor(
                     // Keep the cached copy in step, or re-entering these results
                     // would show the like undone.
                     _ui.value.let { st ->
-                        st.results?.let { searchCache.putResults(st.query.trim(), it) }
+                        st.results?.let { searchCache.putResults(st.submittedQuery, it) }
                     }
                 }
         }
     }
 
-    fun removeRecent(term: String) {
-        RecentSearches.remove(context, term)
-        _ui.update { it.copy(recents = RecentSearches.all(context)) }
-    }
-
-    fun clearRecents() {
-        RecentSearches.clear(context)
-        _ui.update { it.copy(recents = emptyList()) }
-    }
-
-    /** Debounced (300ms) user search backing the People tab. */
-    private fun schedulePeopleSearch() {
-        searchJob?.cancel()
+    /**
+     * Debounced (300 ms) autocomplete: hashtags and accounts for the typed
+     * query. A query typed before (backspacing through a word) resolves from
+     * cache with no debounce and no spinner.
+     */
+    private fun scheduleSuggestions() {
+        suggestJob?.cancel()
         val q = _ui.value.query.trim()
         if (q.isEmpty()) {
-            // Empty query = BROWSE, not "no results": fill the People tab with
-            // who-to-follow suggestions so it isn't blank until you type
-            // (client 2026-08-10). Search RESULTS stay query-driven.
-            _ui.update {
-                it.copy(
-                    isSearching = false, suggestions = null, suggestLoading = false,
-                    people = searchCache.suggestedPeople ?: it.people,
-                )
-            }
-            if (searchCache.suggestedAreFresh) return
-            viewModelScope.launch {
-                val fallback = runCatching { userRepository.suggested(limit = 10) }.getOrNull() ?: return@launch
-                searchCache.putSuggestedPeople(fallback)
-                profileCache.seed(fallback)
-                if (_ui.value.query.trim().isEmpty()) _ui.update { it.copy(people = fallback) }
-            }
+            _ui.update { it.copy(suggestions = null, suggestLoading = false) }
             return
         }
-
-        // A query typed before (backspacing through a word, re-running a recent)
-        // resolves from cache with no debounce and no spinner.
-        val cachedPeople = searchCache.people(q)
-        val cachedSuggestions = searchCache.suggestions(q)
-        if (cachedPeople != null) {
-            _ui.update {
-                it.copy(
-                    people = cachedPeople, isSearching = false, error = null,
-                    suggestions = cachedSuggestions ?: it.suggestions,
-                    suggestLoading = cachedSuggestions == null,
-                )
-            }
-            if (searchCache.peopleAreFresh(q) && cachedSuggestions != null) return
+        val cached = searchCache.suggestions(q)
+        if (cached != null) {
+            _ui.update { it.copy(suggestions = cached, suggestLoading = false) }
+            if (searchCache.suggestionsAreFresh(q)) return
         }
-
-        searchJob = viewModelScope.launch {
+        suggestJob = viewModelScope.launch {
             delay(300)
-            // Still flags the request — the cached-and-fresh case returned above,
-            // so anything reaching here really is going to the network.
-            _ui.update { it.copy(isSearching = true, suggestLoading = true) }
-            try {
-                val users = userRepository.search(q, limit = 20)
-                searchCache.putPeople(q, users)
-                profileCache.seed(users)
-                _ui.update { it.copy(people = users, error = null) }
-            } catch (e: ApiError) {
-                _ui.update { it.copy(error = e) }
-            } finally {
-                _ui.update { it.copy(isSearching = false) }
-            }
-            // Autocomplete payload (hashtags + accounts), same endpoint the
-            // desktop dropdown uses.
+            _ui.update { it.copy(suggestLoading = true) }
             val sugg = runCatching { searchRepository.search(q, SearchScope.ALL, limit = 8) }.getOrNull()
             if (sugg != null) {
                 searchCache.putSuggestions(q, sugg)
@@ -1293,5 +1282,12 @@ class SearchViewModel @Inject constructor(
             }
             _ui.update { it.copy(suggestions = sugg ?: it.suggestions, suggestLoading = false) }
         }
+    }
+
+    companion object {
+        /** One full 3-column grid; the brief asks for at least 20. */
+        const val CLIPS_GRID = 21
+        /** The results' Clips tab (the endpoint allows up to 50). */
+        const val RESULT_CLIPS = 30
     }
 }

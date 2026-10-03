@@ -47,12 +47,12 @@ class VideosScreenshotTest {
     )
 
     @Composable
-    private fun Frame(dark: Boolean) {
+    private fun Frame(dark: Boolean, shown: List<VideoReel> = reels) {
         LokipsTheme(darkTheme = dark) {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 Box(Modifier.fillMaxWidth().background(LokipsTheme.colors.background)) {
                     VideosContent(
-                        reels = reels,
+                        reels = shown,
                         muted = true,
                         followed = emptySet(),
                         currentUserId = "viewer-1",
@@ -76,4 +76,8 @@ class VideosScreenshotTest {
 
     @Test
     fun videos_dark() = captureRoboImage("screenshots/phase7/videos_reel_dark.png") { Frame(true) }
+
+    /** Blank 65 A1: the empty state says Clips. */
+    @Test
+    fun clips_empty() = captureRoboImage("screenshots/blank65/clips_empty.png") { Frame(false, emptyList()) }
 }

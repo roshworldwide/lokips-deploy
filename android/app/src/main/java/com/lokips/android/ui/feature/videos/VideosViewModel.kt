@@ -41,9 +41,10 @@ data class VideoReel(
 )
 
 /**
- * Videos VM — port of iOS `VideosView`. Loads real video posts (FOR_YOU, ≤50)
- * and seeds them into the shared [FeedStore]. No demo/mock reels: an empty
- * result renders the (truthful) empty state once loading settles.
+ * Clips VM (the screen users know as "Clips"; the code keeps its Videos
+ * names) — port of iOS `VideosView`. Loads real video posts from the Clips
+ * stream and seeds them into the shared [FeedStore]. No demo/mock reels: an
+ * empty result renders the (truthful) empty state once loading settles.
  */
 @HiltViewModel
 class VideosViewModel @Inject constructor(
@@ -54,7 +55,7 @@ class VideosViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    /** Post id the pager should open on (feed video tap), or null from the drawer. */
+    /** Post id the player opens on (a feed video or a Search clip tile), or null from the drawer / bottom bar. */
     private val startPostId: String? =
         runCatching { savedStateHandle.toRoute<VideosRoute>().startPostId }.getOrNull()
 
@@ -67,7 +68,7 @@ class VideosViewModel @Inject constructor(
         val startIndex: Int = 0,
         /**
          * True until the first load settles. The screen must not render the
-         * "No Videos Yet" empty state while this is set, otherwise it flashes
+         * "No Clips Yet" empty state while this is set, otherwise it flashes
          * for the duration of the feed request on every entry.
          */
         val isLoading: Boolean = true,
@@ -125,22 +126,32 @@ class VideosViewModel @Inject constructor(
             _ui.update { it.copy(isLoading = true) }
             val loaded = fetchPage(null).toMutableList()
 
-            // Deep-linked start video not in the page? Fetch it and put it first.
-            if (startPostId != null && loaded.none { it.postId == startPostId }) {
-                val p = runCatching { postRepository.fetch(startPostId) }.getOrNull()
-                val url = p?.heroMediaUrl
-                if (p != null && url != null && p.mediaType == PostMediaType.VIDEO) {
-                    feedStore.cache(listOf(p))
-                    loaded.add(0, p.toReel(url))
+            // Opened on a particular clip (a feed video, a Search clip tile): it
+            // plays first and the stream follows below it, so scrolling down
+            // carries on exactly as in Clips. The tile's post is usually in the
+            // shared store already; otherwise fetch it.
+            if (startPostId != null) {
+                val inPage = loaded.firstOrNull { it.postId == startPostId }
+                val start = inPage ?: startReel(startPostId)
+                if (start != null) {
+                    loaded.removeAll { it.postId == startPostId }
+                    loaded.add(0, start)
                 }
             }
-            val startIndex = startPostId?.let { id -> loaded.indexOfFirst { it.postId == id } }
-                ?.takeIf { it >= 0 } ?: 0
 
             // Pre-seed follow state for real authors the viewer already follows.
             val following = sessionManager.user?.followingList?.toSet().orEmpty()
-            _ui.update { it.copy(reels = loaded, followed = following, startIndex = startIndex, isLoading = false) }
+            _ui.update { it.copy(reels = loaded, followed = following, startIndex = 0, isLoading = false) }
         }
+    }
+
+    /** The clip the player was opened on, from the shared store or the server; null if it isn't a playable video. */
+    private suspend fun startReel(id: String): VideoReel? {
+        val p = feedStore.post(id) ?: runCatching { postRepository.fetch(id) }.getOrNull() ?: return null
+        val url = p.heroMediaUrl ?: return null
+        if (p.mediaType != PostMediaType.VIDEO && !looksLikeVideo(url)) return null
+        feedStore.cache(listOf(p))
+        return p.toReel(url)
     }
 
     fun toggleMute() = _ui.update { it.copy(muted = !it.muted) }
@@ -184,6 +195,10 @@ class VideosViewModel @Inject constructor(
         }
     }
 }
+
+/** Video by its file type, for posts that predate `mediaType` (same rule as the server's VIDEO_SQL). */
+private fun looksLikeVideo(url: String): Boolean =
+    Regex("""\.(mp4|mov|m4v|webm|avi)(\?|#|$)""", RegexOption.IGNORE_CASE).containsMatchIn(url)
 
 private fun Post.toReel(url: String) = VideoReel(
     id = id,

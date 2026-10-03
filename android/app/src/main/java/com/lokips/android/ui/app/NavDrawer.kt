@@ -122,7 +122,8 @@ fun NavDrawer(
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 DrawerRow(Icons.Outlined.People, "Social") { onNavigate(SocialRoute) }
-                DrawerRow(LokipsIcons.CirclePlay, "Videos") { onNavigate(VideosRoute()) }
+                // Same circle-play icon as the Social bottom bar's Clips.
+                DrawerRow(LokipsIcons.CirclePlay, "Clips") { onNavigate(VideosRoute()) }
                 DrawerRow(Icons.Outlined.Public, "Web Network") { onNavigate(ToolsRoute) }
                 DrawerRow(LokipsIcons.MessageCircle, "Messages") { onNavigate(MessagesRoute) }
                 DrawerRow(Icons.Outlined.Person, "Profile") { onNavigate(ProfileSelfRoute) }

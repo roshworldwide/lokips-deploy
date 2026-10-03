@@ -20,6 +20,11 @@ data class SearchResults(
     /** FULL decorated tool cards (backend upgraded 2026-07-27) — the results
      *  page renders the card itself, not just a name. */
     val tools: List<Tool>? = null,
+    /**
+     * Video posts whose caption has the query as a keyword or a #hashtag, most
+     * watched first — the results' Clips tab (`type=clips`, also in `all`).
+     */
+    val clips: List<Post>? = null,
     val clubs: List<SearchClub>? = null,
 )
 
@@ -55,9 +60,8 @@ enum class SearchScope(val rawValue: String) {
     POSTS("posts"),
     HASHTAGS("hashtags"),
     TOOLS("tools"),
-    CLUBS("clubs"),
-    // Reuses the user-search endpoint; surfaced as recommended accounts to follow.
-    WHO_TO_FOLLOW("users");
+    CLIPS("clips"),
+    CLUBS("clubs");
 
     val label: String
         get() = when (this) {
@@ -65,8 +69,8 @@ enum class SearchScope(val rawValue: String) {
             PEOPLE -> "People"
             POSTS -> "Posts"
             HASHTAGS -> "Tags"
-            TOOLS -> "Web Network"   // web product naming for the AI-tools tab
+            TOOLS -> "Tools"
+            CLIPS -> "Clips"
             CLUBS -> "Clubs"
-            WHO_TO_FOLLOW -> "Who to Follow"
         }
 }
