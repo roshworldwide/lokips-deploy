@@ -131,4 +131,74 @@ class ModelSerializationTest {
         val user = json.decodeFromString<User>("""{"id":"u","name":"N","username":"n","opinionId":"opinionABC123"}""")
         assertEquals("opinionABC123", user.opinionId)
     }
+
+    // ── Blank 65 payloads ────────────────────────────────────────────────────
+
+    private val postJson =
+        """{"id":"p1","userId":"u1","authorName":"A","authorHandle":"a","content":"#cats","media":["https://cdn/x.mp4"],"mediaType":"video","hashtags":["cats"],"replySettings":{"permission":"everyone","canChange":true},"timestamp":"t","createdAt":1,"likes":0,"reposts":0,"comments":0,"shares":0,"impressions":12400}"""
+
+    @Test fun feed_batch_carries_served_at() {
+        val env = json.decodeFromString<PostListEnvelope>("""{"posts":[$postJson],"nextCursor":null,"servedAt":1759480000123}""")
+        assertEquals(1_759_480_000_123L, env.servedAt)
+        // Older servers / other lists: absent → null.
+        assertNull(json.decodeFromString<PostListEnvelope>("""{"posts":[]}""").servedAt)
+    }
+
+    @Test fun new_posts_count_and_authors() {
+        val r = json.decodeFromString<NewPostsResponse>(
+            """{"count":7,"authors":[{"id":"u1","name":"Meera","username":"meera","avatar":"https://cdn/m.jpg"},{"id":"u2","name":"Arjun","username":"arjun","avatar":null}]}""",
+        )
+        assertEquals(7, r.count)
+        assertEquals(listOf("meera", "arjun"), r.authors.map { it.username })
+        assertNull(r.authors[1].avatar)
+    }
+
+    @Test fun search_results_carry_clips() {
+        val r = json.decodeFromString<SearchResults>("""{"clips":[$postJson]}""")
+        assertEquals(listOf("p1"), r.clips?.map { it.id })
+        assertEquals(12_400, r.clips?.single()?.impressions)
+        assertNull(json.decodeFromString<SearchResults>("""{"posts":[]}""").clips)
+    }
+
+    @Test fun saved_opinions_decode_topics_and_opinions_with_their_topic() {
+        val raw = """
+          {"topics":[{"id":"t1","slug":"diwali2026","name":"L.diwali2026","description":"Diwali plans","logo":null,
+                      "createdAt":1759000000000,"opinionCount":89,"views":6400,"creatorHandle":"diya","isSaved":true}],
+           "opinions":[{"id":"o1","topicId":"t1","authorOpinionId":"opnion7X9K2M","text":"Kaju katli","avatarSeed":"s1",
+                        "upvotes":145,"downvotes":3,"score":142,"views":5102,"createdAt":1759001000000,"myVote":"up",
+                        "isSaved":true,"isMine":false,
+                        "topic":{"id":"t1","slug":"diwali2026","name":"L.diwali2026","description":"Diwali plans"}}]}
+        """.trimIndent()
+        val r = json.decodeFromString<SavedOpinionsEnvelope>(raw)
+        assertEquals("diya", r.topics.single().creatorHandle)
+        val o = r.opinions.single()
+        assertEquals("L.diwali2026", o.topic?.name)
+        assertEquals(142, o.score)
+        assertEquals("up", o.myVote)
+    }
+
+    @Test fun my_opinions_carry_the_viewers_opinion_id() {
+        val r = json.decodeFromString<MyOpinionsEnvelope>("""{"opinionId":"opnion7X9K2M","handle":"bapu","opinions":[],"nextCursor":null}""")
+        assertEquals("opnion7X9K2M", r.opinionId)
+    }
+
+    /**
+     * Blank 65 E — the follow-list flow: another user's Followers list, then the
+     * profile of the person tapped in it. Both payloads were captured from the
+     * current backend (local run, 2026-10-03) and must decode cleanly, or the
+     * tap would land on an error instead of the profile.
+     */
+    @Test fun follow_list_and_the_tapped_profile_decode() {
+        val followers = json.decodeFromString<UserListResponse>(
+            """{"users":[{"id":"usr_mus2puwy_8e17d3039a3d","name":"Alice Viewer","username":"alice65","bio":"","avatar":null,"banner":null,"type":"individual","isVerified":false,"verifiedAt":null,"isOnboarded":false,"allowMessages":true,"joinedDate":"2026-10-03T07:31:38.818Z","createdAt":1791012698818,"tagline":null,"industry":null,"companySize":null,"country":null,"city":null,"description":null,"currentRole":null,"professionalCompany":null,"companyLink":null,"website":null,"location":null,"pinnedPostId":null,"birthday":null,"skills":[],"isPrivate":false,"whoCanMessage":"everyone","subscriptionTier":"free","subscriptionStartedAt":null,"accountStatus":"active","deactivatedAt":null,"deletionScheduledAt":null,"cvPublished":false,"followers":0,"following":1,"postsCount":0,"interests":[],"followingList":[]},{"id":"usr_mus2pvee_c8d9b2c464b6","name":"Carol Fan","username":"carol65","bio":"","avatar":null,"banner":null,"type":"individual","isVerified":false,"verifiedAt":null,"isOnboarded":false,"allowMessages":true,"joinedDate":"2026-10-03T07:31:39.446Z","createdAt":1791012699446,"tagline":null,"industry":null,"companySize":null,"country":null,"city":null,"description":null,"currentRole":null,"professionalCompany":null,"companyLink":null,"website":null,"location":null,"pinnedPostId":null,"birthday":null,"skills":[],"isPrivate":false,"whoCanMessage":"everyone","subscriptionTier":"free","subscriptionStartedAt":null,"accountStatus":"active","deactivatedAt":null,"deletionScheduledAt":null,"cvPublished":false,"followers":1,"following":1,"postsCount":0,"interests":[],"followingList":[]}]}""",
+        )
+        assertEquals(listOf("alice65", "carol65"), followers.users.map { it.username })
+        val tapped = followers.users.last()
+        val profile = json.decodeFromString<UserProfileEnvelope>(
+            """{"user":{"id":"usr_mus2pvee_c8d9b2c464b6","name":"Carol Fan","username":"carol65","bio":"","avatar":null,"banner":null,"type":"individual","isVerified":false,"verifiedAt":null,"isOnboarded":false,"allowMessages":true,"joinedDate":"2026-10-03T07:31:39.446Z","createdAt":1791012699446,"tagline":null,"industry":null,"companySize":null,"country":null,"city":null,"description":null,"currentRole":null,"professionalCompany":null,"companyLink":null,"website":null,"location":null,"pinnedPostId":null,"birthday":null,"skills":[],"isPrivate":false,"whoCanMessage":"everyone","subscriptionTier":"free","subscriptionStartedAt":null,"accountStatus":"active","deactivatedAt":null,"deletionScheduledAt":null,"cvPublished":false,"followers":1,"following":1,"postsCount":0,"interests":[],"followingList":["usr_mus2pv5z_a0ac15adcd5a"],"blockedByMe":false,"contactEmail":null}}""",
+        )
+        assertEquals(tapped.username, profile.user.username)
+        assertEquals(1, profile.user.followers)
+        assertFalse(profile.hasBlockedYou)
+    }
 }
