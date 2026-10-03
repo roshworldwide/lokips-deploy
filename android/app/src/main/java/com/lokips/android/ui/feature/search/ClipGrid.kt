@@ -22,8 +22,11 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -131,8 +134,9 @@ private fun ClipTile(post: Post, onClick: () -> Unit) {
 private fun ClipFrame(url: String, modifier: Modifier) {
     val context = LocalContext.current
     val inspection = LocalInspectionMode.current
-    val frame by produceState(initialValue = ClipFrames.cached(url)?.asImageBitmap(), url) {
-        if (value == null && !inspection) value = ClipFrames.load(context, url)?.asImageBitmap()
+    var frame by remember(url) { mutableStateOf(ClipFrames.cached(url)?.asImageBitmap()) }
+    LaunchedEffect(url) {
+        if (frame == null && !inspection) frame = ClipFrames.load(context, url)?.asImageBitmap()
     }
     frame?.let {
         Image(
