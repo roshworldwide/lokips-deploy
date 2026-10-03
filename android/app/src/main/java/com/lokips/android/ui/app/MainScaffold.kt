@@ -387,6 +387,8 @@ fun MainScaffold(user: User, unreadNotifications: Int, onSignOut: () -> Unit) {
                     // A hashtag opens the SAME results a typed search does.
                     onOpenHashtag = { nav.navigate(SearchRoute("#${it.removePrefix("#")}")) },
                     onOpenTool = { nav.navigate(ToolDetailRoute(it)) },
+                    // A clip tile opens the Clips player on that clip.
+                    onOpenClip = { nav.navigate(VideosRoute(startPostId = it)) },
                 )
             }
 

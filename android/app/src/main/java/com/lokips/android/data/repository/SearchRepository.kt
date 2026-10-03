@@ -32,6 +32,14 @@ class SearchRepository @Inject constructor(
             api.search(q = effectiveQuery, type = effectiveScope.wire, limit = limit)
         }
 
+    /**
+     * Search results' Clips tab: video posts whose caption has [query] as a
+     * keyword or a #hashtag, most watched first (`GET /search?type=clips`). The
+     * query goes as typed — the server reads a leading `#` as a hashtag.
+     */
+    suspend fun clips(query: String, limit: Int = 30): List<com.lokips.android.data.model.Post> =
+        apiCall(json) { api.search(q = query.trim(), type = SearchScope.CLIPS.wire, limit = limit).clips.orEmpty() }
+
     /** Ranked trending hashtags for the Search screen's Trending tab. */
     suspend fun trendingTopics(): List<TrendingTopic> =
         apiCall(json) { api.trendingTopics().topics }
@@ -49,6 +57,6 @@ private val SearchScope.wire: String
         SearchScope.POSTS -> "posts"
         SearchScope.HASHTAGS -> "hashtags"
         SearchScope.TOOLS -> "tools"
+        SearchScope.CLIPS -> "clips"
         SearchScope.CLUBS -> "clubs"
-        SearchScope.WHO_TO_FOLLOW -> "users"
     }

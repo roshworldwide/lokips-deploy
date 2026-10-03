@@ -11,7 +11,16 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.lokips.android.core.common.Haptics
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import com.lokips.android.core.common.ClipFrames
 import com.lokips.android.data.model.Post
+import com.lokips.android.data.model.PostMediaType
+import com.lokips.android.data.model.SearchResults
+import com.lokips.android.ui.feature.search.ResultTab
 import com.lokips.android.data.model.ReplyPermission
 import com.lokips.android.data.model.ReplySettings
 import com.lokips.android.data.model.SubscriptionTier
@@ -42,10 +51,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Headless renders of the rebuilt Search section (desktop `SearchPage` parity:
- * Trending | News | People tabs under the pill search bar). No emulator:
- * Roborazzi renders [SearchContent] via Robolectric.
- * Run: `./gradlew recordRoborazziDebug`.
+ * Headless renders of the Search section (desktop `SearchPage` parity:
+ * Trending | News | Clips tabs under the pill search bar, and the
+ * Posts | People | Tools | Clips results). No emulator: Roborazzi renders
+ * [SearchContent] via Robolectric. Run: `./gradlew recordRoborazziDebug`.
+ *
+ * Clip tiles show first frames pulled from the videos at runtime; here they
+ * are seeded into [ClipFrames] as drawn stand-ins.
  */
 @OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -116,16 +128,64 @@ class SearchScreenshotTest {
         news = newsPosts,
     )
 
-    private val peopleState = SearchViewModel.UiState(
+    private val clipViews = listOf(
+        12_400, 980, 1_200_000, 45_300, 7, 310, 88_000, 2_100, 640, 19_900, 3_400_000, 150,
+        27_000, 5_600, 410, 73_200, 9_800, 1_050, 260_000, 33, 4_400,
+    )
+
+    private fun clip(i: Int) = Post(
+        id = "clip$i", userId = "u$i", authorName = "Creator $i", authorHandle = "creator$i",
+        authorAvatar = null, content = "Clip $i #reels", media = listOf("https://cdn.example/clip$i.mp4"),
+        mediaType = PostMediaType.VIDEO, hashtags = listOf("reels"),
+        replySettings = ReplySettings(ReplyPermission.EVERYONE, true),
+        timestamp = "", createdAt = fiveHoursAgo,
+        likes = 10, reposts = 1, comments = 2, shares = 0, impressions = clipViews[i % clipViews.size],
+    )
+
+    private val clips = (0 until 21).map(::clip)
+
+    /** A stand-in "first frame": sky gradient, a sun, and a horizon, per clip. */
+    private fun frame(i: Int): Bitmap {
+        val skies = listOf(
+            0xFF1D9BF0.toInt() to 0xFF8ECDF8.toInt(), 0xFFF91880.toInt() to 0xFFFFD1E6.toInt(),
+            0xFF7856FF.toInt() to 0xFFCBBEFF.toInt(), 0xFFFF7A00.toInt() to 0xFFFFD9B3.toInt(),
+            0xFF00BA7C.toInt() to 0xFFB3F0DA.toInt(), 0xFF0F1419.toInt() to 0xFF536471.toInt(),
+        )
+        val (top, bottom) = skies[i % skies.size]
+        val w = 360
+        val h = 640
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, h.toFloat(), top, bottom, Shader.TileMode.CLAMP) })
+        c.drawCircle(90f + (i * 37 % 180), 180f + (i * 53 % 160), 46f, Paint().apply { color = 0xFFFFF3B0.toInt(); isAntiAlias = true })
+        c.drawRect(0f, h * 0.68f, w.toFloat(), h.toFloat(), Paint().apply { color = 0x66000000 })
+        return bmp
+    }
+
+    private val clipsState = SearchViewModel.UiState(tab = SearchTab.CLIPS, clips = clips)
+
+    private val resultsClipsState = SearchViewModel.UiState(
+        query = "reels",
+        submittedQuery = "reels",
+        searchSubmitted = true,
+        results = SearchResults(),
+        resultTab = ResultTab.CLIPS,
+        resultClips = clips.take(8),
+    )
+
+    private val resultsPeopleState = SearchViewModel.UiState(
         query = "design",
-        tab = SearchTab.PEOPLE,
-        people = people,
+        submittedQuery = "design",
+        searchSubmitted = true,
+        results = SearchResults(users = people),
+        resultTab = ResultTab.PEOPLE,
         followState = mapOf("u2" to true),
     )
 
     @Composable
     private fun Frame(dark: Boolean, state: SearchViewModel.UiState) {
         val ctx = RuntimeEnvironment.getApplication()
+        clips.forEachIndexed { i, p -> ClipFrames.put(p.media[0], frame(i)) }
         val store = FeedStore(
             mockk<PostRepository>(relaxed = true),
             object : Haptics { override fun lightTap() {} },
@@ -158,7 +218,27 @@ class SearchScreenshotTest {
     fun search_news_light() =
         captureRoboImage("screenshots/phase7/search_news_light.png") { Frame(false, newsState) }
 
+    // ── Blank 65: Clips ──────────────────────────────────────────────────────
+
     @Test
-    fun search_people_light() =
-        captureRoboImage("screenshots/phase7/search_people_light.png") { Frame(false, peopleState) }
+    fun search_clips_light() =
+        captureRoboImage("screenshots/blank65/search_clips_light.png") { Frame(false, clipsState) }
+
+    @Test
+    fun search_clips_dark() =
+        captureRoboImage("screenshots/blank65/search_clips_dark.png") { Frame(true, clipsState) }
+
+    @Test
+    fun search_clips_empty_light() =
+        captureRoboImage("screenshots/blank65/search_clips_empty_light.png") {
+            Frame(false, SearchViewModel.UiState(tab = SearchTab.CLIPS))
+        }
+
+    @Test
+    fun search_results_clips_light() =
+        captureRoboImage("screenshots/blank65/search_results_clips_light.png") { Frame(false, resultsClipsState) }
+
+    @Test
+    fun search_results_people_light() =
+        captureRoboImage("screenshots/blank65/search_results_people_light.png") { Frame(false, resultsPeopleState) }
 }

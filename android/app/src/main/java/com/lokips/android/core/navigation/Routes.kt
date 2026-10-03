@@ -59,7 +59,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object BankingDetailsRoute
 @Serializable data object ServicesListRoute
 @Serializable data class ServiceDetailRoute(val serviceId: String)
-/** Reels player. [startPostId] positions the pager on that post's video (feed video tap). */
+/**
+ * The Clips player (shown to users as "Clips"). [startPostId] opens it on that
+ * post's video — a feed video or a Search clip tile — with the stream after it.
+ */
 @Serializable data class VideosRoute(val startPostId: String? = null)
 @Serializable data object FileTicketRoute
 @Serializable data object RequestCallbackRoute

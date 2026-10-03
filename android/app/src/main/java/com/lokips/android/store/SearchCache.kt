@@ -4,7 +4,6 @@ import com.lokips.android.core.di.ApplicationScope
 import com.lokips.android.data.model.Post
 import com.lokips.android.data.model.SearchResults
 import com.lokips.android.data.model.TrendingTopic
-import com.lokips.android.data.model.User
 import kotlinx.coroutines.CoroutineScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,10 +41,11 @@ private class QueryCache<T> {
  * Everything the Search screen has already fetched, held for the app's lifetime.
  *
  * The screen's ViewModel dies with its nav entry, so leaving Search and coming
- * back re-ran Trending, News, who-to-follow AND the last query every single time
- * — the reported "sections reload every time I switch tabs" (client 2026-08-16,
+ * back re-ran Trending, News AND the last query every single time — the
+ * reported "sections reload every time I switch tabs" (client 2026-08-16,
  * issue 6). Sections now paint from here instantly and only go to the network
- * when their entry is missing or stale.
+ * when their entry is missing or stale. (The Clips grid is deliberately not
+ * cached: it deals a new set on every visit.)
  */
 @Singleton
 class SearchCache @Inject constructor(
@@ -56,9 +56,7 @@ class SearchCache @Inject constructor(
 
     @Volatile private var topicsEntry: CacheEntry<List<TrendingTopic>>? = null
     @Volatile private var newsEntry: CacheEntry<News>? = null
-    @Volatile private var suggestedEntry: CacheEntry<List<User>>? = null
 
-    private val peopleByQuery = QueryCache<List<User>>()
     private val suggestionsByQuery = QueryCache<SearchResults>()
     private val resultsByQuery = QueryCache<SearchResults>()
 
@@ -76,17 +74,10 @@ class SearchCache @Inject constructor(
     val newsIsFresh: Boolean get() = newsEntry?.isFresh == true
     fun putNews(posts: List<Post>, cursor: String?) { newsEntry = CacheEntry(News(posts, cursor)) }
 
-    val suggestedPeople: List<User>? get() = suggestedEntry?.value
-    val suggestedAreFresh: Boolean get() = suggestedEntry?.isFresh == true
-    fun putSuggestedPeople(list: List<User>) { suggestedEntry = CacheEntry(list) }
-
     // ── Per-query ────────────────────────────────────────────────────────────
 
-    fun people(query: String): List<User>? = peopleByQuery.get(key(query))?.value
-    fun peopleAreFresh(query: String): Boolean = peopleByQuery.get(key(query))?.isFresh == true
-    fun putPeople(query: String, list: List<User>) = peopleByQuery.put(key(query), list)
-
     fun suggestions(query: String): SearchResults? = suggestionsByQuery.get(key(query))?.value
+    fun suggestionsAreFresh(query: String): Boolean = suggestionsByQuery.get(key(query))?.isFresh == true
     fun putSuggestions(query: String, results: SearchResults) = suggestionsByQuery.put(key(query), results)
 
     fun results(query: String): SearchResults? = resultsByQuery.get(key(query))?.value
@@ -96,8 +87,6 @@ class SearchCache @Inject constructor(
     fun clear() {
         topicsEntry = null
         newsEntry = null
-        suggestedEntry = null
-        peopleByQuery.clear()
         suggestionsByQuery.clear()
         resultsByQuery.clear()
     }

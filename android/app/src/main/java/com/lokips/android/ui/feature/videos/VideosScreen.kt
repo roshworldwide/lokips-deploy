@@ -53,6 +53,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,8 +85,9 @@ import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 
 /**
- * Videos / Reels — vertical TikTok-style player, port of iOS `VideosView`. Only
- * real video posts (full like/repost/comment/follow); no demo/mock clips.
+ * Clips — the vertical TikTok-style player (code name Videos), port of iOS
+ * `VideosView`. Only real video posts (full like/repost/comment/follow); no
+ * demo/mock clips.
  */
 @Composable
 fun VideosScreen(
@@ -153,10 +159,13 @@ internal fun VideosContent(
     /** The page the pager settled on — drives continuous loading of the stream. */
     onPageSettled: (Int) -> Unit = {},
 ) {
-    // Still fetching: a black screen with a spinner, NOT "No Videos Yet". The empty
+    // Still fetching: a black screen with a spinner, NOT "No Clips Yet". The empty
     // state is only truthful once the load has actually completed.
     if (isLoading && reels.isEmpty()) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).semantics { contentDescription = "Loading clips" },
+            contentAlignment = Alignment.Center,
+        ) {
             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
         }
         return
@@ -168,17 +177,18 @@ internal fun VideosContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("🎬", style = LokipsType.sans(64), color = Color.White)
+            Text("🎬", style = LokipsType.sans(64), color = Color.White, modifier = Modifier.clearAndSetSemantics { })
             Spacer(Modifier.size(16.dp))
             Text(
-                "No Videos Yet",
+                "No Clips Yet",
                 style = LokipsType.sans(24, FontWeight.Bold),
                 color = Color.White,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
             Spacer(Modifier.size(8.dp))
             Text(
-                "When users post videos on the Social feed, they'll appear here as reels.",
+                "When people post videos on the Social feed, they'll appear here as clips.",
                 style = LokipsType.sans(15),
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
@@ -201,7 +211,10 @@ internal fun VideosContent(
         onPageSettled(pagerState.currentPage)
     }
 
-    VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize().background(Color.Black)) { page ->
+    VerticalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxSize().background(Color.Black).semantics { paneTitle = "Clips" },
+    ) { page ->
         val reel = reels[page]
         ReelPage(
             reel = reel,
@@ -318,17 +331,23 @@ private fun ReelPage(
                 if (reel.liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 CompactNumber.format(reel.likes),
                 if (reel.liked) LokipsTheme.colors.like else Color.White,
+                if (reel.liked) "Unlike clip" else "Like clip",
                 onToggleLike,
             )
             RailButton(
                 Icons.Outlined.Repeat,
                 CompactNumber.format(reel.reposts),
                 if (reel.reposted) LokipsTheme.colors.success else Color.White,
+                if (reel.reposted) "Undo repost" else "Repost clip",
                 onToggleRepost,
             )
-            RailButton(LokipsIcons.Reply, CompactNumber.format(reel.comments), Color.White, onComments)
-            RailButton(Icons.Outlined.Share, null, Color.White, onShare)
-            RailButton(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, null, Color.White, onToggleMute)
+            RailButton(LokipsIcons.Reply, CompactNumber.format(reel.comments), Color.White, "Replies", onComments)
+            RailButton(Icons.Outlined.Share, null, Color.White, "Share clip", onShare)
+            RailButton(
+                if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, null, Color.White,
+                if (muted) "Unmute clip" else "Mute clip",
+                onToggleMute,
+            )
         }
 
         // Bottom-left — author, follow, caption, View Post. navigationBarsPadding
@@ -605,9 +624,12 @@ private fun FollowPill(isFollowing: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RailButton(icon: ImageVector, count: String?, tint: Color, onClick: () -> Unit) {
+private fun RailButton(icon: ImageVector, count: String?, tint: Color, label: String, onClick: () -> Unit) {
     Column(
-        modifier = Modifier.size(48.dp).clickable { onClick() },
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(onClickLabel = label) { onClick() }
+            .semantics(mergeDescendants = true) { contentDescription = if (count != null) "$label, $count" else label },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {

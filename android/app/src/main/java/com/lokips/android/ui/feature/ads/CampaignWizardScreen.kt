@@ -1014,7 +1014,7 @@ private fun PillAction(
 private fun wizardTypeName(type: AdCampaignType): String = when (type) {
     AdCampaignType.SOCIAL_FEED -> "Social Feed"
     AdCampaignType.WEB_NETWORK -> "Web Network"
-    AdCampaignType.VIDEOS -> "Ads in Videos"
+    AdCampaignType.VIDEOS -> "Ads in Clips"
     AdCampaignType.CLUBS -> "Clubs"
     AdCampaignType.FINANCE_OFFICE -> "Finance Office"
     AdCampaignType.PROFILE -> "Profile Enrichment"
