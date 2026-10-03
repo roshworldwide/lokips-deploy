@@ -36,6 +36,20 @@ export interface ApiPost {
 export interface PostPage {
   posts: Post[];
   nextCursor: string | null;
+  /**
+   * Social feed only (`GET /feed` without `contentType=video`): the server's
+   * clock (epoch ms) when it built this batch. The "N new posts" pill asks
+   * `GET /feed/new?since=<servedAt>`, and its refresh passes it back as `since`.
+   * Absent on servers that predate the pill (2026-10-03).
+   */
+  servedAt?: number;
+}
+
+/** `GET /feed/new`: unseen posts that went live after `since` (not the viewer's own). */
+export interface NewPostsSummary {
+  count: number;
+  /** Up to three of their authors, newest post first — the pill's avatars. */
+  authors: { id: string; name: string; username: string; avatar: string | null }[];
 }
 
 export interface CreatePostPayload {
@@ -108,16 +122,35 @@ function qs(params: Record<string, string | number | undefined>): string {
 }
 
 /**
- * The backend `/feed` is the personalized feed (followed users → interest-
- * matched → recent fallback, ranked server-side). `contentType: 'video'`
- * returns only video posts in that same priority order — this is what the
- * Videos page uses; omit it for the mixed social feed.
+ * The backend `/feed`. Without `contentType` (or `social`) it is the social
+ * feed: ONE server-built batch of ≤20 (followed → trending → everyone else),
+ * stamped with `servedAt`; `since` (a previous `servedAt`) puts the unseen
+ * posts that went live after it first — the "N new posts" pill's refresh.
+ * `contentType: 'video'` is the endless Clips stream (cursor-paged; no cursor =
+ * a new random session, unplayed clips first).
  */
 export async function fetchFeed(
-  opts: { cursor?: string; limit?: number; contentType?: 'social' | 'video' } = {},
+  opts: { cursor?: string; limit?: number; contentType?: 'social' | 'video'; since?: number } = {},
 ): Promise<PostPage> {
-  const r = await apiGet<{ posts: ApiPost[]; nextCursor: string | null }>(`/feed${qs(opts)}`);
-  return { posts: r.posts.map(adaptApiPost), nextCursor: r.nextCursor };
+  const r = await apiGet<{ posts: ApiPost[]; nextCursor: string | null; servedAt?: number }>(`/feed${qs(opts)}`);
+  return {
+    posts: r.posts.map(adaptApiPost),
+    nextCursor: r.nextCursor,
+    ...(typeof r.servedAt === 'number' ? { servedAt: r.servedAt } : {}),
+  };
+}
+
+/**
+ * `GET /feed/new?since=<servedAt>` — how many unseen posts went live after the
+ * viewer's feed was served, and up to three of their authors. Polled by the
+ * Social page for its "N new posts" pill.
+ */
+export async function fetchNewPostsSummary(since: number): Promise<NewPostsSummary> {
+  const r = await apiGet<Partial<NewPostsSummary>>(`/feed/new${qs({ since })}`);
+  return {
+    count: typeof r.count === 'number' && r.count > 0 ? r.count : 0,
+    authors: Array.isArray(r.authors) ? r.authors.slice(0, 3) : [],
+  };
 }
 
 export async function fetchFollowingFeed(

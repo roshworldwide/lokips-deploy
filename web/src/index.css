@@ -198,22 +198,24 @@
    unlayered rules (the 44px), hence the explicit 0. Opinions also avoids
    <header>/<main> (at
    ≤768px those become fixed / get 52px padding) and class names containing
-   "topic" or "cover". */
-.op-root :is(button, a, [role='button']) {
+   "topic" or "cover".
+   `.lk-reset` is the same opt-out for any other subtree that wants its
+   utilities to win (the feed's "N new posts" pill, the Clips grid). */
+:is(.op-root, .lk-reset) :is(button, a, [role='button']) {
   min-height: 0 !important;
   min-width: 0 !important;
   padding: revert-layer !important;
   font-size: revert-layer !important;
 }
-.op-root :is(button, a, [role='button']):is(:hover, :focus, :active) {
+:is(.op-root, .lk-reset) :is(button, a, [role='button']):is(:hover, :focus, :active) {
   background: revert-layer !important;
   box-shadow: revert-layer !important;
   outline: revert-layer !important;
 }
-.op-root :is(h1, h2, h3) {
+:is(.op-root, .lk-reset) :is(h1, h2, h3) {
   font-size: revert-layer !important;
 }
-.op-root :is(input, textarea):focus {
+:is(.op-root, .lk-reset) :is(input, textarea):focus {
   border-color: revert-layer !important;
   box-shadow: revert-layer !important;
 }

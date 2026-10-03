@@ -13,6 +13,28 @@ interface PullToRefreshState {
   canRefresh: boolean;
 }
 
+/** The nearest ancestor that scrolls the content (XLayout's `#main-scroll-container`), if any. */
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowY } = window.getComputedStyle(node);
+    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return node;
+  }
+  return null;
+}
+
+/**
+ * Pull-to-refresh only starts at the very top. The page itself never scrolls
+ * in the app shell — the feed scrolls inside XLayout's container — so checking
+ * `window.scrollY` and the wrapper's own `scrollTop` (always 0) let any
+ * downward swipe mid-feed start a pull: it blocked scrolling back up and
+ * refreshed the feed instead.
+ */
+export function isScrolledToTop(container: HTMLElement): boolean {
+  if (window.scrollY > 5 || container.scrollTop > 5) return false;
+  const scroller = scrollParentOf(container);
+  return !scroller || scroller.scrollTop <= 5;
+}
+
 export function usePullToRefresh({
   onRefresh,
   threshold = 80,
@@ -38,7 +60,7 @@ export function usePullToRefresh({
   const handleTouchStart = (e: TouchEvent) => {
     const container = containerRef.current;
     // X.com style: Only allow pull-to-refresh from the very top of the page
-    if (!container || window.scrollY > 5 || container.scrollTop > 5) return;
+    if (!container || !isScrolledToTop(container)) return;
 
     startY.current = e.touches[0].clientY;
     isDragging.current = true;
@@ -57,7 +79,7 @@ export function usePullToRefresh({
     const deltaY = currentY.current - startY.current;
 
     // X.com style: Only allow pull down when at the very top of the page
-    if (deltaY > 0 && window.scrollY <= 5 && container.scrollTop <= 5) {
+    if (deltaY > 0 && isScrolledToTop(container)) {
       e.preventDefault();
       
       const pullDistance = applyResistance(deltaY);
