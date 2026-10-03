@@ -4,14 +4,14 @@ import { getDb } from '../db.js';
 import { env } from '../env.js';
 import { optionalUser, tryCurrentUserId } from '../auth/middleware.js';
 import { parseQuery } from '../lib/validate.js';
-import { decoratePosts, publishedSql, authorActiveSql } from './posts.routes.js';
+import { decoratePosts, publishedSql, authorActiveSql, VIDEO_SQL, THREAD_HEAD_SQL } from './posts.routes.js';
 import { decorateTool, type ToolRow } from './tools.routes.js';
 import { publicUser, type PostRow, type UserRow } from '../lib/serializers.js';
 
 const SearchQuery = z
   .object({
     q: z.string().trim().min(1).max(120),
-    type: z.enum(['all', 'users', 'posts', 'tools', 'hashtags', 'clubs', 'jobs']).default('all'),
+    type: z.enum(['all', 'users', 'posts', 'tools', 'hashtags', 'clips', 'clubs', 'jobs']).default('all'),
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
   .strict();
@@ -68,6 +68,21 @@ const routes: FastifyPluginAsync = async (app) => {
         .all(tag, q.limit)) as PostRow[];
       out.hashtagPosts = await decoratePosts(rows, viewer);
       out.hashtag = tag;
+    }
+    if (q.type === 'all' || q.type === 'clips') {
+      // Clips (Blank 65): video posts whose caption has the query as a
+      // keyword or a #hashtag — most watched first, then newest.
+      const rows = (await db
+        .prepare(
+          `SELECT p.* FROM posts p
+            WHERE p.deleted_at IS NULL AND p.club_id IS NULL AND ${publishedSql('p')} AND ${authorActiveSql('p')}
+              AND ${THREAD_HEAD_SQL} AND ${VIDEO_SQL}
+              AND (p.content ILIKE ? OR EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = ?))
+            ORDER BY p.impressions_count DESC, p.created_at DESC, p.id DESC
+            LIMIT ?`,
+        )
+        .all(like, tag, q.limit)) as PostRow[];
+      out.clips = await decoratePosts(rows, viewer);
     }
     if (q.type === 'all' || q.type === 'tools') {
       // FULL decorated tool cards — search results render the card itself

@@ -16,7 +16,7 @@ import {
   trendingQuotas,
   videoCap,
 } from '../lib/feedMix.js';
-import { extractHashtags, publicPost, safeParse, type PollShape, type PostRow } from '../lib/serializers.js';
+import { extractHashtags, publicPost, safeParse, type PollShape, type PostRow, type UserRow } from '../lib/serializers.js';
 import { hiddenUserIds, isBlockedEitherWay } from '../lib/blocks.js';
 import { hiddenAccountIds } from '../lib/accountStatus.js';
 
@@ -119,12 +119,23 @@ const ByUserParam = z.object({ userId: z.string().min(1).max(128) }).strict();
  * posts; `video` = the Videos stream. `seed` only matters for `video`: it fixes
  * the stream's random order (the server picks one when absent, and carries it
  * in the cursor). `limit` / `cursor` are ignored by the social feed, which is
- * always a single batch of ≤20.
+ * always a single batch of ≤20. `since` (epoch ms, social feed only) puts the
+ * unseen posts that went live after it first — the "N new posts" pill's
+ * refresh (see `GET /feed/new`).
  */
 const FeedQuery = Cursor.extend({
   contentType: z.enum(['social', 'video']).optional(),
   seed: z.string().min(1).max(64).optional(),
+  since: z.coerce.number().int().min(0).optional(),
 }).strict();
+
+/** `GET /feed/new`: `since` = when the viewer's feed was served (its `servedAt`). */
+const NewPostsQuery = z
+  .object({
+    since: z.coerce.number().int().min(0),
+    contentType: z.enum(['social']).optional(),
+  })
+  .strict();
 
 const ReportPostBody = z
   .object({
@@ -171,12 +182,12 @@ async function isAuthorUnavailable(userId: string): Promise<boolean> {
  * COALESCE keeps the expression 3-valued-logic-safe so `NOT (...)` works for the
  * social feed.
  */
-const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_json, '') ~* '\\.(mp4|mov|m4v|webm|avi)')`;
+export const VIDEO_SQL = `(COALESCE(p.media_type, '') = 'video' OR COALESCE(p.media_json, '') ~* '\\.(mp4|mov|m4v|webm|avi)')`;
 
 // A post is feed-visible only if it isn't a thread continuation. Heads have
 // is_thread_head = 1 (the column default); continuations carry the head's id
 // (or the web's synthetic thread-… key) in thread_id with is_thread_head = 0.
-const THREAD_HEAD_SQL = "(p.thread_id IS NULL OR p.is_thread_head = 1)";
+export const THREAD_HEAD_SQL = "(p.thread_id IS NULL OR p.is_thread_head = 1)";
 
 const TRENDING_LIMIT = 20;
 
@@ -237,7 +248,7 @@ const FOLLOWS_AUTHOR_SQL = 'EXISTS (SELECT 1 FROM follows f WHERE f.follower_id 
  * for a new batch, and whatever the viewer scrolled past is now seen.
  * Phases 1–2 ignore the video cap. `textOnly` is `contentType=social`.
  */
-async function socialBatch(viewer: string | null, textOnly: boolean): Promise<PostRow[]> {
+async function socialBatch(viewer: string | null, textOnly: boolean, since?: number): Promise<PostRow[]> {
   const db = getDb();
   const base = await feedBase(viewer);
   const where = textOnly ? `${base.where} AND NOT ${VIDEO_SQL}` : base.where;
@@ -255,9 +266,28 @@ async function socialBatch(viewer: string | null, textOnly: boolean): Promise<Po
   const unseen = viewer ? ` AND NOT ${SEEN_SQL}` : '';
   const me = viewer ? [viewer] : [];
 
+  // Phase 0 — only on the "N new posts" pill's refresh (`since`): the posts it
+  // announced, newest first, ahead of everything else. The phases below share
+  // what's left of the 20.
+  const phase0: PostRow[] =
+    since !== undefined
+      ? await pick(
+          `${unseen}${viewer ? ' AND p.user_id <> ?' : ''} AND ${PUBLISHED_AT_SQL} > ?`,
+          [...me, ...me, since],
+          `${PUBLISHED_AT_SQL} DESC, p.id DESC`,
+          FEED_BATCH,
+        )
+      : [];
+  const room = FEED_BATCH - phase0.length;
+
   // Phase 1 — followed accounts (and the viewer's own new posts).
   const phase1: PostRow[] = viewer
-    ? await pick(`${unseen} AND (p.user_id = ? OR ${FOLLOWS_AUTHOR_SQL})`, [viewer, viewer, viewer], 'p.created_at DESC, p.id DESC', PHASE1_MAX)
+    ? await pick(
+        `${unseen} AND (p.user_id = ? OR ${FOLLOWS_AUTHOR_SQL})`,
+        [viewer, viewer, viewer],
+        'p.created_at DESC, p.id DESC',
+        Math.min(PHASE1_MAX, room),
+      )
     : [];
 
   // Phase 2 — the top Trending hashtags. A thin tag leaves its share to the others.
@@ -265,18 +295,19 @@ async function socialBatch(viewer: string | null, textOnly: boolean): Promise<Po
   const notOwn = viewer ? ' AND p.user_id <> ?' : '';
   const tagged = (tagSql: string) => `${unseen}${notOwn} AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND ${tagSql})`;
   const phase2: PostRow[] = [];
-  const quotas = trendingQuotas(tags.length);
+  const phase2Target = Math.min(PHASE2_TARGET, room - phase1.length);
+  const quotas = trendingQuotas(tags.length, phase2Target);
   for (let i = 0; i < tags.length; i++) {
     phase2.push(...(await pick(tagged('h.tag = ?'), [...me, ...me, tags[i]], 'random()', quotas[i])));
   }
   if (tags.length) {
-    phase2.push(...(await pick(tagged('h.tag = ANY (?::text[])'), [...me, ...me, tags], 'random()', PHASE2_TARGET - phase2.length)));
+    phase2.push(...(await pick(tagged('h.tag = ANY (?::text[])'), [...me, ...me, tags], 'random()', phase2Target - phase2.length)));
   }
 
   // Phase 3 gets the remaining slots. Of those slots at most 40% may go to
   // videos; a slot no non-video post can fill stays empty rather than going to
   // a video. The later fills below reuse the same slots and the same budget.
-  const phase3Slots = FEED_BATCH - phase1.length - phase2.length;
+  const phase3Slots = room - phase1.length - phase2.length;
   const videoBudget = videoCap(phase3Slots);
   let videosUsed = 0;
   const mixed: PostRow[] = [];
@@ -302,7 +333,7 @@ async function socialBatch(viewer: string | null, textOnly: boolean): Promise<Po
   const older: PostRow[] = viewer ? await pickMixed(` AND ${SEEN_SQL}`, me) : [];
 
   const fresh = mixed.filter((p) => !older.includes(p));
-  return [...phase1, ...shuffle(phase2), ...shuffle(fresh), ...shuffle(older)];
+  return [...phase0, ...phase1, ...shuffle(phase2), ...shuffle(fresh), ...shuffle(older)];
 }
 
 /**
@@ -863,7 +894,40 @@ const routes: FastifyPluginAsync = async (app) => {
       return { posts: await decoratePosts(rows, viewer), nextCursor };
     }
     if (q.cursor) return { posts: [], nextCursor: null };
-    return { posts: await decoratePosts(await socialBatch(viewer, q.contentType === 'social'), viewer), nextCursor: null };
+    // `servedAt` is the server's clock, for the client's next `GET /feed/new`.
+    const servedAt = Date.now();
+    const rows = await socialBatch(viewer, q.contentType === 'social', q.since);
+    return { posts: await decoratePosts(rows, viewer), nextCursor: null, servedAt };
+  });
+
+  /**
+   * The "N new posts" pill (client spec 2026-10-03, like Twitter's): how many
+   * posts the viewer hasn't seen went live after `since` — when their feed was
+   * served — and up to three of their authors for the pill's avatars. Their own
+   * posts don't count. A tap refreshes with the same `since`, which puts these
+   * posts first. Clients ask every 2 minutes and when the feed comes back into
+   * view.
+   */
+  app.get('/feed/new', { preHandler: optionalUser }, async (req) => {
+    const q = parseQuery(req, NewPostsQuery);
+    const viewer = tryCurrentUserId(req);
+    const base = await feedBase(viewer);
+    const where = q.contentType === 'social' ? `${base.where} AND NOT ${VIDEO_SQL}` : base.where;
+    const rows = (await getDb()
+      .prepare(
+        `SELECT p.user_id FROM posts p
+          WHERE ${where} AND ${PUBLISHED_AT_SQL} > ?${viewer ? ` AND p.user_id <> ? AND NOT ${SEEN_SQL}` : ''}
+          ORDER BY ${PUBLISHED_AT_SQL} DESC, p.id DESC
+          LIMIT 100`,
+      )
+      .all(...base.params, q.since, ...(viewer ? [viewer, viewer] : []))) as { user_id: string }[];
+    const authorIds = [...new Set(rows.map((r) => r.user_id))].slice(0, 3);
+    const authors = authorIds.length
+      ? ((await getDb().prepare('SELECT * FROM users WHERE id = ANY (?::text[])').all(authorIds)) as UserRow[])
+          .sort((a, b) => authorIds.indexOf(a.id) - authorIds.indexOf(b.id))
+          .map((u) => ({ id: u.id, name: u.name, username: u.username, avatar: u.avatar_url ?? null }))
+      : [];
+    return { count: rows.length, authors };
   });
 
   app.get('/feed/following', { preHandler: requireUser }, async (req) => {
