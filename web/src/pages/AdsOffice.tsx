@@ -34,7 +34,7 @@ const CPM_CONFIG: Record<string, { rate: number; min: number; max: number }> = {
 const TYPE_NAMES: Record<string, string> = {
   social_feed: 'Social Feed',
   web_network: 'Web Network',
-  videos: 'Video Ads',
+  videos: 'Ads in Clips',
   clubs: 'Clubs',
   finance_office: 'Finance Office',
   profile: 'Profile Enrichment',

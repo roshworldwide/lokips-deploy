@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, ArrowLeft, Users, Hash, Globe, Clapperboard } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -94,6 +94,34 @@ const SearchResultsPage: React.FC = () => {
       .finally(() => { if (!cancelled) setApiPostsLoading(false); });
     return () => { cancelled = true; };
   }, [query]);
+
+  // Clips tab — its own request, `GET /search?type=clips`: video posts whose
+  // caption has the query as a keyword or a #hashtag, most watched first.
+  // Fetched when the tab is open (once per query), so it neither slows the
+  // other tabs down nor empties when another bucket of `type=all` fails.
+  const [clipsFor, setClipsFor] = useState<{ q: string; posts: Post[] } | null>(null);
+  const [clipsLoading, setClipsLoading] = useState(false);
+  const clipsQuery = useRef<string | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (activeTab !== 'clips' || !q || clipsQuery.current === q) return;
+    clipsQuery.current = q;
+    let cancelled = false;
+    let done = false;
+    setClipsLoading(true);
+    searchAll(q, 'clips', 30)
+      .then((r) => { if (!cancelled) setClipsFor({ q, posts: (r.clips ?? []).map(adaptApiPost) }); })
+      .catch(() => { if (!cancelled) setClipsFor({ q, posts: [] }); })
+      .finally(() => {
+        done = true;
+        if (!cancelled) setClipsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      // Interrupted before the answer (the tab or the query changed): ask again next time.
+      if (!done && clipsQuery.current === q) clipsQuery.current = null;
+    };
+  }, [activeTab, query]);
 
   // Local follow state for the People tab (userId → following?).
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>({});
@@ -231,13 +259,12 @@ const SearchResultsPage: React.FC = () => {
     );
   };
 
-  // Clips tab — video posts whose caption has the query as a keyword or a
-  // hashtag (backend `clips` bucket, 2026-10-02). A tap plays it in Clips.
+  // Clips tab — the grid; a tap opens the Clips player on that clip.
   const renderClips = () => {
-    if (apiPostsLoading) {
+    const clips = clipsFor?.q === query.trim() ? clipsFor.posts : null;
+    if (clipsLoading || !clips) {
       return <div className="text-center py-12 text-muted-foreground">Searching…</div>;
     }
-    const clips = (apiResults?.clips ?? []).map(adaptApiPost);
     if (clips.length === 0) {
       return (
         <div className="text-center py-12">

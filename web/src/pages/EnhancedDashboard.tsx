@@ -1440,7 +1440,7 @@ function CompanyAnalyticsDashboard() {
               {myCampaigns.slice(0, 5).map((camp: any) => {
                 const typeNames: Record<string, string> = {
                   social_feed: 'Social Feed', web_network: 'Web Network',
-                  videos: 'Video Ads', clubs: 'Clubs',
+                  videos: 'Ads in Clips', clubs: 'Clubs',
                   finance_office: 'Finance Office', profile: 'Profile',
                 };
                 const campImpressions = impressionLog.filter(
