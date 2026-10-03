@@ -74,6 +74,23 @@ preview)** on `ios/**` changes, and runs `stress-test.sh` against a live seeded
 backend. It does **not** upload to the App Store — Fastlane's `beta`/`release`
 lanes do that manually.
 
+## Opinions
+
+`Features/Opinions/` (since 1.0.15) is an app copy of the "LokipsOpinions"
+package — the reference design the other clients' vote triangles and layout
+follow — running on **sample data on the device** (`SampleOpinions` in
+`OpinionsModel.swift`); there is no Opinions API client yet, unlike web and
+Android. `MainTabView` owns the one `OpinionsStore`, shows `OpinionsRootView`
+over the tabs (not a sixth tab), forces the window light while it's up
+(`LightOnlyScreenKey`), and exposes the store as `\.opinionsStore`.
+`OpinionsSaved.swift` is the app-side glue: Saved → Opinions lists saved
+L.Topics and opinions, and a tap posts `.lokipsOpenOpinion` → MainTabView sets
+`store.openRequest` → the root view pushes that thread. Blank 65 C here: the
+votes stay SF `arrowtriangle.*`, an opinion's views sit apart from its votes,
+the compose sheet shows "You'll appear as <opinion ID>" above the editor, and
+the editor is outlined (blue while focused) with a placeholder and a blue caret
+and takes focus when the sheet opens, so it's plain where you're typing.
+
 ## Gotchas
 
 - Regenerate with `xcodegen` after any `project.yml` change; stale generated

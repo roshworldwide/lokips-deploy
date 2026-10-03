@@ -1,15 +1,11 @@
 package com.lokips.android.ui.feature.opinions
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,18 +14,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -40,9 +33,10 @@ import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.repository.OpinionRepository
 import com.lokips.android.ui.components.DrawerAvatar
+import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsIcons
 import com.lokips.android.ui.theme.LokipsTheme
-import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -152,9 +146,9 @@ class OpinionsViewModel @Inject constructor(
 }
 
 /**
- * Opinions home — the drawer destination that took Saved's slot. A port of
- * the prototype's home screen: header with "My Opinions", every L.Topic as a
- * card, and a "+" to create a topic.
+ * Opinions home — the drawer destination that took Saved's slot. Every
+ * L.Topic, newest first, laid out like the feed, "My Opinions" in the top bar,
+ * and the feed's "+" button to start a topic.
  */
 @Composable
 fun OpinionsScreen(
@@ -182,6 +176,7 @@ fun OpinionsScreen(
         onOpenProfile = onOpenProfile,
         onSeen = vm::seen,
         onLoadMore = vm::loadMore,
+        onRetry = vm::load,
     )
     ui.composeFor?.let { topic ->
         ComposeOpinionDialog(
@@ -209,39 +204,32 @@ internal fun OpinionsContent(
     onOpenProfile: (String) -> Unit,
     onSeen: (String) -> Unit,
     onLoadMore: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                DrawerAvatar(size = 40.dp, modifier = Modifier.clickable { onOpenDrawer() })
-                Text(
-                    "Opinions",
-                    style = LokipsType.sans(24, FontWeight.SemiBold),
-                    color = colors.ink,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinePill("My Opinions", height = 36.dp, onClick = onOpenMine)
-            }
-            Text(
-                "Opinions are anonymous, under your opinion ID.",
-                style = LokipsType.sans(14),
-                color = colors.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            OpinionsTopBar(
+                title = { BarTitle("Opinions", "Anonymous, under your opinion ID") },
+                navigationIcon = { IconButton(onClick = onOpenDrawer) { DrawerAvatar(size = 26.dp) } },
+                actions = { BarTextAction("My Opinions", onOpenMine) },
             )
-            HorizontalDivider(color = colors.line)
-
             when {
-                !ui.loaded -> Centered("Loading…")
-                ui.error != null -> Centered(ui.error)
-                ui.topics.isEmpty() -> Centered("No L.Topics yet.")
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 112.dp)) {
+                !ui.loaded -> OpinionsLoading()
+                ui.error != null -> EmptyStateView(
+                    icon = LokipsIcons.Opinions,
+                    title = ui.error,
+                    actionLabel = "Try again",
+                    onAction = onRetry,
+                )
+                ui.topics.isEmpty() -> EmptyStateView(
+                    icon = LokipsIcons.Opinions,
+                    title = "No L.Topics yet",
+                    message = "Start the first one. Opinions on it stay anonymous.",
+                    actionLabel = "Create a topic",
+                    onAction = onCreateTopic,
+                )
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(ui.topics, key = { it.id }) { topic ->
                         LaunchedEffect(topic.id) { onSeen(topic.id) }
                         TopicCard(
@@ -262,29 +250,18 @@ internal fun OpinionsContent(
                 }
             }
         }
+        // The feed's compose button, starting a topic here.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 20.dp)
+                .padding(end = 18.dp, bottom = 18.dp)
                 .size(56.dp)
-                .shadow(8.dp, CircleShape)
                 .clip(CircleShape)
                 .background(colors.blue)
                 .clickable(onClick = onCreateTopic),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Add, "Create a topic", tint = colors.onBrand, modifier = Modifier.size(28.dp))
+            Icon(Icons.Filled.Add, "Create a topic", tint = Color.White, modifier = Modifier.size(26.dp))
         }
     }
-}
-
-@Composable
-internal fun Centered(message: String) {
-    Text(
-        message,
-        style = LokipsType.sans(15),
-        color = LokipsTheme.colors.muted,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 64.dp),
-    )
 }

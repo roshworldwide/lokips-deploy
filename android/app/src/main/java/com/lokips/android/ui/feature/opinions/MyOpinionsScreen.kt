@@ -1,10 +1,7 @@
 package com.lokips.android.ui.feature.opinions
-
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,9 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,7 +35,10 @@ import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.Opinion
 import com.lokips.android.data.repository.OpinionRepository
+import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsIcons
+import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -126,6 +126,10 @@ class MyOpinionsViewModel @Inject constructor(
         _ui.update { s -> s.copy(opinions = s.opinions.map { if (it.id == opinion.id) opinion else it }) }
 }
 
+/**
+ * "My Opinions": every opinion the viewer wrote, newest first, each under the
+ * topic it's in (tap → the thread, on that opinion).
+ */
 @Composable
 fun MyOpinionsScreen(
     onBack: () -> Unit,
@@ -146,6 +150,7 @@ fun MyOpinionsScreen(
         onToggleSave = { opinion -> vm.toggleSave(opinion) { msg -> toast.show(msg) } },
         onDelete = { opinion -> vm.delete(opinion) { msg -> toast.show(msg) } },
         onLoadMore = vm::loadMore,
+        onRetry = vm::load,
     )
 }
 
@@ -160,68 +165,61 @@ internal fun MyOpinionsContent(
     onToggleSave: (Opinion) -> Unit,
     onDelete: (Opinion) -> Unit,
     onLoadMore: () -> Unit,
+    onRetry: () -> Unit = {},
 ) {
     val colors = LokipsTheme.colors
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = colors.ink, modifier = Modifier.size(28.dp))
-            }
-            Text(
-                "My Opinions",
-                style = LokipsType.sans(18, FontWeight.Bold),
-                color = colors.ink,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f),
-            )
-            if (ui.opinionId != null) {
-                Text("My ID: ${ui.opinionId}", style = LokipsType.sans(12), color = colors.muted, modifier = Modifier.padding(end = 8.dp))
-            } else {
-                Spacer(Modifier.size(44.dp))
-            }
-        }
-        HorizontalDivider(color = colors.line)
-        Text(
-            "All your opinions across every topic.",
-            style = LokipsType.sans(14),
-            color = colors.muted,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        OpinionsTopBar(
+            title = { BarTitle("My Opinions", ui.opinionId?.let { "You appear as $it" }) },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+            },
         )
         when {
-            !ui.loaded -> Centered("Loading…")
-            ui.error != null && ui.opinions.isEmpty() -> Centered(ui.error.orEmpty())
-            ui.opinions.isEmpty() -> Centered("You haven't posted an opinion yet.")
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            !ui.loaded -> OpinionsLoading()
+            ui.error != null && ui.opinions.isEmpty() -> EmptyStateView(
+                icon = LokipsIcons.Opinions,
+                title = ui.error.orEmpty(),
+                actionLabel = "Try again",
+                onAction = onRetry,
+            )
+            ui.opinions.isEmpty() -> EmptyStateView(
+                icon = LokipsIcons.Opinions,
+                title = "You haven't posted an opinion yet",
+                message = "Every opinion you write, on any topic, shows up here. Only you can see this list.",
+            )
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(ui.opinions, key = { it.id }) { opinion ->
                     val topic = opinion.topic ?: return@items
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(CardShape)
-                            .border(1.dp, colors.line, CardShape)
-                            .padding(16.dp),
-                    ) {
-                        Text(
-                            topic.name,
-                            style = LokipsType.sans(16, FontWeight.Bold),
-                            color = colors.blue,
-                            modifier = Modifier.clickable { onOpenTopic(topic.slug, opinion.id) },
-                        )
-                        Text(
-                            topic.description,
-                            style = LokipsType.sans(14, FontWeight.SemiBold),
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenTopic(topic.slug, opinion.id) }
+                                .padding(start = 12.dp, end = 6.dp, top = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // OpinionTopicRef carries no logo — the letter mark stands in.
+                            TopicMark(topic.name, logo = null, size = 20.dp)
+                            Text(
+                                topic.name,
+                                style = LokipsType.sans(14, FontWeight.SemiBold),
+                                color = colors.blue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "View all opinions",
+                                style = LokipsType.sans(13, FontWeight.SemiBold),
+                                color = colors.blue,
+                                modifier = Modifier
+                                    .clip(LokipsShapes.pill)
+                                    .clickable { onOpenTopic(topic.slug, null) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
                         OpinionCard(
                             opinion = opinion,
                             onVote = { dir -> onVote(opinion.id, dir) },
@@ -231,9 +229,7 @@ internal fun MyOpinionsContent(
                             onReport = {},
                             showIdentity = false,
                         )
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            OutlinePill("View all opinions", onClick = { onOpenTopic(topic.slug, null) })
-                        }
+                        HorizontalDivider(color = colors.border)
                     }
                 }
                 if (ui.cursor != null) {

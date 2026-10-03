@@ -37,6 +37,35 @@ export interface ApiMessage {
   readAt: number | null;
   /** Tombstoned by "delete for everyone" — render "This message was deleted". */
   deletedForEveryone?: boolean;
+  /** Share spec §3. Both null = nothing shared; id + null object = post deleted since. */
+  sharedPostId?: string | null;
+  sharedPost?: SharedPost | null;
+}
+
+export interface SharedPost {
+  id: string;
+  media: string[];
+  mediaType: string | null;
+  content: string;
+  author: { id: string; username: string; name: string; avatar: string | null } | null;
+}
+
+export interface ShareRecipient {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string | null;
+  isVerified?: boolean;
+}
+
+/** "Search people" list — eligibility-filtered, followers first. Not /search. */
+export async function fetchShareRecipients(
+  opts: { q?: string; cursor?: string | null } = {},
+): Promise<{ recipients: ShareRecipient[]; nextCursor: string | null }> {
+  const params = new URLSearchParams({ limit: '30' });
+  if (opts.q?.trim()) params.set('q', opts.q.trim());
+  if (opts.cursor) params.set('cursor', opts.cursor);
+  return apiGet(`/share-recipients?${params}`);
 }
 
 export interface MessagePage {
@@ -76,7 +105,7 @@ export async function fetchMessages(
 
 export async function sendMessageApi(
   conversationId: string,
-  body: { body: string; mediaUrl?: string | null; document?: { name: string; size: number }; replyTo?: string },
+  body: { body: string; mediaUrl?: string | null; document?: { name: string; size: number }; replyTo?: string; sharedPostId?: string },
 ): Promise<ApiMessage> {
   const r = await apiPost<{ message: ApiMessage }>(
     `/conversations/${encodeURIComponent(conversationId)}/messages`,

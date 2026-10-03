@@ -1,10 +1,7 @@
 package com.lokips.android.ui.feature.opinions
-
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,31 +14,34 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.lokips.android.core.common.CompactNumber
 import com.lokips.android.core.common.ShareLinks
 import com.lokips.android.core.network.userMessage
 import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Opinion
 import com.lokips.android.data.repository.OpinionRepository
+import com.lokips.android.ui.components.EmptyStateView
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.components.LokipsIcons
+import com.lokips.android.ui.components.LokipsPillButton
+import com.lokips.android.ui.components.PillKind
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -247,10 +247,10 @@ class LTopicDetailViewModel @Inject constructor(
 }
 
 /**
- * An L.Topic's thread (the prototype's `ThreadView`): back, the topic name
- * with its creator, description + counts, a pinned "Write opinion", then the
- * opinions best-first. [focusOpinionId] highlights and scrolls to one opinion
- * (shared links, and "My Opinions" → topic).
+ * An L.Topic's thread: the topic in the top bar (logo, name, creator), its
+ * description and counts, a pinned "Write opinion", then the opinions
+ * best-first, each laid out like a feed post. [focusOpinionId] highlights and
+ * scrolls to one opinion (shared links, and "My Opinions" → topic).
  */
 @Composable
 fun LTopicDetailScreen(
@@ -268,14 +268,12 @@ fun LTopicDetailScreen(
     val listState = rememberLazyListState()
     LaunchedEffect(slug, focusOpinionId) { vm.load(slug, focusOpinionId, compose) }
 
-    // Already ranked by the VM on server counts; sorting here would rank on the optimistic ones.
-    val sorted = ui.opinions
     val topic = ui.topic
 
-    // Two header items (description, pinned button) sit above the opinions.
+    // Two header items (about, pinned button) sit above the opinions.
     LaunchedEffect(focusOpinionId, topic?.id) {
         if (focusOpinionId == null || topic == null) return@LaunchedEffect
-        val index = sorted.indexOfFirst { it.id == focusOpinionId }
+        val index = ui.opinions.indexOfFirst { it.id == focusOpinionId }
         if (index >= 0) listState.scrollToItem(index + 2)
     }
 
@@ -335,77 +333,70 @@ internal fun LTopicDetailContent(
     // Already ranked by the VM on server counts; sorting here would rank on the optimistic ones.
     val sorted = ui.opinions
     val topic = ui.topic
+
     Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = colors.ink, modifier = Modifier.size(28.dp))
-            }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    topic?.name.orEmpty(),
-                    style = LokipsType.sans(18, FontWeight.Bold),
-                    color = colors.blue,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (topic != null) CreatorHandle(topic.creatorHandle, onOpenProfile)
-            }
-            // The reference header's small filled ▲▼ pair (decorative).
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clearAndSetSemantics { }) {
-                VoteTriangle(up = true, tint = colors.blue, size = 13.dp, filled = true)
-                VoteTriangle(up = false, tint = colors.blue, size = 13.dp, filled = true)
-            }
-            Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onCreateTopic), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Add, "Create a topic", tint = colors.blue, modifier = Modifier.size(24.dp))
-            }
-        }
-        HorizontalDivider(color = colors.line)
+        OpinionsTopBar(
+            title = { if (topic != null) TopicBarTitle(topic, onOpenProfile) },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = colors.ink) }
+            },
+            actions = {
+                // The reference header's small filled ▲▼ pair (decorative), then "create a topic".
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clearAndSetSemantics { },
+                ) {
+                    Icon(VoteIcons.UpFilled, null, tint = colors.blue, modifier = Modifier.size(13.dp))
+                    Icon(VoteIcons.DownFilled, null, tint = colors.blue, modifier = Modifier.size(13.dp))
+                }
+                IconButton(onClick = onCreateTopic) { Icon(Icons.Filled.Add, "Create a topic", tint = colors.ink) }
+            },
+        )
 
         when {
-            ui.missing -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Centered("This topic is gone.")
-                Text("Back", style = LokipsType.sans(14, FontWeight.Bold), color = colors.blue, modifier = Modifier.clickable(onClick = onBack))
-            }
-            topic == null -> Centered("Loading…")
+            ui.missing -> EmptyStateView(
+                icon = LokipsIcons.Opinions,
+                title = "This topic is gone",
+                actionLabel = "Back",
+                onAction = onBack,
+            )
+            topic == null -> OpinionsLoading()
             else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 40.dp)) {
                 item(key = "about") {
-                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                        Text(topic.description, style = LokipsType.sans(15, FontWeight.SemiBold), color = colors.ink)
-                        Row(
-                            modifier = Modifier.padding(top = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text("${formatCount(topic.opinionCount)} opinions", style = LokipsType.sans(14), color = colors.muted)
-                            ViewsCount(topic.views)
-                            ShareButton({ onShareTopic(topic) })
-                            SaveButton(topic.isSaved, onToggleSaveTopic)
+                    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 12.dp)) {
+                        Text(topic.description, style = LokipsType.sans(16), color = colors.ink, modifier = Modifier.padding(end = 6.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${opinionsLabel(topic.opinionCount)} · ${CompactNumber.format(topic.views)} views",
+                                style = LokipsType.sans(13),
+                                color = colors.muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ShareAction { onShareTopic(topic) }
+                            SaveAction(topic.isSaved, onToggleSaveTopic)
                         }
                     }
                 }
                 stickyHeader(key = "write") {
                     Column(Modifier.fillMaxWidth().background(colors.background)) {
-                        InkPill(
-                            "Write opinion",
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            height = 40.dp,
-                            textSize = 14,
+                        LokipsPillButton(
+                            text = "Write opinion",
                             onClick = onWrite,
+                            height = 40.dp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         )
-                        HorizontalDivider(color = colors.line)
+                        HorizontalDivider(color = colors.border)
                     }
                 }
                 if (sorted.isEmpty()) {
-                    item(key = "empty") { Centered("No opinions yet. Be the first.") }
+                    item(key = "empty") {
+                        EmptyStateView(icon = LokipsIcons.Opinions, title = "No opinions yet", message = "Be the first to share yours.")
+                    }
                 }
                 items(sorted, key = { it.id }) { opinion ->
                     LaunchedEffect(opinion.id) { onSeen(opinion.id) }
                     // animateItem: a re-ranked row slides to its new place, so the eye can follow the vote.
-                    Column(Modifier.animateItem().padding(horizontal = 16.dp)) {
+                    Column(Modifier.animateItem()) {
                         OpinionCard(
                             opinion = opinion,
                             onVote = { dir -> onVote(opinion.id, dir) },
@@ -415,18 +406,36 @@ internal fun LTopicDetailContent(
                             onReport = { onReport(opinion) },
                             highlight = opinion.id == focusOpinionId,
                         )
-                        HorizontalDivider(color = colors.line)
+                        HorizontalDivider(color = colors.border)
                     }
                 }
                 if (ui.cursor != null) {
                     item(key = "more") {
-                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            OutlinePill("Show more", onClick = onLoadMore)
-                        }
+                        LokipsPillButton(
+                            text = "Show more",
+                            onClick = onLoadMore,
+                            kind = PillKind.OUTLINE_BRAND,
+                            height = 36.dp,
+                            fontSize = 14,
+                            modifier = Modifier.padding(horizontal = 96.dp, vertical = 16.dp),
+                        )
                     }
                 }
             }
         }
     }
+}
 
+/** Logo, `L.name`, and "by @creator · Created …" (tap → their profile). */
+@Composable
+private fun TopicBarTitle(topic: LTopic, onOpenProfile: (String) -> Unit) {
+    val handle = topic.creatorHandle
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TopicMark(topic.name, topic.logo, size = 32.dp)
+        BarTitle(
+            title = topic.name,
+            subtitle = if (handle.isNotEmpty()) "by @$handle · ${topicCreatedLabel(topic.createdAt)}" else topicCreatedLabel(topic.createdAt),
+            onSubtitle = if (handle.isNotEmpty()) ({ onOpenProfile(handle) }) else null,
+        )
+    }
 }

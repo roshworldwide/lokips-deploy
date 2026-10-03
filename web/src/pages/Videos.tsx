@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2, VolumeX, Play, Heart, Repeat2, Share2 } from 'lucide-react';
 import { ReplyIcon } from '@/components/icons/ReplyIcon';
+import { SendPostDialog } from '@/components/SendPostDialog';
 import { useAuth } from '@/hooks/useAuth';
 import { fetchPost, fetchFeed, logImpression } from '@/lib/api/posts';
 import { apiPostVideoUrl } from '@/components/feed/ClipGrid';
@@ -286,17 +287,11 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
     window.dispatchEvent(new CustomEvent('userInteractionsChanged'));
   }, [reel.id, reel.reposts, reel.likes]);
 
+  const [sendOpen, setSendOpen] = useState(false);
   const handleShare = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    const shareUrl = `${window.location.origin}${window.location.pathname}#/social?post=${reel.id}`;
-    if (navigator.share) {
-      navigator.share({ title: reel.content || 'Check this video', url: shareUrl }).catch(() => {});
-    } else {
-      navigator.clipboard?.writeText(shareUrl).then(() => {
-        // Brief visual feedback handled by CSS flash
-      }).catch(() => {});
-    }
-  }, [reel.id, reel.content]);
+    setSendOpen(true);
+  }, []);
   
 
 
@@ -793,6 +788,17 @@ function ReelItem({ reel, isActive, isNear = true, currentUserId, isFollowing, o
             <Share2 style={{ width: 22, height: 22, color: '#FFFFFF', strokeWidth: 2 }} />
           </div>
         </button>
+        <SendPostDialog
+          open={sendOpen}
+          onClose={() => setSendOpen(false)}
+          post={{
+            id: reel.id,
+            media: reel.video ?? reel.mediaUrl ?? reel.media,
+            mediaType: 'video',
+            authorHandle: reel.authorHandle,
+            authorAvatar: reel.authorAvatar,
+          }}
+        />
 
         {/* Mute/Unmute */}
         <button

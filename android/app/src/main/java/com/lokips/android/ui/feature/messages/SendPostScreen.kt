@@ -88,8 +88,8 @@ private const val MAX_RECIPIENTS = 5
  * is no "Shared from @handle" line and no caption under the preview. The handle
  * and the media type live ON the media as overlays instead.
  *
- * §2 (hiding the preview when search takes focus) is not implemented here yet.
- * This must match iOS `SendPostView.swift` exactly — change both together.
+ * §2 (hiding the preview when search takes focus) is implemented below via
+ * `searchFocused`. Web's `SendPostDialog.tsx` is the same screen. This must match iOS `SendPostView.swift` exactly — change both together.
  */
 @Composable
 fun SendPostScreen(

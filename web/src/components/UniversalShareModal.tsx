@@ -23,6 +23,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { useAuth } from '@/hooks/useAuth';
 import { Post, AITool } from '@/lib/index';
 import { demoUsers } from '@/data/index';
+import { SendPostDialog } from './SendPostDialog';
 
 interface UniversalShareModalProps {
   isOpen: boolean;
@@ -32,7 +33,29 @@ interface UniversalShareModalProps {
   title?: string;
 }
 
-export function UniversalShareModal({ isOpen, onClose, item, itemType, title }: UniversalShareModalProps) {
+export function UniversalShareModal(props: UniversalShareModalProps) {
+  // Posts share through the inbox-aware Send dialog (share spec v2); tools,
+  // replies and comments keep the generic sheet below.
+  if (props.itemType === 'post') {
+    const { item } = props;
+    return (
+      <SendPostDialog
+        open={props.isOpen}
+        onClose={props.onClose}
+        post={{
+          id: item.id,
+          media: item.media,
+          mediaType: item.mediaType,
+          authorHandle: item.authorHandle,
+          authorAvatar: item.authorAvatar,
+        }}
+      />
+    );
+  }
+  return <GenericShareModal {...props} />;
+}
+
+function GenericShareModal({ isOpen, onClose, item, itemType, title }: UniversalShareModalProps) {
   const { user } = useAuth();
   const [shareText, setShareText] = useState('');
   const [copied, setCopied] = useState(false);

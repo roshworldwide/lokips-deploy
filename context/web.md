@@ -112,6 +112,8 @@ thread opened from Saved goes back to that tab. Clubs was removed
 from the web app on 2026-09-30 (the backend keeps serving it for iOS); the
 inert `clubId` fields on posts remain.
 
+**Sharing a post** (2026-10-03, share spec v2): a post's share opens `components/SendPostDialog.tsx` — `UniversalShareModal` delegates to it for `itemType === 'post'` (tools/replies keep the generic sheet), and the reel Share button in `pages/Videos.tsx` opens it too. It lists `GET /share-recipients`, sends one `sharedPostId` message per person (5 max, client-side), and Copy link / WhatsApp skip the list. On phones the preview hides while search has focus (spec §2); from `md` up it sits beside the list instead, since there is no keyboard. Inbox cards render via `components/SharedPostCard.tsx` from `Messages.tsx` (`sharedPost` on `ApiMessage`). Android/iOS counterparts: `SendPostScreen.kt` / `SendPostView.swift`.
+
 Authenticated routes render inside `XLayout`. Vanity URLs (`/u/:username`,
 `/@:username`) resolve through `src/components/HandleRedirects.tsx` — note the
 comment there about React Router v6 not matching a literal `@` glued to a param,

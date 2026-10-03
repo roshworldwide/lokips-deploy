@@ -4,6 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { toast } from 'sonner';
 import { SEO } from '@/components/SEO';
+import { SharedPostCard } from '@/components/SharedPostCard';
 import { AlertCircle, Check, CheckCheck, Loader2, MoreHorizontal } from 'lucide-react';
 import { useInbox } from '@/hooks/useInbox';
 import { useChat, ChatMessage } from '@/hooks/useChat';
@@ -724,6 +725,24 @@ function ChatView({ convId, conv, myId, markRead, onBack }: {
           const isSending = msg._status === 'sending';
           const isFailed = msg._status === 'error';
           const isDeleted = !!msg.deletedForEveryone;
+          if (!isDeleted && msg.sharedPostId) {
+            return (
+              <div
+                key={msg.id}
+                style={{ display: 'flex', flexDirection: 'column', alignItems: isMe ? 'flex-end' : 'flex-start', gap: 6, marginBottom: 12 }}
+              >
+                {msg.body && (
+                  <div style={{ maxWidth: '75%', padding: '8px 14px', borderRadius: 18, background: '#EFF3F4', color: '#0F1419', fontSize: 15, wordBreak: 'break-word' }}>
+                    {msg.body}
+                  </div>
+                )}
+                <SharedPostCard post={msg.sharedPost} />
+                <div style={{ fontSize: 11, color: '#536471' }}>
+                  {new Date(msg.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                </div>
+              </div>
+            );
+          }
           return (
             <div
               key={msg.id}

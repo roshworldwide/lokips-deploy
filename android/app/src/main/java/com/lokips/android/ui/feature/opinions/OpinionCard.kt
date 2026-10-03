@@ -8,31 +8,30 @@ import android.graphics.RectF
 import android.net.Uri
 import android.util.Base64
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,8 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
@@ -52,18 +51,22 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lokips.android.core.common.CompactNumber
+import com.lokips.android.core.common.RelativeTime
 import com.lokips.android.data.model.LTopic
 import com.lokips.android.data.model.Opinion
 import com.lokips.android.data.model.OpinionViews
 import com.lokips.android.data.repository.OpinionRepository
 import com.lokips.android.ui.app.LocalCurrentUser
 import com.lokips.android.ui.components.LocalToastController
+import com.lokips.android.ui.feature.feed.Action
+import com.lokips.android.ui.theme.LokipsShapes
 import com.lokips.android.ui.theme.LokipsTheme
 import com.lokips.android.ui.theme.LokipsType
 import kotlinx.coroutines.CoroutineScope
@@ -76,11 +79,12 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /**
- * One anonymous opinion (web `OpinionCard`): "bt" avatar + opinion ID + age,
- * text clamped to 4 lines with Show more, then the reference card's action
- * row: outline ▲ count, ▼ count (12dp apart), a clear 24dp gap, the views,
- * and share / save at the far end. The ⋯ menu (delete own / report) isn't in
- * the prototype — anonymous content needs a report path under Play's UGC policy.
+ * One anonymous opinion, laid out like a feed post: "bt" avatar, opinion ID
+ * and age, then the text (6 lines, "Show more"), then the action row in the
+ * post action bar's sizes. Blank 65 C: the votes are outline triangles, the two
+ * ~12dp apart, then a clear ~24dp gap before the views, share and save at the
+ * far end. The ⋯ menu (delete own / report) isn't in the prototype — anonymous
+ * content needs a report path under Play's UGC policy.
  */
 @Composable
 fun OpinionCard(
@@ -97,51 +101,43 @@ fun OpinionCard(
     val colors = LokipsTheme.colors
     var expanded by remember(opinion.id) { mutableStateOf(false) }
     var overflows by remember(opinion.id) { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
 
     Column(
         modifier
             .fillMaxWidth()
-            .let { if (highlight) it.clip(CardShape).background(colors.blueWash).padding(horizontal = 8.dp) else it }
-            .padding(vertical = 12.dp),
+            .background(if (highlight) colors.blueWash else Color.Transparent)
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (showIdentity) {
-                BtAvatar(opinion.avatarSeed)
-                Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (showIdentity) BtAvatar(opinion.avatarSeed)
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (showIdentity) {
                     Text(
                         opinion.authorOpinionId,
-                        style = LokipsType.sans(14, FontWeight.Bold),
+                        style = LokipsType.sans(15, FontWeight.Bold),
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    Text(formatAgo(opinion.createdAt), style = LokipsType.sans(14), color = colors.muted)
+                    Text("·", color = colors.muted.copy(alpha = 0.5f))
                 }
-            } else {
-                Text(formatAgo(opinion.createdAt), style = LokipsType.sans(14), color = colors.muted, modifier = Modifier.weight(1f))
+                Text(RelativeTime.short(opinion.createdAt), style = LokipsType.sans(13), color = colors.muted, maxLines = 1)
             }
-            Box {
-                Box(Modifier.size(32.dp).clip(PillShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.MoreHoriz, "Opinion options", tint = colors.muted, modifier = Modifier.size(16.dp))
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (opinion.isMine) {
-                        DropdownMenuItem(text = { Text("Delete opinion", color = colors.error) }, onClick = { menu = false; onDelete() })
-                    } else {
-                        DropdownMenuItem(text = { Text("Report opinion") }, onClick = { menu = false; onReport() })
-                    }
-                }
-            }
+            OpinionMenu(isMine = opinion.isMine, onDelete = onDelete, onReport = onReport)
         }
         Text(
             opinion.text,
             style = LokipsType.sans(15),
             color = colors.ink,
-            maxLines = if (expanded) Int.MAX_VALUE else 4,
+            maxLines = if (expanded) Int.MAX_VALUE else 6,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = if (showIdentity) 6.dp else 2.dp),
         )
         if (overflows || expanded) {
             Text(
@@ -152,40 +148,28 @@ fun OpinionCard(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 44.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VoteButton(up = true, voted = opinion.myVote == "up", count = opinion.upvotes) { onVote("up") }
-            Spacer(Modifier.width(VoteGap))
-            VoteButton(up = false, voted = opinion.myVote == "down", count = opinion.downvotes) { onVote("down") }
-            // The votes and the views are different things — keep them visibly apart.
-            Spacer(Modifier.width(VotesToViewsGap))
-            ViewsCount(opinion.views, iconSize = 18.dp)
+            // Adjacent action atoms' 6dp paddings put the votes ~12dp apart; the
+            // spacer makes it ~24dp to the views — votes and views are different things.
+            VoteAction(up = true, voted = opinion.myVote == "up", count = opinion.upvotes) { onVote("up") }
+            VoteAction(up = false, voted = opinion.myVote == "down", count = opinion.downvotes) { onVote("down") }
+            Spacer(Modifier.width(12.dp))
+            Action(Icons.Outlined.Visibility, opinion.views, colors.muted, 18.dp, 13, "Views") {}
             Spacer(Modifier.weight(1f))
-            ShareButton(onShare, size = 44.dp, iconSize = 20.dp, tint = colors.muted)
-            SaveButton(opinion.isSaved, onToggleSave, size = 44.dp, iconSize = 20.dp, tint = colors.muted)
+            ShareAction(onShare)
+            SaveAction(opinion.isSaved, onToggleSave)
         }
     }
 }
 
 /**
- * Between the ▲ count and the ▼. The triangle's own box adds ~2.5dp of margin,
- * so the visible gap is ~12dp (the spec's "two vote buttons ~12dp apart").
- */
-internal val VoteGap = 10.dp
-
-/**
- * Between the ▼ count and the views (eye + count). With the eye glyph's ~1dp
- * margin the visible gap is ~24dp — clearly apart from the votes.
- */
-internal val VotesToViewsGap = 23.dp
-
-/**
- * Outline triangle + its count, like the reference's `voteButton`: Lokips blue
- * when up-voted, danger red when down-voted, muted grey otherwise.
+ * One vote: outline triangle + count at the post action atom's size — Lokips
+ * blue when up-voted, danger red when down-voted, muted otherwise (Blank 65 C1).
  */
 @Composable
-private fun VoteButton(up: Boolean, voted: Boolean, count: Int, onClick: () -> Unit) {
+private fun VoteAction(up: Boolean, voted: Boolean, count: Int, onClick: () -> Unit) {
     val colors = LokipsTheme.colors
     val tint = when {
         !voted -> colors.muted
@@ -195,22 +179,45 @@ private fun VoteButton(up: Boolean, voted: Boolean, count: Int, onClick: () -> U
     val label = if (up) "Upvote" else "Downvote"
     Row(
         modifier = Modifier
-            .height(44.dp)
             .clickable(onClickLabel = label, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$label, ${formatCount(count)}"
                 stateDescription = if (voted) (if (up) "Upvoted" else "Downvoted") else "Not voted"
-            },
+            }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        VoteTriangle(up = up, tint = tint)
-        Text(formatCount(count), style = LokipsType.sans(14), color = tint)
+        Icon(if (up) VoteIcons.Up else VoteIcons.Down, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(CompactNumber.format(count), style = LokipsType.sans(13), color = tint)
+    }
+}
+
+/** A post's ⋯, for an opinion: delete your own, report anyone else's. */
+@Composable
+private fun OpinionMenu(isMine: Boolean, onDelete: () -> Unit, onReport: () -> Unit) {
+    val colors = LokipsTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Icon(
+            Icons.Filled.MoreHoriz,
+            "Opinion options",
+            tint = colors.muted,
+            modifier = Modifier.size(28.dp).clip(CircleShape).clickable { open = true }.padding(4.dp),
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (isMine) {
+                DropdownMenuItem(text = { Text("Delete opinion", color = colors.error) }, onClick = { open = false; onDelete() })
+            } else {
+                DropdownMenuItem(text = { Text("Report opinion", color = colors.ink) }, onClick = { open = false; onReport() })
+            }
+        }
     }
 }
 
 /**
- * "Write your opinion" sheet (web `ComposeModal`, the reference `ComposeView`).
+ * "Write your opinion" (web `ComposeModal`, the reference `ComposeView`), laid
+ * out like the post composer.
  *
  * The "You'll appear as <opinion ID>" line sits under the title, outside the
  * scrolling body, so the keyboard never covers it while typing. [opinionId]
@@ -236,7 +243,12 @@ fun ComposeOpinionDialog(
     }
 }
 
-/** The sheet inside [ComposeOpinionDialog]'s window — split out so it renders headlessly. */
+/**
+ * The sheet inside [ComposeOpinionDialog]'s window — split out so it renders
+ * headlessly. Close on the left and the "Post" pill on the right (the post
+ * composer's top bar), the pinned identity line, then the topic it's going to
+ * and the text beside the draft's "bt" avatar.
+ */
 @Composable
 internal fun ComposeOpinionSheet(
     topic: LTopic,
@@ -251,59 +263,46 @@ internal fun ComposeOpinionSheet(
     var text by remember { mutableStateOf(initialText) }
     var truncated by remember { mutableStateOf(false) }
     val avatarSeed = remember { "draft-" + UUID.randomUUID().toString().replace("-", "").take(8) }
-    val canPost = text.isNotBlank() && text.length <= 5000 && !posting
+    val canPost = text.isNotBlank() && text.length <= 5000
 
     Column(
         modifier
             .fillMaxWidth()
             .padding(8.dp)
-            .clip(CardShape)
+            .clip(LokipsShapes.card)
             .background(colors.background),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.size(44.dp).clip(PillShape).clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Close, "Close", tint = colors.ink, modifier = Modifier.size(20.dp))
-            }
-            Text("Write your opinion", style = LokipsType.sans(20, FontWeight.Bold), color = colors.ink)
+            IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close", tint = colors.ink) }
+            Text("Write your opinion", style = LokipsType.sans(17, FontWeight.SemiBold), color = colors.ink, modifier = Modifier.weight(1f))
+            SubmitPill("Post", enabled = canPost, busy = posting) { onPost(text, avatarSeed) }
         }
         OpinionIdentityLine(
             opinionId = opinionId,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
         )
-        HorizontalDivider(color = colors.line)
+        HorizontalDivider(color = colors.border)
         Column(
             Modifier
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TopicMark(topic.name, topic.logo)
-                    Box(Modifier.padding(top = 4.dp).width(2.dp).fillMaxHeight().background(colors.line))
-                }
-                Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
-                    Text(topic.name, style = LokipsType.sans(18, FontWeight.Bold), color = colors.blue)
-                    Text(topicCreatedLabel(topic.createdAt), style = LokipsType.sans(14), color = colors.muted)
-                    Text(
-                        topic.description,
-                        style = LokipsType.sans(15, FontWeight.SemiBold),
-                        color = colors.ink,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    Text(
-                        "Writing in ${topic.name}",
-                        style = LokipsType.sans(14),
-                        color = colors.blue,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(LokipsShapes.input).background(colors.hover).padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TopicMark(topic.name, topic.logo, size = 32.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(topic.name, style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(topic.description, style = LokipsType.sans(13), color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BtAvatar(avatarSeed)
                 Column(Modifier.weight(1f)) {
                     BasicTextField(
@@ -312,13 +311,13 @@ internal fun ComposeOpinionSheet(
                             truncated = it.length > 5000
                             text = it.take(5000)
                         },
-                        textStyle = LokipsType.sans(15).copy(color = colors.ink),
+                        textStyle = LokipsType.sans(18).copy(color = colors.ink),
                         cursorBrush = SolidColor(colors.blue),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 176.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                         decorationBox = { field ->
                             Box {
                                 if (text.isEmpty()) {
-                                    Text("What do you think? Speak freely.", style = LokipsType.sans(15), color = colors.muted)
+                                    Text("What do you think? Speak freely.", style = LokipsType.sans(18), color = colors.muted)
                                 }
                                 field()
                             }
@@ -333,31 +332,7 @@ internal fun ComposeOpinionSheet(
                 }
             }
             if (truncated) {
-                Text("Max 5000 characters.", style = LokipsType.sans(14), color = colors.error, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-        HorizontalDivider(color = colors.line)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        ) {
-            Box(
-                Modifier.height(40.dp).clip(PillShape).border(1.dp, colors.line, PillShape).clickable(onClick = onDismiss).padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Cancel", style = LokipsType.sans(14, FontWeight.Bold), color = colors.ink)
-            }
-            Box(
-                Modifier
-                    .height(40.dp)
-                    .alpha(if (canPost) 1f else 0.4f)
-                    .clip(PillShape)
-                    .background(colors.blue)
-                    .clickable(enabled = canPost) { onPost(text, avatarSeed) }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Post opinion", style = LokipsType.sans(14, FontWeight.Bold), color = colors.onBrand)
+                Text("Max 5000 characters.", style = LokipsType.sans(13), color = colors.error, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -382,7 +357,7 @@ internal fun OpinionIdentityLine(opinionId: String?, modifier: Modifier = Modifi
             append("You'll appear under your anonymous opinion ID. Anonymous to others, always.")
         }
     }
-    Text(line, style = LokipsType.sans(14), color = colors.muted, modifier = modifier)
+    Text(line, style = LokipsType.sans(13), color = colors.muted, modifier = modifier)
 }
 
 /** Copies [url] and shows "Link copied" — the prototype's share behaviour. */

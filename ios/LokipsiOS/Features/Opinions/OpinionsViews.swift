@@ -494,6 +494,7 @@ struct ComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var blocked = false
+    @FocusState private var writing: Bool
 
     var body: some View {
         NavigationStack {
@@ -516,20 +517,43 @@ struct ComposeView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("compose-identity")
+                // Lokips (client 2026-10-03): show where you're typing — the
+                // field is outlined (blue while focused), has a placeholder and
+                // a blue caret, and is focused when the sheet opens.
                 ZStack(alignment: .bottomTrailing) {
-                    TextEditor(text: $text)
-                        .frame(minHeight: 180)
-                        .onChange(of: text) { _, value in
-                            if value.count > 5000 {
-                                text = String(value.prefix(5000))
-                                blocked = true
-                            } else {
-                                blocked = false
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $text)
+                            .focused($writing)
+                            .scrollContentBackground(.hidden)
+                            .tint(LokipsColor.blue)
+                            .frame(minHeight: 180)
+                            .onChange(of: text) { _, value in
+                                if value.count > 5000 {
+                                    text = String(value.prefix(5000))
+                                    blocked = true
+                                } else {
+                                    blocked = false
+                                }
                             }
+                        if text.isEmpty {
+                            Text("What do you think? Speak freely.")
+                                .foregroundStyle(LokipsColor.muted)
+                                .padding(.top, 8)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
                         }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 22)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(writing ? LokipsColor.blue : LokipsColor.line, lineWidth: writing ? 1.5 : 1)
+                    )
                     Text("\(text.count)/5000")
                         .font(.caption)
                         .foregroundStyle(LokipsColor.muted)
+                        .padding(8)
                 }
                 if blocked {
                     Text("Max 5000 characters.").font(.subheadline).foregroundStyle(LokipsColor.danger)
@@ -547,6 +571,11 @@ struct ComposeView: View {
                     }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+            .task {
+                // A sheet can't take focus mid-presentation; give it a beat.
+                try? await Task.sleep(for: .milliseconds(350))
+                writing = true
             }
         }
     }

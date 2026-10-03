@@ -73,8 +73,8 @@ server treats as "seen": `PostCardView` logs one when a card composes, and
 ## Navigation notes
 
 The Social screen, and only that screen, has a bottom bar (`SocialBottomBar`
-in `FeedScreen.kt`): Home, Videos, Opinions, Messages. Home is always
-highlighted and opens the drawer. Its icons and the drawer's Videos /
+in `FeedScreen.kt`): Home, Clips, Opinions, Messages. Home is always
+highlighted and opens the drawer. Its icons and the drawer's Clips /
 Messages / Opinions icons are `ui/components/LokipsIcons.kt`: lucide-style
 outline vectors, because the design's icons have no Material equivalent. Web
 uses the same lucide shapes. `LokipsIcons.Reply` (a rounded-rectangle bubble)
@@ -83,10 +83,25 @@ notifications, DM "Replying to" — matching web's `ReplyIcon`.
 
 The drawer (`ui/app/NavDrawer.kt`) is the primary nav. **Opinions**
 (`ui/feature/opinions/`) took Saved's row; Saved moved into the More dropdown.
-It's a Compose port of the web Opinions screens: home (`OpinionsScreen`), a
-thread (`LTopicDetailScreen`, routed by slug via `LTopicRoute`), `MyOpinionsScreen`
-and `CreateTopicScreen`. `TopicCard` in `LTopicCard.kt` is shared with the
-profile "L.Topics" tab. Screens hold their own ViewModels rather than a shared
+Its behaviour and copy come from the Opinions prototype (`OpinionsApp.tsx`, a
+Grok workspace); since 2026-10-03 its **look is the app's own** (as web did on
+2026-10-01), light and dark: home (`OpinionsScreen`), a thread
+(`LTopicDetailScreen`, routed by slug via `LTopicRoute`), `MyOpinionsScreen`
+and `CreateTopicScreen` use Material `TopAppBar`s (drawer avatar on home, back
+or close elsewhere), topics and opinions are feed-post rows split by
+`colors.border` hairlines, actions reuse the feed's `Action` atom
+(`ui/feature/feed/PostActionsBar.kt`), buttons are `LokipsPillButton` /
+Follow-sized `OpinionPill`s, and "Write your opinion" / "Create a topic" put
+their submit pill in the top bar like the post composer. Blank 65 C holds
+within that look: votes are the reference's **outline triangles**
+(`VoteIcons`, SF Symbols' `arrowtriangle.*`; the thread bar's decorative pair
+is filled), the two ~12dp apart and the views ~24dp after them; the compose
+sheet pins "You'll appear as <opinion ID>" under its title, outside the
+scroll (`OpinionIdentityLine`, with the session's `opinionId` standing in
+until `GET /opinions/me` answers). Thread, My Opinions and the compose sheet
+have stateless `*Content` / `ComposeOpinionSheet` bodies for the screenshot
+and `Blank65InteractionTest` tests. Shared pieces live in `LTopicCard.kt`;
+`TopicCard` there is also the profile "L.Topics" tab's card. Screens hold their own ViewModels rather than a shared
 store, because a singleton would carry one account's opinion ID across an
 account switch. `LTopicDetailViewModel` keeps the thread ranked (`ThreadOrder`:
 score, upvotes, newest) and re-ranks only on the vote's server response, not
@@ -135,7 +150,8 @@ artifacts.
   keyboard restores it. The feed's post share still uses the chooser. The
   5-recipient cap is client-side because there is no batch share endpoint: the
   ViewModel loops `findOrCreate` + `send` per recipient. It must stay identical
-  to iOS `SendPostView.swift` — the spec requires the two to match.
+  to iOS `SendPostView.swift` — the spec requires the two to match. Web's
+  `SendPostDialog.tsx` is the same screen (side-by-side on desktop).
 - **`core/common/MediaAspect.kt` is one of three copies** of the Fit-don't-crop
   rule (web and iOS hold the others) — see [monorepo.md](monorepo.md).
   `RESIZE_MODE_ZOOM` is reachable only for a vertical clip in the reels player;

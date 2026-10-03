@@ -136,3 +136,6 @@ tunnel.ps1
 # labels itself temporary and the data dir lives outside the repo.
 backend/__pgup.mjs
 .pgdata-lokips/
+
+# Serena code-tool settings (local to each machine)
+.serena/
