@@ -8,6 +8,8 @@ import com.lokips.android.data.model.Post
 import com.lokips.android.data.repository.PostRepository
 import com.lokips.android.data.repository.PostRepository.FeedKind
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +39,11 @@ class FeedStore @Inject constructor(
         val isRefreshing: Boolean = false,
         val error: ApiError? = null,
         val hasMore: Boolean = true,
+        /**
+         * When the server built the batch on screen (its clock, epoch ms) — what
+         * the "N new posts" check counts from. Null until a feed call returns one.
+         */
+        val servedAt: Long? = null,
     )
 
     private val _postsById = MutableStateFlow<Map<String, Post>>(emptyMap())
@@ -54,10 +61,29 @@ class FeedStore @Inject constructor(
 
     // MARK: - Fetching
 
-    suspend fun refresh(kind: FeedKind) {
+    /**
+     * Replace the tab with a fresh batch. Returns true when it did.
+     *
+     * [since] — a previous batch's `servedAt` — puts the posts that went live
+     * after it first (the "N new posts" pill's refresh). [minVisibleMs] keeps
+     * [TabState.isRefreshing] up for at least that long before the new batch
+     * swaps in, so a refresh the user didn't pull for (coming back to the app)
+     * still reads as one even on a fast network.
+     */
+    suspend fun refresh(kind: FeedKind, since: Long? = null, minVisibleMs: Long = 0): Boolean {
         updateTab(kind) { it.copy(isRefreshing = true, error = null) }
+        var done = false
         try {
-            val page = postRepository.feed(kind, cursor = null, limit = 20)
+            val page = if (minVisibleMs <= 0) {
+                postRepository.feed(kind, cursor = null, limit = 20, since = since)
+            } else {
+                // The floor runs alongside the request: the batch lands after
+                // whichever takes longer.
+                coroutineScope {
+                    val floor = launch { delay(minVisibleMs) }
+                    postRepository.feed(kind, cursor = null, limit = 20, since = since).also { floor.join() }
+                }
+            }
             // Cache every post — the continuations are needed to unroll a thread
             // on the post page — but list only the heads.
             mergePosts(page.items)
@@ -70,11 +96,18 @@ class FeedStore @Inject constructor(
                     nextCursor = page.nextCursor,
                     hasMore = page.nextCursor != null,
                     isRefreshing = false,
+                    servedAt = page.servedAt,
                 )
             }
+            done = true
         } catch (e: ApiError) {
             updateTab(kind) { it.copy(error = e, isRefreshing = false) }
+        } finally {
+            // Cancelled mid-flight (the screen that asked went away): this store
+            // outlives it, so don't leave the tab stuck in "refreshing".
+            if (!done && tabs.getValue(kind).value.isRefreshing) updateTab(kind) { it.copy(isRefreshing = false) }
         }
+        return done
     }
 
     suspend fun loadMore(kind: FeedKind) {
@@ -143,28 +176,6 @@ class FeedStore @Inject constructor(
                 putPost(current)
             }
         }
-    }
-
-    /**
-     * Poll page 1 WITHOUT touching tab order/scroll: fetches the newest page,
-     * merges it into the SSOT cache, and returns the posts not already in the
-     * tab. Used by the feed's background "new posts" poll — the caller buffers
-     * them behind a pill instead of yanking the list.
-     */
-    suspend fun peekNewPosts(kind: FeedKind): List<Post> {
-        val page = postRepository.feed(kind, cursor = null, limit = 20)
-        mergePosts(page.items)
-        val known = tabs.getValue(kind).value.postIds.toSet()
-        return page.items.filter { it.id !in known && !it.isThreadContinuation }
-    }
-
-    /** Prepend a batch of posts (buffered "new posts"), preserving their order. */
-    fun prependAll(posts: List<Post>, kind: FeedKind = FeedKind.FOR_YOU) {
-        if (posts.isEmpty()) return
-        mergePosts(posts)
-        val ids = FeedShuffle.apply(posts.map(Post::id))
-        val idSet = ids.toSet()
-        updateTab(kind) { it.copy(postIds = ids + it.postIds.filter { id -> id !in idSet }) }
     }
 
     /** Insert a freshly created post at the top of a tab (after ComposePost). */

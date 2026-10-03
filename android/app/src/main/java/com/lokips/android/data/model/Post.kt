@@ -109,6 +109,31 @@ data class ReplySettings(
 data class PostListEnvelope(
     val posts: List<Post>,
     val nextCursor: String? = null,
+    /**
+     * Social feed only: when the server built this batch (epoch ms, the
+     * server's clock). The "N new posts" check asks `GET /feed/new` for posts
+     * that went live after it. Null from older servers and other lists.
+     */
+    val servedAt: Long? = null,
+)
+
+/**
+ * `GET /feed/new?since=<servedAt>` — how many posts the viewer hasn't seen went
+ * live after their feed was served (their own excluded), with up to three of
+ * the authors for the "N new posts" pill.
+ */
+@Serializable
+data class NewPostsResponse(
+    val count: Int = 0,
+    val authors: List<NewPostAuthor> = emptyList(),
+)
+
+@Serializable
+data class NewPostAuthor(
+    val id: String,
+    val name: String = "",
+    val username: String = "",
+    val avatar: String? = null,
 )
 
 @Serializable
