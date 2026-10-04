@@ -471,21 +471,27 @@ function flushViews() {
   );
 }
 
-// ── Display helpers ──────────────────────────────────────────────────────────
-/** iOS `BtMark`'s palette (OpinionsViews.swift): blue, pink, green, yellow, purple. */
-const PALETTE = ['#1D9BF0', '#F91880', '#00BA7C', '#FFD400', '#7856FF'] as const;
+// ── Display helpers (ported from the Opinions prototype) ─────────────────────
+const PALETTE = ['#1D9BF0', '#F91880', '#00BA7C', '#FFD400', '#7856FF', '#FF7A00', '#F4212E'] as const;
 
-/**
- * The anonymous "bt" mark's solid colour, picked from the seed like iOS does.
- * FNV-1a rather than iOS's `hashValue`, which Swift re-seeds every launch.
- */
+/** Deterministic solid / gradient fill for the anonymous "bt" avatar. */
 export function avatarBackground(seed: string): string {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) {
     h ^= seed.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  return PALETTE[(h >>> 0) % PALETTE.length];
+  h >>>= 0;
+  const at = (shift: number) => PALETTE[(h >>> shift) % PALETTE.length];
+  const a = at(0);
+  let b = at(3);
+  if (b === a) b = PALETTE[(PALETTE.indexOf(a) + 1) % PALETTE.length];
+  let c = at(6);
+  if (c === a || c === b) c = PALETTE[(PALETTE.indexOf(b) + 2) % PALETTE.length];
+  const mode = h % 3;
+  if (mode === 0) return a;
+  if (mode === 1) return `linear-gradient(45deg, ${a}, ${b})`;
+  return `linear-gradient(45deg, ${a}, ${b}, ${c})`;
 }
 
 export const formatCount = (n: number) => n.toLocaleString('en-US');

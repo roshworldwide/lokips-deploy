@@ -166,25 +166,18 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Opinions (src/pages/Opinions.tsx + src/components/opinions/) is drawn after
-   the iOS app (Features/Opinions/OpinionsViews.swift) since 2026-10-04: its
-   `LokipsColor` hex values, not the shadcn tokens above, and light-only like
-   iOS whatever the app's theme. Every Opinions root carries `.op-root` (the
-   page, the profile L.Topics tab, Saved's Opinions tab, its ⋯ menus and
-   confirm dialogs, which portal out); this sets their ink, light form
-   controls and the system font iOS uses (SF on Apple devices).
+/* Opinions (src/pages/Opinions.tsx + src/components/opinions/) uses the app's
+   shadcn tokens above, like every other page.
 
+   Layout tokens for every Opinions root (the page, the profile L.Topics tab).
    --op-top: where sticky headers start. At ≤768px the "header" rule further
    down pins XLayout's top bar `fixed` over the scroll container, so they
    start under it; wider, the bar (if shown) sits above the container.
-   --op-bar: the height of each screen's sticky nav bar, so a card scrolled
-   into view clears it. */
+   --op-bar: the height of each screen's sticky header, so the thread's
+   topic rail can stick beneath it. */
 .op-root {
   --op-top: 0px;
-  --op-bar: 3.5rem;
-  color: #0f1419;
-  color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --op-bar: 4rem;
 }
 @media (max-width: 768px) {
   .op-root {

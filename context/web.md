@@ -57,57 +57,45 @@ one route, `/opinions/*` → `pages/Opinions.tsx`, whose screens are picked from
 the path: `/opinions`, `/opinions/my-opinions`, `/opinions/new-topic`,
 `/opinions/:slug[/:opinionId]`. Slugs are letters and digits only, so the
 hyphenated names can't collide with a topic. Behaviour is ported from an
-external prototype (`OpinionsApp.tsx` from a Grok workspace); since 2026-10-04
-the LOOK is the iOS app's (`Features/Opinions/OpinionsViews.swift`), replacing
-the 2026-10-01 shadcn/bento/topic-rail look: iOS `LokipsColor` as literal hex
-(`C` in `OpinionsUI.tsx`), SwiftUI text styles as px (`T`), the system font,
-no theme tokens — and, like iOS, **light-only**: `.op-root` sets ink and
-`color-scheme: light`, and the page lifts `dark` off `<html>` while mounted
-(`useLightOnly`), so the app frame around it goes light too; Opinions blocks on
-Saved and the profile tab stay light on a dark page. Screens are a centred
-600px column (laptop only, no phone layout) under a sticky iOS-style `NavBar`
-(‹ Back · title · trailing): home is `TopicCard` rows with a "My opinions"
-capsule and a floating "+"; a thread is description, counts, a full-width
-"Write opinion" capsule, then the opinions; My Opinions is bordered cards.
-Every Opinions root (page, profile tab, Saved tab, and the portalled ⋯ menus /
-confirm dialogs) carries `.op-root`, which sets the sticky-offset tokens
-`--op-top`/`--op-bar` and opts the subtree out of the legacy element CSS (see
-Gotchas). Its state lives in a **zustand** store
-(`components/opinions/store.ts`) — the one place the app uses zustand — keyed
-by id so a vote, save, view or delete updates every screen.
+external prototype (`OpinionsApp.tsx` from a Grok workspace); since 2026-10-01
+the look is the app's own — shadcn tokens and `ui/button`, no private palette —
+laid out for laptop widths only (there is no phone layout). Each screen opens
+with a sticky `ScreenBar`; home and My Opinions share one with Social-style pill
+tabs, the viewer's opinion ID and "New topic". Topics are bento cards in a
+two-column grid; a thread is the opinions list beside a sticky 18rem topic rail
+that holds "Write opinion". Every Opinions root
+carries `.op-root`, which sets the sticky-offset tokens `--op-top`/`--op-bar`
+and opts the subtree out of the legacy element CSS (see Gotchas). Its state lives in
+a **zustand** store (`components/opinions/store.ts`) — the one place the app
+uses zustand — keyed by id so a vote, save or view updates every screen.
 Every screen has explicit states: a spinner while loading, an empty state with
 a call to action, and an `ErrorState` with "Try again" when the first load
 fails. A thread shows "topic is gone" only for a 404. A failed refresh over
 already-loaded data, or a failed "Show more" (`LoadMore`), toasts instead and
 keeps what is on screen. Home's infinite scroll falls back to a "Show more"
-button after a failed page. The compose sheet and Create Topic show a failed
+button after a failed page. The compose dialog and Create Topic show a failed
 submit inline and keep the draft; the store's `postOpinion` throws rather than
 toasting.
-**Deleting** (2026-10-04): every opinion has a ⋯ at its top right — "Delete
-opinion" for its author (`isMine`), "Report opinion" for everyone else; a
-topic's ⋯ ("Delete topic", on `TopicCard` and the thread bar) shows only when
-the topic's `isMine` (on every serialized topic; missing = false). Both
-confirm first (`ConfirmDelete`), then `DELETE /opinions/:id` or
-`DELETE /opinions/topics/:idOrSlug`; `removeOpinion`/`removeTopic` drop the
-entries from the store's maps, so home, thread, My Opinions, Saved and the
-profile tab lose them at once, and fix the topic's count. Errors toast; a
-deleted topic sends the thread to `/opinions`.
 Votes are OUTLINE triangles (`VoteTriangle`, like the apps' SF Symbols
 `arrowtriangle.up/down`), never filled: a cast vote shows only in the colour —
-`#1D9BF0` up, `#F4212E` down, `#536471` otherwise — with the count beside each;
+`#1D9BF0` up, `#F4212E` down, muted otherwise — with the count beside each;
 up and down sit 12px apart and the views (eye + count) 24px after them
-(2026-10-03). The "bt" mark is one of iOS `BtMark`'s five solid colours, from
-an FNV hash of the seed. The compose sheet (iOS `ComposeView`: Cancel · title ·
-Post opinion on top, then the topic and "Writing in …") shows "You'll appear
-as <opinionId>. Anonymous to others, always." beside the draft's "bt" mark,
-above the outlined editor (`ComposeIdentity`; the ID from `GET /opinions/me`
-via the store's deduplicated `ensureViewer`, with loading and fallback + Retry
-lines). On phones the sheet sits in an overlay sized to the VISUAL viewport
-(`useVisibleViewport` in `hooks/useKeyboardInset.ts`, shared with the share
-dialog), so the keyboard never covers that line or the buttons. The store is
-bound to the signed-in account (`bindAccount`, called by `OpinionsAccountGate`
-and Saved): the "add account" flow signs in without a page reload, and the
-store used to keep the first account's opinion ID, My Opinions, votes and saves.
+(2026-10-03). The compose sheet shows "You'll appear as <opinionId>. Anonymous
+to others, always." with the draft's "bt" mark in a row under its title, above
+the text box (`ComposeIdentity`; the ID from `GET /opinions/me` via the store's
+deduplicated `ensureViewer`, with loading and fallback + Retry lines). On phones
+the sheet sits in an overlay sized to the VISUAL viewport, so the keyboard
+never covers that line or the buttons. The store is bound to the signed-in
+account (`bindAccount`, called by `OpinionsAccountGate` and Saved): the "add
+account" flow signs in without a page reload, and the store used to keep the
+first account's opinion ID, My Opinions, votes and saves.
+**Deleting** (2026-10-04): an opinion's ⋯ (`OpinionMenu`) has "Delete opinion"
+for its author, "Report opinion" for everyone else, as before; the thread's
+topic rail has a ⋯ (`TopicMenu`) with "Delete topic" only when the topic's
+`isMine` — it confirms (an `AlertDialog`), then `removeTopic` drops the topic
+and its opinions from every list and the thread goes to `/opinions`. (A
+2026-10-04 restyle to the iOS look was reverted on the user's call the same
+day — web keeps this look; Android uses the iOS one.)
 Nav icons: Clips (the former Videos; the route is still `/videos`) `PlayCircle`, Messages `MessageCircle`, and Opinions
 `components/icons/OpinionsIcon.ts` (a custom lucide icon, arrows in a circle)
 match the Android nav. Web has no bottom bar; that bar is Android-only.
