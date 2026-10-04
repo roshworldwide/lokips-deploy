@@ -6,7 +6,7 @@
 # using a generated 20-second clip with a frame counter (needs ffmpeg).
 # Usage: DB=lokips_feedtour ios/tools/seed_feed_tour.sh
 set -e
-API=http://localhost:4000/api/v1
+API=${API:-http://localhost:4000/api/v1} # another local backend: API=http://localhost:4100/api/v1
 DB=${DB:-lokips_feedtour}
 PW='FeedTest#2026x'
 J='Content-Type: application/json'
@@ -50,7 +50,7 @@ ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc=duration=20:size=360x
 for i in 1 2 3 4; do
   T=${TOKENS[$(( i - 1 ))]}
   URL=$(curl -sf -X POST $API/uploads -H "Authorization: Bearer $T" -F "file=@$CLIP;type=video/mp4" | json '["url"]')
-  case "$URL" in /*) URL="http://localhost:4000$URL" ;; esac # local disk storage answers with a path
+  case "$URL" in /*) URL="${API%/api/v1}$URL" ;; esac # local disk storage answers with a path
   post "$T" "{\"content\":\"B64 video $i\",\"media\":[\"$URL\"],\"mediaType\":\"video\"}"
 done
 echo "seeded $DB"

@@ -3,12 +3,13 @@
 # Blank 65 UI tests (Search → Clips grid, the search results' Clips tab). Run
 # after seed_navbar_tour.sh, against the same throwaway database — never
 # production. CLIP_BASE must serve clip1.mp4 … clip40.mp4 (any short videos;
-# e.g. `python3 -m http.server 8765` in a folder of them). 40, so that after
+# serve them with `python3 tools/serve_clips.py <dir> 8765` — NOT `python3 -m
+# http.server`, which ignores Range requests, so AVFoundation can't read them). 40, so that after
 # the feed and the player have shown a few, more than a grid's worth (21) are
 # still unplayed.
 # Usage: CLIP_BASE=http://localhost:8765 ios/tools/seed_clips.sh
 set -e
-API=http://localhost:4000/api/v1
+API=${API:-http://localhost:4000/api/v1} # another local backend: API=http://localhost:4100/api/v1
 CLIP_BASE=${CLIP_BASE:-http://localhost:8765}
 PW='NavTest#2026x'
 J='Content-Type: application/json'

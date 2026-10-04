@@ -6,7 +6,7 @@
 # has a club hit the app must NOT show, and one unread DM for navtester.
 # Usage: DB=lokips_navtest ios/tools/seed_navbar_tour.sh
 set -e
-API=http://localhost:4000/api/v1
+API=${API:-http://localhost:4000/api/v1} # another local backend: API=http://localhost:4100/api/v1
 DB=${DB:-lokips_navtest}
 PW='NavTest#2026x'
 J='Content-Type: application/json'

@@ -244,7 +244,7 @@ final class FeedOneFeedTests: XCTestCase {
     }
 
     private func launchSignedIn() async throws {
-        var req = URLRequest(url: URL(string: "http://localhost:4000/health")!)
+        var req = URLRequest(url: URL(string: "\(ProcessInfo.processInfo.environment["API_ORIGIN"] ?? "http://localhost:4000")/health")!)
         req.timeoutInterval = 3
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else {

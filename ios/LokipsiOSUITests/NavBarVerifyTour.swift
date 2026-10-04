@@ -3,7 +3,7 @@ import XCTest
 /// Harness tour for the Social landing page's lower nav bar (Home · Videos ·
 /// Opinions · Messages — Search is the header's magnifying glass, Profile is in
 /// the sidebar) and the Clubs removal. Needs the real backend
-/// on localhost:4000 (NODE_ENV=development, a throwaway local database) seeded
+/// on localhost:4000, or `TEST_RUNNER_API_ORIGIN` (NODE_ENV=development, a throwaway local database) seeded
 /// by `tools/seed_navbar_tour.sh`; skips when the backend isn't reachable, so it
 /// is CI-safe.
 /// Screenshots (and a few accessibility dumps) go to $SHOT_DIR when set —
@@ -21,6 +21,11 @@ final class NavBarVerifyTour: XCTestCase {
     private var notes: [String] = []
 
     private var env: [String: String] { ProcessInfo.processInfo.environment }
+    /// The local backend the app under test talks to: build the app with the
+    /// matching `API_BASE_URL=<origin>/api/v1` when it isn't localhost:4000.
+    private var apiOrigin: String { env["API_ORIGIN"] ?? "http://localhost:4000" }
+    /// Where tools/serve_clips.py serves clip1.mp4 … clip40.mp4 (`TEST_RUNNER_CLIP_BASE`).
+    private var clipBase: String { env["CLIP_BASE"] ?? "http://localhost:8765" }
     private var shotDir: String? { env["SHOT_DIR"] }
     private var xxxl: Bool { env["NAVTOUR_TEXT"] == "xxxl" }
     private var prefix: String { xxxl ? "xxxl-" : "" }
@@ -194,11 +199,11 @@ final class NavBarVerifyTour: XCTestCase {
     }
 
     func test_lowerNavBarTour() async throws {
-        var req = URLRequest(url: URL(string: "http://localhost:4000/health")!)
+        var req = URLRequest(url: URL(string: "\(apiOrigin)/health")!)
         req.timeoutInterval = 3
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else {
-            throw XCTSkip("needs the local backend on localhost:4000 with the seeded navtester account")
+            throw XCTSkip("needs the local backend on \(apiOrigin) with the seeded navtester account")
         }
 
         if let theme = env["NAVTOUR_THEME"] {
@@ -522,11 +527,11 @@ final class NavBarVerifyTour: XCTestCase {
     // warning screen instead of their profile.)
 
     private func launchSignedIn() async throws {
-        var req = URLRequest(url: URL(string: "http://localhost:4000/health")!)
+        var req = URLRequest(url: URL(string: "\(apiOrigin)/health")!)
         req.timeoutInterval = 3
         guard let (_, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200 else {
-            throw XCTSkip("needs the local backend on localhost:4000 with the seeded navtester account")
+            throw XCTSkip("needs the local backend on \(apiOrigin) with the seeded navtester account")
         }
         app.launch()
         signInIfNeeded()
@@ -683,7 +688,7 @@ final class NavBarVerifyTour: XCTestCase {
         let stamp = Int(Date().timeIntervalSince1970)
         for i in 1...25 {
             try await apiPost(as: i % 2 == 0 ? "priyasharma" : "arjunmehta", "Clip grid \(stamp) no. \(i)",
-                              video: "http://localhost:8765/clip\(i).mp4")
+                              video: "\(clipBase)/clip\(i).mp4")
         }
         _ = openSearch()
         // Before a search: Trending | News | Clips, and no People.
@@ -828,7 +833,7 @@ final class NavBarVerifyTour: XCTestCase {
     /// (`video`: a clip's URL, which makes it a video post).
     private func apiPost(as handle: String, _ content: String, video: String? = nil) async throws {
         func call(_ path: String, _ body: [String: Any], token: String? = nil) async throws -> [String: Any] {
-            var req = URLRequest(url: URL(string: "http://localhost:4000/api/v1\(path)")!)
+            var req = URLRequest(url: URL(string: "\(apiOrigin)/api/v1\(path)")!)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
